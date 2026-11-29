@@ -466,7 +466,7 @@ def partition[T](
 
     Args:
 
-        predicate: The test applied to each element; ``None`` tests truthiness.
+        predicate: The test applied to each element. ``None`` tests truthiness.
         values: The source iterable.
 
     Returns:
