@@ -2573,6 +2573,13 @@ becomes redundant (the execution owns the close), so R7.fan-in retires it; until
 is a kept backstop. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAutoClose::test_a_cancelled_aclose_still_calls_every_later_close[asyncio-worker]`.
 
+`AsyncTee.aclose()` and `AsyncTee._aclose_source` shield the source close without a
+bound, so under an execution unwind a slow source close outlasts `shutdown_timeout`
+(external audit, triage 2026-11-27). R7.fan-in's driver task owns that close and runs it
+under `shutdown_timeout`, retiring both shields; until then they are a kept backstop.
+Tripwire:
+`tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_split_source_close_by_the_shutdown_timeout[asyncio]`.
+
 A Tee source close deferred to the reading thread (a `close()` requested during another
 thread's read) logs its failure, since neither thread has a caller to raise it to. That
 is the documented design

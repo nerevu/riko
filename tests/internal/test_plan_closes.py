@@ -98,6 +98,15 @@ async def _agen_endless(closed: list[str]):
         closed.append("closed")
 
 
+async def _agen_endless_slow_close(closed: list[str]):
+    try:
+        while True:
+            yield {"t": "a"}
+    finally:
+        await async_sleep(0.5)
+        closed.append("closed")
+
+
 class _TwoItems:
     """A two-item iterator."""
 
@@ -1495,6 +1504,35 @@ class TestAsyncPlanClose:
                 await execution.arun(plan)
 
         assert pulled == []
+
+    @pytest.mark.timeout(2)
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "bounding a split source close by the shutdown timeout is not yet "
+            "implemented"
+        ),
+    )
+    @async_test
+    async def test_arun_bounds_a_split_source_close_by_the_shutdown_timeout(self):
+        closed: list[str] = []
+        src = tag_source(lambda _items=None, **_: _agen_endless_slow_close(closed))
+        split = build_async_definition(async_split, name="split")
+        dispatcher = build_dispatcher(build_async_definition(src), split)
+        edge = StreamEdge(Endpoint("a", "out"), Endpoint("s", "in"))
+        outputs = {"default": Endpoint("s", "out")}
+        flow = build_workflow([SRC_NODE, SPLIT_NODE], edges=(edge,), outputs=outputs)
+        plan = ExecutionPlan.from_workflow(flow, dispatcher)
+        settings = ExecutionSettings(shutdown_timeout=0.05)
+        start = perf_counter()
+
+        with suppress(TimeoutError):
+            async with AsyncExecution(settings=settings) as execution:
+                stream = await arun_items(execution, plan)
+                assert await anext(stream) == {"t": "a"}
+
+        assert perf_counter() - start < 0.25
 
     @pytest.mark.timeout(3)
     @pytest.mark.xfail(

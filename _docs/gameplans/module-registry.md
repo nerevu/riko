@@ -90,6 +90,10 @@ private execution mode and adapts only when that side is absent.
 - **CI gate** — a live `pip install -e` of `examples/riko-example-ext/` exercised in CI
   (proves the entry-point seam end-to-end against an installed distribution, not just an
   in-repo path).
+- **Registry discovery views (deferred, no tripwire).** `Registry`'s three cached
+  discovery views (`_scanned`, `_entry_points`, `_collisions` in
+  `riko/runtime/_registry.py`) can become one cached name → entry-points index when the
+  registry is next changed (external audit, triage 2026-11-27).
 
 ## Open ideas
 
