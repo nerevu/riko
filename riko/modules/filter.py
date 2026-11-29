@@ -118,7 +118,7 @@ PASSTHROUGH_OPS = {"truthy", "falsy", "eq", "is", "isnot"}
 TRUTHINESS_OPS = {"truthy", "falsy"}
 
 
-def cast_arg[VT](arg: VT, op: str) -> str | date | VT | None:
+def _cast_arg[VT](arg: VT, op: str) -> str | date | VT | None:
     if op in STRING_OPS:
         value = resolve_str(arg, None)
     elif op in DATE_OPS:
@@ -165,8 +165,8 @@ def evaluate_rule(rule: FilterConfRule, item: Item, **kwargs: object) -> bool:
 
     if has_value and not truthiness and _x is not None:
         try:
-            x = cast_arg(_x, rule.op)
-            y = cast_arg(_y, rule.op)
+            x = _cast_arg(_x, rule.op)
+            y = _cast_arg(_y, rule.op)
         except (
             AttributeError,
             TypeError,

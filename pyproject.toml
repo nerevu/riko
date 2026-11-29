@@ -165,11 +165,12 @@ extend-select = [
 ignore = [
     # docs
     "D101",  # undocumented-public-class
-    "D103",  # undocumented-public-function
-    "D105",  # undocumented-magic-method
-    "D107",  # undocumented-public-init
-    "D401",  # non-imperative-mood
     "D417",  # undocumented-param
+
+    # incompatible with the house documentation standard
+    "D105",  # undocumented-magic-method: plain dunders need no docstring
+    "D107",  # undocumented-public-init: the class docstring covers construction
+    "D401",  # non-imperative-mood: summaries are third-person present
 
     # misc
     "T201",  # print

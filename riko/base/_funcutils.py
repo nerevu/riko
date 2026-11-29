@@ -197,6 +197,7 @@ def map_values[K, V, R](
     Kwargs:
 
         non_null: Whether to drop the ``None`` values instead of transforming them.
+        kwargs: Keyword arguments passed to ``func``.
 
     Returns:
 

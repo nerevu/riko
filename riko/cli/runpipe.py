@@ -60,6 +60,30 @@ def emit_result(result: object) -> None:
 
 
 def load_file(name: str, location: str) -> ModuleType | None:
+    """
+    Loads the Python file at ``location`` as a module named ``name``.
+
+    Args:
+
+        name: The name to give the loaded module.
+        location: The path to the Python file.
+
+    Returns:
+
+        The loaded module, or ``None`` when ``location`` is not a Python source file.
+
+    Raises:
+
+        FileNotFoundError: If no file exists at a ``.py`` ``location``.
+
+    Examples:
+
+        >>> path = get_example_dirs()[-1] / "simple1.py"
+        >>> module = load_file("simple1", str(path))
+        >>> module.pipe(test=True)
+        [{'url': 'farechart'}]
+
+    """
     if spec := spec_from_file_location(name, location):
         module = module_from_spec(spec)
 
@@ -109,11 +133,24 @@ def build_pipe_kwargs(pipe: ModuleWrapper, test: bool) -> dict[str, object]:
     return {"context": Context(test=test)} if is_subpipe(pipe) else {"test": test}
 
 
-async def runner(
+async def _runner(
     async_pipe: AsyncModuleWrapper,
     test: bool = False,
     cb: Callable[[Sequence[object]], object] | None = None,
 ) -> None:
+    """
+    Runs an async pipe to completion and hands its result to ``cb``.
+
+    Args:
+
+        async_pipe: The target's ``async_pipe``.
+
+    Kwargs:
+
+        test: Whether to use default inputs instead of prompting.
+        cb: The callback that receives the async pipe result.
+
+    """
     stream = async_pipe(**build_pipe_kwargs(async_pipe, test))
     result = await alist(stream)
     cb(result) if callable(cb) else None
@@ -263,7 +300,7 @@ def run_target(
         printer = getattr(target, "print_results", emit_result)
 
         if is_async and (async_pipe := getattr(target, "async_pipe", None)):
-            async_run(runner, async_pipe, test, printer)
+            async_run(_runner, async_pipe, test, printer)
         elif main := getattr(target, "main", None):
             main(test=test)
         elif target is not None:

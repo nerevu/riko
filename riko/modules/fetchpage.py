@@ -55,7 +55,7 @@ OPTS: DecorationOptions = SourceOpts
 DEFAULTS: Defaults = Defaults({"encoding": ENCODING, "detag": False})
 
 
-def get_string(content: str, start: str, end: str) -> str:
+def _get_string(content: str, start: str, end: str) -> str:
     if (start_pos := content.find(start)) == -1:
         result = ""
     else:
@@ -109,7 +109,7 @@ async def async_parser(
     content = await async_url_read(
         url, encoding=objconf.encoding, user_agent=objconf.user_agent
     )
-    parsed = get_string(content, objconf.start or "", objconf.end or "")
+    parsed = _get_string(content, objconf.start or "", objconf.end or "")
     detagged = get_text(parsed) if objconf.detag else parsed
     split = detagged.split(objconf.token) if objconf.token else [detagged]
     return map(str.strip, split)
@@ -156,7 +156,7 @@ def parser(
         sliced = betwix(f, objconf.start, objconf.end, True)
         content = "\n".join(sliced)
 
-    parsed = get_string(content, objconf.start or "", objconf.end or "")
+    parsed = _get_string(content, objconf.start or "", objconf.end or "")
     detagged = get_text(parsed) if objconf.detag else parsed
     split = detagged.split(objconf.token) if objconf.token else [detagged]
     return map(str.strip, split)

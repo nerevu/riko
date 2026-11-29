@@ -51,7 +51,7 @@ OPTS: DecorationOptions = {"extract": "rule", "listize": True, "emit": True}
 DEFAULTS: Defaults = {}
 
 
-def reducer(item: Item, rule: RenameConfRule) -> Item:
+def _reducer(item: Item, rule: RenameConfRule) -> Item:
     reduced = DotDict(item)
     value = reduced.get(rule.field, MISSING)
 
@@ -98,7 +98,7 @@ async def async_parser(
         {'greeting': 'hello world'}
 
     """
-    return await coop_reduce(reducer, rules, item)
+    return await coop_reduce(_reducer, rules, item)
 
 
 def parser(
@@ -131,7 +131,7 @@ def parser(
         {'greeting': 'hello world'}
 
     """
-    return reduce(reducer, rules, item)
+    return reduce(_reducer, rules, item)
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)

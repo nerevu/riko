@@ -39,7 +39,7 @@ from riko.coercion._objectify import objectify
 from riko.definitions._context import Context
 from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.execution._resource_view import ResourceView
-from riko.modules import _inference, _metadata, csv, fetchtable
+from riko.modules import _inference, _metadata, csv, fetchpage, fetchtable
 from riko.modules import count as count_module
 from riko.modules import exchangerate as exchangerate_module
 from riko.modules import filter as filter_module
@@ -54,7 +54,6 @@ from riko.modules._inference import (
 )
 from riko.modules._metadata import get_module_metadata
 from riko.modules._prepare import build_conf, resolve_and_cast
-from riko.modules.fetchpage import get_string
 from riko.modules.filter import pipe as filter_pipe
 from riko.modules.join import pipe as join
 from riko.modules.loop import async_pipe as async_loop
@@ -1513,7 +1512,7 @@ GET_STRING_CASES = [
 class TestGetString:
     @pytest.mark.parametrize(("content", "start", "end", "expected"), GET_STRING_CASES)
     def test_get_string_slices_between_markers(self, content, start, end, expected):
-        assert get_string(content, start, end) == expected
+        assert fetchpage._get_string(content, start, end) == expected
 
 
 class TestCsvParser:
@@ -1679,7 +1678,9 @@ class TestExchangeRate:
         """A currency with no rate in the response yields ``NaN`` and logs a warning."""
         build_rates = exchangerate_module.build_rates
         rates = build_rates(USD=1) if rate is MISSING else build_rates(USD=1, XYZ=rate)
-        rate = exchangerate_module.get_cross_rate("XYZ", "USD", places=_PLACES, **rates)
+        rate = exchangerate_module._get_cross_rate(
+            "XYZ", "USD", places=_PLACES, **rates
+        )
         assert rate.is_nan()
         assert "USD/XYZ rate not found in rates" in caplog.text
 
@@ -1712,7 +1713,7 @@ class TestExchangeRate:
         rates = exchangerate_module.build_rates(USD=1, XYZ=rate)
 
         with pytest.raises(ValueError, match=match):
-            exchangerate_module.get_cross_rate("XYZ", "USD", places=_PLACES, **rates)
+            exchangerate_module._get_cross_rate("XYZ", "USD", places=_PLACES, **rates)
 
     @pytest.mark.parametrize(("document", "match"), MISSING_RATES)
     def test_a_response_without_rates_raises(self, document, match):

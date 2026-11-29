@@ -73,7 +73,7 @@ ATTRS = {
 }
 
 
-def reducer(word: str | int, rule: StrTransformConfRule) -> str | int:
+def _reducer(word: str | int, rule: StrTransformConfRule) -> str | int:
     if rule.transform not in ATTRS:
         logger.warning(f"Invalid transformation: {rule.transform}")
         result = word
@@ -124,7 +124,7 @@ async def async_parser(
         Hello World
 
     """
-    return await coop_reduce(reducer, rules, word)
+    return await coop_reduce(_reducer, rules, word)
 
 
 def parser(
@@ -160,7 +160,7 @@ def parser(
         'Hello World'
 
     """
-    return reduce(reducer, rules, word)
+    return reduce(_reducer, rules, word)
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)
