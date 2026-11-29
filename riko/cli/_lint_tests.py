@@ -516,10 +516,11 @@ def _gen_bound_issues(
                 msg = f"{inner.text} must stay below {limit}"
                 yield LayoutIssue(path, inner.lineno, msg)
 
-        for blocking in scope.gen_sleeps(**constants):
-            if blocking.seconds >= seconds:
-                msg = f"{blocking.text} outlasts {limit}; the test can end only by its "
-                yield LayoutIssue(path, blocking.lineno, msg + "backstop")
+        sleeps = scope.gen_sleeps(**constants)
+
+        for blocking in (sleep for sleep in sleeps if sleep.seconds >= seconds):
+            msg = f"{blocking.text} outlasts {limit}; the test can end only by its "
+            yield LayoutIssue(path, blocking.lineno, msg + "backstop")
 
 
 def _get_subprocess_call(node: ast.Call) -> str | None:
@@ -667,13 +668,10 @@ def _gen_file_issues(
             yield LayoutIssue(path, node.lineno, message)
 
     if public:
-        imports = gen_instances(ast.walk(tree), ast.ImportFrom)
-
-        for node in imports:
-            for alias in node.names:
-                if alias.name.startswith("_"):
-                    message = f"public tests import supported names: {alias.name}"
-                    yield LayoutIssue(path, node.lineno, message)
+        for node in gen_instances(ast.walk(tree), ast.ImportFrom):
+            for alias in (alias for alias in node.names if alias.name.startswith("_")):
+                message = f"public tests import supported names: {alias.name}"
+                yield LayoutIssue(path, node.lineno, message)
 
     if path.name in SIZE_EXEMPT:
         pass

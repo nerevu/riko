@@ -1067,25 +1067,17 @@ class Scanner(ast.NodeVisitor):
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
         self.visit_For(node)
 
-    def visit_Call(self, node: ast.Call) -> None:
-        name = label(node.func)
-        last = name.split(".")[-1].rstrip("()")
-
+    def _get_hash_order_message(self, node: ast.Call, name: str) -> str | None:
+        """Gets the hash-order finding for a call, if it has one."""
         if any(isinstance(a, ast.Starred) and is_set_expr(a.value) for a in node.args):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "set splatted into a call; argument order varies with PYTHONHASHSEED",
+            message = (
+                "set splatted into a call; argument order varies with PYTHONHASHSEED"
             )
         elif name == "hash" and (
             self.function is None or self.function.name != "__hash__"
         ):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "builtin hash() is seeded per process; use coercion._canonical.digest",
+            message = (
+                "builtin hash() is seeded per process; use coercion._canonical.digest"
             )
         elif (
             name in {"list", "tuple", "sorted"}
@@ -1093,19 +1085,21 @@ class Scanner(ast.NodeVisitor):
             and is_set_expr(node.args[0])
             and name != "sorted"
         ):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                f"{name}() of a set; order varies with PYTHONHASHSEED",
-            )
+            message = f"{name}() of a set; order varies with PYTHONHASHSEED"
         elif name.endswith(".join") and node.args and is_set_expr(node.args[0]):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "join over a set; order varies with PYTHONHASHSEED",
-            )
+            message = "join over a set; order varies with PYTHONHASHSEED"
+        else:
+            message = None
+
+        return message
+
+    def visit_Call(self, node: ast.Call) -> None:
+        name = label(node.func)
+        last = name.split(".")[-1].rstrip("()")
+        hash_order = self._get_hash_order_message(node, name)
+
+        if hash_order is not None:
+            self.add(node, "RM201", "hash-order", hash_order)
         elif (
             name in {"json.load", "json.loads"}
             or (name in {"load", "loads"} and self._json_imported)

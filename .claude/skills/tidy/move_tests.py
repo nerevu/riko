@@ -221,12 +221,12 @@ def find_method(cls: ast.ClassDef, name: str) -> ast.FunctionDef | ast.AsyncFunc
 def get_helpers(
     tree: ast.Module, moved: ast.stmt, owner: ast.stmt | None = None
 ) -> tuple[list[ast.stmt], set[str]]:
-    defs = {}
-
-    for stmt in (s for s in tree.body if s is not moved and s is not owner):
-        for name in get_defined(stmt):
-            defs[name] = stmt
-
+    defs = {
+        name: stmt
+        for stmt in tree.body
+        if stmt is not moved and stmt is not owner
+        for name in get_defined(stmt)
+    }
     wanted, queue = {}, list(get_used(moved))
 
     while queue:
@@ -367,6 +367,16 @@ def get_import_adds(
     return adds
 
 
+def require_dest_shape(
+    method: ast.FunctionDef | ast.AsyncFunctionDef | None, dest_cls: list[str]
+) -> None:
+    """Requires DEST to name a class for a method and only a path for a class."""
+    if method is not None and not dest_cls:
+        raise SystemExit("moving a method needs DEST as path::Class")
+    if method is None and dest_cls:
+        raise SystemExit("moving a class needs DEST as a path")
+
+
 def move(
     dest: str,
     spec: Spec,
@@ -384,11 +394,7 @@ def move(
     method = None if spec.method is None else find_method(cls, spec.method)
     node = cls if method is None else method
 
-    if method is not None and not dest_cls:
-        raise SystemExit("moving a method needs DEST as path::Class")
-    if method is None and dest_cls:
-        raise SystemExit("moving a class needs DEST as a path")
-
+    require_dest_shape(method, dest_cls)
     helpers, shared = select_helpers(src_tree, cls, method, with_helpers and not same)
 
     blocks = [(get_start(h, src_lines), h.end_lineno or 0) for h in helpers]
@@ -582,13 +588,19 @@ def rename_class(spec: Spec, new: str, dry: bool) -> list[Path]:
         cited = rewrite(body)
         texts[path] = (body, cited if ambiguous else word.sub(new, cited))
 
-    for path, (before, after) in texts.items():
-        pairs = zip(before.splitlines(), after.splitlines(), strict=True)
-        for number, (line, updated) in enumerate(pairs, 1):
-            if line != updated:
-                print(f"{_rel(path)}:{number}: {old} -> {new}")
-            if word.search(updated):
-                print(f"{_rel(path)}:{number}: {old} (ambiguous, left)")
+    lines = (
+        (path, number, line, updated)
+        for path, (before, after) in texts.items()
+        for number, (line, updated) in enumerate(
+            zip(before.splitlines(), after.splitlines(), strict=True), 1
+        )
+    )
+
+    for path, number, line, updated in lines:
+        if line != updated:
+            print(f"{_rel(path)}:{number}: {old} -> {new}")
+        if word.search(updated):
+            print(f"{_rel(path)}:{number}: {old} (ambiguous, left)")
 
     print(f"renamed {spec.path}::{old} -> {new}")
     writes = {path: after for path, (before, after) in texts.items() if after != before}

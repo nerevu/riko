@@ -1025,8 +1025,7 @@ def gen_shapes(files: list[TestFile]):
             yield "(small) " + "\n      ".join(group), [path]
 
     for file in files:
-        for text in gen_row_candidates(file):
-            yield text, [file.rel]
+        yield from ((text, [file.rel]) for text in gen_row_candidates(file))
 
 
 def gen_same_names(units: list[Unit]):
@@ -1326,13 +1325,11 @@ def _camel(name: str) -> str:
 
 
 def gen_cross_subject(files: list[TestFile]):
-    owner = {}
-
-    for file in files:
-        for cls in gen_classes(file):
-            subject = cls.name.removeprefix("Test").removeprefix("Async")
-            owner[file.tier, subject] = file.rel
-
+    owner = {
+        (file.tier, cls.name.removeprefix("Test").removeprefix("Async")): file.rel
+        for file in files
+        for cls in gen_classes(file)
+    }
     spread = defaultdict(Counter)
 
     for file in files:
@@ -1475,6 +1472,20 @@ def get_reached(node: ast.AST, reach: dict[str, frozenset[str]]) -> frozenset[st
     return names.union(*(reach[name] for name in names & set(reach)))
 
 
+def resolve_twin_anchor(
+    classes: list[ast.ClassDef], user: ast.ClassDef
+) -> ast.ClassDef:
+    """Resolves the sync twin just above an async user class, else the user itself."""
+    index = classes.index(user)
+    twin = user.name.replace("TestAsync", "Test", 1)
+    previous = classes[index - 1] if index else None
+
+    if previous is not None and previous.name == twin:
+        user = previous
+
+    return user
+
+
 def get_misplaced(file: TestFile) -> list[tuple[str, str, int, str]]:
     classes = list(gen_classes(file))
     reach = get_helper_reach(file)
@@ -1518,12 +1529,7 @@ def get_misplaced(file: TestFile) -> list[tuple[str, str, int, str]]:
                     )
                     misplaced.append((name, "", stmt.lineno, lead))
                 continue
-            user = users[0]
-            index = classes.index(user)
-            twin = user.name.replace("TestAsync", "Test", 1)
-            previous = classes[index - 1] if index else None
-            if previous is not None and previous.name == twin:
-                user = previous
+            user = resolve_twin_anchor(classes, users[0])
             needs = set(gen_names(stmt)) - set(get_defined(stmt))
             later = [n for n in needs if defined_at.get(n, 0) > user.lineno]
             if later and not isinstance(stmt, FUNCTION_NODES):

@@ -152,7 +152,7 @@ def _freeze_value[K, V](
     key: SortKey[K] | None = ...,
     mapping_value_func: Callable[[V], object] | None = ...,
 ) -> object: ...
-def _freeze_value(
+def _freeze_value(  # noqa: C901
     value: object,
     json_native: bool = False,
     *,

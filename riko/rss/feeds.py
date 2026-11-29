@@ -120,9 +120,11 @@ def parse_rss(
 
     if bozo is False and not entry_count:
         logger.warning(f"Parsed {source_name} successfully but no entries were found.")
-    elif (bozo is False) or (entry_count > 3):
-        pass
-    elif bozo_exception := parsed.get("bozo_exception"):
+    elif (
+        bozo is not False
+        and entry_count <= 3
+        and (bozo_exception := parsed.get("bozo_exception"))
+    ):
         if isinstance(bozo_exception, SAXParseException):
             msg = bozo_exception.getMessage()
             logger.warning(f"Error parsing {source_name}: {msg}")

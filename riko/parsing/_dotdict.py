@@ -296,8 +296,7 @@ def gen_dict(
         else:
             yield dict(items)
     elif is_known_sequence(data) and default_key:
-        for d in data:
-            yield dict(gen_dict(d, default_key=default_key))
+        yield from (dict(gen_dict(d, default_key=default_key)) for d in data)
     elif is_known_sequence(data):
         yield [next(gen_dict(d, default_key=None)) for d in data]
     elif default_key:

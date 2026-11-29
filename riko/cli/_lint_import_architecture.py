@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from functools import partial
+from functools import cache
 from itertools import chain
-from typing import TYPE_CHECKING
+from operator import attrgetter
+from typing import TYPE_CHECKING, Self
 
 from riko.base._config import EXACT_LAYERS as _EXACT_LAYERS
 from riko.base._config import LAYER_DEPENDENCIES as _RAW_LAYER_DEPENDENCIES
 from riko.base._config import PREFIX_LAYERS as _PREFIX_LAYERS
+from riko.base._funcutils import compose
 from riko.base._graph import (
     AnyGraph,
     FrozenGraph,
@@ -31,8 +33,10 @@ from ._import_graph import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
     from pathlib import Path
+
+    from ._import_graph import _ImportRef
 
 _FORBIDDEN_LAYER = "imports forbidden layer"
 _PUBLIC_SAME_LAYER = "imports public same-layer module"
@@ -50,6 +54,21 @@ class ArchitectureViolation:
     source_label: str
     target_label: str
     reason: str
+
+    @classmethod
+    def from_ref(
+        cls, ref: _ImportRef, source_label: str, target_label: str, reason: str
+    ) -> Self:
+        """Builds the violation an import ``ref`` commits for ``reason``."""
+        return cls(
+            path=ref.path,
+            line=ref.line,
+            source_name=ref.importer,
+            target_name=ref.imported,
+            source_label=source_label,
+            target_label=target_label,
+            reason=reason,
+        )
 
     @property
     def detail(self) -> str:
@@ -80,6 +99,7 @@ class ArchitectureReport:
     violations: tuple[ArchitectureViolation, ...]
 
 
+@cache
 def _layer_for(module: str) -> str | None:
     layer = _EXACT_LAYERS.get(module)
 
@@ -201,6 +221,15 @@ def _gen_layers(name: str, graph: AnyGraph[str], verbose: bool = True) -> Iterat
         yield " < ".join(gen_non_null(parts))
 
 
+def _gen_paired[T, R](
+    func: Callable[[T], R | None], items: Iterable[T]
+) -> Iterator[tuple[T, R]]:
+    """Generates each item paired with ``func``'s result for it, unless ``None``."""
+    for item in items:
+        if (value := func(item)) is not None:
+            yield item, value
+
+
 def load_architecture_report(
     root: Path, dependencies: FrozenGraph[str] | None = None
 ) -> ArchitectureReport:
@@ -211,43 +240,34 @@ def load_architecture_report(
         name = "custom"
 
     _validate_graph(name, dependencies)
-    modules = load_modules(root)
-    module_names = {module.name for module in modules}
-    unclassified = tuple(
-        UnclassifiedModule(module.name, module.path)
-        for module in modules
-        if _layer_for(module.name) is None
-    )
     observed: SetGraph[str] = {k: set() for k in dependencies}
     type_only: SetGraph[str] = {k: set() for k in dependencies}
     local_only: SetGraph[str] = {k: set() for k in dependencies}
     issues: list[ArchitectureViolation] = []
+    violation_from_ref = ArchitectureViolation.from_ref
 
-    layered = ((module, _layer_for(module.name)) for module in modules)
+    modules = load_modules(root)
+    module_names = {module.name for module in modules}
+    get_module_layer = compose(_layer_for, attrgetter("name"))
+    unclassified = tuple(
+        UnclassifiedModule(module.name, module.path)
+        for module in modules
+        if get_module_layer(module) is None
+    )
 
-    for module, source_layer in ((m, lyr) for m, lyr in layered if lyr is not None):
+    for module, source_layer in _gen_paired(get_module_layer, modules):
         is_init_source = _is_init_module(module)
 
         for ref in collect_imports(module):
-            for target in gen_import_targets(ref, module_names):
-                if (target_layer := _layer_for(target)) is None:
-                    continue
+            targets = gen_import_targets(ref, module_names)
 
-                violation = partial(
-                    ArchitectureViolation,
-                    path=ref.path,
-                    line=ref.line,
-                    source_name=ref.importer,
-                    source_label=source_layer,
-                    target_name=ref.imported,
-                    target_label=target_layer,
-                )
-
+            for target, target_layer in _gen_paired(_layer_for, targets):
                 if target_layer == source_layer:
                     is_private_target = _is_private_module(target)
 
                     if ref.kind != "type" and not (is_private_target or is_init_source):
-                        issues.append(violation(reason=_PUBLIC_SAME_LAYER))
+                        args = (ref, source_layer, target_layer, _PUBLIC_SAME_LAYER)
+                        issues.append(violation_from_ref(*args))
                 elif ref.kind == "type":
                     type_only[source_layer].add(target_layer)
                     nodes = type_only[source_layer]
@@ -262,7 +282,8 @@ def load_architecture_report(
                     reachable = descendants(dependencies, source_layer)
 
                     if target_layer not in reachable:
-                        issues.append(violation(reason=_FORBIDDEN_LAYER))
+                        args = (ref, source_layer, target_layer, _FORBIDDEN_LAYER)
+                        issues.append(violation_from_ref(*args))
 
     return ArchitectureReport(
         declared=dependencies,

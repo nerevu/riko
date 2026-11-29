@@ -897,6 +897,23 @@ def _build_union_check(
     return check
 
 
+def _build_literal_check(
+    literals: tuple[object, ...],
+    is_member: Callable[[object], bool],
+    error: type[Exception],
+) -> Callable[[object, str], object]:
+    """Builds the check for a union of Literal values alone."""
+    accepted = ", ".join(map(str, literals))
+
+    def check(value: object, what: str, /) -> object:
+        if not is_member(value):
+            raise error(f"Invalid {what}: {value!r}. Expected one of {accepted}")
+
+        return value
+
+    return check
+
+
 def require_from_form[T](
     form: TypeForm[T],
     what: str | None = None,
@@ -967,14 +984,7 @@ def require_from_form[T](
     _validate_form_leaves(leaves, classes, arms)
 
     if not classes:
-        accepted = ", ".join(map(str, literals))
-
-        def check(value: object, what: str, /) -> object:
-            if not is_member(value):
-                raise error(f"Invalid {what}: {value!r}. Expected one of {accepted}")
-
-            return value
-
+        check = _build_literal_check(literals, is_member, error)
     elif len(classes) == 1 and not (shapes or literals):
         typed = require_from_typed_dict(classes[0], default_what, error=error)
 

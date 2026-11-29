@@ -176,11 +176,7 @@ def def_itemgetter(
     invalid_type = cast_type in INVALID_TYPES
 
     def keyfunc(item: Mapping[str, object] | PrimitiveValue) -> SortableValue:
-        if is_mapping(item):
-            value = item.get(attr)
-        else:
-            value = item
-
+        value = item.get(attr) if is_mapping(item) else item
         msg = f"Invalid cast type={type_} for key '{attr}'"
 
         if invalid_type:

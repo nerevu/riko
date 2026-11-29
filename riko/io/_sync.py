@@ -401,6 +401,41 @@ class ReplayReader(RawIOBase):
         super().close()
 
 
+def _build_http_stream(
+    r: requests.Response, encoding: str, *, binary: bool, memoize: bool
+) -> FileLike:
+    """Builds the stream a ``requests`` response is read through."""
+    if binary and memoize:
+        response = BytesIO(r.content)
+    elif binary:
+        response = r.raw
+    elif memoize:
+        response = StringIO(r.text)
+    else:
+        encoding = r.encoding or encoding
+        response = TextReencoder(r.raw, encoding, closable=r)
+
+    return response
+
+
+def _build_url_stream(
+    r: addinfourl, encoding: str, *, binary: bool, memoize: bool
+) -> FileLike:
+    """Builds the stream a ``urllib`` response is read through."""
+    if binary and memoize:
+        response = buffer(r, binary=True)
+    elif binary:
+        response = r
+    elif memoize:
+        encoding = get_response_encoding(r, encoding or ENCODING)
+        response = buffer(r, encoding=encoding)
+    else:
+        encoding = get_response_encoding(r, encoding or ENCODING)
+        response = TextReencoder(r.fp, encoding, closable=r)
+
+    return response
+
+
 @overload
 def opener(
     url: str,
@@ -522,31 +557,12 @@ def opener(
             stack.callback(r.close)
             r.raise_for_status()
             r.raw.decode_content = True
-
-            if binary and memoize:
-                response = BytesIO(r.content)
-            elif binary:
-                response = r.raw
-            elif memoize:
-                response = StringIO(r.text)
-            else:
-                encoding = r.encoding or encoding
-                response = TextReencoder(r.raw, encoding, closable=r)
+            response = _build_http_stream(r, encoding, binary=binary, memoize=memoize)
         else:
             req = Request(url, headers=headers)  # noqa: S310
             r = urlopen(req, timeout=_timeout)  # noqa: S310
             stack.callback(r.close)
-
-            if binary and memoize:
-                response = buffer(r, binary=True)
-            elif binary:
-                response = r
-            elif memoize:
-                encoding = get_response_encoding(r, encoding or ENCODING)
-                response = buffer(r, encoding=encoding)
-            else:
-                encoding = get_response_encoding(r, encoding or ENCODING)
-                response = TextReencoder(r.fp, encoding, closable=r)
+            response = _build_url_stream(r, encoding, binary=binary, memoize=memoize)
 
         if not memoize:
             stack.pop_all()

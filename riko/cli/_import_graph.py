@@ -83,10 +83,7 @@ class ModuleInfo:
 
         for node in self.tree.body:
             if isinstance(node, ast.ImportFrom):
-                imported = node.module or ""
-
-                if node.level:
-                    imported = resolve_from_module(self, node.module, node.level)
+                imported = resolve_from_module(self, node.module, node.level)
 
                 for alias in (a for a in node.names if a.name != "*"):
                     bound = alias.asname or alias.name

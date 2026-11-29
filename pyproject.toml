@@ -196,7 +196,7 @@ ignore = [
 preview = true
 
 [tool.ruff.lint.mccabe]
-max-complexity = 10
+max-complexity = 9
 
 [tool.ruff.lint.isort]
 known-first-party = ["riko"]
@@ -366,7 +366,7 @@ omit = [
 # Ceiling for `manage test --ratchet`: the statements a full-suite run in the full dev
 # environment (`--group dev --all-extras`, Python 3.12) leaves unexecuted. A run fails
 # above it and lowers it on a gain. It records the day as `uncovered-lowered`.
-uncovered = 297
+uncovered = 296
 uncovered-lowered = 2026-11-28
 
 [tool.riko.typing]

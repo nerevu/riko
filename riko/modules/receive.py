@@ -76,7 +76,7 @@ def _apply(func: ReceiveFunc, item: Item, **fkwargs: object) -> Item | None:
     return func(item, **kwargs)
 
 
-def register_receiver(  # noqa: D103 (retired with the receive pipe)
+def register_receiver(  # noqa: C901, D103 (retired with the receive pipe)
     name: str,
     maxlen: int | None = None,
     func: ReceiveFunc | None = None,

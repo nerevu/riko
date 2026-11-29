@@ -707,7 +707,7 @@ def _parse_json_document(content: FileLike | str) -> object:
     return document
 
 
-def any2dict(
+def any2dict(  # noqa: C901
     content: FileLike | RikoDict | list[RikoDict | None] | str,
     ext: str | None = "xml",
     html5: bool = False,

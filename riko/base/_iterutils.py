@@ -284,7 +284,7 @@ def gen_non_null[T, R](
     cmp_attr: str | None = None,
     arg_attr: str,
 ) -> Iterator[R]: ...
-def gen_non_null(
+def gen_non_null(  # noqa: C901
     items: Iterable[object],
     func: Func[object] | None = None,
     *,
@@ -1243,24 +1243,30 @@ class Tee[T]:
             if not isinstance(failure, Exception):
                 raise
 
+    def _read(self, key: int, *, full: bool) -> TeeRead[T]:
+        """Reads the next item for branch ``key``, or fails a lagging branch."""
+        if full:
+            read = TeeRead[T].from_lag(self._max_lag)
+        else:
+            try:
+                item = next(self._source)
+            except StopIteration:
+                read = TeeRead[T](done=True)
+            except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
+                read = TeeRead[T](error=read_error)
+            else:
+                # Reads keys atomically so closed branches get no copy.
+                others = tuple(k for k in tuple(self._buffers) if k != key)
+                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+
+        return read
+
     def _advance(self, key: int, *, full: bool) -> None:
         read = TeeRead[T]()
         interrupted: BaseException | None = None
 
         try:
-            if full:
-                read = TeeRead[T].from_lag(self._max_lag)
-            else:
-                try:
-                    item = next(self._source)
-                except StopIteration:
-                    read = TeeRead[T](done=True)
-                except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
-                    read = TeeRead[T](error=read_error)
-                else:
-                    # Reads keys atomically so closed branches get no copy.
-                    others = tuple(k for k in tuple(self._buffers) if k != key)
-                    read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+            read = self._read(key, full=full)
         except BaseException as exc:  # noqa: BLE001 (re-raised below)
             interrupted = exc
             read = TeeRead[T].from_interrupt(exc)

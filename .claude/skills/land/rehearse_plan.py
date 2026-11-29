@@ -193,6 +193,14 @@ def load_branch_commits() -> dict[str, str]:
     return fixup_map.branch_commits(fixup_map.merge_point()) if bases else {}
 
 
+def require_rehearsable(steps: list[Step], rewrites: bool) -> None:
+    """Requires plan steps or rewrites, and HEAD as the base of any rewrite."""
+    if not (steps or rewrites):
+        sys.exit("nothing to rehearse: pass a PLAN, --fold, or --reword")
+    elif rewrites and split_hunks.BASE != git("rev-parse", "HEAD").strip():
+        sys.exit("folds and rewords rewrite HEAD's history; they cannot take --base")
+
+
 def require_targets(steps: list[Step]) -> None:
     """Requires every fixup target to be in HEAD's history, naming any rewritten one."""
     current = {subject: sha for sha, subject in load_branch_commits().items()}
@@ -1075,13 +1083,7 @@ def main() -> None:
     rewords = [*gen_plan_rewords(steps, plan_dir), *map(parse_reword, args.reword)]
     steps = [s for s in steps if s.kind not in {"fold", "reword"}]
     resolve = parse_resolve(args.resolve)
-    rewrites = bool(folds or rewords)
-
-    if not (steps or rewrites):
-        sys.exit("nothing to rehearse: pass a PLAN, --fold, or --reword")
-    elif rewrites and split_hunks.BASE != git("rev-parse", "HEAD").strip():
-        sys.exit("folds and rewords rewrite HEAD's history; they cannot take --base")
-
+    require_rehearsable(steps, bool(folds or rewords))
     require_targets(steps)
     require_folds(folds, args.context)
     require_rewords(rewords, folds)

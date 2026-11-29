@@ -355,7 +355,7 @@ def _resolve_date_text(value: str, *, try_local_tz: bool) -> date | None:
     return _date
 
 
-def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:
+def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:  # noqa: C901
     """
     Normalizes a date-like value to a timezone-aware ``datetime``.
 
