@@ -662,6 +662,9 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
             InvalidPipelineError: If ``splits`` is not an integer or is less than 1.
 
+            PipelineError: On read, if a returned branch falls more than
+                ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+
         Examples:
 
             >>> from riko import Pipeline

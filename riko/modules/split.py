@@ -73,8 +73,8 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 
@@ -167,8 +167,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 
@@ -215,8 +215,8 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 
