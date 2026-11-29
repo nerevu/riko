@@ -234,11 +234,17 @@ def _self_iterating(closes: list[str]) -> tuple[Closable, ...]:
     return (Closable("stream", closes),)
 
 
+def _self_iterating_also_closable(closes: list[str]) -> tuple[Closable, ...]:
+    stream = Closable("stream", closes)
+    return stream, stream
+
+
 # A wrapper's source and closables, and the closes one wrapper close makes.
 OWNED_SOURCES = [
     pytest.param(_handle, ["cursor", "handle"], id="distinct-cursor"),
     pytest.param(_handle_also_closable, ["cursor", "handle"], id="handle-closable"),
     pytest.param(_self_iterating, ["stream"], id="self-iterating"),
+    pytest.param(_self_iterating_also_closable, ["stream"], id="self-closable"),
 ]
 
 

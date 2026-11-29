@@ -304,7 +304,8 @@ CLASS_HISTORY = {
             "aclose stops before later closers; cancellation mid-close); 6f4187b9 "
             "(11-25 auto_close source whose iterator is a separate object; no close "
             "call); 6f4187b9 (11-25 auto_close skipped an async-only close silently); "
-            "6f4187b9 (11-26 maybe_closing async-only)"
+            "6f4187b9 (11-26 maybe_closing async-only); ad457d00 (11-27 auto_close "
+            "repeated value; scanner miss, probe only)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

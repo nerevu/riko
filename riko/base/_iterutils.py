@@ -855,10 +855,9 @@ class auto_close[T]:  # noqa: N801
         bridge: Callable[[Awaitable[object]], object] | None = None,
     ) -> None:
         self.source: Iterator[T] = iter(source)
-        distinct = all(value is not source for value in (self.source, *closables))
-        self.closables: tuple[object, ...] = (
-            (source, *closables) if distinct else closables
-        )
+        owned = unique_everseen((source, *closables), id)
+        kept = (value for value in owned if value is not self.source)
+        self.closables: tuple[object, ...] = tuple(kept)
         self.bridge: Callable[[Awaitable[object]], object] | None = bridge
         self._open = [True]
         self._started = False

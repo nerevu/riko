@@ -53,6 +53,7 @@ from riko.base._iterutils import (
     log_failure,
     raise_failures,
     require_idle,
+    unique_everseen,
     warn_unclosed,
 )
 from riko.base._logging import get_logger
@@ -462,11 +463,9 @@ class aauto_close[T]:  # noqa: N801
         self, source: AsyncIterable[T], *closables: object, inline: bool = True
     ) -> None:
         self.source: AsyncIterator[T] = aiter(source)
-        owned = (self.source, *closables)
-        distinct = all(value is not source for value in owned)
-        self.closables: tuple[object, ...] = (
-            (source, *closables) if distinct else closables
-        )
+        owned = unique_everseen((source, *closables), id)
+        kept = (value for value in owned if value is not self.source)
+        self.closables: tuple[object, ...] = tuple(kept)
         self.inline: bool = inline
         self._open = [True]
         self._started: bool = False
