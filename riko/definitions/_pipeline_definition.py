@@ -49,7 +49,7 @@ from ._workflow_definition import Workflow
 from ._write import WriteMode
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from riko.types._enums import (
         ConcurrencyLike,
@@ -379,6 +379,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         ordered: bool | MissingType | None = MISSING,
         event_sink: EventSink | MissingType | None = MISSING,
         shutdown_timeout: float | MissingType | None = MISSING,
+        strict: bool | MissingType | None = MISSING,
+        overrides: Mapping[str, object] | MissingType | None = MISSING,
     ) -> Self:
         """
         Derives a pipeline whose runs execute with the given settings.
@@ -408,17 +410,25 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 (default: None, i.e., 30 seconds unless ``RIKO_SHUTDOWN_TIMEOUT`` is
                 set).
 
+            strict: Whether split nodes check their branch counts strictly. Not yet
+                honored (default: False).
+
+            overrides: Process settings this pipeline's runs replace. Merges into the
+                current overrides, and a ``None`` value removes that override. Not yet
+                honored (default: None, i.e., no overrides).
+
         Returns:
 
             A new pipeline carrying the updated settings.
 
         Raises:
 
-            ValueError: If ``executor`` names no known executor, ``concurrency``
-                is below one, or ``shutdown_timeout`` is negative or NaN.
+            ValueError: If ``executor`` names no known executor, ``concurrency`` is less
+                than one, ``shutdown_timeout`` is negative or NaN, ``overrides`` names
+                an unknown setting, or an override is less than one.
 
-            TypeError: If ``concurrency``, ``ordered``, or ``shutdown_timeout``
-                has the wrong type.
+            TypeError: If ``concurrency``, ``ordered``, ``shutdown_timeout``,
+                ``strict``, ``overrides``, or an override has the wrong type.
 
         Examples:
 
@@ -430,14 +440,22 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             4
             >>> print(base.settings.concurrency)
             None
+            >>> buffered = base.with_execution(overrides={"branch_buffer": 8})
+            >>> dict(buffered.with_execution(overrides={}).settings.overrides)
+            {'branch_buffer': 8}
 
         """
+        if is_mapping(overrides):
+            overrides = {**self.settings.overrides, **overrides}
+
         requested = {
             "executor": executor,
             "concurrency": concurrency,
             "ordered": ordered,
             "event_sink": event_sink,
             "shutdown_timeout": shutdown_timeout,
+            "strict": strict,
+            "overrides": overrides,
         }
         defaults = fields(ExecutionSettings)
         changes = {
@@ -674,6 +692,80 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         )
         return tuple(self.replace(workflow=evolve(flow, outputs=o)) for o in outputs)
 
+    def union(self, *others: PipelineDefinition[T_co]) -> Self:
+        """
+        Builds a pipeline that yields this pipeline's items and each of ``others``'.
+
+        The merged pipeline keeps this pipeline's execution settings. Reads the source
+        branches of identical ``split`` modules with identical upstream modules once.
+        This holds even for ``split`` modules built by separate calls. Later
+        ``split`` branches hold up to ``RIKO_BRANCH_BUFFER`` items waiting for earlier
+        branches.
+
+        Args:
+
+            others: The pipelines to merge.
+
+        Returns:
+
+            A new pipeline containing items of every merged pipeline.
+
+        Raises:
+
+            TypeError: If one of ``others`` is not a pipeline.
+
+            PipelineError: On read, if the merged pipelines include ``split`` branches
+                of a ``stream`` with more than ``RIKO_BRANCH_BUFFER`` items.
+
+            InvalidPipelineError:
+
+                - If a pipeline has no modules.
+                - If two pipelines define the same workflow output differently or give
+                  the same input different schemas.
+                - If one of ``others`` carries different execution settings.
+                - If one of ``others`` provides inputs, a test flag, or a resource that
+                  clashes with this pipeline's.
+                - On first read, if the union runs with a seed and more than one
+                  pipeline takes the seed.
+
+        Examples:
+
+            >>> from riko import Pipeline
+            >>>
+            >>> items = [{"x": 1}, {"x": 2}]
+            >>> left, right = Pipeline.from_module("count").split(2)
+            >>>
+            >>> list(left(items))
+            [{'count': 2}]
+            >>> list(right(items))
+            [{'count': 2}]
+            >>> merged = left.union(right)
+            >>> list(merged(items))
+            [{'count': 2}, {'count': 2}]
+
+            # Union from Pipeline
+            >>> fetch = Pipeline.from_module("fetch")
+            >>> sorted(Pipeline.union(fetch, fetch).workflow.nodes)
+            ['fetch-1', 'fetch-2', 'union-1']
+
+        """
+        what = "a pipeline passed to union"
+        context = self.context
+
+        for other in others:
+            require_instance(PipelineDefinition, other, what, error=TypeError)
+
+            if other.settings not in (self.settings, DEF_EXECUTION_SETTINGS):
+                msg = f"{what} may not carry different execution settings. "
+                msg += "Call with_execution on the merged pipeline"
+                raise InvalidPipelineError(msg)
+            elif other.context is not None and other.context is not self.context:
+                combined = evolve(self, context=context)
+                context = combined._combine_context(other.context, what, "merged")
+
+        flow = self.workflow.with_union(*(other.workflow for other in others))
+        return evolve(self, workflow=flow, context=context) if others else self
+
     def map[R](
         self,
         fn: Callable[[T_co], R] | Callable[Concatenate[T_co, ...], R],
@@ -736,7 +828,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         Only built-in modules chain by attribute. Any other name raises
         ``AttributeError``. A registered, stored, or Context-defined module chains with
         ``.pipe(name)``, as does a built-in module named like a ``Pipeline`` method
-        (e.g., ``split``).
+        (e.g., ``split`` or ``union``).
         """
         return partial(self.pipe, self._require_attribute(name))
 
@@ -747,24 +839,29 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
         return name
 
-    def _combine_context(self, other: Context | None) -> Context | None:
+    def _combine_context(
+        self,
+        context: Context | None,
+        what: str = "a pipeline on the right of '|'",
+        result: str = "composed",
+    ) -> Context | None:
         """Combines ``other``'s resources into this pipeline's context."""
         base = resolve_default(self.context, Context())
-        resources = {} if other is None else other.resources
+        resources = {} if context is None else context.resources
         clashes = [k for k, v in resources.items() if base.resources.get(k, v) is not v]
-        if other is not None and (other.inputs, other.test) != (None, False):
-            msg = "a pipeline on the right of '|' may provide resources, but not "
-            msg += "inputs or a test flag; give them to the composed pipeline"
-            raise InvalidPipelineError(msg)
+
+        if context is not None and (context.inputs, context.test) != (None, False):
+            msg = f"{what} may provide resources, but not inputs or a test flag; "
+            raise InvalidPipelineError(msg + f"give them to the {result} pipeline")
         elif clashes:
             msg = f"both pipelines provide different resources named {sorted(clashes)}"
             raise InvalidPipelineError(msg)
         elif resources:
-            context = evolve(base, _resources={**base.resources, **resources})
+            _context = evolve(base, _resources={**base.resources, **resources})
         else:
-            context = self.context
+            _context = self.context
 
-        return context
+        return _context
 
     def _build_composed_workflow(self, other: PipelineDefinition[object]) -> Workflow:
         """Appends ``other``'s workflow unless it carries execution settings."""

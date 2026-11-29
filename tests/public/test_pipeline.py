@@ -9,6 +9,7 @@ import signal
 import warnings
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
+from dataclasses import replace
 from functools import partial
 from math import inf, nan
 from operator import itemgetter, methodcaller
@@ -23,7 +24,8 @@ import pytest
 from conftest import QUIET_LEAKS
 from riko.bado._backend import async_sleep, checkpoint, fail_after, run
 from riko.bado.itertools import alist, as_async, async_map
-from riko.base._config import DEF_CONCURRENCY_LIMIT
+from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT
+from riko.base._config import settings as config
 from riko.base._exceptions import (
     EmptyPipelineError,
     InvalidPipelineError,
@@ -37,6 +39,7 @@ from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
 from riko.ext import normalize_module_name, processor
+from riko.modules import split as split_module
 from riko.modules._names import Transforms
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Executor, ModuleName
@@ -105,6 +108,9 @@ class _Mod(ModuleName):
 
 
 _HASH = Pipeline.from_module(_Mod.HASH)
+_OTHER_NODE = ModuleNode(id="other", name="hash")
+_RAW_OUTPUTS = {**_HASH.workflow.outputs, "raw": Endpoint("hash-1", "out")}
+_TAGGED = Pipeline(Workflow(_HASH.workflow.nodes, outputs=_RAW_OUTPUTS))
 _TRUNCATED = Pipeline().pipe(_Mod.TRUNCATE, conf={"count": 1})
 _PARITY_STRR_CONF = StrReplaceConf({"rule": StrReplaceConfRule(find="c", replace="C")})
 
@@ -147,12 +153,6 @@ PUBSUB_PENDING = pytest.mark.xfail(
     reason="Pipeline.subscribe()/publish() are not available yet",
 )
 
-UNION_PENDING = pytest.mark.xfail(
-    raises=AttributeError,
-    strict=True,
-    reason="merging several pipelines in one call is not available yet",
-)
-
 PREDICATE_PENDING = pytest.mark.xfail(
     strict=True,
     raises=TypeError,
@@ -191,6 +191,11 @@ def _by_content(items):
 
 def _workflow() -> Workflow:
     return Pipeline.from_module("fetch").workflow
+
+
+def _dangling() -> Pipeline:
+    outputs = {DEFAULT_OUTPUT: Endpoint("ghost-1", "out")}
+    return Pipeline(Workflow(_HASH.workflow.nodes, outputs=outputs))
 
 
 _NON_WORKFLOWS = [
@@ -261,6 +266,9 @@ OR_REJECTIONS = [
     pytest.param(lambda p: p | ("sort", {}), TypeError, "tuple", id="pair"),
     pytest.param(lambda p: p | len, TypeError, r"\.map\(fn\)", id="function"),
     pytest.param(
+        lambda p: p | _dangling(), InvalidPipelineError, "missing node", id="dangling"
+    ),
+    pytest.param(
         lambda p: (
             p.with_resource("db", Resource.from_external(1))
             | p.with_resource("db", Resource.from_external(2))
@@ -274,6 +282,12 @@ OR_REJECTIONS = [
         InvalidPipelineError,
         "execution settings",
         id="settings",
+    ),
+    pytest.param(
+        lambda p: p | p.with_execution(strict=True, overrides={"branch_buffer": 8}),
+        InvalidPipelineError,
+        "execution settings",
+        id="strict-overrides",
     ),
     pytest.param(
         lambda p: p | p.with_context(Context(inputs={"a": 1})),
@@ -912,6 +926,42 @@ class TestAsyncMap:
             await async_map(_fail, range(3), limit=limit)
 
 
+UNION_NODE_IDS = [
+    pytest.param(
+        lambda: Pipeline.union(*(branch.sort() for branch in _HASH.split(2))),
+        ["hash-1", "sort-1", "sort-2", "split-1", "union-1"],
+        id="chained-split-branches",
+    ),
+    pytest.param(
+        lambda: _HASH.union(Pipeline.union(_HASH, _HASH)),
+        ["hash-1", "hash-2", "hash-3", "union-1", "union-2"],
+        id="nested-union",
+    ),
+    pytest.param(
+        lambda: _HASH.union(Pipeline(Workflow().with_nodes(_OTHER_NODE))),
+        ["hash-1", "other", "union-1"],
+        id="parameter-named-node",
+    ),
+]
+UNION_REJECTIONS = [
+    pytest.param(Pipeline, InvalidPipelineError, "no nodes", id="empty"),
+    pytest.param(lambda: 3, TypeError, "passed to union", id="non-pipeline"),
+    pytest.param(_dangling, InvalidPipelineError, "missing node", id="dangling"),
+    pytest.param(
+        lambda: _HASH.with_execution(concurrency=2),
+        InvalidPipelineError,
+        "different execution settings",
+        id="settings",
+    ),
+    pytest.param(
+        lambda: _HASH.with_context(Context(inputs={"a": 1})),
+        InvalidPipelineError,
+        "not inputs or a test flag",
+        id="context",
+    ),
+]
+
+
 class TestPipelineFanIn:
     @pytest.mark.smoke
     def test_fan_in_merges_every_source(self):
@@ -920,11 +970,46 @@ class TestPipelineFanIn:
         assert one
         assert both == 2 * one
 
-    @UNION_PENDING
     def test_union_merges_pipelines(self):
         fetch = Pipeline.from_module("fetch", conf={"url": _FEED})
-        merged = Pipeline.union(fetch, fetch)  # pyright: ignore[reportAttributeAccessIssue]
+        merged = Pipeline.union(fetch, fetch)
         assert len(list(merged)) == len(list(fanned_in_fetches(_FEED, _FEED)))
+
+    def test_union_yields_each_pipeline_in_operand_order(self):
+        key = ConfArg(type="text", value="content")
+        rows = (_A, _BB, _CCC)
+        attrs = (
+            Param(key=key, value=ConfArg(type="text", value=r["content"])) for r in rows
+        )
+        builders = (ItemBuilderRawConf(attrs=a) for a in attrs)
+        first, *others = (Pipeline.from_module("itembuilder", conf=c) for c in builders)
+        assert list(first.union(*others)) == list(rows)
+
+    @pytest.mark.parametrize(("build", "expected"), UNION_NODE_IDS)
+    def test_union_names_each_merged_node(self, build, expected):
+        assert sorted(build().workflow.nodes) == expected
+
+    def test_union_keeps_the_execution_settings_of_split_branches(self):
+        left, right = _HASH.with_execution(concurrency=4).split(2)
+        assert left.union(right).settings == left.settings
+
+    def test_union_without_operands_is_the_same_pipeline(self):
+        assert _HASH.union() is _HASH
+
+    @pytest.mark.parametrize(("operand", "error", "match"), UNION_REJECTIONS)
+    def test_union_rejects_an_unmergeable_operand(self, operand, error, match):
+        with pytest.raises(error, match=match):
+            _HASH.union(operand())
+
+    def test_union_rejects_a_named_output_that_differs(self):
+        with pytest.raises(
+            InvalidPipelineError, match=r"workflow output\(s\): \['raw'\]"
+        ):
+            _TAGGED.union(_TAGGED)
+
+    def test_union_rejects_an_empty_operand_before_merging_any(self):
+        with pytest.raises(InvalidPipelineError, match="no nodes"):
+            _TAGGED.union(_TAGGED, Pipeline())
 
 
 class TestAsyncPipelineFanIn:
@@ -951,6 +1036,8 @@ RESETTABLE_SETTINGS = [
     pytest.param("ordered", True, id="ordered"),
     pytest.param("event_sink", RecordingSink(), id="event-sink"),
     pytest.param("shutdown_timeout", 2.5, id="shutdown-timeout"),
+    pytest.param("strict", True, id="strict"),
+    pytest.param("overrides", {"branch_buffer": 8}, id="overrides"),
 ]
 INVALID_SETTINGS = [
     pytest.param(
@@ -968,6 +1055,32 @@ INVALID_SETTINGS = [
     pytest.param({"ordered": "yes"}, TypeError, None, id="string-ordered"),
     pytest.param({"shutdown_timeout": -1}, ValueError, None, id="negative-timeout"),
     pytest.param({"shutdown_timeout": nan}, ValueError, None, id="nan-timeout"),
+    pytest.param({"strict": "yes"}, TypeError, None, id="string-strict"),
+    pytest.param(
+        {"overrides": {"node_threads": 2}},
+        ValueError,
+        r"\['node_threads'\]. Expected one of branch_buffer",
+        id="unknown-override",
+    ),
+    pytest.param(
+        {"overrides": {"bogus": None}},
+        ValueError,
+        r"unknown override\(s\) \['bogus'\]",
+        id="unknown-override-removal",
+    ),
+    pytest.param(
+        {"overrides": {"branch_buffer": 0}}, ValueError, None, id="zero-override"
+    ),
+    pytest.param(
+        {"overrides": {"branch_buffer": 2.5}}, TypeError, None, id="float-override"
+    ),
+    pytest.param(
+        {"overrides": [("branch_buffer", 2)]}, TypeError, "mapping", id="pair-overrides"
+    ),
+]
+OVERRIDE_MERGES = [
+    pytest.param({"branch_buffer": inf}, {"branch_buffer": inf}, id="replace"),
+    pytest.param({"branch_buffer": None}, {}, id="remove"),
 ]
 
 
@@ -980,6 +1093,8 @@ class TestWithExecution:
         assert pipeline.settings.ordered is False
         assert pipeline.settings.event_sink is None
         assert pipeline.settings.shutdown_timeout == pytest.approx(30)
+        assert pipeline.settings.strict is False
+        assert dict(pipeline.settings.overrides) == {}
         assert pipeline.context is None
 
     def test_derives_without_changing_the_original(self):
@@ -1018,9 +1133,13 @@ class TestWithExecution:
             ordered=True,
             event_sink=sink,
             shutdown_timeout=2.5,
+            strict=True,
+            overrides={"branch_buffer": 8},
         )
         assert pipeline.settings.event_sink is sink
         assert pipeline.settings.shutdown_timeout == pytest.approx(2.5)
+        assert pipeline.settings.strict is True
+        assert dict(pipeline.settings.overrides) == {"branch_buffer": 8}
         assert pipeline.with_execution().settings == pipeline.settings
 
     @pytest.mark.parametrize(("name", "value"), RESETTABLE_SETTINGS)
@@ -1033,6 +1152,12 @@ class TestWithExecution:
         if name not in {"executor", "concurrency"}:
             assert reset.settings.executor is Executor.PROCESS
             assert reset.settings.concurrency == 8
+
+    @pytest.mark.parametrize(("overrides", "expected"), OVERRIDE_MERGES)
+    def test_overrides_merge_into_the_current_overrides(self, overrides, expected):
+        pipeline = _HASH.with_execution(overrides={"branch_buffer": 8})
+        merged = pipeline.with_execution(overrides=overrides)
+        assert dict(merged.settings.overrides) == expected
 
     @pytest.mark.parametrize(("kwargs", "error", "match"), INVALID_SETTINGS)
     def test_invalid_settings_raise_at_call_time(self, kwargs, error, match):
@@ -1653,6 +1778,10 @@ _BAD_SPLITS = [
     pytest.param("2", "must be an integer", id="str"),
     pytest.param(True, "must be an integer", id="bool"),
 ]
+_SPLIT_BRANCHES = [
+    pytest.param(lambda: _HASH.split(2), id="one-split"),
+    pytest.param(lambda: (_HASH.split(2)[0], _HASH.split(2)[1]), id="separate-splits"),
+]
 
 
 class TestSplit:
@@ -1679,18 +1808,40 @@ class TestSplit:
         node = require_module_node(shared.workflow, "split-1")
         assert dict(node.conf) == {"splits": 3, "isolate": False}
 
+    @pytest.mark.parametrize("build", _SPLIT_BRANCHES)
+    def test_union_of_split_branches_reads_the_upstream_once(self, build):
+        source = PullLog(_CONTENT_ROWS[:3])
+        left, right = build()
+        merged = Pipeline.union(left, right)
+        assert len(list(merged(source))) == 6
+        assert source.pulled == tuple(_CONTENT_ROWS[:3])
+
     @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
     def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):
         with pytest.raises(InvalidPipelineError, match=match):
             Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
 
-    @UNION_PENDING
-    def test_union_of_split_branches_reads_the_upstream_once(self):
-        source = PullLog(_CONTENT_ROWS[:3])
-        left, right = _HASH.split(2)
-        merged = Pipeline.union(left, right)  # pyright: ignore[reportAttributeAccessIssue]
-        assert len(list(merged(source))) == 6
-        assert source.pulled == tuple(_CONTENT_ROWS[:3])
+    @pytest.mark.xfail(
+        strict=True,
+        raises=PipelineError,
+        reason="per-run branch buffer overrides are not honored yet",
+    )
+    def test_a_branch_buffer_override_lets_a_branch_lag_past_the_default(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setattr(split_module, "settings", replace(config, branch_buffer=1))
+        split = ModuleNode(id="split-1", name="split", conf={"splits": 2})
+        union = ModuleNode(id="union-1", name="union")
+        ports = [("out", "in"), ("out:1", "in:1")]
+        edges = [
+            StreamEdge(Endpoint("split-1", out), Endpoint("union-1", port))
+            for out, port in ports
+        ]
+        outputs = {"default": Endpoint("union-1", "out")}
+        flow = Workflow(nodes=[split, union], edges=edges, outputs=outputs)
+        pipeline = Pipeline(flow).with_execution(overrides={"branch_buffer": inf})
+        rows = _CONTENT_ROWS[:2]
+        assert len(list(pipeline(rows))) == 2 * len(rows)
 
 
 @PREDICATE_PENDING

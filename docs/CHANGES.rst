@@ -29,6 +29,7 @@ New
     ``with_execution``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
+  - merge it with other pipelines with ``pipeline.union(*others)``
   - a run that needs more than ``RIKO_NODE_THREADS`` worker threads raises
     ``InvalidPipelineError`` before it reads anything
 

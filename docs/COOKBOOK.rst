@@ -865,8 +865,9 @@ are planned for branches that run independently of the main ``pipeline``.
 Splitting into branches
 '''''''''''''''''''''''
 
-``split`` returns one ``Pipeline`` per branch, each an identical copy of the
-``stream``:
+``split`` returns one ``Pipeline`` per branch, each an identical copy of the ``stream``.
+Each returned ``Pipeline`` is independent. Reading ``left`` and then ``right`` runs the
+upstream ``stream`` twice.
 
 .. code-block:: python
 
@@ -881,13 +882,28 @@ Splitting into branches
     'Donations'
 
 The first branch to read an ``item`` gets it, and every other branch gets a copy. Pass
-``isolate=False`` to share each ``item`` across the branches instead.
+``isolate=False`` to share each ``item`` across the branches instead. ``Pipeline.union``
+merges multiple ``streams`` into one ``Pipeline`` that yields every ``item`` of each
+branch in turn.
 
-Each returned ``Pipeline`` is independent. Reading ``left`` and then ``right`` runs the
-upstream ``stream`` twice. Branches read together in one run share one upstream read
-(``union``, to merge them in one call, is planned). A branch that reads behind its
-siblings buffers the ``items`` it has not read yet, up to ``RIKO_BRANCH_BUFFER`` (1024
-by default). A run that falls further behind fails rather than dropping ``items``.
+.. code-block:: python
+
+    >>> from riko import get_path, Pipeline, Sources
+    >>>
+    >>> url = get_path('feed.xml')
+    >>> pipeline = Pipeline.from_module(Sources.FETCH, conf={'url': url})
+    >>> left, right = pipeline.split(2)
+    >>> merged = Pipeline.union(left, right)
+    >>> merged.first()['title']
+    'Donations'
+    >>> len(list(merged)) == len(list(left)) + len(list(right))
+    True
+
+A ``split`` branch that reads behind its siblings buffers ``items`` it has not read yet,
+up to ``RIKO_BRANCH_BUFFER`` (1024 by default). Since a ``union`` reads its branches in
+turn, later ``split`` branches hold their entire ``stream`` until their turn comes.
+Therefore, a ``union`` run of ``split`` branches whose ``stream`` holds more than
+``RIKO_BRANCH_BUFFER`` items fails with ``PipelineError``.
 
 Publishing to subscribers
 '''''''''''''''''''''''''
