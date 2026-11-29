@@ -81,7 +81,7 @@ _PARSE_DAG = partial(Workflow.parse, shape="dag")
 _READ_NODE = {"id": "r", "name": "read", "family": "read", "backend": "file"}
 _WRITE_NODE = {"name": "write", "family": "write", "backend": "file"}
 _CHAINED = {"nodes": TWO_NODES, "edges": [build_edge("a", "b")]}
-_ERRORS = {"errors": {"node": "a", "port": "_OUTPUT2"}}
+_ERRORS = {"errors": {"node_id": "a", "port": "_OUTPUT2"}}
 _ROUTED = {"nodes": [{"id": "a", "name": "route"}], "outputs": _ERRORS}
 _EXPLICIT_EMPTY = {"nodes": FETCH_NODES, "outputs": {}}
 _REPEATED = [{"name": "fetch"}, {"name": "filter"}, {"name": "filter"}]
@@ -97,7 +97,7 @@ _FETCHED = {"modules": [_FETCH, OUT_MODULE], "wires": [_WIRE]}
 _TYPED = {"type": "text", "value": "int"}
 _INT = {"type": "integer"}
 _STR = {"type": "string"}
-_UNKNOWN_KEY_TARGET = {"node": "b", "porrt": "in"}
+_UNKNOWN_KEY_TARGET = {"node_id": "b", "porrt": "in"}
 _CONFLICTING_FORMATS = {
     "conflicting-fmt-format": ("csv", "jsonl"),
     "conflicting-null-fmt": (None, "csv"),
@@ -154,20 +154,20 @@ RICH_RAW = {
         build_edge("filter-1", "sub-1", family="publish"),
         build_edge("filter-1", "write-1"),
     ],
-    "outputs": {"default": {"node": "write-1", "port": "out"}},
+    "outputs": {"default": {"node_id": "write-1", "port": "out"}},
 }
 
 RICH_GOLDEN = (
-    b'{"edges":[{"family":"stream","source":{"node":"read-1","port":"out"},"target":{"'
-    b'node":"filter-1","port":"in"}},{"family":"publish","source":{"node":"filter-1","'
-    b'port":"out"},"target":{"node":"sub-1","port":"in"}},{"family":"stream","source":'
-    b'{"node":"filter-1","port":"out"},"target":{"node":"write-1","port":"in"}}],"inpu'
+    b'{"edges":[{"family":"stream","source":{"node_id":"read-1","port":"out"},"target":{"'
+    b'node_id":"filter-1","port":"in"}},{"family":"publish","source":{"node_id":"filter-1","'
+    b'port":"out"},"target":{"node_id":"sub-1","port":"in"}},{"family":"stream","source":'
+    b'{"node_id":"filter-1","port":"out"},"target":{"node_id":"write-1","port":"in"}}],"inpu'
     b't_schemas":{"since":{"type":"string"}},"nodes":{"filter-1":{"conf":{"rule":{"fie'
     b'ld":"x"}},"family":"module","id":"filter-1","name":"filter"},"read-1":{"backend"'
     b':"http","family":"read","fmt":"json","id":"read-1","name":"read"},"sub-1":{"fami'
     b'ly":"subscribe","id":"sub-1","name":"listen","policy":{"buffer":0}},"write-1":{"'
     b'backend":"file","family":"write","fmt":"csv","id":"write-1","keys":["id"],"mode"'
-    b':"append","name":"store","resources":{"db":"db"}}},"outputs":{"default":{"node":'
+    b':"append","name":"store","resources":{"db":"db"}}},"outputs":{"default":{"node_id":'
     b'"write-1","port":"out"}},"resources":["db"],"version":"2"}'
 )
 
@@ -196,7 +196,7 @@ TOPOLOGIES = {
             },
         ],
         "edges": [build_edge("r", "w")],
-        "outputs": {"default": {"node": "w", "port": "out"}},
+        "outputs": {"default": {"node_id": "w", "port": "out"}},
     },
     "cache": {
         "nodes": [{"id": "c", "name": "cache", "family": "cache", "policy": {"ttl": 5}}]
@@ -218,7 +218,7 @@ TOPOLOGIES = {
             {"id": "s", "name": "listen", "family": "subscribe"},
         ],
         "edges": [build_edge("p", "s", family="publish")],
-        "outputs": {"default": {"node": "p", "port": "out"}},
+        "outputs": {"default": {"node_id": "p", "port": "out"}},
     },
     "typed-inputs": {
         "nodes": [{"name": "fetch"}],
@@ -236,8 +236,10 @@ TOPOLOGIES = {
     },
     "positional-ports": {
         "nodes": [{"id": "a", "name": "union"}, {"id": "b", "name": "fetch"}],
-        "edges": [{"source": {"node": "b"}, "target": {"node": "a", "port": "in:1"}}],
-        "outputs": {"default": {"node": "a", "port": "out"}},
+        "edges": [
+            {"source": {"node_id": "b"}, "target": {"node_id": "a", "port": "in:1"}}
+        ],
+        "outputs": {"default": {"node_id": "a", "port": "out"}},
     },
 }
 
@@ -345,7 +347,7 @@ def _dag(name: str) -> PipeDag:
 
 def _edges(flow: Workflow) -> list[tuple[NodeId, NodeId]]:
     """Projects a workflow's edges onto their source and target node ids."""
-    return [(edge.source.node, edge.target.node) for edge in flow.edges]
+    return [(edge.source.node_id, edge.target.node_id) for edge in flow.edges]
 
 
 INVALID_PIPE_DAGS = [
@@ -446,21 +448,21 @@ NODE_IDS = [
 ]
 EDGE_PORTS = [
     pytest.param(
-        {"node": "a", "port": "_OUTPUT"},
-        {"node": "b", "port": "_OTHER"},
+        {"node_id": "a", "port": "_OUTPUT"},
+        {"node_id": "b", "port": "_OTHER"},
         ("out", "in:1"),
         id="legacy",
     ),
-    pytest.param({"node": "a"}, {"node": "b"}, ("out", "in"), id="omitted"),
+    pytest.param({"node_id": "a"}, {"node_id": "b"}, ("out", "in"), id="omitted"),
     pytest.param(
-        {"node": "a", "port": None},
-        {"node": "b", "port": None},
+        {"node_id": "a", "port": None},
+        {"node_id": "b", "port": None},
         ("out", "in"),
         id="null",
     ),
     pytest.param(
-        {"node": "a"},
-        {"node": "b", "port": "in:count"},
+        {"node_id": "a"},
+        {"node_id": "b", "port": "in:count"},
         ("out", "in:count"),
         id="named-preserved",
     ),
@@ -604,7 +606,8 @@ MALFORMED_GRAPHS = [
     ),
     *(
         pytest.param(
-            _CHAINED | {"edges": [{alias: {"node": "a"}, "target": {"node": "b"}}]},
+            _CHAINED
+            | {"edges": [{alias: {"node_id": "a"}, "target": {"node_id": "b"}}]},
             "'source'/'target'",
             id=f"edge-alias-{alias}",
         )
@@ -842,7 +845,7 @@ class TestNormalizeWorkflow:
 
     @pytest.mark.parametrize("port", INVALID_PORTS)
     def test_invalid_port_rejected(self, port):
-        edge = {"source": {"node": "a"}, "target": {"node": "b", "port": port}}
+        edge = {"source": {"node_id": "a"}, "target": {"node_id": "b", "port": port}}
 
         with pytest.raises(InvalidPipelineError, match=f"invalid port: {port!r}"):
             Workflow.from_raw(_CHAINED | {"edges": [edge]})
@@ -1254,7 +1257,7 @@ class TestSerialize:
         assert '\n  "version": "2"\n' in document
 
     def test_serialization_is_order_independent(self):
-        output = {"default": {"node": "filter-1", "port": "out"}}
+        output = {"default": {"node_id": "filter-1", "port": "out"}}
         forward = TOPOLOGIES["module-chain"] | {"outputs": output}
         reordered = forward | {"nodes": [{"name": "filter"}, {"name": "fetch"}]}
         first = Workflow.from_raw(reordered).serialize()

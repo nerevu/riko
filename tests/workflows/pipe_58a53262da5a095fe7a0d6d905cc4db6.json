@@ -3,88 +3,88 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-550-union",
+                "node_id": "sw-550-union",
                 "port": "out"
             },
             "target": {
-                "node": "sw-580",
+                "node_id": "sw-580",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-565",
+                "node_id": "sw-565",
                 "port": "out"
             },
             "target": {
-                "node": "sw-596",
+                "node_id": "sw-596",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-572",
+                "node_id": "sw-572",
                 "port": "out"
             },
             "target": {
-                "node": "sw-580",
+                "node_id": "sw-580",
                 "port": "in:1"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-580",
+                "node_id": "sw-580",
                 "port": "out"
             },
             "target": {
-                "node": "sw-565",
+                "node_id": "sw-565",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-596",
+                "node_id": "sw-596",
                 "port": "out"
             },
             "target": {
-                "node": "sw-625",
+                "node_id": "sw-625",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-606",
+                "node_id": "sw-606",
                 "port": "out"
             },
             "target": {
-                "node": "sw-572",
+                "node_id": "sw-572",
                 "port": "in:_1_URL"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-550-1",
+                "node_id": "sw-550-1",
                 "port": "out"
             },
             "target": {
-                "node": "sw-550-union",
+                "node_id": "sw-550-union",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-550-2",
+                "node_id": "sw-550-2",
                 "port": "out"
             },
             "target": {
-                "node": "sw-550-union",
+                "node_id": "sw-550-union",
                 "port": "in:1"
             }
         }
@@ -198,7 +198,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-625",
+            "node_id": "sw-625",
             "port": "out"
         }
     },

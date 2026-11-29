@@ -150,7 +150,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         >>> fetch = PipelineDefinition.from_module("fetch")
         >>> definition = fetch.sort(conf={"combine": "a"})
         >>> definition.workflow.outputs["default"]
-        Endpoint(node='sort-1', port='out')
+        Endpoint(node_id='sort-1', port='out')
         >>> definition
         PipelineDefinition(fetch-1 -> sort-1; outputs: default)
 
@@ -202,7 +202,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
             >>> definition = PipelineDefinition.from_module("fetch")
             >>> definition.workflow.outputs["default"]
-            Endpoint(node='fetch-1', port='out')
+            Endpoint(node_id='fetch-1', port='out')
 
         """
         flow = cls()._build_module_workflow(
@@ -270,7 +270,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             >>> fetch = PipelineDefinition.from_module("fetch")
             >>> definition = fetch.pipe("sort", conf={"combine": "a"})
             >>> definition.workflow.outputs["default"]
-            Endpoint(node='sort-1', port='out')
+            Endpoint(node_id='sort-1', port='out')
             >>> delimiter = {"type": "text", "value": " "}
             >>> embed = {"name": "tokenizer", "conf": {"delimiter": delimiter}}
             >>> builder = PipelineDefinition.from_module("itembuilder")
@@ -352,7 +352,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
             >>> definition = PipelineDefinition.from_module("fetch").write("out.csv")
             >>> definition.workflow.outputs["default"]
-            Endpoint(node='write-1', port='out')
+            Endpoint(node_id='write-1', port='out')
 
         """
         if dest is None:
@@ -653,9 +653,9 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             >>> left.first(items), right.first(items)
             ({'x': 1}, {'x': 1})
             >>> left.workflow.outputs["default"]
-            Endpoint(node='split-1', port='out')
+            Endpoint(node_id='split-1', port='out')
             >>> right.workflow.outputs["default"]
-            Endpoint(node='split-1', port='out:1')
+            Endpoint(node_id='split-1', port='out:1')
 
         """
         if not isinstance(splits, int) or isinstance(splits, bool):
@@ -700,7 +700,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             >>> fetch = PipelineDefinition.from_module("fetch")
             >>> definition = fetch.map(itemgetter("title"))
             >>> definition.workflow.outputs["default"]
-            Endpoint(node='map-1', port='out')
+            Endpoint(node_id='map-1', port='out')
 
         """
         flow = self._build_callable_workflow(

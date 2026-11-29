@@ -343,7 +343,7 @@ _BLANK_IDENTIFIERS = [
     pytest.param(lambda: ModuleNode(id="", name="hash"), "ModuleNode 'id'", id="id"),
     pytest.param(lambda: ModuleNode(id=" ", name="hash"), "'id'", id="blank"),
     pytest.param(lambda: ModuleNode(id="a", name=""), "ModuleNode 'name'", id="name"),
-    pytest.param(lambda: Endpoint("", "out"), "Endpoint 'node'", id="endpoint"),
+    pytest.param(lambda: Endpoint("", "out"), "Endpoint 'node_id'", id="endpoint"),
     pytest.param(
         lambda: Workflow.parse({"nodes": [{"name": " "}], "outputs": {}}),
         "ModuleNode 'name'",

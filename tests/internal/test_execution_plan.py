@@ -431,7 +431,7 @@ class TestExecutionPlan:
 
         assert prepared.module.conf == {"url": "x"}
         assert set(prepared.resources.values()) == {"db"}
-        assert plan.index.outputs["default"].node == "n"
+        assert plan.index.outputs["default"].node_id == "n"
 
     def test_nodes_pair_workflow_nodes_with_their_modules(self):
         node = ModuleNode(id="a", name="loop", embed={"name": "hash", "conf": {}})

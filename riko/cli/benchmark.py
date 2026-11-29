@@ -86,8 +86,8 @@ def build_fanin() -> Workflow:
     ]
     edges: list[RawEdge] = [
         {
-            "source": {"node": f"fetch-{pos}", "port": OUT},
-            "target": {"node": UNION_ID, "port": "in" if pos == 0 else f"in:{pos}"},
+            "source": {"node_id": f"fetch-{pos}", "port": OUT},
+            "target": {"node_id": UNION_ID, "port": "in" if pos == 0 else f"in:{pos}"},
         }
         for pos in range(length)
     ]
@@ -95,7 +95,7 @@ def build_fanin() -> Workflow:
     raw: RawWorkflow = {
         "nodes": nodes,
         "edges": edges,
-        "outputs": {"default": {"node": UNION_ID, "port": OUT}},
+        "outputs": {"default": {"node_id": UNION_ID, "port": OUT}},
     }
     return Workflow.from_raw(raw)
 

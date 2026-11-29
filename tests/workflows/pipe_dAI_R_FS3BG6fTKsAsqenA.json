@@ -3,22 +3,22 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-138",
+                "node_id": "sw-138",
                 "port": "out"
             },
             "target": {
-                "node": "sw-180",
+                "node_id": "sw-180",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-286",
+                "node_id": "sw-286",
                 "port": "out"
             },
             "target": {
-                "node": "sw-138",
+                "node_id": "sw-138",
                 "port": "in"
             }
         }
@@ -103,7 +103,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-180",
+            "node_id": "sw-180",
             "port": "out"
         }
     },

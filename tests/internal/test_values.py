@@ -674,11 +674,11 @@ class TestOverloadTypes:
 
     def test_key_guards_return_object_values(self):
         point = require_from_keys({"x"}, {"y"}, "point")({"x": 1})
-        endpoint = require_from_attrs(Endpoint)({"node": "a", "port": "out"})
+        endpoint = require_from_attrs(Endpoint)({"node_id": "a", "port": "out"})
 
         assert_type(point, dict[str, object])
         assert_type(endpoint, dict[str, object])
-        assert (point, endpoint) == ({"x": 1}, {"node": "a", "port": "out"})
+        assert (point, endpoint) == ({"x": 1}, {"node_id": "a", "port": "out"})
 
 
 class TestResolveCastType:

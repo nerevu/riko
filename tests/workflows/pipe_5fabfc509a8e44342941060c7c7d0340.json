@@ -3,66 +3,66 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-565",
+                "node_id": "sw-565",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:pubdate"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-572",
+                "node_id": "sw-572",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:description"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-576",
+                "node_id": "sw-576",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:guid"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-580",
+                "node_id": "sw-580",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:author"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-584",
+                "node_id": "sw-584",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:title"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-588",
+                "node_id": "sw-588",
                 "port": "out"
             },
             "target": {
-                "node": "sw-592",
+                "node_id": "sw-592",
                 "port": "in:link"
             }
         }
@@ -248,7 +248,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-592",
+            "node_id": "sw-592",
             "port": "out"
         }
     },

@@ -3,33 +3,33 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-149",
+                "node_id": "sw-149",
                 "port": "out"
             },
             "target": {
-                "node": "sw-157",
+                "node_id": "sw-157",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-157",
+                "node_id": "sw-157",
                 "port": "out"
             },
             "target": {
-                "node": "sw-174",
+                "node_id": "sw-174",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-174",
+                "node_id": "sw-174",
                 "port": "out"
             },
             "target": {
-                "node": "sw-191",
+                "node_id": "sw-191",
                 "port": "in"
             }
         }
@@ -96,7 +96,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-191",
+            "node_id": "sw-191",
             "port": "out"
         }
     },

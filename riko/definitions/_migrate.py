@@ -308,19 +308,19 @@ def _migrate_wires(
         wire = _require_wire(require_mapping(_wire, "wire"))
         src = _require_wire_endpoint(require_mapping(wire["src"], "wire 'src'"))
         tgt = _require_wire_endpoint(require_mapping(wire["tgt"], "wire 'tgt'"))
-        src_node = require_str(src.get("moduleid"), "wire 'src' moduleid")
+        source_id = require_str(src.get("moduleid"), "wire 'src' moduleid")
         src_port = resolve_port(src.get("id"), OUTPUT_PORT)
-        endpoint = RawEndpoint({"node": src_node, "port": src_port})
-        tgt_node = require_str(tgt.get("moduleid"), "wire 'tgt' moduleid")
+        endpoint = RawEndpoint({"node_id": source_id, "port": src_port})
+        target_id = require_str(tgt.get("moduleid"), "wire 'tgt' moduleid")
 
-        if tgt_node in ids:
+        if target_id in ids:
             suffix = f"-{len(endpoints) + 1}" if endpoints else ""
             name = f"{DEFAULT_OUTPUT}{suffix}"
             endpoints[name] = endpoint
         else:
             tgt_port = resolve_port(tgt.get("id"), INPUT_PORT)
             port = tgt_port if tgt_port.startswith("_") else pythonise(tgt_port)
-            target = RawEndpoint({"node": tgt_node, "port": port})
+            target = RawEndpoint({"node_id": target_id, "port": port})
             edges.append(RawEdge({"source": endpoint, "target": target}))
 
     return edges, endpoints
@@ -429,12 +429,12 @@ def _raw_edge(*wire: str) -> RawEdge:
         msg += f"port; got {len(wire)} of them"
         raise InvalidPipelineError(msg)
 
-    source = require_str(wire[0], "wire source id")
-    target = require_str(wire[1], "wire target id")
+    source_id = require_str(wire[0], "wire source id")
+    target_id = require_str(wire[1], "wire target id")
     port = "in" if len(wire) == 2 else require_str(wire[2], "wire target port")
-    source_endpoint = RawEndpoint({"node": source, "port": OUT})
-    target_endpoint = RawEndpoint({"node": target, "port": port})
-    return RawEdge({"source": source_endpoint, "target": target_endpoint})
+    source = RawEndpoint({"node_id": source_id, "port": OUT})
+    target = RawEndpoint({"node_id": target_id, "port": port})
+    return RawEdge({"source": source, "target": target})
 
 
 def parse_pipedag(_dag: PipeDagLike) -> RawWorkflow:

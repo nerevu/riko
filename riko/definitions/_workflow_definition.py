@@ -70,8 +70,8 @@ from riko.types._workflow import (
     Endpoint,
     NodeId,
     OutputName,
-    Port,
     PortEdge,
+    PortKey,
     RawEdge,
     RawEndpoint,
     RawNode,
@@ -475,9 +475,7 @@ class Workflow:
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.summary})"
 
-    def get_family_sources(
-        self, family: EdgeFamily = "stream"
-    ) -> Counter[tuple[NodeId, Port]]:
+    def get_family_sources(self, family: EdgeFamily = "stream") -> Counter[PortKey]:
         """
         Gets how many ``family`` edges each ``(node, port)`` source feeds.
 
@@ -486,9 +484,7 @@ class Workflow:
         edges = get_family_edges(self.edges, family)
         return Counter(edge.source.port_key for edge in edges)
 
-    def get_family_ports(
-        self, family: EdgeFamily = "stream"
-    ) -> Counter[tuple[NodeId, Port]]:
+    def get_family_ports(self, family: EdgeFamily = "stream") -> Counter[PortKey]:
         """
         Gets how many ``family`` edges each ``(node, port)`` target receives.
 
@@ -500,10 +496,10 @@ class Workflow:
     def _gen_edge_target_mismatches(self) -> Iterator[str]:
         """Detects a publish/subscribe mismatch between an edge and its target node."""
         for edge in self.edges:
-            node = self.nodes.get(edge.target.node)
+            node = self.nodes.get(edge.target.node_id)
 
             if (edge.family == "publish") != isinstance(node, SubscribeNode):
-                yield edge.target.node
+                yield edge.target.node_id
 
     def _gen_misdirected_ports(self) -> Iterator[str]:
         """Describes each endpoint whose port faces the wrong way for its role."""
@@ -524,7 +520,9 @@ class Workflow:
     def graph_edges(self) -> FrozenWorkflowEdges:
         """Flattens each edge into the node-and-port record the graph index reads."""
         return tuple(
-            WorkflowEdge(e.source.node, e.target.node, e.source.port, e.target.port)
+            WorkflowEdge(
+                e.source.node_id, e.target.node_id, e.source.port, e.target.port
+            )
             for e in self.edges
         )
 
@@ -740,7 +738,7 @@ class Workflow:
         free_ids = self._get_free_ids(other)
 
         def move(endpoint: Endpoint) -> Endpoint:
-            return Endpoint(free_ids[endpoint.node], endpoint.port)
+            return Endpoint(free_ids[endpoint.node_id], endpoint.port)
 
         outputs = map_values(move, other.outputs)
         index = other.index
@@ -885,7 +883,7 @@ class Workflow:
 
         """
         self.validate_input_schemas()
-        endpoints = {endpoint.node for endpoint in self.endpoints}
+        endpoints = {endpoint.node_id for endpoint in self.endpoints}
 
         if self.version != WORKFLOW_VERSION:
             msg = f"unsupported workflow version: {self.version!r}"

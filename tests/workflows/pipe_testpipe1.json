@@ -3,11 +3,11 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-90",
+                "node_id": "sw-90",
                 "port": "out"
             },
             "target": {
-                "node": "sw-102",
+                "node_id": "sw-102",
                 "port": "in"
             }
         }
@@ -58,7 +58,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-102",
+            "node_id": "sw-102",
             "port": "out"
         }
     },

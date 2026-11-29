@@ -71,7 +71,7 @@ TEST_CONTEXT = Context(test=True)
 
 def build_edge(source: str, target: str, **extra: object) -> dict[str, object]:
     """Builds a raw edge from node ``source`` to node ``target`` with ``extra`` keys."""
-    return {"source": {"node": source}, "target": {"node": target}, **extra}
+    return {"source": {"node_id": source}, "target": {"node_id": target}, **extra}
 
 
 def require_module_node(flow: Workflow, node_id: NodeId) -> ModuleNode:

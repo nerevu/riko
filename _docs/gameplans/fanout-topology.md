@@ -596,8 +596,8 @@ phase (tripwire `test_build_plan_rejects_undeclared_positional_input`).
 `source_id`/`target_id` (renamed from the node-sense `source`/`target` as this phase's
 first change), and `WorkflowEdge.source_key`/`target_key` give the canonical
 `PortKey` (`(node_id, port)`) of each end. The executor's `steps` table is
-`PortKey`-keyed. `Endpoint.node` keeps its name: it mirrors the
-serialized endpoint's `"node"` key.
+`PortKey`-keyed. `Endpoint.node_id` names its node id, as does the serialized
+endpoint's `"node_id"` key.
 
 ## 11. Branch-to-fan-in composition
 

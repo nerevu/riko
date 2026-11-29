@@ -15,7 +15,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-478",
+            "node_id": "sw-478",
             "port": "out"
         }
     },

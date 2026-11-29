@@ -3,77 +3,77 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-135",
+                "node_id": "sw-135",
                 "port": "out"
             },
             "target": {
-                "node": "sw-154",
+                "node_id": "sw-154",
                 "port": "in:1"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-154",
+                "node_id": "sw-154",
                 "port": "out"
             },
             "target": {
-                "node": "sw-173",
+                "node_id": "sw-173",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-173",
+                "node_id": "sw-173",
                 "port": "out"
             },
             "target": {
-                "node": "sw-180",
+                "node_id": "sw-180",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-180",
+                "node_id": "sw-180",
                 "port": "out"
             },
             "target": {
-                "node": "sw-210",
+                "node_id": "sw-210",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-195",
+                "node_id": "sw-195",
                 "port": "out"
             },
             "target": {
-                "node": "sw-191",
+                "node_id": "sw-191",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-210",
+                "node_id": "sw-210",
                 "port": "out"
             },
             "target": {
-                "node": "sw-195",
+                "node_id": "sw-195",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-233",
+                "node_id": "sw-233",
                 "port": "out"
             },
             "target": {
-                "node": "sw-154",
+                "node_id": "sw-154",
                 "port": "in:3"
             }
         }
@@ -262,7 +262,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-191",
+            "node_id": "sw-191",
             "port": "out"
         }
     },

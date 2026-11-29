@@ -3,22 +3,22 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-492",
+                "node_id": "sw-492",
                 "port": "out"
             },
             "target": {
-                "node": "sw-481",
+                "node_id": "sw-481",
                 "port": "in:_1_URL"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-552",
+                "node_id": "sw-552",
                 "port": "out"
             },
             "target": {
-                "node": "sw-492",
+                "node_id": "sw-492",
                 "port": "in:PARAM_5_value"
             }
         }
@@ -121,7 +121,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-481",
+            "node_id": "sw-481",
             "port": "out"
         }
     },

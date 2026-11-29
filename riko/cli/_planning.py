@@ -167,7 +167,7 @@ class _Heading(NamedTuple):
     level: int
     text: str
     anchor: str
-    node: str | None
+    node_id: str | None
 
 
 class _Homes(NamedTuple):
@@ -394,13 +394,13 @@ def gen_sections(doc: str, text: str) -> Iterator[Section]:
     headings = list(_gen_headings(lines))
 
     for heading in headings:
-        if heading.node is not None:
+        if heading.node_id is not None:
             body = "\n".join(lines[heading.line + 1 : heading.end])
             goal = _GOAL.search(body)
             title = _NODE_HEADING.fullmatch(heading.text)
             yield Section(
                 kind="heading",
-                id=heading.node,
+                id=heading.node_id,
                 doc=doc,
                 anchor=heading.anchor,
                 title=None if title is None else title["title"].strip(),
@@ -416,7 +416,7 @@ def gen_sections(doc: str, text: str) -> Iterator[Section]:
     for start, block_lines in paragraphs:
         block = " ".join(line.strip() for line in block_lines)
         enclosing = [h for h in headings if h.line < start < h.end]
-        owners = [h.node for h in enclosing if h.node is not None]
+        owners = [h.node_id for h in enclosing if h.node_id is not None]
         owner = owners[-1] if owners else None
         anchor = enclosing[-1].anchor if enclosing else ""
         heading_text = enclosing[-1].text if enclosing else None

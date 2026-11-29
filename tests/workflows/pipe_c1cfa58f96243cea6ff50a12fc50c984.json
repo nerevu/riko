@@ -3,66 +3,66 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-481",
+                "node_id": "sw-481",
                 "port": "out"
             },
             "target": {
-                "node": "sw-485",
+                "node_id": "sw-485",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-483",
+                "node_id": "sw-483",
                 "port": "out"
             },
             "target": {
-                "node": "sw-485",
+                "node_id": "sw-485",
                 "port": "in:1"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-485",
+                "node_id": "sw-485",
                 "port": "out"
             },
             "target": {
-                "node": "sw-486",
+                "node_id": "sw-486",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-479",
+                "node_id": "sw-479",
                 "port": "out"
             },
             "target": {
-                "node": "sw-506",
+                "node_id": "sw-506",
                 "port": "in"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-486",
+                "node_id": "sw-486",
                 "port": "out"
             },
             "target": {
-                "node": "sw-506",
+                "node_id": "sw-506",
                 "port": "in:1"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-506",
+                "node_id": "sw-506",
                 "port": "out"
             },
             "target": {
-                "node": "sw-519",
+                "node_id": "sw-519",
                 "port": "in"
             }
         }
@@ -181,7 +181,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-519",
+            "node_id": "sw-519",
             "port": "out"
         }
     },

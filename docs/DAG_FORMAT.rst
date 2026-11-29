@@ -189,7 +189,7 @@ the one module that is never a wire's source. ``parse`` returns a validated
     >>> list(flow.nodes)
     ['sw-1', 'sw-2']
     >>> flow.outputs['default']
-    Endpoint(node='sw-2', port='out')
+    Endpoint(node_id='sw-2', port='out')
     >>> flow.dependencies
     ('forever', 'truncate')
     >>> list(Pipeline(flow))
@@ -231,7 +231,7 @@ The ``PipeDef`` below builds the same pipeline as the ``PipeDag`` above:
     >>> list(flow.nodes)
     ['sw-1', 'sw-2']
     >>> flow.outputs['default']
-    Endpoint(node='sw-2', port='out')
+    Endpoint(node_id='sw-2', port='out')
     >>> list(Pipeline(flow))
     [{'forever': True}, {'forever': True}, {'forever': True}]
 
@@ -323,7 +323,7 @@ and invalid values, and substitutes values for their references.
     ...             "conf": {"count": {"input": "count"}},
     ...         },
     ...     ],
-    ...     "edges": [{"source": {"node": "sw-1"}, "target": {"node": "sw-2"}}],
+    ...     "edges": [{"source": {"node_id": "sw-1"}, "target": {"node_id": "sw-2"}}],
     ... }
     >>> flow = Workflow.parse(document)
     >>> pipeline = Pipeline(flow)

@@ -3,22 +3,22 @@
         {
             "family": "stream",
             "source": {
-                "node": "sw-579",
+                "node_id": "sw-579",
                 "port": "out"
             },
             "target": {
-                "node": "sw-610",
+                "node_id": "sw-610",
                 "port": "in:URL"
             }
         },
         {
             "family": "stream",
             "source": {
-                "node": "sw-606",
+                "node_id": "sw-606",
                 "port": "out"
             },
             "target": {
-                "node": "sw-579",
+                "node_id": "sw-579",
                 "port": "in:_1_PATH"
             }
         }
@@ -93,7 +93,7 @@
     },
     "outputs": {
         "default": {
-            "node": "sw-610",
+            "node_id": "sw-610",
             "port": "out"
         }
     },
