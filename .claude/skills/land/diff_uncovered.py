@@ -10,8 +10,9 @@ coverage data file and JSON report in a temporary folder. The repo-root ``.cover
 can be stale, so it is never read.
 
 It prints every changed line (``git diff -U0 <base>`` plus untracked files under
-``--path``) that the report marks as missing, with its source text, and exits
-non-zero when there is any.
+``--path``) that the report marks as missing, with its source text, then the report's
+total uncovered line count (the number the coverage ratchet compares to its ceiling),
+and exits non-zero when any changed line is uncovered.
 
 A ratchet can also fail on a line outside the diff that lost coverage (a deleted test,
 a refactor that stops reaching a branch). ``--baseline-ref REF`` runs the suite on a
@@ -159,6 +160,7 @@ def main() -> int:
 
         missing = load_missing(report)
         uncovered = print_uncovered(missing, load_changed_lines(args.base, args.path))
+        print(f"{sum(map(len, missing.values()))} uncovered line(s) in the report")
 
         if args.baseline_ref:
             (folder / "base").mkdir()
