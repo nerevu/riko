@@ -2542,15 +2542,21 @@ timing, a strict flag on `Tee`/`AsyncTee`; execution-semantics § 6.5, fanout-to
 §7) folds into R7.fan-in's shared plan walk, so the four tee sites and two cardinality
 sites in the sync/async twins are edited once.
 
+The definition half landed with R7.definition: `strict` and `overrides` (only
+`branch_buffer`) are stored but not yet honored. The per-run override's tripwire is
+`tests/public/test_pipeline.py::TestSplit::test_a_branch_buffer_override_lets_a_branch_lag_past_the_default`;
+`strict` has none yet, so R7.fan-in adds one before honoring it.
+
 Commit subjects call it Slice B.
 
-**R7.union: Pipeline union.** `Pipeline.union` is a graph merge in
-`riko/definitions/_pipeline_definition.py`; it flips
-`tests/public/test_pipeline.py::TestPipelineFanIn::test_union_merges_pipelines` and
-`TestSplit::test_union_of_split_branches_reads_the_upstream_once` (both marked
-`UNION_PENDING`), so both strict xfail markers flip in the same commit. The M1 note
-asking to confirm that test's count of 3 is settled: a hand-wired split→union already
-reads the upstream once.
+**R7.union: Pipeline union.** `Pipeline.union` is a graph merge (`Workflow.with_union`,
+`riko/definitions/_workflow_definition.py`): a new `union` node reads each pipeline's
+default output in turn, and a `split` with its upstream nodes, already present
+unchanged, stays one node, so the branches of one split read their source once. It
+flipped `tests/public/test_pipeline.py::TestPipelineFanIn::test_union_merges_pipelines`
+and `TestSplit::test_union_of_split_branches_reads_the_upstream_once`. Because union
+reads its inputs in turn, later split branches buffer the whole stream and overflow past
+`RIKO_BRANCH_BUFFER`; R7.fan-in's concurrent fan-in lifts that.
 
 **R7.fan-in: Task group and concurrent fan-in.** The task group and driver task,
 concurrent fan-in (with the max-to-sum thread-demand change; flips
@@ -3566,7 +3572,7 @@ slice-shaped item rides a slice in the order; only tooling chores stay on
 | --- | --- | --- | --- | --- |
 | [announcement-post · M2 announcement post](#housekeeping-lanes) | user |  |  | Planned |
 | [inline-tables · Inline parametrize-table ceiling](#housekeeping-lanes) | user | next /land after the ceiling-holder tables are folded |  | Complete |
-| [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R7.definition, R4E | In progress |
+| [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R4E | In progress |
 | [planning-data · Generated planning data](#housekeeping-lanes) | user |  |  | In progress |
 | [policy-ignore-audit · ruff policy-ignore audit](#housekeeping-lanes) |  |  | R10.parity-batch | Planned |
 | [skill-tooling · Skill tooling](#housekeeping-lanes) | the skill being touched | next /wrapup or /land touching those skills |  | Planned |
@@ -3582,18 +3588,16 @@ for `ModuleMetadata`, `LinkParser`, and the `timeout` iterators, along with the 
 D101/D102/D103 ignores for `tests/`, `.claude/`, `benchmarks/`, `examples/`, and
 `conftest.py`, where the standard does not apply.
 
-**docstring-ratchet.D103: Function docstrings.** 33 sites; re-homed from R7.settings by
-the user (2026-11-22), since it touches no execution code. Module-level helpers used
-only by their own module (`reducer` in sort, refind, rename, strfind, strreplace, and
-strtransform; `cast_arg`, `get_rate`/`get_cross_rate`, `get_string`, `mean`) get a
-leading `_`. The cross-package `riko/rss` functions (`file2entries`,
-`aload_rss_links`/`load_rss_links`, `augment_entries`) and `riko/cli/runpipe.py` get
-full docstrings with doctests. Check whether `riko/cli/benchmark.py` looks its 15
-functions up by name before choosing to rename or document them. Also drop the unused
-`**kwargs` bags in `map_values` (`riko/base/_funcutils.py`) and `cast_value`
-(`riko/coercion/cast.py`). Move D401, D105, and D107 under a comment saying they
-conflict with `_docs/DOCUMENTATION_STANDARD.md`: they stay ignored for good.
-`register_receiver` is not documented: `receive.py` is deleted at R7's exit.
+**docstring-ratchet.D103: Function docstrings.** Re-homed from R7.settings by the user
+(2026-11-22) and landed with R7.definition: D103 is enforced. Module-local helpers took
+a leading `_` (`_reducer` in six modules, `_cast_arg`, `_get_rate`/`_get_cross_rate`,
+`_get_string`, `_mean`); the `riko/rss` functions and `runpipe.load_file` gained
+docstrings with doctests (`runner` became `_runner`); `riko/cli/benchmark.py` documents
+`main`, `get_chunksize`, and its case functions and made its four helpers private.
+`map_values` documents its `**kwargs` instead of dropping it; `cast_value`'s bag is
+untouched. D105, D107, and D401 stay ignored for good, since the documentation standard
+rules them out. `register_receiver` carries `# noqa: D103` until `receive.py` is deleted
+at R7's exit.
 
 **docstring-ratchet.D101: Config type docstrings.** 56 sites; moved from R7.fan-in by
 the user (2026-11-22), because these types feed R4E's schema descriptions: the config
@@ -3755,11 +3759,11 @@ The next coding work, in order (status: the R-track table in
 <!-- planning-next: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Slice | Phase | Status | Waiting on |
 | --- | --- | --- | --- |
-| [R7.definition · The small definition-layer PR](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.microsoft-tomls · Microsoft and operations plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R4L.build · Build beside R7](#r4l-dotdict-literal-access) | [R4L · DotDict literal access](#r4l-dotdict-literal-access) | Planned |  |
 | [planning-data.provider-tomls · Provider and feed plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
+| [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.
