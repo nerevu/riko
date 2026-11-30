@@ -40,6 +40,11 @@ from ._lint_tests import (
 )
 from ._ratchet import ratchet_ceiling
 
+try:
+    from ._lint_bounds import load_bound_issues
+except ImportError:
+    load_bound_issues = None
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -160,12 +165,7 @@ _lint_bindings = partial(_run_text_lint, gen_binding_issues)
 
 
 def _lint_tests() -> int:
-    """
-    Checks the test suite against its tier layout, generated indexes, and bounds.
-
-    Each count of test sites is checked against its ceiling, and the sites are
-    printed when the count is over it.
-    """
+    """Checks the test suite against its tier layout, generated indexes, and bounds."""
     text = PYPROJECT.read_text(encoding="utf-8")
 
     if (backstop := get_backstop(text)) is None:
@@ -174,27 +174,14 @@ def _lint_tests() -> int:
     issues = [
         *gen_global_bound_issues(text, PYPROJECT),
         *gen_layout_issues(TESTS_DIR, backstop),
+        *gen_inline_tables(TESTS_DIR),
+        *gen_rows_without_id(TESTS_DIR),
     ]
 
     for issue in issues:
         print(issue)
 
-    tables = tuple(gen_inline_tables(TESTS_DIR))
-    rows = tuple(gen_rows_without_id(TESTS_DIR))
-    ratchets = [
-        ("inline-tables", "inline multi-line parametrize tables", tables),
-        ("rows-without-id", "`pytest.param` rows without `id=`", rows),
-    ]
-    codes = [1 if any(issue.fatal for issue in issues) else 0]
-
-    for key, noun, sites in ratchets:
-        if code := ratchet_ceiling(PYPROJECT, "tests", key, len(sites), noun):
-            for site in sites:
-                print(site)
-
-        codes.append(code)
-
-    return max(codes)
+    return 1 if any(issue.fatal for issue in issues) else 0
 
 
 def _lint_basenames() -> int:
@@ -256,6 +243,19 @@ def _lint_deps() -> int:
         print(issue)
 
     return max(deptry_code, 1 if issues else 0)
+
+
+def _lint_bounds() -> int:
+    """Checks dependency bounds against PyPI releases and the resolver's floor picks."""
+    if load_bound_issues is None:
+        raise RuntimeError("packaging not found")
+
+    issues = load_bound_issues(PYPROJECT)
+
+    for issue in issues:
+        print(issue)
+
+    return 1 if issues else 0
 
 
 def _lint_python(where: str | None = "", unsafe_fixes: bool = False) -> int:
@@ -397,6 +397,11 @@ def _check_command() -> None:
     is_flag=True,
 )
 @click.option(
+    "--bounds",
+    help="Check dependency bounds against PyPI and the resolver (not in --all)",
+    is_flag=True,
+)
+@click.option(
     "--bindings", help="Check Workflow values are bound as flow", is_flag=True
 )
 @click.option("--tests", help="Check the test suite's tier layout", is_flag=True)
@@ -438,6 +443,7 @@ def _lint_command(
     terms: bool = False,
     literals: bool = False,
     deps: bool = False,
+    bounds: bool = False,
     bindings: bool = False,
     tests: bool = False,
     basenames: bool = False,
@@ -464,6 +470,7 @@ def _lint_command(
                 terms,
                 literals,
                 deps,
+                bounds,
                 bindings,
                 tests,
                 basenames,
@@ -492,6 +499,7 @@ def _lint_command(
             (actions or all_, _lint_actions),
             (yaml or all_, partial(_lint_yaml, *where)),
             (all_, partial(run_import_checks, PACKAGE_DIR, *IMPORT_CHECKS)),
+            (bounds, _lint_bounds),
             (dist, twine_check),
             (check_types, partial(_lint_types, _where)),
             (verify_types, partial(_verify_types, _where)),
@@ -551,7 +559,6 @@ def _prettify_command(
     where: tuple[str, ...] = (),
     sort: bool = True,
     yaml: bool = False,
-    gen_config: bool = False,
     unsafe_fixes: bool = False,
 ) -> None:
     """Prettify code with ruff and Markdown with rumdl."""

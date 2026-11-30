@@ -246,7 +246,16 @@ sync when source is moved between package groups.
   syncs the active environment with every group and extra. Both hold to
   `[tool.uv] exclude-newer = "1 week"`: no release younger than a week resolves, a
   security fix included, so an urgent one needs uv's `exclude-newer-package` override
-  for that package. `--daily` skips when `.cache/last-upgrade` holds today's date, which
+  for that package (the maintainer's own `csv2ofx`, `meza`, `mezmorize`, and `pygogo`
+  are exempt). Runtime dependencies and extras declare floors only, each the lowest
+  version the suite passes at on Python 3.12, and upper bounds only for a known
+  incompatibility; dev-group linters keep minor caps. `manage lint --bounds`
+  (`riko/cli/_lint_bounds.py`; explicit, never in `--all`, and run after every
+  `manage upgrade`) flags a cap that excludes the newest release older than the
+  window, a floor the lowest-direct resolution lifts, and a floor riko fails to install
+  or import at; without PyPI it warns and passes. `tox -e floors` (also a CI job) runs
+  the suite at the floors, and `tox -e <leg> -- pytest …` reproduces a CI leg.
+  `--daily` skips when `.cache/last-upgrade` holds today's date, which
   only a successful full upgrade and sync writes. `PYRIGHT_PYTHON_FORCE_VERSION` never
   reaches tox (not in `pass_env`) and must not be added;
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.

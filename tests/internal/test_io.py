@@ -17,6 +17,7 @@ from unittest.mock import Mock, PropertyMock, patch
 from urllib.request import urlopen
 from urllib.response import addinfourl
 
+import mezmorize.utils as mezmorize_utils
 import pytest
 from requests import Response
 from requests.exceptions import ChunkedEncodingError, HTTPError, Timeout
@@ -37,7 +38,7 @@ from riko.io._async import (
 )
 from riko.io._reencode import BytesReencoder, Reencoder, TextReencoder
 from riko.io._serialization import CONVERSION_FUNCS
-from riko.io._sync import Fetch, ReplayReader, opener
+from riko.io._sync import Fetch, ReplayReader, build_opener, opener
 from riko.modules.tail import async_pipe as async_tail
 from riko.modules.tail import pipe as tail
 from riko.parsing.documents import (
@@ -66,6 +67,7 @@ from tests._targets import RecordStore
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Iterator
+    from pathlib import Path
 
     from riko.types._enums import UserAgentLike
     from riko.types._io import PathLike
@@ -419,6 +421,21 @@ def served_url():
         yield served
 
 
+@pytest.fixture
+def memo_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Path]:
+    """Gives memoized openers a filesystem cache of their own, at every mezmorize."""
+    cache_dir = tmp_path / "memo-cache"
+    configs = mezmorize_utils.CACHE_CONFIGS
+    config = configs["filesystem"] | {"CACHE_DIR": str(cache_dir)}
+    monkeypatch.setenv("CACHE_DIR", str(cache_dir))
+    monkeypatch.setitem(configs, "filesystem", config)
+    monkeypatch.setattr("riko.io._sync.get_cache_type", lambda **_: "filesystem")
+    build_opener.cache_clear()
+    yield cache_dir
+    build_opener.cache_clear()
+
+
+@pytest.mark.usefixtures("memo_cache")
 class TestFetch:
     def test_unified_http_backend(self):
         """Route parameterless HTTP URLs through the requests backend."""

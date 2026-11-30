@@ -423,11 +423,6 @@ class TestExportFormats:
         with pytest.raises(ValueError, match=re.escape(msg)):
             export([{"x": 1}], "xml")
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=TypeError,
-        reason="meza's records2csv writes the BOM as bytes into a text buffer",
-    )
     def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
         path = tmp_path / "out.csv"
         export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)

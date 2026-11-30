@@ -7,7 +7,7 @@ import io
 import json
 import tomllib
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from logging import DEBUG, ERROR, INFO, WARNING, getLogger
 from pathlib import Path
@@ -16,7 +16,9 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+import requests
 from click.testing import CliRunner
+from packaging.version import Version
 
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_keys
@@ -27,6 +29,8 @@ from riko.cli import (
     _document,
     _import_commands,
     _lint,
+    _lint_bounds,
+    _release,
     _test,
     _upgrade,
 )
@@ -43,6 +47,13 @@ from riko.cli._document import read_document, require_workflow
 from riko.cli._import_graph import InvalidArchitectureError
 from riko.cli._lint_basenames import BasenameIssue, gen_basename_issues
 from riko.cli._lint_bindings import gen_binding_issues, gen_binding_lines
+from riko.cli._lint_bounds import (
+    UNREACHABLE_WARNING,
+    BoundIssue,
+    DeclaredBounds,
+    load_bound_issues,
+    load_newest_release,
+)
 from riko.cli._lint_canonical_imports import _iter_issues as canonical_issues
 from riko.cli._lint_deps import (
     gen_hook_pin_issues,
@@ -173,6 +184,7 @@ _PATCHED_LINTS = (
     ("_lint_terms", "terms"),
     ("_lint_literals", "literals"),
     ("_lint_deps", "deps"),
+    ("_lint_bounds", "bounds"),
     ("_lint_bindings", "bindings"),
     ("_lint_tests", "tests"),
     ("_lint_actions", "actions"),
@@ -186,6 +198,13 @@ _PATCHED_LINTS = (
     ("_verify_types", "verify-types"),
     ("twine_check", "dist"),
     ("_lint_python_strict", "strict"),
+)
+_CUTOFF = datetime(2026, 11, 1, tzinfo=UTC)
+_EARLY = {"upload_time_iso_8601": "2026-10-01T00:00:00+00:00"}
+_LATE = {"upload_time_iso_8601": "2026-11-15T00:00:00+00:00"}
+_YANKED = {**_EARLY, "yanked": True}
+_REPEATED_EXTRA = (
+    '[project.optional-dependencies]\na = ["attrs>=26.1.0"]\nb = ["attrs>=25.1.0"]\n'
 )
 
 SYNC = ["uv", "sync", "--active", "--locked", "--group", "dev", "--all-extras"]
@@ -321,6 +340,7 @@ def _record_upgrade(
 
     monkeypatch.setattr(_upgrade, "_uv", "uv")
     monkeypatch.setattr(_upgrade, "call", call)
+    monkeypatch.setattr(_upgrade, "load_bound_issues", lambda *_: [])
     return calls
 
 
@@ -385,6 +405,17 @@ class TestUpgradeCommand:
         result = CliRunner().invoke(manager, ["upgrade", *args])
         assert result.exit_code == 0
         assert not stamp.exists()
+
+    def test_upgrade_warns_about_bounds_without_failing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A contradicted bound after an upgrade is a warning, not a failure."""
+        _record_upgrade(monkeypatch, tmp_path / "stamp")
+        issues = [BoundIssue("cap", "ruff", "<0.17", "excludes 0.17.6")]
+        monkeypatch.setattr(_upgrade, "load_bound_issues", lambda *_: issues)
+        result = CliRunner().invoke(manager, ["upgrade"])
+        assert result.exit_code == 0
+        assert f"Warning: {issues[0]}" in result.output
 
 
 def _record_path(calls: list[str], name: str, code: int = 0) -> Callable[[Path], int]:
@@ -470,6 +501,7 @@ LINT_SELECTORS = [
     pytest.param(["--check-types", "--strict"], ["types", "strict"], id="types-strict"),
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
+    pytest.param(["--bounds"], ["bounds"], id="bounds"),
 ]
 
 
@@ -1784,6 +1816,120 @@ class TestUpgradeHookPins:
 
         with pytest.raises(LookupError, match="'pyright' is not in"):
             get_locked_version(lockfile, "pyright")
+
+
+BOUNDS_TOML = """
+[project]
+requires-python = ">=3.12"
+dependencies = ["{requirement}"]
+"""
+BOUND_CASES = [
+    pytest.param("python-dateutil>=2.8.1,<3", "4.0.0", "2.8.1", ["cap"], id="cap"),
+    pytest.param(
+        "pygogo>=0.12.0", "1.3.0", "0.13.2", ["unreachable-floor"], id="lifted-floor"
+    ),
+    pytest.param("babel>=2.8.0,<3", "2.19.0", "2.8.0", [], id="cap-admits-newest"),
+]
+NEWEST_RELEASE_CASES = [
+    pytest.param([_LATE, _EARLY], "2.0.0", id="later-file-by-cutoff"),
+    pytest.param([_YANKED, _EARLY], "2.0.0", id="later-file-unyanked"),
+    pytest.param([_LATE, _LATE], "1.0.0", id="every-file-after-cutoff"),
+]
+
+
+def _bound_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirement: str,
+    newest: str,
+    picked: str,
+) -> list[str]:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(BOUNDS_TOML.format(requirement=requirement), encoding="utf-8")
+    name = requirement.split(">", maxsplit=1)[0]
+    monkeypatch.setattr(_lint_bounds, "has_pypi_access", lambda: True)
+    monkeypatch.setattr(_lint_bounds, "load_newest_release", lambda *_: Version(newest))
+    monkeypatch.setattr(_lint_bounds, "load_lowest_pins", lambda *_: {name: picked})
+    monkeypatch.setattr(_lint_bounds, "gen_install_issues", lambda *_: iter(()))
+    return [issue.kind for issue in load_bound_issues(pyproject)]
+
+
+class TestBoundsLint:
+    """The dependency bounds lint check against PyPI and the resolver."""
+
+    @pytest.mark.parametrize(
+        ("requirement", "newest", "picked", "expected"), BOUND_CASES
+    )
+    def test_bounds_are_held_to_the_newest_release_and_the_floor_pick(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        requirement: str,
+        newest: str,
+        picked: str,
+        expected: list[str],
+    ) -> None:
+        kinds = _bound_kinds(monkeypatch, tmp_path, requirement, newest, picked)
+        assert kinds == expected
+
+    @pytest.mark.parametrize("reachable", [False, True], ids=["offline", "erroring"])
+    def test_unanswered_pypi_warns_and_passes(
+        self, monkeypatch: pytest.MonkeyPatch, capsys, reachable: bool
+    ) -> None:
+        """Without PyPI answers, the check warns instead of failing."""
+
+        def load_newest_release(*_: object) -> Version:
+            raise TimeoutError
+
+        monkeypatch.setattr(_lint_bounds, "has_pypi_access", lambda: reachable)
+        monkeypatch.setattr(_lint_bounds, "load_newest_release", load_newest_release)
+        assert _lint._lint_bounds() == 0
+        assert UNREACHABLE_WARNING in capsys.readouterr().out
+
+    def test_only_identical_repeated_requirements_collapse(
+        self, tmp_path: Path
+    ) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        text = BOUNDS_TOML.format(requirement="attrs>=25.1.0")
+        pyproject.write_text(f"{text}{_REPEATED_EXTRA}", encoding="utf-8")
+        bounds = DeclaredBounds.from_pyproject(pyproject)
+        assert list(map(str, bounds.runtime)) == ["attrs>=25.1.0", "attrs>=26.1.0"]
+
+    @pytest.mark.parametrize(("files", "expected"), NEWEST_RELEASE_CASES)
+    def test_any_unyanked_file_by_the_cutoff_makes_a_release_eligible(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        files: list[dict[str, object]],
+        expected: str,
+    ) -> None:
+        releases = {"1.0.0": [_EARLY], "2.0.0": files}
+        payload = json.dumps({"releases": releases}).encode()
+        monkeypatch.setattr(
+            _lint_bounds, "urlopen", lambda *_, **__: io.BytesIO(payload)
+        )
+        assert load_newest_release("attrs", _CUTOFF) == Version(expected)
+
+    def test_an_unreadable_window_raises(self, tmp_path: Path) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        text = BOUNDS_TOML.format(requirement="attrs>=26.1.0")
+        pyproject.write_text(f'{text}[tool.uv]\nexclude-newer = "2026-11-01"\n')
+
+        with pytest.raises(ValueError, match="'2026-11-01'"):
+            DeclaredBounds.from_pyproject(pyproject)
+
+
+class TestGenPypiTags:
+    """The release tags read from PyPI."""
+
+    def test_a_failed_response_raises_its_status(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = requests.Response()
+        response.status_code = 503
+        monkeypatch.setattr(_release.requests, "get", lambda *_, **__: response)
+
+        with pytest.raises(requests.HTTPError, match="503"):
+            list(_release._gen_pypi_tags())
 
 
 class TestCanonicalImportLint:

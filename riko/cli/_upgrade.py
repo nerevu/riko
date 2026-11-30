@@ -12,9 +12,14 @@ from typing import TYPE_CHECKING
 
 import click
 
-from riko.base._paths import ROOT_DIR
+from riko.base._paths import PYPROJECT, ROOT_DIR
 
 from ._lint_deps import HOOK_PINNED, build_pinned_config, get_locked_version
+
+try:
+    from ._lint_bounds import load_bound_issues
+except ImportError:
+    load_bound_issues = None
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -46,6 +51,14 @@ def _pin_hooks(config: Path, lockfile: Path) -> None:
 def _sync_environment(uv: str) -> int:
     """Syncs the active environment to the lock with every group and extra."""
     return call([uv, "sync", "--active", "--locked", "--group", "dev", "--all-extras"])
+
+
+def _warn_bounds(pyproject: Path) -> None:
+    """Prints each dependency bound PyPI or the resolver contradicts, as a warning."""
+    issues = [] if load_bound_issues is None else load_bound_issues(pyproject)
+
+    for issue in issues:
+        click.echo(f"Warning: {issue}")
 
 
 def _is_upgraded_today(stamp: Path) -> bool:
@@ -90,7 +103,8 @@ def _upgrade_command(
 
     With no --package, every dependency moves to the newest version
     pyproject.toml allows. Only a full upgrade that also syncs counts
-    toward --daily.
+    toward --daily. A successful upgrade then warns about each dependency
+    bound that PyPI or the resolver contradicts, without failing.
     """
     if not _uv:
         raise RuntimeError("uv not found")
@@ -109,6 +123,9 @@ def _upgrade_command(
 
         if sync and not (package or return_code):
             _write_upgrade_stamp(_UPGRADE_STAMP)
+
+        if not return_code:
+            _warn_bounds(PYPROJECT)
 
     exit(return_code)
 

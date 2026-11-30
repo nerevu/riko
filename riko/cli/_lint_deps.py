@@ -23,6 +23,16 @@ from itertools import chain
 from operator import attrgetter
 from typing import TYPE_CHECKING, NamedTuple
 
+try:
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+except ImportError:
+    Requirement = canonicalize_name = None
+
+from riko.base._guards import require_listlike, require_mapping
+from riko.base._require_guards import require_instances
+
+from ._gen_blocks import load_pyproject
 from ._import_graph import is_not_type_checking, is_type_checking
 
 if TYPE_CHECKING:
@@ -30,8 +40,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 type _ImportNode = ast.Import | ast.ImportFrom
-
-_REQUIREMENT_NAME = re.compile(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 
 _IMPORT_ERRORS = frozenset(
     {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
@@ -57,37 +65,6 @@ class DependencyIssue(NamedTuple):
     def __str__(self) -> str:
         """Renders the issue as a ``where message`` line."""
         return f"{self.where} {self.message}"
-
-
-def normalize_distribution(name: str) -> str:
-    """
-    Normalizes a distribution name to its comparable form.
-
-    Args:
-
-        name: A distribution name in any accepted spelling.
-
-    Returns:
-
-        The lowercase name with runs of ``-``, ``_``, and ``.`` collapsed to ``-``.
-
-    Examples:
-
-        >>> normalize_distribution("Typing_Extensions")
-        'typing-extensions'
-
-    """
-    return re.sub(r"[-_.]+", "-", name).lower()
-
-
-def _get_requirement_name(requirement: str) -> str:
-    """Extracts the normalized distribution name from a requirement string."""
-    match = _REQUIREMENT_NAME.match(requirement)
-
-    if match is None:
-        raise ValueError(f"malformed requirement {requirement!r}")
-
-    return normalize_distribution(match.group(1))
 
 
 def _catches_import_error(handler: ast.ExceptHandler) -> bool:
@@ -238,7 +215,6 @@ def gen_import_issues(
     Args:
 
         package_dir: The package directory whose imports are checked.
-
         pyproject: The ``pyproject.toml`` declaring the dependencies.
 
     Kwargs:
@@ -251,28 +227,50 @@ def gen_import_issues(
         One :class:`DependencyIssue` per unguarded optional import, in path then
         line order, then one per required dependency nothing imports, in name order.
 
+    Raises:
+
+        RuntimeError: If ``packaging`` is not installed.
+        ValueError: If a table or list ``pyproject`` declares has the wrong shape.
+
     """
+    if Requirement is None or canonicalize_name is None:
+        raise RuntimeError("packaging not found")
+
     provided = packages_distributions() if distributions is None else distributions
-    document = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    project = document.get("project", {})
-    ignores = document.get("tool", {}).get("deptry", {}).get("per_rule_ignores", {})
-    data_only = set(map(normalize_distribution, ignores.get("DEP002", [])))
-    required = set(map(_get_requirement_name, project.get("dependencies", [])))
-    groups = project.get("optional-dependencies", {}).values()
-    extras = set(map(_get_requirement_name, chain.from_iterable(groups)))
+    document = load_pyproject(pyproject)
+    project = require_mapping(document.get("project", {}), "project", error=ValueError)
+    tool = require_mapping(document.get("tool", {}), "tool", error=ValueError)
+    deptry = require_mapping(tool.get("deptry", {}), "deptry", error=ValueError)
+    ignores = deptry.get("per_rule_ignores", {})
+    rules = require_mapping(ignores, "per_rule_ignores", error=ValueError)
+    dep002 = require_listlike(rules.get("DEP002", []), "DEP002", error=ValueError)
+    ignored = require_instances(str, dep002, "DEP002", error=ValueError)
+    data_only = set(map(canonicalize_name, ignored))
+    deps = require_listlike(
+        project.get("dependencies", []), "dependencies", error=ValueError
+    )
+    declared = require_instances(str, deps, "dependencies", error=ValueError)
+    requirements = map(Requirement, declared)
+    required = {canonicalize_name(r.name) for r in requirements}
+    table = project.get("optional-dependencies", {})
+    groups = require_mapping(table, "optional-dependencies", error=ValueError).values()
+    lists = (require_listlike(g, "an extra", error=ValueError) for g in groups)
+    listed = require_instances(
+        str, chain.from_iterable(lists), "optional-dependencies", error=ValueError
+    )
+    optional = map(Requirement, listed)
+    extras = {canonicalize_name(r.name) for r in optional}
     used: set[str] = set()
 
     for path in sorted(package_dir.rglob("*.py")):
         for runtime in gen_runtime_imports(path.read_text(encoding="utf-8")):
             names = provided.get(runtime.name) or (runtime.name,)
-            dists = set(map(normalize_distribution, names))
+            dists = set(map(canonicalize_name, names))
             used |= dists
 
             if dists <= extras - required and not runtime.guarded:
-                msg = (
-                    f"{runtime.name!r} comes from an optional extra; import it in a "
-                    "try block that catches ImportError"
-                )
+                msg = f"{runtime.name!r} comes from an optional extra; import it in a "
+                msg += "try block that catches ImportError"
                 yield DependencyIssue(f"{path}:{runtime.lineno}", msg)
 
     for name in sorted(required - used - data_only):
@@ -299,14 +297,18 @@ def get_locked_version(lockfile: Path, name: str) -> str:
     Raises:
 
         LookupError: If the lock has no package of that name.
+        RuntimeError: If ``packaging`` is not installed.
 
     """
+    if canonicalize_name is None:
+        raise RuntimeError("packaging not found")
+
     packages = tomllib.loads(lockfile.read_text(encoding="utf-8")).get("package", [])
-    wanted = normalize_distribution(name)
+    wanted = canonicalize_name(name)
     versions = [
         package["version"]
         for package in packages
-        if normalize_distribution(package["name"]) == wanted
+        if canonicalize_name(package["name"]) == wanted
     ]
 
     if not versions:
@@ -390,5 +392,4 @@ __all__ = [
     "gen_import_issues",
     "gen_runtime_imports",
     "get_locked_version",
-    "normalize_distribution",
 ]

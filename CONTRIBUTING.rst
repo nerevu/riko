@@ -108,10 +108,10 @@ needed. Verify the environment:
 .. code-block:: bash
 
     uv run python -c "import riko; print(riko.__version__)"
-    uv run manage help
+    uv run manage --help
 
 ``manage`` is the preferred contributor interface for repository maintenance
-commands. Run ``uv run manage help`` to list commands and ``uv run manage
+commands. Run ``uv run manage --help`` to list commands and ``uv run manage
 <command> --help`` for command-specific options.
 
 Manage command reference
@@ -161,8 +161,7 @@ The common development commands are:
       - ``--basenames``: two package modules sharing a file name.
       - ``--escapes``: ``typing.Any`` references or ``typing.cast`` calls above their
         ceilings in ``pyproject.toml`` (a lower count lowers the ceiling, and a nonzero
-        one held longer than ``[tool.riko.ratchet] stale-days`` warns without
-        failing).
+        one held longer than ``[tool.riko.ratchet] stale-days`` warns without failing).
       - ``--helpers``: single-use helpers, private helpers called from one function
         that are themselves the only caller of another such helper, above their
         ceiling in ``pyproject.toml`` (a lower count lowers the ceiling), plus any
@@ -172,8 +171,9 @@ The common development commands are:
         wrapper.
 
     - Runs all standard checks, including all import-contract ones, with ``--all``.
-    - Keeps type completeness, strict pylint, and distribution checks explicit via
+    - Checks type completeness, strict pylint, and distribution via
       ``--check-types``, ``--verify-types``, ``--strict``, and ``--dist``.
+    - Checks the newest release with ``--bounds``.
 
 ``manage lint imports``
     - Checks internal import contracts.

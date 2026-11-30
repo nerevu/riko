@@ -28,48 +28,50 @@ classifiers=[
     "Operating System :: Microsoft :: Windows",
 ]
 requires-python = ">=3.12"
+
 dependencies = [
     "attrs>=26.1.0",
-    "babel>=2.8.0,<3.0.0",
+    "babel>=2.8.0",
     "click>=8.4.0",
     "fastjsonschema>=2.21",
-    "feedparser>=5.2.1,<7.0.0",
-    "html5lib>=1.0.1,<2.0.0",
+    "feedparser>=6.0.2",
+    "html5lib>=1.1",
     "jinja2>=3.1.6",
-    "meza>=0.47.1",
+    "meza>=0.48.1",
     "mezmorize>=0.27.0",
     "networkx>=3.4.2",
-    "pygogo>=0.12.0,<2.0.0",
-    "python-dateutil>=2.8.1,<3.0.0",
-    "python-slugify>=1.2.5",
+    "pygogo>=0.13.2",
+    "python-dateutil>=2.8.1",
+    "python-slugify>=8.0.0",
     "pytz>=2019.3",
-    "requests>=2.22.0,<3.0.0",
-    "typing-extensions>=4.13.0",
+    "requests>=2.30.0",
+    "typing-extensions>=4.16.0",
     "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
 perf = [
     "fastfeedparser>=0.6.0",
-    "ijson>=3.4.0,<4.0.0",
-    "lxml>=4.5.0,<7.0.0",
+    "ijson>=3.4.0",
+    "lxml>=4.9.3",
 ]
 
 async = [
-    "anyio>=4.0.0",
+    "anyio>=4.15.0",
     "asyncer>=0.0.18",
     "httpx>=0.27.0",
 ]
 
 finance = [
-    "csv2ofx>=0.34.2",
+    "csv2ofx>=0.35.1",
 ]
 
 [dependency-groups]
 test = [
-    "coverage>=4.3.4,<8.0.0",
+    "coverage>=7.10.6",
+    "packaging>=26.3",
     "pytest>=8.0.0",
-    "pytest-cov>=7.0.0,<8.0.0",
+    "pytest-cov>=7.0.0",
     "pytest-timeout>=2.4.0",
     "pytest-xdist>=3.8.0",
     "wenmode>=0.15.3",
@@ -82,7 +84,7 @@ lint = [
     "pygments>=2.20.0",
     "pylint>=4.0.5,<5.0.0",
     "pyright>=1.1.414",
-    "ruff>=0.16.10,<0.17.0",
+    "ruff>=0.17.6,<0.18.0",
     "rumdl>=0.3.2,<0.4.0",
     "types-lxml>=2026.2.16",
     "types-networkx>=3.4.2",
@@ -109,11 +111,11 @@ build-workflow = "riko.cli.build_workflow:run"
 Repository = "https://github.com/nerevu/riko"
 
 [tool.uv]
-# Resolve only releases at least a week old, so a broken or hijacked release never
-# reaches the lock. `exclude-newer-package` admits an urgent one early.
+# Exclude releases newer than a week old.
 exclude-newer = "1 week"
-# meza is maintained alongside riko, so its releases are trusted on publication.
-exclude-newer-package = { meza = false }
+
+# Trusted packages
+exclude-newer-package = { csv2ofx = false, meza = false, mezmorize = false, pygogo = false }
 
 # Rebuild the local `riko` install when any source file changes, not just when
 # pyproject.toml/setup.py change (uv's default). Without this, edits under
@@ -163,6 +165,9 @@ extend-select = [
     "UP",   # pyupgrade
     "W",    # pycodestyle warnings
 ]
+
+# docstring text and type-checking import fixes
+extend-safe-fixes = ["D200", "D415", "TC003"]
 
 ignore = [
     # docs
@@ -365,40 +370,24 @@ omit = [
 ]
 
 [tool.riko.coverage]
-# Ceiling for `manage test --ratchet`: the statements a full-suite run in the full dev
-# environment (`--group dev --all-extras`, Python 3.12) leaves unexecuted. A run fails
-# above it and lowers it on a gain. It records the day as `uncovered-lowered`.
+# `manage test --ratchet` ceiling
 uncovered = 296
 uncovered-lowered = 2026-11-28
 
 [tool.riko.typing]
-# Ceilings for `manage lint --escapes`: the package's `typing.Any` references and
-# `typing.cast` calls. A run fails above either and lowers it on a gain. It records the
-# day as `<key>-lowered`.
+# `manage lint --escapes` ceilings
 any = 122
 any-lowered = 2026-11-21
 cast = 73
 cast-lowered = 2026-11-25
 
-[tool.riko.tests]
-# Ceilings for `manage lint --tests`: the inline multi-line parametrize tables and the
-# `pytest.param` rows without `id=` in `tests/`. Each only goes down: a run fails above
-# either and lowers it on a gain. It records the day as `<key>-lowered`.
-inline-tables = 0
-inline-tables-lowered = 2026-11-24
-rows-without-id = 0
-rows-without-id-lowered = 2026-10-30
-
 [tool.riko.helpers]
-# Ceiling for `manage lint --helpers`: single-use helpers, private helpers called from
-# one function that are themselves the only caller of another such helper. It only
-# goes down: a run fails above it and lowers it on a gain. It records the day as
-# `<key>-lowered`.
-chains = 7
-chains-lowered = 2026-11-26
+# `manage lint --helpers` ceiling
+chains = 6
+chains-lowered = 2026-11-30
 
 [tool.riko.ratchet]
-# Days a ceiling above may hold without being lowered before its ratchet warns.
+# Days a ceiling may hold without being lowered before warning.
 stale-days = 7
 
 [tool.pylint.format]
@@ -406,10 +395,8 @@ max-line-length=88
 
 [tool.pylint.messages_control]
 disable = [
-    # handled by ruff
-    "format",
-    # external dependencies graph report
-    "RP0401",
+    "format",  # handled by ruff
+    "RP0401",  # external dependencies graph report
 ]
 
 [tool.tox]
@@ -429,7 +416,11 @@ description = "run the test suite ({env_name})"
 runner = "uv-venv-lock-runner"
 dependency_groups = ["test"]
 set_env = {PYTHONHASHSEED = "94967295", PYTHONWARNINGS = "all"}
-commands = [["python", "-m", "riko.cli.manage", "test", "--no-cov", "--quiet"]]
+commands = [[
+    "python",
+    "-m",
+    {replace = "posargs", default = ["riko.cli.manage", "test", "--no-cov", "--quiet"], extend = true},
+]]
 
 [tool.tox.env.py312-optional]
 description = "run test suite, linter, and format checks ({env_name})"
@@ -461,13 +452,51 @@ commands = [
     ["python", "-m", "riko.cli.manage", "lint", "--verify-types"],
 ]
 
+[tool.tox.env.py312-extras]
+extras = ["perf", "async", "finance"]
+dependency_groups = ["test", "lint"]
+
+[tool.tox.env.py313-extras]
+extras = ["perf", "async", "finance"]
+dependency_groups = ["test", "lint"]
+
+[tool.tox.env.py314-extras]
+extras = ["perf", "async", "finance"]
+dependency_groups = ["test", "lint"]
+
+[tool.tox.env.floors]
+description = "run the test suite at the dependency floors ({env_name})"
+runner = "uv-venv-runner"
+base_python = ["python3.12"]
+skip_install = true
+dependency_groups = []
+allowlist_externals = ["uv"]
+commands_pre = [
+    [
+        "uv", "pip", "compile", "pyproject.toml", "--all-extras", "--resolution",
+        "lowest-direct", "-p", "3.12", "--no-header", "-q", "-o",
+        "{env_tmp_dir}{/}floors.txt",
+    ],
+    ["uv", "pip", "sync", "-q", "-p", "{env_python}", "{env_tmp_dir}{/}floors.txt"],
+    [
+        "uv", "pip", "install", "-q", "-p", "{env_python}", "-c",
+        "{env_tmp_dir}{/}floors.txt", "--group", "test", "docutils", "fake-useragent",
+        "ruff>=0.17.6,<0.18.0",
+    ],
+    ["uv", "pip", "install", "-q", "-p", "{env_python}", "--no-deps", "."],
+]
+commands = [[
+    "python", "-m", "pytest", "-p", "no:cacheprovider", "--no-cov", "-q", "-n", "auto",
+    "-o", "addopts=--doctest-modules --doctest-glob=*.rst --tb=short",
+    {replace = "posargs", extend = true},
+]]
+
 [tool.tox.env.lint]
 description = "run linter"
 runner = "uv-venv-lock-runner"
 dependency_groups = ["lint"]
 commands = [
     ["python", "-m", "riko.cli.manage", "lint", "--all"],
-    ["python", "-m", "riko.cli.manage", "lint", "imports", "--all"],
 ]
 
 [tool.uv.build-backend]
