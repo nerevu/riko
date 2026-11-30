@@ -44,7 +44,6 @@ from riko.cli._docs import (
 )
 from riko.cli._docstyle import gen_docstring_issues, gen_example_prose
 from riko.cli._document import read_document, require_workflow
-from riko.cli._import_graph import InvalidArchitectureError
 from riko.cli._lint_basenames import BasenameIssue, gen_basename_issues
 from riko.cli._lint_bindings import gen_binding_issues, gen_binding_lines
 from riko.cli._lint_bounds import (
@@ -63,12 +62,7 @@ from riko.cli._lint_deps import (
 )
 from riko.cli._lint_escapes import get_escape_counts
 from riko.cli._lint_helpers import ChainReport
-from riko.cli._lint_import_architecture import (
-    _validate_graph,
-    lint_architecture,
-    load_architecture_report,
-    render_architecture,
-)
+from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_literals import gen_literal_issues
 from riko.cli._lint_ownership import ADD_MESSAGE, gen_ownership_lines
 from riko.cli._lint_relative_imports import _iter_issues as relative_issues
@@ -126,14 +120,14 @@ _SHARED = "basename is shared; rename one or allowlist the pair"
 _STALE_BASENAME = "allowlisted basename is no longer duplicated; remove it"
 _ANY = "from typing import Any\n"
 _ANY_CAST = "from typing import Any, cast\nx: Any = cast(Any, y)\n"
-_UPWARD = "from riko.runtime.b import thing\n"
-_GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _UPWARD
+_SAME_LAYER = "from layered.types.b import thing\n"
+_GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _SAME_LAYER
 
 _NEGATED = (
     "from typing import TYPE_CHECKING\nif not TYPE_CHECKING:\n    pass\nelse:\n    "
 )
 
-_LOCAL = "def load():\n    " + _UPWARD + "\n    return thing\n"
+_LOCAL = "def load():\n    " + _SAME_LAYER + "\n    return thing\n"
 
 _RUN_BINDING = (
     "binds a run( result that is skipped without async support "
@@ -441,6 +435,9 @@ IMPORT_SELECTORS = [
         ["canonical", "relative", "architecture"],
         1,
         id="all-continues-past-a-failure",
+    ),
+    pytest.param(
+        ["--architecture", "--root", "riko/io"], (), [], 2, id="root-with-architecture"
     ),
 ]
 
@@ -1960,54 +1957,38 @@ class TestRelativeImportLint:
 
 
 ARCHITECTURE_IMPORTS = [
-    pytest.param(_UPWARD, ["runtime"], id="upward"),
-    pytest.param(_GUARDED, [], id="type-checking-is-exempt"),
-    pytest.param(_NEGATED + _UPWARD, [], id="negated-type-checking-else-is-exempt"),
-    pytest.param(_LOCAL, ["runtime"], id="function-local-upward-fails"),
-]
-
-LAYER_GRAPH_REJECTIONS = [
-    pytest.param(
-        {"a": {"b", "c"}, "b": {"c"}, "c": set()},
-        "redundant dependency: a -> c",
-        id="redundant",
-    ),
-    pytest.param({"a": {"b"}, "b": {"a"}}, "cyclic layer graph", id="cyclic"),
-    pytest.param({"a": {"b"}}, "undeclared layers: b", id="undeclared"),
+    pytest.param(_SAME_LAYER, 1, id="public-same-layer"),
+    pytest.param(_GUARDED, 0, id="type-checking-is-exempt"),
+    pytest.param(_NEGATED + _SAME_LAYER, 1, id="negated-type-checking-else-counts"),
+    pytest.param(_LOCAL, 1, id="function-local-fails"),
+    pytest.param("from layered.types._c import thing\n", 0, id="private-is-exempt"),
 ]
 
 
 class TestImportArchitectureLint:
     """The import-architecture lint check."""
 
-    @pytest.mark.parametrize(("source", "targets"), ARCHITECTURE_IMPORTS)
-    def test_architecture(self, tmp_path: Path, source, targets) -> None:
-        root = tmp_path / "riko"
+    @pytest.mark.parametrize(("source", "count"), ARCHITECTURE_IMPORTS)
+    def test_same_layer_imports(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source, count
+    ) -> None:
+        pytest.importorskip("importlinter")
+        grimp = pytest.importorskip("grimp")
+        root = tmp_path / "layered"
         write(root, "__init__.py", "")
         write(root, "types/__init__.py", "")
         write(root, "types/a.py", source)
-        write(root, "runtime/__init__.py", "")
-        write(root, "runtime/b.py", "thing = 1\n")
-        report = load_architecture_report(root)
-        assert not report.unclassified
-        assert [v.target_label for v in report.violations] == targets
-        assert ("architecture violations:" in render_architecture(report)) == bool(
-            targets
+        write(root, "types/b.py", "thing = 1\n")
+        write(root, "types/_c.py", "thing = 1\n")
+        monkeypatch.syspath_prepend(tmp_path)
+        graph = grimp.build_graph(
+            "layered", exclude_type_checking_imports=True, cache_dir=None
         )
-        assert lint_architecture(report) == (1 if targets else 0)
-
-    def test_unclassified_fails(self, tmp_path: Path) -> None:
-        root = tmp_path / "riko"
-        write(root, "__init__.py", "")
-        write(root, "mystery/__init__.py", "")
-        report = load_architecture_report(root)
-        assert report.unclassified[0].module == "riko.mystery"
-        assert lint_architecture(report) == 1
-
-    @pytest.mark.parametrize(("graph", "match"), LAYER_GRAPH_REJECTIONS)
-    def test_layer_graph_validation_rejects(self, graph, match):
-        with pytest.raises(InvalidArchitectureError, match=match):
-            _validate_graph("test", graph)
+        layers = ImportLayers(((("layered.types",),),))
+        module = import_module("riko.cli._lint_import_architecture")
+        monkeypatch.setattr(module, "load_import_layers", lambda: layers)
+        check = module.SameLayerContract("same layer", {}, {}).check(graph, False)
+        assert len(check.metadata["issues"]) == count
 
 
 LEGACY = [pytest.param(DAG, id="dag"), pytest.param(PIPE_DEF, id="v1")]

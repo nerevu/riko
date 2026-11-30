@@ -81,6 +81,8 @@ lint = [
     "deptry>=0.25.1",
     "docutils>=0.21",
     "fake-useragent>=2.2.0",
+    "import-linter>=2.17",
+    "packaging>=26.3",
     "pygments>=2.20.0",
     "pylint>=4.0.5,<5.0.0",
     "pyright>=1.1.414",
@@ -282,11 +284,11 @@ python-dateutil = "dateutil"
 python-slugify = "slugify"
 
 [tool.deptry.per_rule_ignores]
-# `manage lint --rst` imports docutils in a try/except ImportError block; it is
-# declared in the lint group because only the lint tooling needs it.
-DEP004 = ["docutils"]
-# ``zoneinfo`` loads ``tzdata``'s zone files itself when the host has no time-zone
-# database, so riko never imports the package directly.
+# Imports only the lint/codegen/planning/CLI tooling needs them
+DEP004 = ["docutils", "importlinter", "packaging", "wenmode"]
+
+# Never imported directly because ``zoneinfo`` loads ``tzdata``'s zone files when the
+# host has no time-zone database
 DEP002 = ["tzdata"]
 
 [tool.pyright]
@@ -398,6 +400,83 @@ disable = [
     "format",  # handled by ruff
     "RP0401",  # external dependencies graph report
 ]
+
+[tool.importlinter]
+root_package = "riko"
+exclude_type_checking_imports = true
+contract_types = ["same_layer: riko.cli._lint_import_architecture.SameLayerContract"]
+
+[[tool.importlinter.contracts]]
+name = "Package layer DAG"
+type = "layers"
+layers = [
+    "riko.cli",
+    "riko.modules : riko.ext",
+    "riko.rss | riko.runtime",
+    "riko.parsing | riko.execution",
+    "riko.io",
+    "riko.bado | riko.coercion | riko.definitions",
+    "riko.types",
+    "riko.base : riko._package : riko.exceptions",
+]
+
+[[tool.importlinter.contracts]]
+name = "every top-level package is layered"
+type = "layers"
+containers = ["riko"]
+exhaustive = true
+layers = [
+    "cli",
+    "modules : ext",
+    "rss | runtime",
+    "parsing | execution",
+    "io",
+    "bado | coercion | definitions",
+    "types",
+    "base : _package : exceptions",
+]
+
+[[tool.importlinter.contracts]]
+name = "same-layer modules import each other only through private paths"
+type = "same_layer"
+
+[[tool.importlinter.contracts]]
+name = "execution does not import io"
+type = "forbidden"
+source_modules = ["riko.execution"]
+forbidden_modules = ["riko.io"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "rss does not import execution"
+type = "forbidden"
+source_modules = ["riko.rss"]
+forbidden_modules = ["riko.execution"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+name = "only cli imports the api facade"
+type = "forbidden"
+# Wildcards with `as_packages = false`: a plain package source would also match `riko`.
+source_modules = [
+    "riko.base.**",
+    "riko.types.**",
+    "riko.bado.**",
+    "riko.coercion.**",
+    "riko.definitions.**",
+    "riko.io.**",
+    "riko.parsing.**",
+    "riko.rss.**",
+    "riko.execution.**",
+    "riko.runtime.**",
+    "riko.modules.**",
+    "riko.ext.**",
+    "riko._package",
+    "riko.exceptions",
+]
+forbidden_modules = ["riko"]
+as_packages = false
+allow_indirect_imports = true
 
 [tool.tox]
 requires = ["tox>=4.22", "tox-uv>=1.13"]

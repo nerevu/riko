@@ -4,14 +4,19 @@ Riko's source tree is grouped by dependency direction. The package layout and th
 static import-contract linter now express the same architecture; this document is
 the human-readable contract for that hierarchy.
 
-The executable source of truth is `riko/cli/_lint_import_architecture.py`. The AST
-scanner that classifies imports lives in `riko/cli/_import_graph.py`, and the CLI
-surface is `manage lint imports`.
+The executable source of truth is the `[tool.importlinter]` contracts in
+`pyproject.toml`, which `manage lint imports --architecture` runs through
+import-linter. The same-layer rule is a custom contract type (`SameLayerContract`
+in `riko/cli/_lint_import_architecture.py`) over the same import graph, and
+`ImportLayers` there reads the module-to-layer mapping and each layer's reach from the
+layers contract for it and for the tidy `reuse_scan.py`: a layer is named for the last
+part of its first module and may import the layers listed below it. The forbidden
+contracts' narrower bars (`execution` on `io`, `rss` on `execution`, and every layer but
+`cli` on the root `riko` package, the `api` facade) stay with import-linter alone.
 
 ## Layer DAG
 
-An arrow points from a layer to the layers it may depend on. The compact form printed
-by `manage lint imports --architecture` is:
+An arrow points from a layer to the layers it may depend on. In compact form:
 
 ```text
 base < types < {bado | coercion | definitions} < {execution | io}
@@ -84,25 +89,22 @@ state:
   execution layer never imports the resolver).
 
 The `execution` label maps to the `riko.execution` package by prefix, so no
-per-file exception is needed; `_EXACT_LAYERS` now covers only `riko` (api) and
-`riko._package` (base).
+per-file exception is needed; the only single-module members are `riko` (api, the
+root package), and `riko._package` and `riko.exceptions` (base, `:`-joined to
+`riko.base` in the layers contract).
 
 ## Import kinds
 
-The architecture scanner classifies static imports without importing the package:
+The contracts read static imports without importing the package:
 
-- **module-scope runtime imports** are recorded in the `observed dependency frontier`
-  and must point to an allowed layer in the DAG.
-- **`if TYPE_CHECKING:` imports** are recorded in `typing-only dependencies`
-  and do not fail the layer-direction rule.
-- **function-local imports** are recorded in `local-only dependencies` and
-  must point to an allowed layer in the DAG, exactly like
+- **module-scope runtime imports** must point to an allowed layer in the DAG.
+- **`if TYPE_CHECKING:` imports** are exempt (`exclude_type_checking_imports`).
+- **function-local imports** must point to an allowed layer in the DAG, exactly like
   module-scope imports. Deferring an import does not change which layer depends on
   which, so a function-local import is never an exemption from the layer rule.
 
-The scanner is intentionally static. Imports assembled dynamically from strings or
-loaded through plugin/entry-point mechanisms are not represented by the observed
-AST graph.
+The check is intentionally static. Imports assembled dynamically from strings or
+loaded through plugin/entry-point mechanisms are not represented.
 
 ## Same-layer imports
 
@@ -137,18 +139,11 @@ it.
 
 ## Reading the architecture report
 
-`manage lint imports --architecture` renders four distinct things:
-
-1. `layers` — the declared allowed DAG.
-2. `observed dependency frontier` — the reduced runtime module-scope dependency frontier
-   found in the source tree.
-3. `typing-only dependencies` — type-only edges, which are exempt from the
-   runtime-direction failure rule.
-4. `local-only dependencies` — function-local edges, which are not exempt.
-
-The observed rendering is a compact frontier, not an exhaustive list of every
-import edge. A higher dependency can subsume lower transitive dependencies in the
-printed report.
+`manage lint imports --architecture` prints import-linter's report, one line per
+contract (`KEPT` or `BROKEN`, with the offending import chains); the broken
+same-layer contract lists one `IAR001` line per same-layer public import. The contracts
+always analyze the installed `riko` package, so `--root` with `--architecture` (or
+`--all`) is a usage error.
 
 ## Change rules
 
@@ -181,8 +176,8 @@ New pipeline behavior that only composes the graph belongs on
 ## Folder regrouping
 
 1. Put the implementation in the lowest layer that owns its responsibility.
-2. Update `PREFIX_LAYERS` or `EXACT_LAYERS` (`riko/base/_config.py`) only when a
-   genuinely new mapping is needed; do not make an exception merely to silence an
+2. Update the `[tool.importlinter]` layers only when a genuinely new mapping is
+   needed; do not make an exception merely to silence an
    upward import.
 3. Prefer moving a shared contract downward over importing a higher runtime layer
    from a lower package.
@@ -229,7 +224,7 @@ behavior shared across higher layers lives in the lowest layer its importers sha
   `prepare_call`/`build_call`/`stamp_wrapper_meta`, needed by both `execution` and
   `modules`. The wrapper protocols stay in `types/_wrappers.py`.
 
-No layer was added and `LAYER_DEPENDENCIES` did not change.
+No layer was added and the layer DAG did not change.
 
 The old flat top-level layout and its proposed `definition/`/`runtime/` regrouping
 are historical. The current `base/`, `types/`, `coercion/`, `bado/`,

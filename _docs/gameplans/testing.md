@@ -177,9 +177,8 @@ Enforcement:
   `subprocess.run`/`check_output`/`check_call`/`call` sets `timeout=` (or splats options
   that may carry it), a strict `xfail` mark (a decorator, a `pytest.param` mark, or a
   module-level constant) sets `raises=`, and an `async def` test must await something.
-  It ratchets two counts down from `[tool.riko.tests]` in `pyproject.toml`: inline
-  multi-line `parametrize` tables (`inline-tables`) and `pytest.param` rows without
-  `id=` (`rows-without-id`), printing the sites only when a count rises. Its
+  It rejects inline multi-line `parametrize` tables and `pytest.param` rows without
+  `id=`. Its
   `Bound`/`gen_bounds`, its scope walk (`gen_scopes`), and its literal readers also feed
   `.claude/skills/tidy/fit_bounds.py`, which reads saved `--durations=0` runs and labels
   each bound LOOSE, TIGHT, or ok against the ladder, so both tools read a marker the
@@ -272,13 +271,14 @@ sync-only root reading the seed on a worker thread, a close on execution exit wi
 
 ### Import-linter coverage gap
 
-`tests/internal/test_cli.py` does not yet cover: descendants, keyed topsort, frozen
-graph; an exact bare `TYPE_CHECKING` (`typing.TYPE_CHECKING` is not exempt, `else` is
-runtime); `from . import _private` and mixed multi-target imports; transitive permission
-and forbidden direction; enforced local imports; same-layer private allowed / public
-forbidden; a type-only graph recorded but not violated; dangling/cyclic/redundant
-architecture declarations; deterministic diagnostics; exit codes (analysis error → 2,
-violation → 1, clean → 0); complete `ArchitectureReport` rendering.
+The layers and forbidden contracts are import-linter's own and tested upstream. riko
+owns only the same-layer contract (`SameLayerContract` in
+`riko/cli/_lint_import_architecture.py`, pytest owner
+`tests/internal/test_cli.py::TestImportArchitectureLint`) and the `ImportLayers` loader.
+Not yet covered: `from . import _private` and `from . import b`; a mixed multi-target
+import naming a private and a public module; `typing.TYPE_CHECKING` beside the bare
+name; several offenders reported in a deterministic order; and `from_pyproject` over a
+synthetic `pyproject.toml` (a `containers` contract skipped, `|` and `:` splitting).
 
 ### Discovery coverage
 
@@ -618,7 +618,7 @@ Live status (done/next/suite count) lives only in the generated
 
 ### P13: Public, typing, and internal test split
 
-**Goal:** split the suite into public, typing, and internal layers that each own one
+Split the suite into public, typing, and internal layers that each own one
 kind of contract. Its exit tests (see [MILESTONES.md](../MILESTONES.md)) are
 `public/test_modules.py` (extended public/EXT `__all__`; no accidental internal
 exports) and `tests/typing/`.
