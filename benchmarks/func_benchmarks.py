@@ -4,9 +4,9 @@ Compare map/repeat, generator, lambda, closure, and partial binding.
 Usage:
     uv run --active python benchmarks/func_benchmarks.py
 
-Small: 16 elements; large: 1,000 elements. All single-use timings
-include callable construction; *_reused cases bind outside the timed block.
-Only the iterable is prebuilt for every case.
+Small: 16 elements; large: 1,000 elements. All single-use timings include callable
+construction; *_reused cases bind outside the timed block. Only the iterable is prebuilt
+for every case.
 """
 
 import platform

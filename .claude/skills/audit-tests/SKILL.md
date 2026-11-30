@@ -92,8 +92,8 @@ lines. An `auditor` agent starts with about 23k of fixed context (a `general-pur
 one with about 50k, so never use it here), and verifying costs about 23 tokens per
 assigned line in tool results plus about 500 per turn (2–4.5k-line groups ran all eight
 agents of the 2026-10-29 audit to 145–189k). Run
-`python .claude/skills/land/require_agents.py` first (on failure, stop and report its
-output). Split `auditor` agents by file group (`model: "opus"`), give each agent the
+`python ~/.claude/skills/land/require_agents.py` first (on failure, stop and report
+its output). Split `auditor` agents by file group (`model: "opus"`), give each agent the
 scan leads for its files, and require both sides of every suspected duplicate to be
 read. A brief spends the read where no script looks: the agent verifies its scan
 leads, then checks the remaining tests only for the hand-only dimensions
@@ -267,8 +267,8 @@ then **duplicates**, then **layout**, **bounds**, and **speed**. Each finding ge
   the seconds it costs);
 - the rule it breaks, cited by owner file from the table above;
 - verified/unverified status;
-- the mechanical fix it implies (`move_tests.py --delete/--drop-row/--merge/--place`,
-  a new table row) as a hint for triage, not something applied.
+- the mechanical fix it implies (`move_tests.py --delete/--drop-row/--merge/--place`
+  or `--place-leads`, a new table row) as a hint for triage, not something applied.
 
 Close with:
 

@@ -366,11 +366,12 @@ a `normalize`; substituting a default the caller supplies or chooses
   explicit heavyweight checks.
 - **Whole-tree gates run through `gates.py`** — every full `lint --all`,
   `test --ratchet`, `--check-types`, `--verify-types`, `prettify`, or `codegen` run, in
-  any skill or ad hoc, goes through
-  `python .claude/skills/land/gates.py run <gate> [--mutates] [--lock] -- <command>`
-  with `/land`'s exact command, so the pass is recorded against the tree and `/land`
-  skips it instead of rerunning. A bare run records nothing. Targeted runs (one file,
-  `-k`) stay bare.
+  any skill or ad hoc, goes through `python ~/.claude/skills/land/gates.py run <gate>`,
+  which runs the gate's command from `.claude/land/land.toml` and records the pass
+  against the tree, so `/land` skips it instead of rerunning. A bare run records
+  nothing. Targeted runs (one file, `-k`) stay bare. The gate runner is maintainer
+  tooling that lives in the user-level skill outside the repository; without it, run
+  the plain `manage` commands from `.claude/land/land.toml` directly.
 - **The index is the user's** — the user stages hunks mid-session to approve them, so
   files appearing staged are approvals, never a tool side effect. Agents never stage,
   unstage, or reset the index (`git add`, `git restore --staged`, `git reset`); only a

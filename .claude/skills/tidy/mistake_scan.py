@@ -131,7 +131,7 @@ day.
 
 Run:
 
-    python .claude/skills/land/gates.py scope tidy \\
+    python ~/.claude/skills/land/gates.py scope tidy \\
         | python .claude/skills/tidy/mistake_scan.py --diff-file -
     python .claude/skills/tidy/mistake_scan.py --since main
     python .claude/skills/tidy/mistake_scan.py --classes

@@ -2,7 +2,7 @@
 Shows which lines of a change the test suite leaves uncovered.
 
 Usage:
-    python .claude/skills/land/diff_uncovered.py [--report PATH] [--base REF]
+    python .claude/land/diff_uncovered.py [--report PATH] [--base REF]
         [--baseline-ref REF | --baseline PATH] [--path DIR]
 
 Without ``--report`` it runs the full suite once (``pytest -n auto``) with its own

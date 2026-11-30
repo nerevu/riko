@@ -16,14 +16,14 @@ needs is the diff and the rule files named below.
 
 Tidy's marker is the `tidy` entry of `.claude/gate-markers.json` (untracked,
 per worktree, survives `/clear`, shared by every session), written by
-`python .claude/skills/land/gates.py`. The marker is the working tree's content
+`python ~/.claude/skills/land/gates.py`. The marker is the working tree's content
 tree id, so committing, staging, an autosquash, or another session's earlier
 tidy keeps it valid; only a content edit invalidates it.
 
 Resolve the whole scope, and run every opening check over it, with **one call**:
 
 ```bash
-date && python .claude/skills/land/gates.py scope tidy --leads
+date && python ~/.claude/skills/land/gates.py scope tidy --leads
 ```
 
 It prints which base applies (the tidied tree when git still holds it, so work the pass
@@ -335,9 +335,9 @@ verify: go straight to the marker.
 ## 6. Mark and report
 
 Under `/land`, skip the record: land records tidy after your report. Under `/wrapup`
-or a direct run, run `python .claude/skills/land/gates.py record tidy`. It records
-the tree as tidy left it, so an untouched tree skips the next run from any session,
-and any later edit reopens the range since that `head`.
+or a direct run, run `python ~/.claude/skills/land/gates.py record tidy`. It
+records the tree as tidy left it, so an untouched tree skips the next run from any
+session, and any later edit reopens the range since that `head`.
 
 Report: the scope resolved, each fix applied (file:line, rule), findings sent
 to `/triage`, questions asked and their answers, lint promotions proposed, script
