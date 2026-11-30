@@ -151,7 +151,3 @@ def load_user_agents() -> str:
 def main() -> int:
     """Regenerates the random user-agent pools from fake-useragent's data."""
     return 0 if USER_AGENTS_PATH.write_text(load_user_agents()) else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

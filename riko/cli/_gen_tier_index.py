@@ -148,7 +148,3 @@ def main() -> int:
         init.write_text(generate_tier_index(init.parent), encoding="utf-8")
 
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

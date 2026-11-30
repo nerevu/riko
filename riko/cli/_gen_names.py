@@ -14,7 +14,3 @@ def main() -> int:
     MODULE_NAMES_PATH.write_text(generate_module_names(*gen_catalog_entries()))
     MODULE_IDS_PATH.write_text(generate_module_ids())
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

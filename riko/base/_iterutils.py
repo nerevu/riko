@@ -57,7 +57,6 @@ if TYPE_CHECKING:
     )
     from logging import Logger
 
-    from riko.types._frozendict import SortKey
     from riko.types._wrappers import Func
 
 logger: Logger = get_logger(__name__)
@@ -491,7 +490,7 @@ def partition[T](
     return matching, non_matching
 
 
-def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T, ...]:
+def sort_stably[T](items: Iterable[T]) -> tuple[T, ...]:
     """
     Sorts items in an order that does not depend on hash randomization.
 
@@ -501,11 +500,6 @@ def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T
     Args:
 
         items: The items to sort, such as a set.
-
-    Kwargs:
-
-        key: Optional function that produces each item's sort key. When given, items are
-            sorted by it with no ``repr`` fallback.
 
     Returns:
 
@@ -519,15 +513,12 @@ def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T
         ('a', 1)
 
     """
-    if key is None:
-        listed = list(items)
+    listed = list(items)
 
-        try:
-            result = sorted(listed)  # pyright: ignore[reportArgumentType]
-        except TypeError:
-            result = sorted(listed, key=repr)
-    else:
-        result = sorted(items, key=key)
+    try:
+        result = sorted(listed)  # pyright: ignore[reportArgumentType]
+    except TypeError:
+        result = sorted(listed, key=repr)
 
     return tuple(result)
 

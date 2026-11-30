@@ -3,7 +3,7 @@ Reveals pyright's inferred type for named riko symbols or expressions.
 
 Usage:
     python .claude/skills/tidy/reveal_types.py MODULE:EXPR [MODULE:EXPR ...]
-    python .claude/skills/tidy/reveal_types.py riko.definitions._normalize:require_edge
+    python .claude/skills/tidy/reveal_types.py riko.definitions._normalize:build_nodes
     python .claude/skills/tidy/reveal_types.py \\
         "riko.base._require_guards:require_from_keys({'x'}, {'y'})"
 

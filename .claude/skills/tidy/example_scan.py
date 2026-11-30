@@ -1,20 +1,17 @@
 """
-Lists docstring and user-doc examples, or near-duplicate pairs among them, for review.
+Lists near-duplicate pairs among docstring and user-doc examples, for review.
 
 Usage:
-    python .claude/skills/tidy/example_scan.py extract [ROOT ...]
     python .claude/skills/tidy/example_scan.py dups [--threshold T] [--rst PATH ...]
         [ROOT ...]
 
-``extract`` prints every docstring that holds a ``>>>`` example as a compact block
-(``=== file:line qualname`` followed by the example lines), so an agent reads the
-leads file instead of whole modules. ``dups`` compares the input statements of every
-example block (imports dropped, quotes and whitespace normalized) across the given
-roots and rst files and prints pairs whose Jaccard similarity is at least the
-threshold (default 0.8), highest first. Every line is a lead, not a verdict: a module
-docstring and its ``pipe`` sharing setup, or a send/receive pair, may be intended.
-Defaults: roots ``riko examples``; rst ``README.rst docs/*.rst``. Promoted from the
-2026-11-10 example audit.
+``dups`` compares the input statements of every example block (imports dropped,
+quotes and whitespace normalized) across the given roots and rst files and prints
+pairs whose Jaccard similarity is at least the threshold (default 0.8), highest
+first. Every line is a lead, not a verdict: a module docstring and its ``pipe``
+sharing setup, or a send/receive pair, may be intended. Defaults: roots ``riko
+examples``; rst ``README.rst docs/*.rst``. Promoted from the 2026-11-10 example
+audit.
 """
 
 from __future__ import annotations
@@ -100,26 +97,20 @@ def gen_dups(blocks: list[tuple[str, list[str]]], threshold: float) -> Iterator[
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
-    extract = sub.add_parser("extract")
-    extract.add_argument("roots", nargs="*", default=list(_ROOTS))
     dups = sub.add_parser("dups")
     dups.add_argument("roots", nargs="*", default=list(_ROOTS))
     dups.add_argument("--threshold", type=float, default=0.8)
     dups.add_argument("--rst", nargs="*", default=None)
     args = parser.parse_args()
 
-    if args.command == "extract":
-        for loc, body in gen_examples(*args.roots):
-            print(f"=== {loc}", *body, sep="\n")
+    if args.rst is None:
+        rst = ["README.rst", *map(str, sorted(Path("docs").glob("*.rst")))]
     else:
-        if args.rst is None:
-            rst = ["README.rst", *map(str, sorted(Path("docs").glob("*.rst")))]
-        else:
-            rst = args.rst
+        rst = args.rst
 
-        blocks = [*gen_rst_examples(*rst), *gen_examples(*args.roots)]
-        for line in gen_dups(blocks, args.threshold):
-            print(line)
+    blocks = [*gen_rst_examples(*rst), *gen_examples(*args.roots)]
+    for line in gen_dups(blocks, args.threshold):
+        print(line)
 
 
 if __name__ == "__main__":

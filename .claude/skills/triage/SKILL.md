@@ -19,17 +19,21 @@ on. Do not write a fix until the disposition is decided.
 Confirm the finding is real and understand its mechanism — reproduce it or
 read the code path. If the cause is not yet diagnosed, that's a /diagnose job
 first; triage consumes diagnosed findings. A CI failure that passes locally usually
-belongs to one matrix leg (no extras, or another Python): reproduce it with
-`python .claude/skills/triage/ci_legs.py [--legs 3.12-bare,3.13-extras] <targets>`,
-which runs pytest in cached venvs synced the way CI syncs each leg.
+belongs to one matrix leg (no extras, or another Python): reproduce it in that leg's
+tox env, `tox -e py312 -- pytest --no-cov -q TARGET...` for a bare leg or
+`tox -e py313-extras -- pytest --no-cov -q TARGET...` for an all-extras one
+(`py312`/`py313`/`py314`, each with or without `-extras`), which syncs it the way CI
+does.
 
 ## 2. Find the owner
 
 Search for the phase that owns the behavior, in authority order:
 
 1. `_docs/gameplans/implementation-sequence.md` — the forward order and each
-   phase's goal/exit criteria (ADD/MIGRATE/DELETE). Exit criteria are binding:
-   a "DELETE: no X may coexist" line prohibits building X now, even as a fix.
+   phase's goal (the first paragraph under its heading) and exit criteria (the
+   `<phase>.add`/`.migrate`/`.delete` lead-ins). Exit criteria are binding: a
+   `.delete` lead-in saying "no X may coexist" prohibits building X now, even as a
+   fix.
 2. The topical gameplan in `_docs/gameplans/` (one semantic owner per
    concept) for the target semantics.
 3. `_docs/ROADMAP.md` for routing when the owner isn't obvious;
@@ -145,7 +149,7 @@ decisive gameplan line need only the confirmation.
 ### Apply the decided dispositions in one agent
 
 Once every question is answered, the main loop does not apply the fixes
-itself. Run `python .claude/skills/land/require_agents.py` (on failure, stop
+itself. Run `python ~/.claude/skills/land/require_agents.py` (on failure, stop
 and report its output), then launch one fresh `implementer` agent with
 `model: "opus"` and a self-contained brief:
 

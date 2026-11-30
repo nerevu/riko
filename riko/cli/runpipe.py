@@ -14,7 +14,6 @@ from argparse import ArgumentParser, RawTextHelpFormatter
 from collections.abc import Callable, Iterable, Mapping
 from importlib.util import module_from_spec, spec_from_file_location
 from itertools import chain
-from os.path import basename, splitext
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -93,16 +92,6 @@ def load_file(name: str, location: str) -> ModuleType | None:
         module = None
 
     return module
-
-
-def file2name(_path: str) -> str:
-    """
-    Derives the base module name for a file path.
-
-    >>> file2name("examples/demo.py")
-    'demo'
-    """
-    return splitext(basename(_path))[0]
 
 
 def build_pipe_kwargs(pipe: ModuleWrapper, test: bool) -> dict[str, object]:
@@ -235,7 +224,7 @@ def resolve_example(pipeid: str) -> Path | ModuleType | None:
     elif found.suffix == ".json":
         target: Path | ModuleType | None = found
     else:
-        target = load_file(file2name(found.name), str(found))
+        target = load_file(found.stem, str(found))
 
     return target
 
@@ -266,7 +255,7 @@ def resolve_target(
         target: Path | ModuleType | None = Path(path)
     elif path is not None:
         try:
-            target = load_file(file2name(path), path)
+            target = load_file(Path(path).stem, path)
         except io_error:
             sys.exit(f"File {path} not found!")
     elif pipeid is not None:

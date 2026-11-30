@@ -10,9 +10,10 @@ Index (file, then the subjects it owns, in file order):
                               ConsoleScripts, Docstyle, DocsCitations, DocsTodos,
                               PhaseClosure, TermLint, LiteralLint, RstLint, BindingLint,
                               BasenameLint, EscapeLint, HelperLint, OwnershipLint,
-                              DepsLint, UpgradeHookPins, CanonicalImportLint,
-                              RelativeImportLint, ImportArchitectureLint,
-                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
+                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
+                              CanonicalImportLint, RelativeImportLint,
+                              ImportArchitectureLint, RequireWorkflow, RunTarget,
+                              ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowFixtures,

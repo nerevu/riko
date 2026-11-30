@@ -32,9 +32,8 @@ The ``timeout`` and ``faulthandler_timeout`` globals sit on the ladder too.
 ``faulthandler_timeout`` must be below ``timeout``. A test must never read a tracked
 Markdown or prose file. A check a doc edit would fail belongs in ``manage lint --docs``.
 
-Two counts only go down against ceilings in ``pyproject.toml``: ``parametrize`` tables
-written inline over several lines, and ``pytest.param`` rows in module-level tables
-that set no ``id=``.
+A ``parametrize`` table is never written inline over several lines, and a
+``pytest.param`` row in a module-level table always sets ``id=``.
 
 The checks read each file's syntax tree. Markers inside string fixtures are not seen,
 bounds that are neither literals nor module-level constants are skipped, and a

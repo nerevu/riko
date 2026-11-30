@@ -43,10 +43,15 @@ def repo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     [
         pytest.param(REFLOWED, "", id="reflow-only"),
         pytest.param(REFLOWED.replace("six", "SIX"), "-'six' +'SIX'", id="wording"),
+        pytest.param(None, "", id="deleted"),
     ],
 )
 def test_reports_only_wording_changes(repo, capsys, text, expected):
-    (repo / "doc.md").write_text(text)
+    doc = repo / "doc.md"
+    if text is None:
+        doc.unlink()
+    else:
+        doc.write_text(text)
     assert reflow_word_diff.main() == 0
     out = capsys.readouterr().out
     assert (expected in out) if expected else out == ""

@@ -17,24 +17,10 @@ _uv: str | None = shutil.which("uv")
 _twine: str | None = shutil.which("twine")
 
 
-def _clean() -> None:
-    """Remove Python file and build artifacts."""
-    for name in ("dist", "build"):
-        shutil.rmtree(ROOT_DIR / name, ignore_errors=True)
-
-    for path in chain.from_iterable(
-        glob(str(ROOT_DIR / pattern)) for pattern in ("*.egg-info", "src/*.egg-info")
-    ):
-        shutil.rmtree(path, ignore_errors=True)
-
-    for path in chain.from_iterable(map(ROOT_DIR.rglob, ("*.pyc", "*.pyo", "*~"))):
-        path.unlink(missing_ok=True)
-
-
 def _build() -> None:
     """Build the riko package."""
     if _uv:
-        check_call([_uv, "build"])
+        check_call([_uv, "build", "--clear"])
     else:
         raise RuntimeError("uv not found")
 
@@ -71,14 +57,23 @@ def twine_check() -> int:
 @click.command(name="clean")
 def _clean_command() -> None:
     """Remove Python file and build artifacts."""
-    _clean()
+    for name in ("dist", "build"):
+        shutil.rmtree(ROOT_DIR / name, ignore_errors=True)
+
+    for path in ROOT_DIR.glob("*.egg-info"):
+        shutil.rmtree(path, ignore_errors=True)
+
+    roots = [ROOT_DIR / name for name in ("riko", "tests", "examples")]
+    patterns = ("*.pyc", "*.pyo", "*~")
+
+    for path in chain.from_iterable(r.rglob(p) for r in roots for p in patterns):
+        path.unlink(missing_ok=True)
 
 
 @click.command(name="build")
 def _build_command() -> None:
     """Build the riko package."""
     try:
-        _clean()
         _build()
     except CalledProcessError as e:
         exit(e.returncode)
@@ -109,7 +104,6 @@ def _publish_command(dry_run: bool = False) -> None:
 def _release_command(dry_run: bool = False) -> None:
     """Build and publish a new riko version."""
     try:
-        _clean()
         _build()
 
         if return_code := twine_check():

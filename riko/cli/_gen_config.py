@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import ast
-from itertools import chain
+from subprocess import run
 
 from riko.base._paths import CONFIG_PATH, PACKAGE_DIR
 from riko.base._strutils import get_codegen_note, ruff_format
@@ -13,22 +13,18 @@ type _Structure = dict[str, tuple[str, dict[str, str]]]
 
 _TYPES_DIR = PACKAGE_DIR / "types"
 _MODULES = _TYPES_DIR / "modules.py"
-_IOS = {"PathLike"}
-_NAMES = {"CastType", "FmtLike", "LocationType", "UserAgentLike"}
-_TYPING_TYPES = {"Any", "Literal"}
-_ABC_TYPES = {"Callable", "Sequence"}
-_BUILTINS = {
-    "str",
-    "int",
-    "float",
-    "bool",
-    "list",
-    "dict",
-    "tuple",
-    "set",
-    "None",
-    "object",
-}
+_IMPORTS = """from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Literal
+
+from ._dynamic_conf import DynamicConf
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from riko.types._enums import CastType, FmtLike, LocationType, UserAgentLike
+    from riko.types._io import PathLike
+    from riko.types.modules import ({})"""
 _DOCSTRING = f'''# {get_codegen_note("--config")}
 
 """
@@ -106,46 +102,20 @@ def objconf_structure() -> _Structure:
     }
 
 
-def _import_block(structure: _Structure) -> str:
-    annotations = chain.from_iterable(
-        fields.values() for _, fields in structure.values()
+def _import_block(tree: ast.Module) -> str:
+    imported = (
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
     )
-    nodes = chain.from_iterable(map(ast.walk, map(ast.parse, annotations)))
-    referenced = {name.id for name in nodes if isinstance(name, ast.Name)}
-    abc = sorted(_ABC_TYPES & referenced)
-    typing = ["TYPE_CHECKING", *sorted(_TYPING_TYPES & referenced)]
-    ios = sorted(_IOS & referenced)
-    names = sorted(_NAMES & referenced)
-    modules = sorted(
-        referenced
-        - _IOS
-        - _NAMES
-        - _TYPING_TYPES
-        - _ABC_TYPES
-        - _BUILTINS
-        - {"DynamicConf"}
+    defined = (
+        node.name.id if isinstance(node, ast.TypeAlias) else node.name
+        for node in tree.body
+        if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.TypeAlias)
     )
-    lines = ["from __future__ import annotations", ""]
-    lines += [
-        f"from typing import {', '.join(typing)}",
-        "",
-        "from ._dynamic_conf import DynamicConf",
-    ]
-    guarded = ["", "if TYPE_CHECKING:"]
-    guarded += [f"    from collections.abc import {', '.join(abc)}", ""] if abc else []
-
-    if names:
-        guarded += [f"    from riko.types._enums import {', '.join(names)}"]
-
-    if ios:
-        guarded += [f"    from riko.types._io import {', '.join(ios)}"]
-
-    if modules:
-        guarded += ["    from riko.types.modules import ("]
-        guarded += [f"        {name}," for name in modules]
-        guarded += ["    )"]
-
-    return "\n".join(lines + guarded)
+    taken = set(_IMPORTS.replace(",", " ").split())
+    return _IMPORTS.format(", ".join(sorted({*imported, *defined} - taken)))
 
 
 def _class_block(name: str, base: str, /, **fields: str) -> str:
@@ -160,17 +130,25 @@ def _class_block(name: str, base: str, /, **fields: str) -> str:
 
 
 def render() -> str:
+    tree = ast.parse(_MODULES.read_text())
     structure = objconf_structure()
     blocks = [
         _class_block(name, base, **fields) for name, (base, fields) in structure.items()
     ]
-    parts = [_DOCSTRING, "", _import_block(structure), "", "", "\n\n\n".join(blocks)]
-    return ruff_format("\n".join(parts) + "\n")
+    parts = [_DOCSTRING, "", _import_block(tree), "", "", "\n\n\n".join(blocks)]
+    code = "\n".join(parts) + "\n"
+    args = ["--select", "I,F401", "--fix", "-q", "--stdin-filename", str(CONFIG_PATH)]
+    command = ["ruff", "check", *args, "-"]
+
+    try:
+        result = run(command, check=False, input=code, capture_output=True, text=True)
+    except OSError:
+        pruned = code
+    else:
+        pruned = result.stdout or code
+
+    return ruff_format(pruned)
 
 
 def main() -> int:
     return 0 if CONFIG_PATH.write_text(render()) else 1
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

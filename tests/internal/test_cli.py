@@ -1966,7 +1966,7 @@ ARCHITECTURE_IMPORTS = [
 
 
 class TestImportArchitectureLint:
-    """The import-architecture lint check."""
+    """The same-layer rule's import-linter contract."""
 
     @pytest.mark.parametrize(("source", "count"), ARCHITECTURE_IMPORTS)
     def test_same_layer_imports(
@@ -1976,7 +1976,7 @@ class TestImportArchitectureLint:
         grimp = pytest.importorskip("grimp")
         root = tmp_path / "layered"
         write(root, "__init__.py", "")
-        write(root, "types/__init__.py", "")
+        write(root, "types/__init__.py", "from .b import thing\n")
         write(root, "types/a.py", source)
         write(root, "types/b.py", "thing = 1\n")
         write(root, "types/_c.py", "thing = 1\n")
@@ -2086,7 +2086,7 @@ class TestResolveLogLevel:
     @pytest.mark.usefixtures("riko_level")
     @pytest.mark.parametrize(("args", "level"), MANAGER_LEVELS)
     def test_manager_sets_the_riko_level(self, args, level):
-        result = CliRunner().invoke(manager, [*args, "hello"])
+        result = CliRunner().invoke(manager, [*args, "clean", "--help"])
         assert result.exit_code == 0
         assert getLogger("riko").level == level
 

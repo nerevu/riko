@@ -90,10 +90,10 @@ def is_conf_rule(value: object) -> TypeIs[AnyConfRule]:
     return is_dataclass_inst(value) and type(value).__name__.endswith("ConfRule")
 
 
-def _is_frozen(value: object, json_native: bool, key: object) -> bool:
+def _is_frozen(value: object, json_native: bool) -> bool:
     """Whether ``value`` is frozen."""
     if json_native:
-        result = key is None and isinstance(value, FrozenJSONDict)
+        result = isinstance(value, FrozenJSONDict)
     else:
         result = isinstance(value, FrozenDict)
 
@@ -103,20 +103,14 @@ def _is_frozen(value: object, json_native: bool, key: object) -> bool:
 def _freeze_mapping[K](
     value: Mapping[K, object],
     json_native: bool,
-    key: Func[SupportsRichComparison] | None,
     mapping_value_func: Func[object] | None,
 ) -> object:
-    """Freezes a mapping, sorting its keys when given a key function."""
-    if key is None:
-        ordered = value
-    else:
-        ordered = {k: value[k] for k in sorted(value, key=key)}
-
+    """Freezes a mapping."""
     if json_native:
-        frozen = _json_freeze_items(ordered, mapping_value_func)
+        frozen = _json_freeze_items(value, mapping_value_func)
         result: object = FrozenJSONDict._from_frozen(frozen)
     else:
-        frozen = _freeze_items(ordered, mapping_value_func=mapping_value_func)
+        frozen = _freeze_items(value, mapping_value_func=mapping_value_func)
         result = FrozenDict.from_frozen(frozen)
 
     return result
@@ -125,10 +119,6 @@ def _freeze_mapping[K](
 @overload
 def _freeze_value(
     value: object, json_native: Literal[True], *, value_func: Func[object] | None = ...
-) -> FrozenJSON: ...
-@overload
-def _freeze_value[T](
-    value: T, json_native: Literal[True], *, key: SortKey[T] | None = ...
 ) -> FrozenJSON: ...
 @overload
 def _freeze_value(value: object, json_native: bool = ...) -> object: ...
@@ -140,7 +130,6 @@ def _freeze_value[T](
 def _freeze_value[T](
     value: T,
     *,
-    key: SortKey[T] | None = ...,
     value_func: Callable[[T], object] | None = ...,
     mapping_value_func: Func[object] | None = ...,
 ) -> object: ...
@@ -149,14 +138,12 @@ def _freeze_value[K, V](
     value: Mapping[K, V],
     json_native: bool = ...,
     *,
-    key: SortKey[K] | None = ...,
     mapping_value_func: Callable[[V], object] | None = ...,
 ) -> object: ...
 def _freeze_value(  # noqa: C901
     value: object,
     json_native: bool = False,
     *,
-    key: Func[SupportsRichComparison] | None = None,
     value_func: Func[object] | None = None,
     mapping_value_func: Func[object] | None = None,
 ) -> object:
@@ -169,18 +156,15 @@ def _freeze_value(  # noqa: C901
     if isinstance(value, float):
         result = require_finite(value) if json_native else value
     elif (
-        value is None
-        or isinstance(value, (str, int))
-        or _is_frozen(value, json_native, key)
+        value is None or isinstance(value, (str, int)) or _is_frozen(value, json_native)
     ):
         result = value
     elif is_mapping(value):
-        result = _freeze_mapping(value, json_native, key, mapping_value_func)
+        result = _freeze_mapping(value, json_native, mapping_value_func)
     elif is_named_tuple and not json_native:
         result = value
     elif is_known_sequence(value):
-        ordered = value if key is None else sorted(value, key=key)
-        result = tuple(map(_freeze_value, ordered, repeat(json_native)))
+        result = tuple(map(_freeze_value, value, repeat(json_native)))
     elif json_native and is_conf_rule(value):
         data = serialize_dataclass(value, compact=False)
         frozen = _json_freeze_items(data, mapping_value_func)
@@ -333,20 +317,13 @@ def freeze[K, J, V](
 @overload
 def freeze[K, V](value: Mapping[K, list[V]]) -> FrozenDict[K, tuple[V, ...]]: ...
 @overload
-def freeze[K, V](
-    value: Mapping[K, set[V]], *, key: SortKey[K] | None = ...
-) -> FrozenDict[K, frozenset[V]]: ...
+def freeze[K, V](value: Mapping[K, set[V]]) -> FrozenDict[K, frozenset[V]]: ...
 @overload
 def freeze[K, V, R](
-    value: Mapping[K, V],
-    *,
-    key: SortKey[K] | None = ...,
-    mapping_value_func: Callable[[V], R],
+    value: Mapping[K, V], *, mapping_value_func: Callable[[V], R]
 ) -> FrozenDict[K, R]: ...
 @overload
-def freeze[K, V](
-    value: Mapping[K, V], *, key: SortKey[K] | None = ...
-) -> FrozenDict[K, V]: ...
+def freeze[K, V](value: Mapping[K, V]) -> FrozenDict[K, V]: ...
 @overload
 def freeze[K, V](
     value: list[dict[K, V]] | tuple[Mapping[K, V], ...],
@@ -359,12 +336,7 @@ def freeze[T](value: list[T] | tuple[T, ...]) -> tuple[T, ...]: ...
 def freeze[T](value: set[T] | frozenset[T]) -> frozenset[T]: ...
 @overload
 def freeze[T](value: T) -> T: ...
-def freeze(
-    value: object,
-    *,
-    key: Func[SupportsRichComparison] | None = None,
-    mapping_value_func: Func[object] | None = None,
-) -> object:
+def freeze(value: object, *, mapping_value_func: Func[object] | None = None) -> object:
     """
     Freezes the built-in containers in a value, recursively.
 
@@ -377,8 +349,6 @@ def freeze(
         value: The value to freeze.
 
     Kwargs:
-
-        key: A sort key for the top-level mapping's keys or sequence's items.
 
         mapping_value_func: A function applied to each top-level mapping value before
             it is frozen.
@@ -401,7 +371,7 @@ def freeze(
         Point(x=1, y=[2])
 
     """
-    return _freeze_value(value, key=key, mapping_value_func=mapping_value_func)
+    return _freeze_value(value, mapping_value_func=mapping_value_func)
 
 
 @overload
@@ -412,7 +382,7 @@ def json_freeze(value: Mapping[str, object]) -> FrozenJSONDict: ...
 def json_freeze(value: Mapping[object, object]) -> FrozenJSONDict: ...
 @overload
 def json_freeze(value: object) -> FrozenJSON: ...
-def json_freeze(value: object, key: SortKey[object] | None = None) -> FrozenJSON:
+def json_freeze(value: object) -> FrozenJSON:
     """
     Freezes a value into an immutable JSON-native tree.
 
@@ -424,10 +394,6 @@ def json_freeze(value: object, key: SortKey[object] | None = None) -> FrozenJSON
     Args:
 
         value: The value to freeze.
-
-    Kwargs:
-
-        key: A sort key for the top-level mapping's keys or sequence's items.
 
     Returns:
 
@@ -447,7 +413,7 @@ def json_freeze(value: object, key: SortKey[object] | None = None) -> FrozenJSON
         riko.exceptions.InvalidPipelineError: ...d pipeline: set is not JSON-native
 
     """
-    return _freeze_value(value, True, key=key)
+    return _freeze_value(value, True)
 
 
 @overload
