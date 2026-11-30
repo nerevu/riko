@@ -172,8 +172,11 @@ def scope_parts(fn: ast.AST) -> list[ast.AST]:
         elts = [fn.key, fn.value] if isinstance(fn, ast.DictComp) else [fn.elt]
         gens = fn.generators
         clauses = ([*g.ifs, *[g.iter][:i]] for i, g in enumerate(gens))
-        return elts + list(chain.from_iterable(clauses))
-    return fn.body if isinstance(fn.body, list) else [fn.body]
+        parts = elts + list(chain.from_iterable(clauses))
+    else:
+        parts = fn.body if isinstance(fn.body, list) else [fn.body]
+
+    return parts
 
 
 def bound_names(fn: ast.AST) -> set[str]:

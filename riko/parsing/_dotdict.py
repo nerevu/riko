@@ -780,18 +780,18 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         if is_mapping(data):
             data = cast("Mapping[str, VT]", data)
 
-            if self.is_self(data):
-                if kwargs:
-                    _dict = data | kwargs
-                else:
-                    return self._store.update(data._store)
+            if self.is_self(data) and kwargs:
+                _dict = data | kwargs
+            elif self.is_self(data):
+                self._store.update(data._store)
+                _dict = {}
             elif kwargs or any("." in k for k in data):
                 _dict = {**data, **kwargs}
             else:
                 for key, value in data.items():
                     CaseInsensitiveDict.__setitem__(self, key, value)  # noqa: PLC2801
 
-                return
+                _dict = {}
         elif data:
             _dict = dict(data, **kwargs)
         else:

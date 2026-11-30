@@ -47,9 +47,6 @@ Rules (code, class, what it flags):
                       callable chosen at runtime (it may ``int()`` an infinite value)
     RM1102 bad-config  an ``_env_int``/``_env_bound`` ``RIKO_*`` read with no
                       ``minimum=`` (an out-of-range value is kept)
-    RM901 multi-return  a function with more than one ``return`` (the house style is
-                      a single return at the end); each ``return`` is a lead, so a
-                      change to any of them is in scope
 
 Classes with no rule (``equivalent-spellings``, ``races``, ``mixed-input``, and the
 other probe-only classes ``--classes`` lists) carry only an audit probe in
@@ -112,9 +109,6 @@ Inputs:
                    ``snake_case`` names, ``name()`` calls); prints each ref it could not
                    place and exits 1 when any is left
     paths          restrict to these files/directories
-
-RM901 is a style rule, not a mined defect class: it has no fix history and sorts
-last. Nested functions, lambdas, and classes count their own returns.
 
 Truthiness and frozen-record rules skip ``riko/cli`` (flags and argv, not data).
 Suppress a reviewed site with a trailing ``# mistake-ok: RM101`` comment, not
@@ -237,19 +231,10 @@ MUTABLE_TYPES = {
     "MutableSet",
     "bytearray",
 }
-FROZEN_TYPES = {
-    "frozenset",
-    "tuple",
-    "FrozenDict",
-    "AbstractSet",
-    "Mapping",
-    "Sequence",
-}
 SET_OPS = (ast.BitOr, ast.BitAnd, ast.Sub, ast.BitXor)
 OVERFLOW_CATCHES = {"OverflowError", "ArithmeticError", "Exception", "BaseException"}
 BOUNDED_ENV_READERS = {"_env_int", "_env_bound"}
 TEST_PARENTS = (ast.If, ast.While, ast.IfExp, ast.Assert)
-SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 NON_BEHAVIORAL = (
     "9e0c0fbf",
     "ac572190",
@@ -596,6 +581,18 @@ CLASS_HISTORY = {
             "pyright verify) that the standard lint suite leaves out"
         ),
     ),
+    "hand-parsed-format": BugClass(
+        (
+            "68d8b5df (11-29 planning parser on wenmode); 68d8b5df (11-30 link-heading "
+            "anchor)"
+        ),
+        (
+            "feed each hand-written parser of a standard format the format's edge "
+            "cases (a longer or nested fence, a child section, an underlined heading) "
+            "and diff its output with a reference parser's"
+        ),
+        _NONE_RECORDED,
+    ),
     "other": BugClass(
         (
             "5196ad3a (09-09 default sink mode); ae33e7ba (09-09 FeedParserDict key "
@@ -611,9 +608,6 @@ CLASS_HISTORY = {
             "change touches the same code"
         ),
         "a self-embedding stored workflow rejected statically, with no depth limit",
-    ),
-    "multi-return": BugClass(
-        "house style: one return per function", "none (a style rule)", _NONE_RECORDED
     ),
 }
 
@@ -1468,33 +1462,6 @@ def _check_colors(tree: ast.Module, path: Path) -> Iterator[Lead]:
                 )
 
 
-def _gen_returns(node: ast.AST) -> Iterator[ast.Return]:
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.Return):
-            yield child
-        elif not isinstance(child, SCOPE_NODES):
-            yield from _gen_returns(child)
-
-
-def _check_returns(tree: ast.Module, path: Path) -> Iterator[Lead]:
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            returns = list(_gen_returns(node))
-
-            if len(returns) > 1:
-                lines = ", ".join(str(r.lineno) for r in returns)
-
-                for ret in returns:
-                    yield Lead(
-                        path,
-                        ret.lineno,
-                        "RM901",
-                        "multi-return",
-                        f"`{node.name}` returns at lines {lines}; "
-                        "use one return at the end",
-                    )
-
-
 def _annotate_parents(tree: ast.AST) -> None:
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
@@ -1511,7 +1478,6 @@ def scan_file(path: Path) -> list[Lead]:
         *scanner.leads,
         *_check_parity(tree, path),
         *_check_colors(tree, path),
-        *_check_returns(tree, path),
         *_check_kwarg_shadow(tree, path),
     ]
     lines = scanner.lines

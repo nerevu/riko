@@ -53,9 +53,11 @@ DEFAULTS: Defaults = {}
 
 def _mean(*nums: NumLike) -> float:
     try:
-        return sum(nums) / len(nums)  # type: ignore[arg-type]
+        mean: float = sum(nums) / len(nums)  # type: ignore[arg-type]
     except ZeroDivisionError:
-        return float("inf")
+        mean = float("inf")
+
+    return mean
 
 
 OPS: dict[str, Callable[[Decimal, Decimal], NumLike]] = {

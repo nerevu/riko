@@ -364,11 +364,6 @@ def get_shape(func: ast.FunctionDef | ast.AsyncFunctionDef, *blank_names: str) -
     return prefix + "\n".join(get_dumps(func, *blank_names))
 
 
-def get_tier(path: Path) -> str | None:
-    parts = path.parts
-    return next((part for part in parts if part in TIERS), None)
-
-
 def load_test_files(root: Path) -> list[TestFile]:
     files = []
 
@@ -2303,31 +2298,35 @@ def main() -> int:
     root = Path(__file__).resolve().parents[3]
 
     if args.where:
-        return where(root, *args.where)
-    focus = {Path(f).resolve().relative_to(root).as_posix() for f in args.files}
-
-    def keep(paths) -> bool:
-        return not focus or bool(focus & set(paths))
-
-    os.chdir(root)
-    report = {section: [] for section in SECTIONS}
-    sections = build_sections(Path("."), args.min_shared, doctests=not args.no_doctests)
-
-    for section, found in sections.items():
-        limit = args.limit if section in LIMITED else None
-        for text, paths in found:
-            if keep(paths) and (limit is None or len(report[section]) < limit):
-                report[section].append(text)
-
-    if args.json:
-        print(json.dumps(report, indent=2))
+        status = where(root, *args.where)
     else:
-        for section, lines in report.items():
-            print(f"== {section} ({len(lines)})")
-            for line in lines:
-                print(f"  - {line}")
+        focus = {Path(f).resolve().relative_to(root).as_posix() for f in args.files}
 
-    return 0
+        def keep(paths) -> bool:
+            return not focus or bool(focus & set(paths))
+
+        os.chdir(root)
+        report = {section: [] for section in SECTIONS}
+        sections = build_sections(
+            Path("."), args.min_shared, doctests=not args.no_doctests
+        )
+
+        for section, found in sections.items():
+            limit = args.limit if section in LIMITED else None
+            for text, paths in found:
+                if keep(paths) and (limit is None or len(report[section]) < limit):
+                    report[section].append(text)
+
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            for section, lines in report.items():
+                print(f"== {section} ({len(lines)})")
+                for line in lines:
+                    print(f"  - {line}")
+        status = 0
+
+    return status
 
 
 if __name__ == "__main__":

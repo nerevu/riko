@@ -86,11 +86,6 @@ RULE_CASES = [
         id="twin-colors",
     ),
     pytest.param(
-        "def f(x):\n    if x is None:\n        return 0\n    return x\n",
-        "RM901",
-        id="early-return",
-    ),
-    pytest.param(
         "def call(wrapper, conf, options, item=None, context=None, **extra):\n"
         "    pass\n\n"
         "def build(wrapper, conf, options):\n"
@@ -138,10 +133,6 @@ CLEAN_CASES = [
     ),
     pytest.param(
         "def f(limit):\n    return limit or 10  # mistake-ok: RM101\n", id="suppressed"
-    ),
-    pytest.param(
-        "def f(x):\n    def g():\n        return 1\n\n    return g\n",
-        id="nested-return",
     ),
     pytest.param(
         "class Tee:\n    def close(self):\n        pass\n\n"

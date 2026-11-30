@@ -6,7 +6,8 @@ Implementation typing machinery lives in underscore-prefixed modules and is
 not part of the SemVer-guaranteed API.
 """
 
-from ..base._config import Limit
+from riko.base._config import Limit
+
 from ._enums import CustomUserAgent, FeedTypeLike, UserAgentLike
 from ._events import EventSink
 from ._frozendict import InputSchema, InputSchemaLike, RawInputSchema

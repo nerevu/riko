@@ -158,12 +158,14 @@ extend-select = [
     "I",    # isort
     "N",    # pep8-naming
     "PLC0415", # Import not at top of file
+    "PLR0911", # too-many-return-statements (max-returns below)
     "PT",   # flake8-pytest-style
     "Q",    # flake8-quotes: enforce consistent quote style)
     "RUF029",  # unused-async
     "S",    # flake8-bandit
     "T20",  # flake8-print
     "TC",   # flake8-typing-imports
+    "TID252",  # relative-imports: no parent-relative imports
     "UP",   # pyupgrade
     "W",    # pycodestyle warnings
 ]
@@ -206,6 +208,9 @@ preview = true
 
 [tool.ruff.lint.mccabe]
 max-complexity = 9
+
+[tool.ruff.lint.pylint]
+max-returns = 1
 
 [tool.ruff.lint.isort]
 known-first-party = ["riko"]
