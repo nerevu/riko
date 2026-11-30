@@ -89,8 +89,10 @@ base < types < {bado | coercion | definitions} < io < parsing < rss
 `riko.ext` and `riko.modules` share the `modules` layer. `riko.__init__` is `api`;
 `riko._package` is `base`.
 
-Use `manage lint imports --architecture` to inspect the graph and
-`manage lint imports --all` for all import contracts. `manage lint --all` includes
+The layer DAG's one source is the `[tool.importlinter]` layers contract in
+`pyproject.toml`. `manage lint imports --architecture` runs its contracts, including
+the same-layer public-import rule, and `manage lint imports --all` runs all import
+contracts. `manage lint --all` includes
 the import checks and is the standard CI lint path. There are no upward imports,
 function-local ones included: move the shared contract to the lower owning layer or
 split the type so the higher layer extends it.
@@ -227,6 +229,10 @@ new permanent bullet here.
   constants on adjacent lines; a helper a constant calls goes just above the first
   constant that needs it. Only test `pytest.param` tables stay above their class.
   `.claude/skills/tidy/lift_constants.py` applies the order.
+- **One-line conditional expressions only** — use `a if cond else b` only when it
+  fits on one line; otherwise bind a named variable with a plain `if`/`else`
+  statement and use the name. Never splice a multi-line conditional dict into a
+  literal (`**({} if x is None else {...})` spanning lines); bind it first.
 - **attrs record shape** — store what a record is built from and derive the rest as
   a `cached_property`; a `Factory`/private init alias is only for state a caller may
   legitimately supply, never to inject a derived value. A function that builds `X`
@@ -362,8 +368,12 @@ a `normalize`; substituting a default the caller supplies or chooses
   `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
   `--basenames`, `--escapes`, `--helpers`, `--ownership`, actionlint, YAML, and all
   import contracts), so none of those need a separate run. Type verification
-  (`--check-types`/`--verify-types`), pylint strict mode, and distribution checks remain
+  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and the
+  networked dependency-bounds check (`--bounds`, also run by `manage upgrade`) remain
   explicit heavyweight checks.
+- **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
+  bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
+  suite at the declared dependency floors.
 - **Whole-tree gates run through `gates.py`** — every full `lint --all`,
   `test --ratchet`, `--check-types`, `--verify-types`, `prettify`, or `codegen` run, in
   any skill or ad hoc, goes through `python ~/.claude/skills/land/gates.py run <gate>`,
@@ -376,6 +386,15 @@ a `normalize`; substituting a default the caller supplies or chooses
   files appearing staged are approvals, never a tool side effect. Agents never stage,
   unstage, or reset the index (`git add`, `git restore --staged`, `git reset`); only a
   handed-over `/land` commit chain does, and the user runs it.
+- **Never delete** — no `rm`, `unlink`, `shutil.rmtree`, or
+  `git worktree remove` from the shell or scripts, not even in a scratch folder, and
+  no `git stash`, `checkout`, or `restore` that discards work in the user's tree.
+  Throwaway output and worktrees go in a fresh `mktemp -d` folder left for the OS to
+  clean up; probe old behavior with `git show` at the old revision or a detached
+  worktree there. Removing a tracked file as part of a change stays allowed.
+- **Restore stashes with pop** — a stash/restore sequence handed to the user restores
+  with `git stash pop --index`, never `git stash apply` plus `git stash drop`; pop
+  already keeps the stash when it conflicts.
 - **Docs stay consistent by lint** — `manage lint --docs` guards the authoritative
   `_docs/` model; transient scratch material does not belong in authoritative root
   docs.
@@ -390,8 +409,7 @@ a `normalize`; substituting a default the caller supplies or chooses
   defect classes past fixes repaired, with each class's scanner rule or audit probe;
   audits rank risk areas from it, fixes record their class in it.
 - **Tunable knobs live in `riko/base/_config.py`** — static project policy
-  (`LAYER_DEPENDENCIES`/`EXACT_LAYERS`/`PREFIX_LAYERS`, consumed and frozen by the
-  import linter; `SINK_NAMES`; `SUBPIPE_TYPE`; the legacy port/output tokens
+  (`SINK_NAMES`; `SUBPIPE_TYPE`; the legacy port/output tokens
   `INPUT_PORT`/`OUTPUT_PORT`/`OTHER_PORT`/`OUTPUT_MODULE` shared by `_normalize`/
   `_migrate`; `DEFAULT_OUTPUT`, the default workflow output's name; `LINE_LENGTH`,
   the 88-column width the generators and tidy scans share)
