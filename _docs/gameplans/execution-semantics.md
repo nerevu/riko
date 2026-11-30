@@ -1723,7 +1723,7 @@ Planner output for such regions is exposed through the planning diagnostics owne
 
 Map fusion is one such island (audit triage 2026-11-14): consecutive `map` steps run as
 separate nodes at about 3 µs per item each (sync, 5,000 items, identity `fn`;
-`.claude/skills/land/map_node_overhead_bench.py`). The functor composition law allows
+`benchmarks/map_node_overhead_bench.py`). The functor composition law allows
 merging `map(f).map(g)` into one `map(g∘f)` step only when both steps use `preserve`
 identity with the same resources and `version=`: under `derive`, two steps give a
 grandchild generation and one merged step a child, and each node's fingerprint and
