@@ -65,21 +65,22 @@ at call sites.
   rewrites the `<!-- planning-* -->` blocks in `PLANNING_DOCS`: the R/P tracker tables
   in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph, next-up, lanes, and decisions in
   `_docs/gameplans/implementation-sequence.md`, and the slice table in each other
-  gameplan listed there (`_docs/gameplans/feed-native-streaming.md`). Its source is
-  the planning model from `riko/cli/_planning.py` (`load_planning`), which joins the
-  facts in
-  `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders, areas,
-  lanes, decisions) to the titles and prose in their Markdown homes (`### <id>: name`
-  headings, `**<id>: title.**` lead-ins, whose title is the bold text minus its final
-  period) by id, and derives status, landing dates, order, next-up, and unlocks. Edit
-  the TOML or the lead-in, never a block.
-  `manage lint --docs` reports planning-data problems (unknown refs, cycles, dead
-  ends, missing Markdown homes, landed before a predecessor) and stale, missing, or
-  unknown planning blocks. `python -m riko.cli._gen_planning --json` prints the whole
-  model with links pinned to the current commit instead of writing any document. Each
-  Markdown home records the line it starts on and its heading's text, exported as
-  `line`, `doc`, and `section`; a heading's `plan_url` is its rendered anchor, while a
-  lead-in or exit bullet, which has no anchor of its own, links to its line in the
+  gameplan listed there (`_docs/gameplans/feed-native-streaming.md`). Its source is the
+  planning model from `riko/cli/_planning.py` (`load_planning`), which joins the facts
+  in `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders,
+  areas, lanes, decisions) to the titles and prose in their Markdown homes
+  (`### <id>: name` headings, whose summary is the first sentence of the paragraph right
+  after them unless it is a lead-in, and `**<id>: title.**` lead-ins, whose title is
+  the bold text minus its final period; a phase's exit items are its
+  `**<phase>.add: title.**`, `.migrate`, and `.delete` lead-ins) by id, and derives
+  status, landing dates, order, next-up, and unlocks. Edit the TOML or the lead-in,
+  never a block. `manage lint --docs` reports planning-data problems (unknown refs,
+  cycles, dead ends, missing Markdown homes, landed before a predecessor) and stale,
+  missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json` prints
+  the whole model with links pinned to the current commit instead of writing any
+  document. Each Markdown home records the line it starts on and its heading's text,
+  exported as `line`, `doc`, and `section`; a heading's `plan_url` is its rendered
+  anchor, while a lead-in, which has no anchor of its own, links to its line in the
   source view (`?plain=1#L<line>`).
 - **Forward track** — `riko/cli/_gen_forward_track.py` adapts the planning model to an
   external page's contract, `_docs/forward-track.schema.json`, with its page copy in
@@ -204,14 +205,16 @@ manage lint --all                   # includes all import checks
 
 The implementation is split by responsibility:
 
-- `riko/cli/_import_graph.py` — pure AST discovery and module/local/type-only import
-  classification.
+- `riko/cli/_import_graph.py` — pure AST module and import discovery, parsed once per
+  `manage lint imports` run and shared by the canonical and relative checks.
 - `riko/cli/_lint_canonical_imports.py` — rejects internal imports through re-export
   facades when a canonical defining module exists.
 - `riko/cli/_lint_relative_imports.py` — requires relative sibling imports within a
   package.
-- `riko/cli/_lint_import_architecture.py` — maps modules to the declared layer DAG,
-  renders observed dependencies, and rejects forbidden package direction.
+- `riko/cli/_lint_import_architecture.py` — runs the `[tool.importlinter]` contracts
+  from `pyproject.toml` in process, reads their layers (`ImportLayers`), and defines
+  the `same_layer` custom contract type behind the same-layer public-import rule
+  (`IAR001`).
 - `riko/cli/_import_commands.py` — shared selector command and exit-code handling.
 
 The current layer/package mapping is documented in
@@ -260,11 +263,10 @@ sync when source is moved between package groups.
   `(owner, Bound, is_marker)` for `.claude/skills/tidy/fit_bounds.py`; the fitter also
   imports the walk itself (`gen_scopes`, `Scope.get_outer`) and the literal readers
   (`gen_module_constants`, `get_seconds`, `get_leaf`), so the two tools read a marker,
-  a constant, and a number literal (never a `bool`) the same way. The table counts
-  (`inline-tables`, `rows-without-id`) go through the shared `_ratchet.ratchet_ceiling`
-  against `[tool.riko.tests]`, and `_lint._lint_tests` prints the sites only when a
-  count is over its ceiling. What these checks and the tracked-doc-read check cannot see
-  is listed in the `riko/cli/_lint_tests.py` module docstring.
+  a constant, and a number literal (never a `bool`) the same way. An inline multi-line
+  `parametrize` table and a `pytest.param` row without `id=` are plain findings. What
+  these checks and the tracked-doc-read check cannot see is listed in the
+  `riko/cli/_lint_tests.py` module docstring.
 - **Basename lint.** `manage lint --basenames` fails when two modules under `riko/`
   (`__init__.py` aside) share a file name. Deliberate pairs are allowlisted in
   `DUPLICATE_BASENAMES` in `riko/base/_config.py`; an allowlisted name that is no longer
@@ -378,7 +380,10 @@ sync when source is moved between package groups.
   `tests/`, module names and `_`-prefixed string literals included
   (`gen_stale_private_names` over `gen_private_names`); besides the history words, a
   sentence that plans ahead (target, planned, next, future) and a paragraph carrying an
-  ISO date (a dated history note) are exempt.
+  ISO date (a dated history note) are exempt. A sentence never runs past its block
+  (`gen_paragraphs` in `riko/cli/_docs.py`, line-based for Markdown and RST alike): a
+  block ends at a blank line or a blank quoted line (`>` alone), and a list item, table
+  row, or heading starts a new one. Fenced code stays scanned.
 - **Reserved-terms ruling lint.** `manage lint --docs` also fails when a `BANNED_TERMS`
   phrase (`riko/cli/_lint_terms.py`) is missing from the `## Reserved terms` section of
   `_docs/DOCUMENTATION_STANDARD.md` (`gen_unruled_terms` in `riko/cli/_docs.py`); the

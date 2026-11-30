@@ -61,7 +61,11 @@ from riko.cli._lint_import_architecture import (
 from riko.cli._lint_literals import gen_literal_issues
 from riko.cli._lint_ownership import ADD_MESSAGE, gen_ownership_lines
 from riko.cli._lint_relative_imports import _iter_issues as relative_issues
-from riko.cli._lint_rst import gen_plain_block_lines, gen_unrendered_literal_lines
+from riko.cli._lint_rst import (
+    _get_doc_anchors,
+    gen_plain_block_lines,
+    gen_unrendered_literal_lines,
+)
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
 from riko.cli._logging import exception_hook, resolve_log_level
 from riko.cli._ratchet import build_ceiling_text, ratchet_ceiling
@@ -1020,15 +1024,17 @@ class TestDocsTodos:
         assert offenders == ["README.rst:1", "docs/FAQ.rst:3"]
 
 
-_EXIT = "\n\n**Exit:**\n\n"
+_EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
 PHASE_CLOSURES = [
+    pytest.param(f"### R90: Done\n\n**R90.slice: S.** s\n\n{_EXIT}", [], id="closed"),
     pytest.param(
-        f"### R90: Done{_EXIT}- **ADD:** a\n- **MIGRATE:** b\n- **DELETE:** c\n",
-        [],
-        id="closed",
+        "### R90: Open\n\n**R90.delete: C.** c\n\n**R90.migrate: B.** b\n\n"
+        "**R90.add: A.** a\n",
+        ["R90"],
+        id="unordered",
     ),
     pytest.param(
-        f"### R90: Open{_EXIT}- **DELETE:** c\n- **ADD:** a\n", ["R90"], id="unordered"
+        f"### R90: Open\n\n{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"
     ),
     pytest.param("### R90 — Old\n\nNo exit.\n", ["no phase heading found"], id="none"),
 ]
@@ -1280,9 +1286,13 @@ UNRENDERED_LITERAL_CASES = [
     pytest.param("Use ``a``X`` here.\n", [], id="glued-literal"),
 ]
 
+DOC_ANCHOR_CASES = [
+    pytest.param("A b\n===\n\nA b\n===\n", {"a-b", "a-b-1"}, id="repeated-title")
+]
+
 
 class TestRstLint:
-    """The plain Python code-block marker and nested inline literal checks."""
+    """The plain Python code-block marker, nested inline literal, and anchor checks."""
 
     @pytest.mark.parametrize(("text", "expected"), PLAIN_BLOCK_CASES)
     def test_plain_python_blocks_need_a_marker(
@@ -1297,6 +1307,12 @@ class TestRstLint:
         core = pytest.importorskip("docutils.core")
         doctree = core.publish_doctree(text, settings_overrides={"report_level": 5})
         assert list(gen_unrendered_literal_lines(doctree)) == expected
+
+    @pytest.mark.parametrize(("text", "expected"), DOC_ANCHOR_CASES)
+    def test_heading_anchors_follow_github(self, text: str, expected: set[str]) -> None:
+        core = pytest.importorskip("docutils.core")
+        doctree = core.publish_doctree(text, settings_overrides={"report_level": 5})
+        assert _get_doc_anchors(doctree) == expected
 
 
 BINDING_CASES = [

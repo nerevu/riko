@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from glob import glob
 from io import StringIO
+from itertools import chain, count
 from os.path import basename, dirname, exists, isdir, join
 from pathlib import Path
 from subprocess import check_output
@@ -176,11 +177,17 @@ def gen_unrendered_literal_lines(doctree: document) -> Iterator[tuple[int, str]]
                 yield _get_node_line(text), str(text)
 
 
-def get_anchor(text: str) -> str:
-    """Computes the GitHub anchor for a heading."""
-    lowered = text.strip().lower()
-    kept = "".join(c for c in lowered if c.isalnum() or c in {" ", "-", "_"})
-    return kept.replace(" ", "-")
+def gen_anchors(*titles: str) -> Iterator[str]:
+    """Generates the unique GitHub anchor of each heading, in document order."""
+    used: set[str] = set()
+
+    for title in titles:
+        kept = "".join(c for c in title.strip().lower() if c.isalnum() or c in " -_")
+        base = kept.replace(" ", "-")
+        suffixed = (f"{base}-{index}" for index in count(1))
+        anchor = next(name for name in chain([base], suffixed) if name not in used)
+        used.add(anchor)
+        yield anchor
 
 
 def _gen_doc_files(where: str | None) -> Iterator[str]:
@@ -222,20 +229,13 @@ def _render_rst(path: str) -> tuple[str, document]:
 
 def _get_doc_anchors(doctree: document) -> set[str]:
     """Computes the GitHub heading anchors a rendered document exposes."""
-    seen: dict[str, int] = {}
-    anchors: set[str] = set()
-
     if nodes is None:
         raise RuntimeError("docutils not found")
-    else:
-        for node in doctree.findall(nodes.title):
-            if isinstance(node.parent, (nodes.section, nodes.document)):
-                base = get_anchor(node.astext())
-                count = seen.get(base, 0)
-                anchors.add(base if count == 0 else f"{base}-{count}")
-                seen[base] = count + 1
 
-    return anchors
+    sections = (nodes.section, nodes.document)
+    titles = doctree.findall(nodes.title)
+    found = (node.astext() for node in titles if isinstance(node.parent, sections))
+    return set(gen_anchors(*found))
 
 
 def _render_errors(path: str, doctree: document) -> list[str]:

@@ -125,7 +125,7 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 
 ## P1: API boundaries
 
-**Delivered.** A three-tier import surface knowable from the path alone — STABLE
+A three-tier import surface knowable from the path alone — STABLE
 (`riko`), EXT (`riko.ext`), PRIVATE (`_*`). P1 added a stable hub module, a `Context`
 home, `riko/py.typed`, and `riko/ext/` (`decorators`/`protocols`/`__init__`). Today the
 stable hub is `riko/__init__.py` itself and `Context` lives in
@@ -136,7 +136,7 @@ stable hub is `riko/__init__.py` itself and `Context` lives in
 
 ## P2: Objconf → DynamicConf (`ParsedConf` collapsed away)
 
-**Delivered.** The `Objconf(Objectify)` ~45-attribute type fiction is gone.
+The `Objconf(Objectify)` ~45-attribute type fiction is gone.
 `DynamicConf(Objectify)` is the single parsed-config base type — a case-insensitive
 attribute + mapping bag (parsers spread/iterate/subscript it, so it stays Mapping-like,
 **not** a frozen dataclass). Precise per-module types ship as generated
@@ -162,7 +162,7 @@ cases are conf-less modules or extraction-taking operators (both correct).
 
 ## P3: split `modules/__init__.py`
 
-**Delivered.** The 1807-line package `__init__` decomposed into behavior-preserving leaf
+The 1807-line package `__init__` decomposed into behavior-preserving leaf
 modules — `_decorators.py` (`processor`/`operator`/`splitter`), `_inference.py`,
 `_prepare.py`, `_assignment.py`, `_metadata.py`, `_loop.py`; `modules/__init__.py` is
 now re-exports of the module-dev surface only.
@@ -171,7 +171,7 @@ now re-exports of the module-dev surface only.
 
 ## P4: inference diagnostics
 
-**Delivered.** `ReturnInference(kind, source, reason)` wraps the existing
+`ReturnInference(kind, source, reason)` wraps the existing
 AST/annotation/generator inference; failures carry an actionable `reason`. No override
 that can drift from the function. Tested in `tests/internal/test_modules.py`.
 
@@ -179,7 +179,7 @@ that can drift from the function. Tested in `tests/internal/test_modules.py`.
 
 ## P5: One-shot lifecycle
 
-**Delivered.** A pipe/collection instance was one execution: P5 added a `PipeState`
+A pipe/collection instance was one execution: P5 added a `PipeState`
 lifecycle (`NEW/RUNNING/EXHAUSTED/CLOSED/FAILED`) shared by the v1 pipe/collection
 classes, plus `PipelineStateError` (now under `RikoError`), and removed sync
 silent-empty re-iteration and async silent-restart. Those classes and `PipeState` were
@@ -201,7 +201,7 @@ deleted at v1-cutover step 4; one-shot lifetime is now owned by
 
 ## P6: ExecutionMode
 
-**Delivered.** `Context.mode: ExecutionMode`
+`Context.mode: ExecutionMode`
 (`RUN`/`DESCRIBE_INPUTS`/`DESCRIBE_DEPENDENCIES`/`DESCRIBE`), part of the stable
 surface. `describe_input`/`describe_dependencies` are read-only properties derived from
 `mode`; generated workflow modules dispatch on `mode` through `build_workflow_pipes`
@@ -227,7 +227,7 @@ attributes; `ExecutionMode`, `Context.mode`, and
 
 ## P7: Sync/async parity + true async streaming
 
-**Delivered (P7.1–P7.6).** Observable sync/async differences are execution mechanics
+Observable sync/async differences are execution mechanics
 only. Async type vocabulary (`AsyncStream`/`AsyncItems`/`Feed`, now in
 `riko/types/_streams.py`, surfaced via `riko.types`); at the time, the v1 async pipe
 accepted async-iterable / awaitable / sync-iterable sources, streamed incrementally
@@ -351,9 +351,9 @@ that mapped a processor per item, so collapsing a processor-loop to a direct
 
 ## P8: Module registry + resolution seam
 
-**Delivered.** The backwards runtime→compiler resolution coupling is inverted behind
+The backwards runtime→compiler resolution coupling is inverted behind
 three **compiler-free** layers that share one `require(name, is_async)` contract
-(`riko/types/_wrappers.py::Resolver`, an overloaded `Protocol`):
+(`riko/types/_wrappers.py::Resolver`, an overloaded `Protocol`).
 
 - **`riko/runtime/_module_registry.py`** (exported from `riko.ext`) — `ModuleRegistry`
   (built-ins imported lazily per name; runtime `register` + `reset()`; entry points via
@@ -403,9 +403,8 @@ Tests: `tests/internal/test_modules.py`.
 
 ## P9A: enum + taxonomy discoverability
 
-**Landed on `features`; targeted for release v0.76.0.** A typed *discovery* layer over
-the canonical string ids — strings stay canonical everywhere (JSON, entry points,
-resolver); every enum member's `.value` **is** the id.
+A typed *discovery* layer over the canonical string ids — strings stay canonical
+everywhere (JSON, entry points, resolver); every enum member's `.value` **is** the id.
 
 - **Taxonomy (`ModuleMetadata.category`, `riko/types/modules.py`).** Pure/total
   `category` derivation from **data-flow capability only** (never the runtime
@@ -456,7 +455,7 @@ homes.) **Carryover:** the non-P9A P9 work — installed-env aggregate
 
 ## P10: Bounded parallelism + backpressure
 
-**Delivered (P10.1–P10.5).** Bounded parallel mapping with bounded in-flight memory:
+Bounded parallel mapping with bounded in-flight memory:
 unordered `async_map_stream` + ordered `async_map_ordered_stream`
 (`riko/bado/itertools.py`, in-flight memory within `limit + buffer`); a sync executor
 abstraction (now `riko/execution/_pools.py`: `_PoolLifetime`, with `get_worker_cnt` in

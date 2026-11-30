@@ -192,7 +192,7 @@ real external resources early. R12 proves the **external package API**.
 
 ### P14: Extensions outside core
 
-**Goal:** ship provider integrations as separate packages, `riko-microsoft` and
+Ship provider integrations as separate packages, `riko-microsoft` and
 `riko-ai`, that plug into riko through its entry-point seam without landing in core.
 The [Autopilot provisioning](autopilot-provisioning.md) scenario is the first
 `riko-microsoft` proof; `riko-ai`'s inference contract is owned by

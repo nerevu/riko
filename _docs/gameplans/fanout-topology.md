@@ -774,7 +774,7 @@ These F labels do not create a parallel implementation sequence.
 
 ### P11: Publish and subscribe protocols
 
-**Goal:** give publish/subscribe execution-owned publisher and subscription objects in
+Give publish/subscribe execution-owned publisher and subscription objects in
 place of the global hub. The tracker first named this contract
 `Publisher`/`Subscription`; this plan and
 [execution-semantics.md](execution-semantics.md) reshape it into the object-first

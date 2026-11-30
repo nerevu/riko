@@ -10,12 +10,15 @@ suffix, which regeneration rewrites to the do-not-edit note.
 
 from __future__ import annotations
 
+import tomllib
 from re import DOTALL, Match, Pattern, compile, escape
 from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
+
+    from riko.types._frozendict import JSONValue
 
 type TableFormat = Literal["md", "rst"]
 
@@ -150,6 +153,11 @@ def generate_blocks(
 def read_doc(path: Path) -> str:
     """Reads a UTF-8 document, or empty text when it is absent."""
     return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def load_pyproject(path: Path) -> dict[str, JSONValue]:
+    """Loads the TOML tables of the ``pyproject.toml`` at ``path``."""
+    return tomllib.loads(path.read_text(encoding="utf-8"))
 
 
 def gen_block_offenders(
