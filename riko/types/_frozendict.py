@@ -28,8 +28,6 @@ from riko.base._recordutils import serialize_dataclass
 from riko.base._require_guards import require_finite, require_instances, require_str
 
 if TYPE_CHECKING:
-    from _typeshed import SupportsRichComparison
-
     from riko.definitions._nodes import RikoNode
 
     from ._pipedef import Embed
@@ -83,7 +81,6 @@ type OptionalMappingConverter[FV] = Callable[
 ]
 
 type OptionalTypeConverter[T, FV] = Callable[[T | None], FrozenDict[str, FV]]
-type SortKey[T] = Callable[[T], SupportsRichComparison] | None
 
 
 def is_conf_rule(value: object) -> TypeIs[AnyConfRule]:

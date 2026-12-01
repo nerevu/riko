@@ -17,7 +17,11 @@ from ._funcutils import map_values
 from ._iterutils import sort_stably
 
 if TYPE_CHECKING:
-    from riko.types._frozendict import FrozenDict, SortKey
+    from collections.abc import Callable
+
+    from _typeshed import SupportsRichComparison
+
+    from riko.types._frozendict import FrozenDict
 
 type GraphNode[T: Hashable] = T
 type GraphEdge[T] = tuple[GraphNode[T], GraphNode[T]]
@@ -30,6 +34,7 @@ type Graph[T: Hashable] = Mapping[GraphNode[T], GraphNodes[T]]
 type SetGraph[T: Hashable] = Mapping[GraphNode[T], NodeSet[T]]
 type FrozenGraph[T: Hashable] = FrozenDict[T, FrozenNodeSet[T]]
 type AnyGraph[T: Hashable] = Graph[T] | FrozenGraph[T]
+type SortKey[T] = Callable[[T], SupportsRichComparison] | None
 
 
 def _build_digraph[T: Hashable](graph: Graph[T]) -> nx.DiGraph[T]:
