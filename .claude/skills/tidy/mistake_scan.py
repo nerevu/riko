@@ -367,8 +367,9 @@ CLASS_HISTORY = {
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
-            "non-numeric values, regex null field accepted); uncommitted (12-01 pool "
-            "bounds bool/fractional/inf)"
+            "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
+            "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
+            "count)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -394,7 +395,7 @@ CLASS_HISTORY = {
         (
             "654e3649 (09-30 splitter value peek); 4013ebf1 (10-04 empty source; no "
             "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N); "
-            "uncommitted (12-01 empty reduce without an initial)"
+            "ed100162 (12-01 empty reduce without an initial)"
         ),
         "feed an empty source and a zero-width match to every generator",
         _NONE_RECORDED,
@@ -470,8 +471,8 @@ CLASS_HISTORY = {
     "option-forwarding": BugClass(
         (
             "274265b1 (10-21 run-pipe -t); e13819c4 (10-28 export writer/converter "
-            "options); 516ee2ab (11-05 user agent over HTTP); uncommitted (12-01 "
-            "--where paths with spaces)"
+            "options); 516ee2ab (11-05 user agent over HTTP); a1a3d661 (12-01 --where "
+            "paths with spaces)"
         ),
         (
             "trace each caller-supplied option (keyword, flag, header, conf key) from "
