@@ -289,10 +289,24 @@ headings = false
 extend_exclude = ["conftest\\.py", "\\.claude"]
 
 [tool.deptry.package_module_name_map]
-# The tox lint env installs only the lint group, so deptry can't read these
-# distributions' import names from installed metadata.
+# The tox lint env installs only the lint group, so deptry can't read the other
+# distributions' import names from installed metadata and warns about each guess.
+anyio = "anyio"
+asyncer = "asyncer"
+coverage = "coverage"
+csv2ofx = "csv2ofx"
+fastfeedparser = "fastfeedparser"
+httpx = "httpx"
+ipython = "IPython"
+lxml = "lxml"
+pre-commit = "pre_commit"
+pytest = "pytest"
+pytest-cov = "pytest_cov"
+pytest-timeout = "pytest_timeout"
+pytest-xdist = "xdist"
 python-dateutil = "dateutil"
 python-slugify = "slugify"
+twine = "twine"
 
 [tool.deptry.per_rule_ignores]
 # Imports only the lint/codegen/planning/CLI tooling needs them
