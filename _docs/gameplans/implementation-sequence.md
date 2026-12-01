@@ -2725,7 +2725,14 @@ Deliver:
   whole-stream node today (`PreparedSplitter.is_thread_holder`: one node thread, on
   which `list(cascade)` runs) because its branches are read in turn, so once branches
   are pulled together each concurrently pulled branch of a sync-only splitter holds a
-  node thread and the demand must count them;
+  node thread and the demand must count them. The caller-level case has no node thread
+  at all: one task holding an open stream of one `Pipeline` run while it opens another
+  run, across separate executions, waits forever when the budget is short (2026-12-01
+  deep audit), so the node runner must count per-task holdings too (strict-xfail
+  tripwire
+  `tests/internal/test_concurrency.py::TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`).
+  Two tasks that each hold a stream and open a second run deadlock at a budget of 2;
+  fail-fast cannot see that, so it needs a cross-task decision;
 - a one-call fluent fan-in, `Pipeline.union(*pipelines)` (fanout-topology §11), wiring
   each operand's default output into one `union` node's `in`, `in:1`, … — the native
   replacement for `SyncCollection(mod, srcs)`, which today needs a hand-wired `union`
@@ -3185,7 +3192,8 @@ R10 therefore owns:
   It stays in `riko/execution/`: `async_runner` in `riko/bado/_util.py` is a generic
   dispatcher and never grows a node-aware option such as a node-thread flag, because
   `bado` sits below `execution` in the layer DAG and the execution owns worker
-  adaptation (2026-11-21 triage).
+  adaptation (2026-11-21 triage). The caller-level case, a task's nested run across
+  separate executions with no node thread involved, is tracked under R7.fan-in.
 - under a sync execution, an async-only node downstream of another async-only node read
   a portal-backed sync view of its input on the portal loop and failed (`portal.call`
   from the loop's own thread raises `RuntimeError`); it now takes the upstream async
