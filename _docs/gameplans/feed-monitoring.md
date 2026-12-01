@@ -61,6 +61,10 @@ Relevant precedents:
   modification timestamps, and content fingerprints avoid redundant acquisition, and
   only a declared complete snapshot may turn absent keys into deletions
   (`_docs/research/duckstring-evaluation.md`);
+* **Flat Data / git scraping / git-history** — a cron-scheduled bounded fetch writes a
+  file and commits only when it changed, so git history is the change log;
+  `git-history` replays those commits into SQLite with per-key versions and per-column
+  change flags (`_docs/research/flat-evaluation.md`);
 * **Huginn / Streamz / Bytewax / dlt** — periodic sources, source-position state,
   windows, and explicit incremental cursors;
 * **resumable database/API change feeds** — opaque resume positions, explicit deletion
@@ -411,6 +415,10 @@ inline
 These declarations are source characteristics, not promises manufactured by Riko. A
 connector may expose stricter guarantees only when the upstream source actually provides
 them.
+
+Prior art for `snapshot_delta` and `changed(key=, fields=)`: `git-history`'s `--id` key
+and per-column `item_changed` table; it strips noisy fields (e.g. `updated`) with
+`--convert`, which `fields=` covers (`_docs/research/flat-evaluation.md`).
 
 ### 9.2 Change identity versus entity identity
 

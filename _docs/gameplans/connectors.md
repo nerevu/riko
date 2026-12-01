@@ -98,6 +98,8 @@ Serialized configuration contains references such as:
 
 It never contains passwords, private keys, access tokens, or URI user-info. A credential
 Resource resolves material inside execution scope and redacts it from events/errors.
+Flat's `mask` input exists to keep connection strings and secrets out of commit
+messages (`_docs/research/flat-evaluation.md`).
 
 ### 3.4 Definition is not execution
 

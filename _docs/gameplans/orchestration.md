@@ -109,7 +109,7 @@ tasks/runs.
 
 ## 4. Cron and standalone execution
 
-A standalone script or `riko run` command is the baseline deployment.
+A standalone script or `riko pipeline run FILE` command is the baseline deployment.
 
 The process:
 
@@ -119,7 +119,9 @@ The process:
 * leaves recurrence to cron or the host platform unless the application explicitly owns
   a `Pipeline.poll(...)` long-lived process.
 
-Do not add an in-process forever scheduler to the base CLI.
+Do not add an in-process forever scheduler to the base CLI. Flat ("no orchestrator") and
+git scraping run a bounded fetch under a cron-scheduled GitHub Actions workflow
+(`_docs/research/flat-evaluation.md`).
 
 ## 5. Webhook-triggered runs
 
@@ -390,6 +392,12 @@ O8  Prefect adapter
 O9  Dagster op/asset/partition/IOManager adapters
 O10 cross-adapter contract tests and deployment templates
 ```
+
+Note (2026-12-01, Flat evaluation triage): the O1 git-tracking recipe is cron or GitHub
+Actions running a bounded `run-pipe`/pipeline run that writes pretty JSON or sorted
+JSONL, then `git diff --quiet || git commit` only when the run exits 0. Write the
+COOKBOOK recipe after R5C removes the legacy `write` module and the `cli.md` §12
+exit-code contract lands.
 
 ## 18. Definition of done
 

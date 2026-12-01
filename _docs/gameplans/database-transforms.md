@@ -52,6 +52,11 @@ connection value. Passwords/tokens are never serialized in workflow URLs. Immuta
 Context contains definitions; private execution owns live connections and closes owned
 resources deterministically.
 
+The `database-targets` slice owns TLS: non-secret driver options (sslmode, TLS
+verification, extra connect args) are data on the serialized Target/adapter config;
+secret TLS material (client keys) stays a credential reference; and a whole DSN is a
+secret to redact, not only its user-info (`_docs/research/flat-evaluation.md`).
+
 ## 4. Read API
 
 The target user surface is `Pipeline.read(...)` over a configured SQL/database Target.
