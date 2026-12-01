@@ -186,7 +186,7 @@ _SPLITTER_CHAIN = partial(_chain_plan, _SYNC_SPLITTER, _BOTH_MODULE)
 _MAPPED_CHAIN = partial(_chain_plan, _MAPPED_MODULE, _MAPPED_MODULE)
 
 
-def _mismatched(attr: str, sync_value: str, async_value: str) -> dict[str, Any]:
+def _mismatched(attr: str, sync_value: object, async_value: object) -> dict[str, Any]:
     def sync_pipe(source, **_):
         return iter(source or {})
 
@@ -760,6 +760,16 @@ class TestResolvedModule:
     def test_resolved_module_refuses_invalid_pipes(self, pipes, match) -> None:
         with pytest.raises(InvalidPipelineError, match=match):
             ResolvedModule("m", {}, **pipes)
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=pytest.fail.Exception,
+        reason="one shared sync/async twin check covering 'pollable' is not yet "
+        "implemented: twins that disagree on it are accepted",
+    )
+    def test_resolved_module_refuses_mismatched_pollable(self) -> None:
+        with pytest.raises(InvalidPipelineError, match="disagree on 'pollable'"):
+            ResolvedModule("m", {}, **_mismatched("pollable", False, True))
 
 
 class _EmbedStub:

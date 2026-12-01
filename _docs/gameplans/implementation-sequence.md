@@ -1687,7 +1687,17 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
   attribute it reads agree across the twins (triaged 2026-11-21 from a repository
   audit), so the choice is immaterial today. When the interface slots change here,
   validate the twins at `ModuleDefinition` construction and keep mode-specific metadata
-  on the selected `SyncInterface`/`AsyncInterface`, retiring the projection;
+  on the selected `SyncInterface`/`AsyncInterface`, retiring the projection. That
+  validation covers the catalog path too, with one combined attribute list (triaged
+  2026-11-30 from a deep repository audit): the built-in catalog check
+  `_metadata_from_targets` (`riko/modules/_metadata.py`) compares
+  `name`/`type`/`subtype`/`subtypes`/`pollable`/`loopable` via `WRAPPER_META`, while
+  `_is_consistent` compares `loopable`/`sequential_inputs`/`type`/`subtype`/`identity`
+  and splitter-ness, so each misses attributes the other checks. Read the combined
+  list as a separate tuple with a defaulted `getattr` (`hash.pipe` has no `identity`);
+  never widen `WRAPPER_META`. Tripwire: `TestResolvedModule` in
+  `tests/internal/test_execution_plan.py`, test
+  `test_resolved_module_refuses_mismatched_pollable`;
 - near-duplicates this slice collapses (triaged 2026-11-24 from the
   `.claude/skills/tidy/reuse_scan.py --all --shapes` scan): the
   `require_conf_key(objconf, ..., strict=...)` call (18 sites in `riko/modules`), the
