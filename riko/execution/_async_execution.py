@@ -59,7 +59,7 @@ from riko.types._feed import (
     AsyncPortMap,
     AsyncTrackedCall,
     ItemCall,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
 )
 from riko.types._io import resolve_closer
 from riko.types._resource import (
@@ -81,9 +81,9 @@ from ._execution import (
     SHUTDOWN_MSG,
     Acquisition,
     AsyncExecSteps,
-    _Acquired,
-    _BaseExecution,
-    _FailedAcquisition,
+    _Acquired,  # pyright: ignore[reportPrivateUsage]
+    _BaseExecution,  # pyright: ignore[reportPrivateUsage]
+    _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
 )
 from ._prepared import NO_PIPE_MSG, ExecutionExtras, PreparedNode, PreparedSplitter
 from ._provenance import (
@@ -113,7 +113,7 @@ if TYPE_CHECKING:
     from riko.types._wrappers import AsyncFunc
 
     from ._adapt import WorkerCall
-    from ._execution import _Reservation
+    from ._execution import _Reservation  # pyright: ignore[reportPrivateUsage]
     from ._prepared import ExecutionPlan
 
 _get_value = attrgetter("value")
@@ -539,7 +539,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
     async def _aacquire_entry[R](self, resource: Resource[R]) -> Acquisition[R]:
         try:
-            value = await self._aopen(resource._plan)
+            value = await self._aopen(resource._plan)  # pyright: ignore[reportPrivateUsage]
         except Exception as error:  # noqa: BLE001
             entry: Acquisition[R] = _FailedAcquisition(error)
         else:

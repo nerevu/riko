@@ -41,7 +41,7 @@ from riko.types._feed import (
     ItemCall,
     OutputPorts,
     PortMap,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
 )
 from riko.types._io import resolve_closer
 from riko.types._resource import (
@@ -61,11 +61,11 @@ from ._execution import (
     SHUTDOWN_MSG,
     Acquisition,
     SyncExecSteps,
-    _Acquired,
-    _BaseExecution,
-    _FailedAcquisition,
+    _Acquired,  # pyright: ignore[reportPrivateUsage]
+    _BaseExecution,  # pyright: ignore[reportPrivateUsage]
+    _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
 )
-from ._pools import _PoolLifetime, flat_map
+from ._pools import _PoolLifetime, flat_map  # pyright: ignore[reportPrivateUsage]
 from ._prepared import (
     NO_PIPE_MSG,
     AsyncInterface,
@@ -95,7 +95,7 @@ if TYPE_CHECKING:
     from riko.types._workflow import NodeId, OutputName, PortKey
     from riko.types._wrappers import Func
 
-    from ._execution import _Reservation
+    from ._execution import _Reservation  # pyright: ignore[reportPrivateUsage]
     from ._prepared import ExecutionPlan
 
 
@@ -593,7 +593,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
     def _acquire_entry[R](self, resource: Resource[R]) -> Acquisition[R]:
         try:
-            value = self._open(resource._plan)
+            value = self._open(resource._plan)  # pyright: ignore[reportPrivateUsage]
         except Exception as error:  # noqa: BLE001
             entry: Acquisition[R] = _FailedAcquisition(error)
         else:

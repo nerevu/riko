@@ -105,7 +105,7 @@ def _freeze_mapping[K](
     """Freezes a mapping."""
     if json_native:
         frozen = _json_freeze_items(value, mapping_value_func)
-        result: object = FrozenJSONDict._from_frozen(frozen)
+        result: object = FrozenJSONDict._from_frozen(frozen)  # pyright: ignore[reportPrivateUsage]
     else:
         frozen = _freeze_items(value, mapping_value_func=mapping_value_func)
         result = FrozenDict.from_frozen(frozen)
@@ -165,7 +165,7 @@ def _freeze_value(  # noqa: C901
     elif json_native and is_conf_rule(value):
         data = serialize_dataclass(value, compact=False)
         frozen = _json_freeze_items(data, mapping_value_func)
-        result = FrozenJSONDict._from_frozen(frozen)
+        result = FrozenJSONDict._from_frozen(frozen)  # pyright: ignore[reportPrivateUsage]
     elif json_native:
         raise InvalidPipelineError(f"{type(value).__name__} is not JSON-native")
     elif isinstance(value, set):

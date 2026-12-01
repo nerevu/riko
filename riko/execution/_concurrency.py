@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 
     from riko.definitions._context import Context
     from riko.types._enums import IdentityMode
-    from riko.types._feed import EnvelopeList, ItemCall, TrackedCall, _ItemEnvelope
+    from riko.types._feed import EnvelopeList, ItemCall, TrackedCall, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
     from riko.types._workflow import NodeId, OutputName
     from riko.types._wrappers import Func
 

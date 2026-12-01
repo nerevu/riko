@@ -1011,16 +1011,16 @@ class TeeBranch[T]:
 
     def __next__(self) -> T:
         try:
-            item = self._tee._pull(self._key)
+            item = self._tee._pull(self._key)  # pyright: ignore[reportPrivateUsage]
         except StopIteration:
-            self._tee._drop(self._key)
+            self._tee._drop(self._key)  # pyright: ignore[reportPrivateUsage]
             raise
 
         return item
 
     def close(self) -> None:
         """Drops the branch and its buffer (closing again does nothing)."""
-        self._tee._drop(self._key)
+        self._tee._drop(self._key)  # pyright: ignore[reportPrivateUsage]
 
 
 class Tee[T]:

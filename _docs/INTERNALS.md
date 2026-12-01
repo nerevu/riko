@@ -293,6 +293,11 @@ sync when source is moved between package groups.
   `from typing import cast` import and on a qualified call, so a needed cast uses the
   qualified `typing.cast(...)  # noqa: TID251` form, which lets the `noqa` sit on the
   call's own line; Ruff's `RUF100` fails a stale one.
+  `reportPrivateUsage`, `reportUnusedFunction`, and `reportUnusedClass` are errors
+  for `riko/` too (private usage is off for `tests/` and `examples/`); a deliberate
+  cross-module private use, such as the execution and tee internals shared between
+  sibling modules, carries `# pyright: ignore[reportPrivateUsage]`, and
+  `reportUnnecessaryTypeIgnoreComment` fails one that goes stale.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never

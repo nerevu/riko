@@ -45,7 +45,7 @@ from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import (
     TeeRead,
-    _TeeState,
+    _TeeState,  # pyright: ignore[reportPrivateUsage]
     auto_close,
     gen_non_null,
     has_open_resource,
@@ -1027,16 +1027,16 @@ class AsyncTeeBranch[T]:
 
     async def __anext__(self) -> T:
         try:
-            item = await self._tee._apull(self._key)
+            item = await self._tee._apull(self._key)  # pyright: ignore[reportPrivateUsage]
         except StopAsyncIteration:
-            await self._tee._adrop(self._key)
+            await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
             raise
 
         return item
 
     async def aclose(self) -> None:
         """Drops the branch and its buffer (closing again does nothing)."""
-        await self._tee._adrop(self._key)
+        await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
 
 
 class AsyncTee[T]:

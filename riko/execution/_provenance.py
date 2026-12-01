@@ -38,7 +38,7 @@ from riko.types._feed import (
     EnvelopeList,
     Envelopes,
     EnvelopeStream,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
     build_generation,
 )
 from riko.types._frozendict import FrozenDict

@@ -94,7 +94,7 @@ def match_key(data: object, key: str) -> str | None:
 
     """
     if isinstance(data, CaseInsensitiveDict):
-        stored = data._store.get(key.lower())
+        stored = data._store.get(key.lower())  # pyright: ignore[reportPrivateUsage]
         matched = None if stored is None else stored[0]
     elif is_mapping(data):
         if key in data:

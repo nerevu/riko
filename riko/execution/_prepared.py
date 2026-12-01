@@ -1577,7 +1577,7 @@ class ExecutionPlan:
         module = self.modules.get(node_id)
         is_processor = module is not None and module.is_processor
         reserved = _PROCESSOR_RESERVED_INPUTS if is_processor else _RESERVED_INPUTS
-        positional = frozenset() if module is None else module._positional_names
+        positional = frozenset() if module is None else module._positional_names  # pyright: ignore[reportPrivateUsage]
         return parse_port(port).name in reserved | positional
 
     def _validate_port_wiring(self) -> None:

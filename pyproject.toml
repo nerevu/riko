@@ -307,6 +307,9 @@ venv = "riko"
 pythonPlatform = "Linux"
 typeCheckingMode = "standard"
 reportExplicitAny = "error"
+reportPrivateUsage = "error"
+reportUnusedClass = "error"
+reportUnusedFunction = "error"
 reportUnnecessaryCast = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
 reportMissingTypeArgument = "error"
@@ -325,8 +328,8 @@ exclude = [
     "dist/*",
 ]
 executionEnvironments = [
-    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none" },
-    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none" },
+    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none", reportPrivateUsage = "none" },
+    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none", reportPrivateUsage = "none" },
     { root = "." },
 ]
 

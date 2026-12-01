@@ -59,7 +59,7 @@ from riko.definitions._pipeline_definition import PipelineDefinition
 from riko.types._streams import AsyncStreamOf, Item, T_co
 
 from ._resolver import dispatcher
-from ._run import _PipelineRun, _PipelineStream
+from ._run import _PipelineRun, _PipelineStream  # pyright: ignore[reportPrivateUsage]
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator

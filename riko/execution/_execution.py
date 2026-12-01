@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from riko.definitions._resource_definition import Resource
     from riko.types._events import EventSink
-    from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope
+    from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
     from riko.types._frozendict import FrozenWorkflowEdges
     from riko.types._workflow import OutputName, PortKey, PortName, ResourceName
     from riko.types._wrappers import AnyModuleWrapper, Func

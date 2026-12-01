@@ -64,7 +64,7 @@ def fromdict(
     # doctest or test body) resolve PEP 563 string (from __future__ import annotations)
     # annotations
     module = sys.modules[cls.__module__]
-    caller = sys._getframe(1)
+    caller = sys._getframe(1)  # pyright: ignore[reportPrivateUsage]
     callerns = ChainMap(caller.f_locals, caller.f_globals)
     namespaces = (callerns, module, enums_module, scalars_module)
     hints = resolve_type_hints(cls, *namespaces, include_extras=True)

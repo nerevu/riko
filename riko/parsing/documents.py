@@ -56,8 +56,8 @@ if TYPE_CHECKING:
     from xml.etree.ElementTree import Element as nativeElement
     from xml.etree.ElementTree import ElementTree as nativeElementTree
 
-    from lxml.etree import _Element as lxmlElement
-    from lxml.etree import _ElementTree as lxmlElementTree
+    from lxml.etree import _Element as lxmlElement  # pyright: ignore[reportPrivateUsage]
+    from lxml.etree import _ElementTree as lxmlElementTree  # pyright: ignore[reportPrivateUsage]
 
     from riko.io._filelike import BinaryIOLike, FileLike
     from riko.types._rss import ParsedFeed
