@@ -113,7 +113,7 @@ split the type so the higher layer extends it.
 | `_docs/gameplans/` | active target/implementation plans, one semantic owner per concept |
 | `_docs/gameplans/*.toml` | planning-data source (dates, edges, lanes, decisions) beside each owning gameplan; status, order, and next-up are derived |
 | `_docs/research/` | prior art/rationale; context only, never authoritative |
-| `_docs/archive/` | superseded historical plans; history only |
+| `_docs/archive/` | older superseded material until it leaves the tree; history only (new superseded plans are deleted, git history keeps them) |
 | `_docs/DOCUMENTATION_STANDARD.md` | authoritative docstring/doctest/`__init__.py` standard |
 | `_docs/API_SURFACE.md` | STABLE `riko` / EXTENSION `riko.ext` / private import contract; generated name blocks come from `riko/base/_api_surface.py` |
 | `docs/CHANGES.rst` | user-observable changelog vs the last release; no private implementation-move journaling; an unreleased feature (`Pipeline`) is one "Added" bullet edited in place, never a stream of "gained/now" deltas (`_docs/INTERNALS.md`) |

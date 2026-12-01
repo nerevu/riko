@@ -3765,9 +3765,18 @@ owning gameplan's TOML or moves to RUNTIME_CONTRACT.md when it is a guarantee. T
 done-phase summaries in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md) fold into their
 phases' lead-ins, history of removed behavior (such as the "Subscription lifecycle"
 section) moves to the owning gameplan, and [MILESTONES.md](../MILESTONES.md) is
-archived under `archive/` (the user makes the file move; ten files reference it,
-including the docs lint's file lists). It follows the five migration batches because
-most of the prose belongs to gameplans they migrate.
+deleted from the tree, with git history keeping it (the user makes the deletion; ten
+files reference it, including the docs lint's file lists). It follows the five
+migration batches because most of the prose belongs to gameplans they migrate.
+
+**planning-data.retire-landed: Retired landed plans.** Once every slice of a gameplan
+section has landed and its guarantees live in the runtime contract or in docstrings, the
+section's design prose leaves the tracked plan. The section keeps the landed lead-ins
+that the as-built view quotes, its exit lead-ins, each old-label note, and a short list
+of the rulings later work must still respect. The slice records the last commit that
+held the prose, and a lookup command prints that prose from git history on request.
+The material still under `archive/` leaves the tree the same way, and
+`manage lint --docs` fails a fully landed section that grows past a few lines.
 
 **planning-data.empty-focus: Progress view without a focus.** The progress view
 requires a focus today, so it cannot be generated once no main-track slice is ready,

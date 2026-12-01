@@ -99,12 +99,21 @@ current, run both as one call in the turn after the setup call.
   `_docs/PHASE_CHECKLISTS.md`, the owning gameplan and the planning TOMLs
   (`_docs/gameplans/*.toml`), `docs/CHANGES.rst` (top entry block), and
   `_docs/ROADMAP.md`.
+- Beside the launch, on a phase branch (skip on `next`): the merge evidence, the
+  branch's size since its merge point beside the last five phase merges into
+  `next` (the command after this list).
 - Beside the launch: the memory index (`MEMORY.md` is already in context — grep the
   memory directory only for the specific file you will update) and the current
   `session-handoff.md`.
 - Beside the launch: `grep -n` in `~/.claude/skills/riko/references/` for the
   symbols/paths the session changed, plus the "Snapshot basis" line in
   `current-state.md`.
+
+The merge evidence command:
+
+```bash
+mb=$(git merge-base next HEAD); echo "$(git branch --show-current): $(git rev-list --count $mb..HEAD) commits since $(git log -1 --format=%ad --date=short $mb),$(git diff --shortstat $mb HEAD)"; git log --first-parent --merges -5 --format='%h %ad %s' --date=short next | while read h d s; do echo "$d $s: $(git rev-list --count $h^1..$h^2) commits, from $(git log --reverse --format=%ad --date=short $h^1..$h^2 | head -1),$(git diff --shortstat $h^1 $h)"; done
+```
 
 Distinguish landed work from discussed-but-not-done work — only the former
 goes in status docs; the latter belongs in a gameplan or memory as an open item.
@@ -235,11 +244,41 @@ a **Suggested command** line: the one prompt to paste after `/clear` that starts
 item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file, function,
 or test named).
 
+**Merge check.** On a phase branch, judge from the step-1 merge evidence whether the
+phase should merge into `next` soon. No threshold decides it; weigh: the phase's
+planned work has landed (its slices are `landed` in the planning TOMLs, or the
+`planning-next` block has moved past them); the next docket items are post-merge work
+or start a new concept; the branch's commits, days, and diff size have reached the
+recent phase merges the evidence lists. When a merge is due, the pre-merge review
+sequence becomes docket items in their place in the order (after `/land` when the
+tree is uncommitted). The user runs every review; wrapup never launches one:
+
+1. The three external (ChatGPT) audits of the pushed HEAD: a design audit and a
+   behavior audit of `next...<branch>`, and a whole-repository audit. Push first
+   when commits are unpushed.
+2. `/triage` of each audit's findings.
+3. Only once all three are triaged: `/deep-repo-audit`, then `/triage` of its
+   blockers.
+4. Rebase the branch onto the latest `Merge branch … into next` commit and merge it
+   into `next` with `--no-ff`, branch named.
+
+Track the sequence in a **Pre-merge reviews** line in the handoff preamble, one
+entry per review with its state (`pending`, `triaged <date> @ <sha>`): this
+session's `/triage` reports and the triage memories' audit headings fill it in.
+Name only the next undone step as the docket item, and make it the Suggested command
+when it is docket item 1 (a GPT audit is a step for the user to run outside Claude,
+so then the Suggested command is the next Claude step after it). Drop the line once
+the branch has merged.
+
 Keep the handoff's `MEMORY.md` line and `description` a one-line summary of all
 sections (slice names and dates), not just this session's.
 
 In the same response, run `python .claude/skills/wrapup/memory_audit.py` and fix
-any dangling link, unindexed file, or broken frontmatter it reports. Claude
+any dangling link, unindexed file, or broken frontmatter it reports. Beside it, run
+`python .claude/skills/wrapup/memory_drift.py`: each line is a feedback memory whose
+key terms are missing from the shared instruction files. Leads only: list new ones
+in the report as candidates to promote into CLAUDE.md, a `_docs/` standard, or
+`tests/__init__.py`, and promote none without the user. Claude
 Code loads only the index's first 200 lines or 25KB, and warns from about 140
 lines; the audit's ranking shows which files hold the most history. If
 the index reaches 140 lines or 18KB, merge related topic files before ending,
@@ -275,7 +314,10 @@ usual.
 
 ## 6. Report
 
-End with a short manifest: tidy's fixes and open findings, the
+End with a short manifest: tidy's fixes and open findings, on a phase branch the
+**merge check** (due or not yet, with the commits/days/diff numbers and the reason;
+when due, the next pre-merge review step: the GPT audits still to run or triage, or
+`/deep-repo-audit` once all three are triaged), the
 **next three docket items** (as recorded in the handoff preamble, each with its owner),
 the **suggested command** to run after `/clear` (in a code block, ready to paste), each
 file updated and the one-line reason, anything deliberately not updated (and why), the

@@ -50,9 +50,9 @@ archive/
 `_docs/gameplans/` is the authoritative namespace for active plans. A concept should
 have one semantic owner there; other active gameplans may sequence or consume that
 contract but must point back to the owner instead of restating competing answers. When a
-plan is superseded, move it to `_docs/archive/`. Research/ADR notebooks belong in
-`_docs/research/`. Neither namespace may satisfy an active ownership or ROADMAP-index
-requirement.
+plan is superseded, delete it from the tree; git history is the archive. Research/ADR
+notebooks belong in `_docs/research/`. Neither namespace may satisfy an active
+ownership or ROADMAP-index requirement.
 
 Planned/end-state architecture is owned by matching gameplans, not by the shipped
 runtime contract. The core target is deliberately split by responsibility:
@@ -108,7 +108,7 @@ packaging is documented separately in
 | **Forward implementation dependency order** | [implementation-sequence.md](gameplans/implementation-sequence.md) |
 | **Target semantics for a planned concept** | its owning file under `gameplans/` |
 | Historical rationale / prior art | `research/` — context only, never a contract |
-| Superseded plans | `archive/` — history only, never a contract |
+| Superseded plans | git history only; `archive/` holds older material until it leaves the tree, never a contract |
 | Canonical **Workflow v2** graph/serialization contract | [extensibility.md](gameplans/extensibility.md#e3-canonical-workflow-v2-specification) |
 | `Pipeline.cache()` replay behavior | [cache.md](gameplans/cache.md) |
 | `write` / action side-effect semantics | [effects.md](gameplans/effects.md) |
@@ -127,7 +127,8 @@ Tie-breakers:
 - P-track mechanics/history/file maps -> MILESTONES;
 - forward implementation dependency order -> implementation-sequence;
 - target/end-state API semantics -> one owning gameplan;
-- research/archive -> rationale or history only, never semantic ownership;
+- research/archive -> rationale or history only, never semantic ownership
+  (superseded plans leave the tree);
 - commercial packaging/market hypotheses -> commercialization, never a semantic owner.
 
 `§N` contract topics and `PN` implementation phases are separate axes.

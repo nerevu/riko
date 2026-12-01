@@ -650,6 +650,12 @@ laziness. Validation includes missing names, aliases, supported definition/facto
 shapes, invocation signatures, duplicate declarations, and cycles. A cycle is invalid
 even when every member is lazy.
 
+Today `AsyncExecution._acquire_entry_once` has no re-entrancy guard: a factory that
+re-enters acquisition of its own in-flight resource waits on its own single-flight
+event forever. Only the private execution can reach this today, since factories get no
+dependency handle, so preparation-time cycle validation must land together with
+declared resource dependencies (triaged 2026-11-30 from a repository audit).
+
 `lazy=True` delays acquisition only; it never delays definition/graph validation.
 Dependency demand counts as use: an eager resource that depends on a lazy resource
 acquires that dependency first, while an entirely unused lazy subgraph remains unopened.

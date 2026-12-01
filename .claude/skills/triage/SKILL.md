@@ -14,11 +14,44 @@ interim implementation the phase will replace, and may contradict the phase's
 exit criteria outright. Triage decides which side of that line each finding is
 on. Do not write a fix until the disposition is decided.
 
+## Who does what
+
+The main loop does not run steps 1–2 itself: its context is several times
+larger than a fresh agent's, so every search turn there costs far more. Run
+`python ~/.claude/skills/land/require_agents.py` (on failure, stop and report
+its output), then launch one fresh `auditor` agent with `model: "opus"`. The
+agent sees none of the conversation, so its brief carries:
+
+- every finding written out in full: its title, the file:line evidence, the
+  observed failure, how it was verified, and anything the session already
+  learned about its cause;
+- the instruction to follow steps 1–2 of `.claude/skills/triage/SKILL.md` and
+  the disposition rules of its step 3;
+- the return format, one line per finding: finding → proposed disposition →
+  the deciding gameplan line as `path:line` with a short quote (or "no owner
+  found" with the grep terms searched) → intended artifact → every caller,
+  gate, skill, or check the repair shape would affect, from searches it ran →
+  for a local repair, the introducing commit and whether it is past the merge
+  point;
+- that it is read-only: it proposes dispositions and never edits;
+- last, the self-check: "If you pass about 10 minutes or 100k tokens and the
+  remaining work is mechanical and repeated, stop at a consistent point, and
+  report what is done, what is left, and the helper script that would speed up
+  the rest. Run `date` at the start and between work items."
+
+The main loop keeps the rest: writing the disposition list as visible text,
+the AskUserQuestion round, launching the implementer agent (see "Apply the
+decided dispositions in one agent"), and the final re-run and report. Before
+presenting, it may do one targeted read to check a deciding line the agent
+cites; it does not redo the search. A finding the agent reports as undiagnosed
+goes to /diagnose.
+
 ## 1. Understand the finding
 
-Confirm the finding is real and understand its mechanism — reproduce it or
-read the code path. If the cause is not yet diagnosed, that's a /diagnose job
-first; triage consumes diagnosed findings. A CI failure that passes locally usually
+The search agent confirms the finding is real and understands its mechanism —
+it reproduces it or reads the code path. If the cause is not yet diagnosed, it
+reports the finding as undiagnosed: that's a /diagnose job first; triage
+consumes diagnosed findings. A CI failure that passes locally usually
 belongs to one matrix leg (no extras, or another Python): reproduce it in that leg's
 tox env, `tox -e py312 -- pytest --no-cov -q TARGET...` for a bare leg or
 `tox -e py313-extras -- pytest --no-cov -q TARGET...` for an all-extras one
@@ -27,7 +60,7 @@ does.
 
 ## 2. Find the owner
 
-Search for the phase that owns the behavior, in authority order:
+The search agent looks for the phase that owns the behavior, in authority order:
 
 1. `_docs/gameplans/implementation-sequence.md` — the forward order and each
    phase's goal (the first paragraph under its heading) and exit criteria (the
@@ -111,13 +144,14 @@ the transcript once the dialog closes; a paraphrase or summary sentence does
 not count. This is a hard gate: if the list is not yet on screen, write it
 before calling AskUserQuestion, even when every finding looks obvious.
 
-Before offering a repair shape, check what else consumes the thing it
-changes: every caller, gate, skill, or check that reads it. List each one
-the change affects in that option's description as a cost. An absolute claim
-such as "nothing reads X" has to come from a search you ran, not from
-memory. If you find a cost after the user has answered, stop before applying
-anything (or before continuing, if you already have), state the cost, and
-ask again. Never report it afterwards as a side note.
+Before a repair shape is offered, the search agent checks what else consumes
+the thing it changes: every caller, gate, skill, or check that reads it. The
+main loop lists each one the change affects in that option's description as a
+cost. An absolute claim such as "nothing reads X" has to come from a search
+the agent ran, not from memory. If a cost turns up after the user has
+answered, the main loop stops before applying anything (or before continuing,
+if it already has), states the cost, and asks again. Never report it
+afterwards as a side note.
 
 Then confirm through AskUserQuestion with **one question per finding**, up to
 4 per call (send further calls for more findings). The dialog hides text
@@ -204,3 +238,11 @@ For each finding: the disposition (local / owned-by-`<phase>` / contradicts),
 the evidence line in the gameplan that decides it, and the artifact produced
 (fix + regression test, or tripwire + gameplan note). List anything left
 undecided with what's needed to decide it.
+
+When the findings came from a pre-merge review of a phase branch (one of the three
+external GPT audits: branch design, branch behavior, whole repository; or
+`/deep-repo-audit`), end with the pre-merge status: which reviews are triaged on this
+branch, from this session plus the handoff's **Pre-merge reviews** line, each with
+its date and the audited sha, and the next step. Name the GPT audits still to run or
+triage; once all three are triaged, remind the user to run `/deep-repo-audit` before
+merging; once that is triaged too, the merge is next. Triage never launches a review.
