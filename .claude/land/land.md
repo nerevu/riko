@@ -110,13 +110,16 @@ read-only gates serially and side by side.
 
 ### What each gate never reads
 
-Tidy, lint, and prettify read everything (Ruff and rumdl). The two type gates read
-only `*.py`, `*.pyi`, `pyproject.toml`, `uv.lock`, and `typings/` outside
-`.claude/`. The suite and `uncovered` skip `.claude/`, `_docs/`, `.github/`, and the
-root `*.md` files (`docs/` and `README.rst` hold doctests, so they count). The rest,
-codegen included, skip only `.claude/` (codegen rewrites generated blocks in
-`_docs/` and `CLAUDE.md`). So a skill edit reruns only tidy, lint, and prettify, and
-a prose edit never reruns the type gates.
+Tidy, lint, and prettify read everything (Ruff and rumdl). The two type gates read only
+`*.py`, `*.pyi`, `pyproject.toml`, `uv.lock`, and `typings/` outside `.claude/`. The
+suite and `uncovered` skip `.claude/`, `_docs/`, `.github/`, the root `*.md` files,
+`docs/`, and `README.rst`. The `doctests` gate reads only `docs/` and `README.rst`:
+`.claude/land/doc_tests.py` reruns the doctests of just the files changed since it last
+passed, so a docs edit (a `CHANGES.rst` line included) never reruns the suite, while a
+code change reruns the suite, which still collects every doctest. The rest, codegen
+included, skip only `.claude/` (codegen rewrites generated blocks in `_docs/` and
+`CLAUDE.md`). So a skill edit reruns only tidy, lint, and prettify, and a prose edit
+never reruns the type gates.
 
 ### Prettify
 
@@ -200,6 +203,16 @@ an exported surface.
 - Gate results include the suite count (`python $G summary test`).
 - Say that the autosquash waits for `/wrapup`, unless a fold's
   `git reset --keep <tip>` already squashed it.
+- On a phase branch, end with a one-line merge reminder when the phase looks ready to
+  merge into `next`: its planned slices have landed, or the handoff Docket
+  (`session-handoff.md`) lists the merge, or the branch has grown to the size of recent
+  phase merges (`git rev-list --count $(git merge-base next HEAD)..HEAD` against the
+  last few `Merge branch … into next` commits). The reminder names the next undone
+  step of the pre-merge review sequence, read from the handoff's **Pre-merge
+  reviews** line (`/wrapup` step 5 owns it): push, then the three GPT audits (branch
+  design, branch behavior, whole repository) and `/triage` of each; only once all
+  three are triaged, the user's `/deep-repo-audit` and `/triage` of its blockers; then
+  the merge. `/land` never launches a review.
 - Script candidates include the tidy agent. Save drafts in `.claude/skills/drafts/`;
   a dropped or folded draft moves to `.claude/skills/disposed/`, which is
   git-ignored and cleared only by the user, never deleted by an agent. A promoted

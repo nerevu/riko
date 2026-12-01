@@ -53,15 +53,21 @@ suffix = ["lint", "--verify-types"]
 unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings"]]
 
 [[gate]]
+name = "doctests"
+command = "uv run --active python .claude/land/doc_tests.py"
+suffix = ["python", ".claude/land/doc_tests.py"]
+unread = [[".", ":!docs", ":!README.rst"]]
+
+[[gate]]
 name = "test"
 command = "uv run --active python -m riko.cli.manage test --ratchet --quiet --parallel"
 suffix = ["test", "--ratchet", "--quiet", "--parallel"]
 lock = true
-unread = [[".claude", "_docs", ".github", ":(glob)*.md"]]
+unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
 
 [[gate]]
 name = "uncovered"
-unread = [[".claude", "_docs", ".github", ":(glob)*.md"]]
+unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
 
 [rehearse]
 tests = "python -m riko.cli.manage test --ratchet --quiet"
