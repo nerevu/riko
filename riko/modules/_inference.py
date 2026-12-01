@@ -71,10 +71,8 @@ _PASSTHROUGH_NAMESPACES = ("asyncio.", "bado.", "riko.bado.")
 _HINT_NAMESPACES = (_rss_module, _scalars_module, _values_module, _streams_module)
 _ITEM_ALIASES = frozenset({Item, ItemOrValue, RikoDict})
 
-_FIX_HINT = (
-    "add an explicit return annotation, e.g. `-> Stream` for a stream "
-    "or `-> int` for a single value"
-)
+_UNREADABLE_SOURCE = "source could not be read"
+FIX_HINT = "Add an explicit return annotation, e.g. `-> Stream` or `-> int`."
 
 NonstreamExpressions: tuple[type, ...] = (
     ast.BinOp,
@@ -313,8 +311,9 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
     try:
         module = ast.parse(textwrap.dedent(getsource(unwrap(pipe))))
     except (OSError, TypeError, SyntaxError, IndexError) as e:
-        exc_type = type(e).__name__
-        reason = f"source could not be inspected or parsed: {exc_type}: {e}"
+        unreadable = isinstance(e, (OSError, TypeError))
+        detail = _UNREADABLE_SOURCE if unreadable else "source could not be parsed"
+        reason = f"{detail} ({type(e).__name__}: {e})"
     else:
         if function := next(builtins.filter(_is_function_def, module.body), None):
             if not function.body:
@@ -337,8 +336,8 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
 
     if kind is OperatorReturnKind.UNKNOWN:
         detail = reason or "the return expression could not be classified"
-        reason = f"{detail}; {_FIX_HINT}"
-        logger.debug(f"Could not infer return kind for {name}: {reason}")
+        reason = f"{detail}. {FIX_HINT}"
+        logger.debug(f"Could not infer return kind for {name}. {reason}")
         result = ReturnInference(kind, None, reason)
     else:
         result = ReturnInference(kind, InferenceSource.AST)
@@ -420,6 +419,31 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
                     yield ReturnInference(*nonstream_anno)
         else:
             yield infer_from_source(pipe)
+
+
+def has_unreadable_source(pipe: Func[object]) -> bool:
+    """
+    Whether a pipe's return kind is unknown because its source cannot be read.
+
+    Only a pipe that is neither a generator function nor return-annotated falls back
+    to its source. A function defined with ``exec`` or in a REPL has none to read.
+
+    Args:
+        pipe: The undecorated pipe function to check.
+
+    Returns:
+        ``True`` when the source fallback found no source to read.
+
+    Examples:
+        >>> def mapped(items):
+        ...     return map(str, items)
+        >>>
+        >>> has_unreadable_source(mapped)
+        False
+
+    """
+    inferences = gen_return_inferences(pipe)
+    return any(inf.reason.startswith(_UNREADABLE_SOURCE) for inf in inferences)
 
 
 def gen_operator_return_kinds(pipe: Func[object]) -> Iterator[OperatorReturnKind]:

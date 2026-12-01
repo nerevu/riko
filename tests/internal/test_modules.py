@@ -19,7 +19,7 @@ from functools import wraps
 from inspect import Parameter, isawaitable, iscoroutinefunction, signature
 from json import loads
 from time import monotonic
-from types import ModuleType, SimpleNamespace
+from types import FunctionType, ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
 
 import attrs
@@ -740,6 +740,12 @@ UNKNOWN_REASONS = [
 ]
 
 
+def _unannotated_parser(
+    item: object, extraction: object, objconf: DynamicConf, **kwargs: object
+):
+    return str(item)
+
+
 def _opaque_parser(
     item: object, extraction: object, objconf: DynamicConf, **kwargs: object
 ) -> Any:
@@ -775,6 +781,14 @@ class TestReturnInference:
         prepared = processor()(_opaque_parser).prepare()
         assert isinstance(prepared, DeclaresIdentity)
         assert prepared.identity is None
+
+    def test_only_a_processor_whose_source_cannot_be_read_warns(self, caplog):
+        code = _unannotated_parser.__code__.replace(co_filename="<generated>")
+        processor()(_unannotated_parser)
+        processor()(FunctionType(code, globals()))
+        message = "source could not be read. Each result"
+        warnings = [r for r in caplog.records if message in r.message]
+        assert [r.levelname for r in warnings] == ["WARNING"]
 
     def test_nested_decorator_with_wraps(self):
         def deco(fn):

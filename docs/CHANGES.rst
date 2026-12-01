@@ -183,6 +183,8 @@ Changes
   - ``get_module_metadata(…)`` returns ``None`` for an unknown module instead of raising
   - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
   - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
+  - A processor with no return annotation whose source cannot be read, e.g., one defined
+    with ``exec``, warns that each result gets a new identity.
   - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async
     iterator (``async def`` generator), as must each branch a splitter returns. A run
     raises ``TypeError`` otherwise.

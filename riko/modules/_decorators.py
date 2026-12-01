@@ -90,7 +90,7 @@ from riko.types.modules import Conf, OperatorReturnKind, require_conf
 
 from ._assignment import build_assignment, gen_assignments
 from ._derive import get_module_subtypes, has_sequential_inputs, is_loopable
-from ._inference import infer_return_kinds
+from ._inference import FIX_HINT, has_unreadable_source, infer_return_kinds
 from ._loop import loop_embed_async, loop_embed_sync
 from ._prepare import PreparedModule, resolve_and_cast
 
@@ -1467,6 +1467,12 @@ class processor[B: bool](Module[B]):  # noqa: N801
             args = (wrapper, item)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
             yield from typing.cast("SyncProcessorWrapperInternalOutput", output)  # noqa: TID251
+
+        if has_unreadable_source(pipe):
+            name = getattr(pipe, "__qualname__", type(pipe).__name__)
+            msg = f"Could not infer return kind for {pipe.__module__}.{name}: source "
+            msg += f"could not be read. Each result gets a new identity. {FIX_HINT}"
+            logger.warning(msg)
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)

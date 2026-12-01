@@ -395,13 +395,18 @@ Notes:
 - ``subtype`` accepts ``source``, ``transformer``, ``composer``, ``aggregator``, and
   ``splitter``
 - ``type`` and ``subtype`` are mutually exclusive: a subtype implies its type.
-- Module authors do not declare these metadata attributes; they are derived from the
-  decorator type, options, and return annotations.
-- The catalog overlays registry entries: modules added via ``riko.ext.register_module`` or a
-  ``[project.entry-points."riko.modules"]`` entry point appear alongside the packaged
-  built-ins (see `Can I create custom modules`_).
-- ``category`` (``source``/``transform``/``sink``) is a data-flow axis,
-  independent of the runtime ``type``/``subtype``.
+- Module authors do not declare these metadata attributes. They are derived from the
+  decorator type, options, and return annotation (or from the function body when its
+  source is available).
+- When a pipe is not a generator, has no return annotation, and its source cannot be
+  read (e.g., one defined with ``exec`` or in a REPL), a processor warns and an operator
+  raises ``TypeError``. Annotate its return (e.g., ``-> Stream``) to make its kind
+  independent of where it is defined.
+- The catalog overlays registry entries: modules added via ``riko.ext.register_module``
+  or a ``[project.entry-points."riko.modules"]`` entry point appear alongside the
+  packaged built-ins (see `Can I create custom modules`_).
+- ``category`` (``source``/``transform``/``sink``) is a data-flow axis, independent of
+  the runtime ``type``/``subtype``.
 
 Typed module discovery
 ^^^^^^^^^^^^^^^^^^^^^^^
