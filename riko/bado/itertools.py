@@ -57,7 +57,7 @@ from riko.base._iterutils import (
     warn_unclosed,
 )
 from riko.base._logging import get_logger
-from riko.base._sentinels import MISSING, MissingType
+from riko.base._sentinels import MISSING, MissingType, is_missing_type
 from riko.types._io import resolve_closer
 
 from ._backend import (
@@ -520,17 +520,33 @@ class aauto_close[T]:  # noqa: N801
             raise interrupted
 
 
+def _resolve_seed(items: Iterator[object], initial: object) -> object:
+    """
+    Resolves the starting accumulator: ``initial``, or else the first ``items``.
+
+    Raises:
+        TypeError: If ``items`` is empty and no ``initial`` is given.
+
+    """
+    seed = next(items, MISSING) if is_missing_type(initial) else initial
+
+    if is_missing_type(seed):
+        raise TypeError("reduce() of empty iterable with no initial value")
+
+    return seed
+
+
 @overload
 async def coop_reduce[T, S](
     func: Callable[[T, S], T], source: Iterable[S], initial: T
 ) -> T: ...
 @overload
-async def coop_reduce[T, S](
-    func: Callable[[T | S | None, S], T], source: Iterable[S], initial: None = ...
-) -> T | S | None: ...
-async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
-    func: Callable[[T | S | None, S], T], source: Iterable[S], initial: T | None = None
-) -> T | S | None:
+async def coop_reduce[T](
+    func: Callable[[T, T], T], source: Iterable[T], initial: MissingType = ...
+) -> T: ...
+async def coop_reduce(
+    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
+) -> object:
     """
     Reduces *source* with a sync *func* while yielding control between steps.
 
@@ -542,11 +558,14 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
         source: The items to reduce.
 
     Keyword Args:
-        initial: Starting accumulator value. When ``None`` (default) the first item is
-            consumed as the starting value (``None`` if *source* is empty).
+        initial: Starting accumulator value, ``None`` included. When omitted, consumes
+            the first item as the starting value.
 
     Returns:
         The final accumulated value.
+
+    Raises:
+        TypeError: If ``source`` is empty and no ``initial`` is given.
 
     Examples:
         >>> from riko import run
@@ -556,7 +575,7 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
 
     """
     items = iter(source)
-    value: T | S | None = next(items, None) if initial is None else initial
+    value = _resolve_seed(items, initial)
 
     for item in items:
         value = func(value, item)
@@ -565,10 +584,12 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
     return value
 
 
-async def _reduce_seeded[T, S](
-    func: Callable[[T, S], T | Awaitable[T]], items: Iterator[S], value: T
-) -> T:
-    """Reduces the remaining ``items`` onto ``value``, awaiting each awaitable step."""
+async def _reduce_seeded(
+    func: Callable[..., object], items: Iterator[object], initial: object
+) -> object:
+    """Reduces ``items`` from ``initial`` or the first ``items``."""
+    value = _resolve_seed(items, initial)
+
     for item in items:
         value = await maybe_async(func, value, item)
 
@@ -581,10 +602,12 @@ def async_reduce[T, S](
 ) -> Awaitable[T]: ...
 @overload
 def async_reduce[T](
-    func: Callable[[T, T], T | Awaitable[T]], source: Iterable[T], initial: None = ...
+    func: Callable[[T, T], T | Awaitable[T]],
+    source: Iterable[T],
+    initial: MissingType = ...,
 ) -> Awaitable[T]: ...
 def async_reduce(
-    func: Callable[..., object], source: Iterable[object], initial: object = None
+    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
 ) -> Awaitable[object]:
     """
     Reduces *source* with *func* and awaits each awaitable result.
@@ -597,11 +620,14 @@ def async_reduce(
         source: The items to reduce.
 
     Keyword Args:
-        initial: Starting accumulator value. When ``None`` (default) consumes the first
-            item as the starting value.
+        initial: Starting accumulator value, ``None`` included. When omitted, consumes
+            the first item as the starting value.
 
     Returns:
         The final accumulated value.
+
+    Raises:
+        TypeError: When awaited, if ``source`` is empty and no ``initial`` is given.
 
     Examples:
         >>> from riko import run
@@ -613,9 +639,7 @@ def async_reduce(
         10
 
     """
-    items = iter(source)
-    value = next(items) if initial is None else initial
-    return _reduce_seeded(func, items, value)
+    return _reduce_seeded(func, iter(source), initial)
 
 
 def _validate_pool_bounds(limit: int, buffer: int) -> None:

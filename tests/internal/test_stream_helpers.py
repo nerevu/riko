@@ -42,6 +42,8 @@ from riko.bado.itertools import (
     async_map_ordered_stream,
     async_map_stream,
     async_merge,
+    async_reduce,
+    coop_reduce,
 )
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import is_async_callable
@@ -122,6 +124,33 @@ class TestAsyncMap:
         await stream.aclose()
         await stream.aclose()
         assert closes == ["source"]
+
+
+REDUCERS = [
+    pytest.param(coop_reduce, id="coop"),
+    pytest.param(async_reduce, id="async"),
+]
+
+
+class TestAsyncReduce:
+    @pytest.mark.parametrize("reduce", REDUCERS)
+    @async_test
+    async def test_seeds_from_initial_or_the_first_item(self, reduce):
+        """An omitted initial takes the first item; ``None`` is a real seed."""
+        seeds = []
+
+        def add(total, item):
+            seeds.append(total)
+            return (total or 0) + item
+
+        empty = reduce(add, [])
+
+        with pytest.raises(TypeError, match="empty iterable with no initial value"):
+            await empty
+
+        assert await reduce(add, [], initial=5) == 5
+        assert await reduce(add, [1, 2], initial=None) == 3
+        assert seeds == [None, 1]
 
 
 def _close_sync(stream: Closable, *closables: object, times: int = 1) -> None:

@@ -392,7 +392,8 @@ CLASS_HISTORY = {
     "stopiter": BugClass(
         (
             "654e3649 (09-30 splitter value peek); 4013ebf1 (10-04 empty source; no "
-            "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N)"
+            "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N); "
+            "uncommitted (12-01 empty reduce without an initial)"
         ),
         "feed an empty source and a zero-width match to every generator",
         _NONE_RECORDED,
