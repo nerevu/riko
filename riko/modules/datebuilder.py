@@ -8,7 +8,6 @@ Accepts commonly formatted date, shorthands (``"today"``/``"tomorrow"``/``"yeste
 either int, str, bool, or None.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.datebuilder import pipe
@@ -17,7 +16,6 @@ Examples:
         2014
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -59,21 +57,17 @@ def parser(
     Converts ``text`` into a date dict.
 
     Args:
-
         text: The text to convert.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The date dict.
 
     Raises:
-
         ValueError: If ``text`` names no date the module recognizes.
 
     Examples:
-
         >>> item = {"content": "12/2/2014"}
         >>> parser(item["content"], None, None, stream=item)["year"]
         2014
@@ -99,12 +93,10 @@ def async_pipe(*args: Any, **kwargs: object) -> DateDict:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to convert (default: "content").
 
         assign (str): Field the date is assigned to. Ignored when ``emit`` is
@@ -114,18 +106,15 @@ def async_pipe(*args: Any, **kwargs: object) -> DateDict:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <date>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <date>}`` when ``emit`` is False and no item given
         - ``<date>`` when ``emit`` is True
 
     Raises:
-
         ValueError: If the field names no date the module recognizes.
 
     Notes:
-
         An offset counts a unit from ``seconds`` to ``years``, signed or not.
         Sub-day units offset from the current time, the rest from today, and
         both resolve against the clock at call time.
@@ -135,7 +124,6 @@ def async_pipe(*args: Any, **kwargs: object) -> DateDict:
         missing parts from today.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = async_pipe({"content": "12/2/2014"})
@@ -155,12 +143,10 @@ def pipe(*args: Any, **kwargs: object) -> DateDict:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to convert (default: "content").
 
         assign (str): Field the date is assigned to. Ignored when ``emit`` is
@@ -170,18 +156,15 @@ def pipe(*args: Any, **kwargs: object) -> DateDict:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <date>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <date>}`` when ``emit`` is False and no item given
         - ``<date>`` when ``emit`` is True
 
     Raises:
-
         ValueError: If the field names no date the module recognizes.
 
     Notes:
-
         An offset counts a unit from ``seconds`` to ``years``, signed or not.
         Sub-day units offset from the current time, the rest from today, and
         both resolve against the clock at call time.
@@ -191,7 +174,6 @@ def pipe(*args: Any, **kwargs: object) -> DateDict:
         missing parts from today.
 
     Examples:
-
         >>> next(pipe({"content": "12/2/2014"}))["datebuilder"]["year"]
         2014
         >>> built = next(pipe({"content": "5/4/82"}, emit=True))

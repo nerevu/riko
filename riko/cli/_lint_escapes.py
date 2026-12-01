@@ -137,15 +137,12 @@ def get_escape_counts(source: str) -> Counter[str]:
     Gets one module's ``Any`` references and ``cast`` calls.
 
     Args:
-
         source: The module's source code.
 
     Returns:
-
         The count of each escape, keyed by ``"Any"`` and ``"cast"``.
 
     Examples:
-
         >>> source = "from typing import Any, cast\\nx: 'list[Any]' = cast(Any, y)"
         >>> sorted(get_escape_counts(source).items())
         [('Any', 2), ('cast', 1)]
@@ -163,11 +160,9 @@ def gen_escape_counts(*roots: Path) -> Iterator[tuple[Path, Counter[str]]]:
     Finds the escapes in each module under ``roots``.
 
     Args:
-
         roots: The package folders to scan.
 
     Yields:
-
         Each module with at least one escape, and its counts.
 
     """

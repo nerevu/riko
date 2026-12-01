@@ -2,7 +2,6 @@
 Module registration and resolution backing the extension API.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Sources
@@ -20,7 +19,6 @@ Examples:
         True
 
 Attributes:
-
     module_registry: Process-global registry backing ``register_module`` and pipe
         resolution.
 
@@ -79,7 +77,6 @@ class ModuleRegistry(Registry[ModuleDefinition]):
     stay off the startup path.
 
     Examples:
-
         >>> from riko.ext import ModuleDefinition
         >>>
         >>> def pipe(*args, **kwargs):
@@ -138,25 +135,20 @@ class ModuleRegistry(Registry[ModuleDefinition]):
         Finds a module's sync or async callable by tier precedence, or raises.
 
         Args:
-
             name: Module name to resolve.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether to resolve the ``async_pipe``.
 
         Returns:
-
             The selected pipe callable from the runtime, entry-point, or built-in
             tier.
 
         Raises:
-
             UnsupportedModuleError: If no tier defines ``name``, or the tier that
                 does has no requested interface callable.
 
         Examples:
-
             >>> from riko.ext import ModuleDefinition
             >>>
             >>> def pipe(*args, **kwargs):
@@ -184,19 +176,15 @@ class ModuleRegistry(Registry[ModuleDefinition]):
         Finds which of ``pipe`` and ``async_pipe`` a module defines.
 
         Args:
-
             name: Module name to inspect.
 
         Returns:
-
             The subset of ``pipe``/``async_pipe`` a caller may resolve.
 
         Raises:
-
             UnsupportedModuleError: If no tier defines ``name``.
 
         Examples:
-
             >>> from riko.ext import ModuleDefinition
             >>>
             >>> registry = ModuleRegistry()
@@ -221,15 +209,12 @@ class ModuleRegistry(Registry[ModuleDefinition]):
         Loads a runtime or entry-point definition by name.
 
         Args:
-
             name: Module name to inspect.
 
         Returns:
-
             The matching definition, or ``None`` for a built-in or unknown name.
 
         Examples:
-
             >>> from riko.ext import ModuleDefinition
             >>>
             >>> registry = ModuleRegistry()
@@ -250,21 +235,17 @@ def register_module(definition: ModuleDefinition, *, replace: bool = False) -> N
     Registers a module on the process-global registry.
 
     Args:
-
         definition: Named module definition to register.
 
-    Kwargs:
-
+    Keyword Args:
         replace: Whether the definition may replace an existing runtime
             registration, or shadow an entry-point or built-in module.
 
     Raises:
-
         ValueError: If ``definition`` has no name, or names an already registered,
             entry-point, or built-in module and ``replace`` is False.
 
     Examples:
-
         >>> from riko.ext import ModuleDefinition
         >>> from riko.ext import temporary_registrations
         >>>

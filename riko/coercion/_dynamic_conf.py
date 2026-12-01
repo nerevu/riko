@@ -3,7 +3,6 @@
 Provides hand-maintained base types for generated module configurations.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import DynamicConf

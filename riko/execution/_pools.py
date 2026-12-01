@@ -78,7 +78,6 @@ class _PoolLifetime:
     stopped, only waited on.
 
     Examples:
-
         >>> from concurrent.futures import ThreadPoolExecutor
         >>>
         >>> with _PoolLifetime(ThreadPoolExecutor(2), 2) as lifetime:
@@ -168,22 +167,18 @@ def flat_map[T, S](
     than the pool's window. Mapped nodes can share one pool and chain freely.
 
     Args:
-
         func: Collects a node's per-item results.
         source: The items to map.
 
-    Kwargs:
-
+    Keyword Args:
         ordered: Whether items keep source order.
         opener: Opens the shared pool, or returns it once open.
 
     Yields:
-
         Each result item, in source order when ``ordered`` and in completion order
         otherwise.
 
     Examples:
-
         >>> from concurrent.futures import ThreadPoolExecutor
         >>>
         >>> with _PoolLifetime(ThreadPoolExecutor(2), 2) as lifetime:

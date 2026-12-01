@@ -116,15 +116,12 @@ def canonical_json(canon: CanonicalValue) -> bytes:
     Encode a canonical value into fixed canonical UTF-8 JSON bytes.
 
     Returns:
-
         Byte-stable JSON with no insignificant whitespace.
 
     Raises:
-
         IdentityEncodingError: If a string has no UTF-8 encoding.
 
     Examples:
-
         >>> canonical_json(canonicalize(1))
         b'["int","1"]'
 
@@ -245,7 +242,6 @@ def canonicalize(value: object) -> CanonicalValue:
         A JSON-safe tagged structure suitable for canonical encoding.
 
     Examples:
-
         >>> canonicalize(True)
         ['bool', True]
         >>> canonicalize(1) == canonicalize(True)
@@ -269,11 +265,9 @@ def _dump_simple(value: object) -> str | None:
     depend on.
 
     Args:
-
         value: The value to dump.
 
     Returns:
-
         The canonical JSON text, or ``None`` when the value needs the general path.
 
     """
@@ -299,11 +293,9 @@ def canonical_bytes(value: object) -> bytes:
     Canonicalize and encode a value into canonical UTF-8 JSON bytes.
 
     Returns:
-
         The canonical bytes for the value.
 
     Examples:
-
         >>> canonical_bytes('a')
         b'["str","a"]'
         >>> canonical_bytes(1)
@@ -329,11 +321,9 @@ def digest(value: object, domain: IdentityDomain) -> str:
     Compute a domain-separated durable digest of a value.
 
     Returns:
-
         A 32-character lowercase hex BLAKE2b-128 digest.
 
     Examples:
-
         >>> a = digest(1, IdentityDomain.FINGERPRINT)
         >>> len(a)
         32
@@ -356,11 +346,9 @@ class IdentityAccumulator:
     as ``digest`` does. The fold is order-sensitive.
 
     Args:
-
         domain: The identity domain that separates the running digest.
 
     Examples:
-
         >>> acc = IdentityAccumulator(IdentityDomain.GENERATION)
         >>> acc.add(1)
         >>> acc.digest() == digest(1, IdentityDomain.GENERATION)
@@ -420,11 +408,9 @@ class repr_cache[R]:  # noqa: N801
     unbounded and private to one decorated callable.
 
     Args:
-
         fn: The callable to memoize and carry over its name and docstring.
 
     Examples:
-
         >>> calls = []
         >>> @repr_cache
         ... def tally(x):

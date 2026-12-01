@@ -44,21 +44,17 @@ def get_top_agents(text: str, device: str, count: int = USER_AGENT_COUNT) -> lis
     Gets the most common distinct agents of one device type from fake-useragent's data.
 
     Args:
-
         text: The ``browsers.jsonl`` content, one JSON record per line.
         device: The record ``type`` to keep, such as ``"desktop"`` or ``"mobile"``.
 
-    Kwargs:
-
+    Keyword Args:
         count: How many agents to keep.
 
     Returns:
-
         The agents ordered by total usage share across their records. Ties are ordered
         by first appearance.
 
     Examples:
-
         >>> text = "\\n".join([
         ...     '{"useragent": "b", "percent": 1.0, "type": "desktop"}',
         ...     '{"useragent": "c", "percent": 1.2, "type": "desktop"}',
@@ -93,17 +89,14 @@ def generate_user_agents(
     Generates the source of the module that lists the random user-agent pools.
 
     Args:
-
         pools: The user agents of each device type.
         source_version: The fake-useragent release the agents come from.
 
     Returns:
-
         The formatted module source, with one ``<DEVICE>_USER_AGENTS`` tuple per
         device type.
 
     Examples:
-
         >>> from riko import UserAgent
         >>>
         >>> pools = {UserAgent.DESKTOP: ["riko/1.0"]}
@@ -135,11 +128,9 @@ def load_user_agents() -> str:
     Loads fake-useragent's bundled data and generates the user-agent module.
 
     Returns:
-
         The formatted module source.
 
     Raises:
-
         ModuleNotFoundError: If fake-useragent is not installed.
 
     """

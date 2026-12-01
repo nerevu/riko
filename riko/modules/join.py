@@ -8,7 +8,6 @@ unbounded. With a join key the comparison is a cartesian product, so cost grows
 as ``len(items) * len(other)``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.join import pipe
@@ -22,7 +21,6 @@ Examples:
         24
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -70,7 +68,6 @@ def parser(
     neither join key is set. ``other``'s fields win on shared names.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -80,20 +77,16 @@ def parser(
             Note: this shares the `stream` iterator, so consuming it consumes `stream`
             as well.
 
-    Kwargs:
-
+    Keyword Args:
         other: The stream to join against. Required.
 
     Returns:
-
         Merged item matches.
 
     Raises:
-
         TypeError: If ``other`` is not given.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
         >>>
@@ -164,7 +157,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     unbounded. The input stream is consumed lazily.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -180,8 +172,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         other (Items): The stream to join against. Required.
 
         assign (str): Field each item is nested under. Ignored when ``emit`` is True
@@ -191,22 +182,18 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             ``assign`` (default: True).
 
     Yields:
-
         - merged ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Notes:
-
         Performs a cross join when neither join key is set. Merges every item with
         every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:
-
         TypeError: If ``other`` is not given.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> items = ({"x": "foo", "sum": x} for x in range(5))
@@ -228,7 +215,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     unbounded. The input stream is consumed lazily.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -244,8 +230,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         other (Items): The stream to join against. Required.
 
         assign (str): Field each item is nested under. Ignored when ``emit`` is
@@ -255,22 +240,18 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - merged ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Notes:
-
         Performs a cross join when neither join key is set. Merges every item with
         every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:
-
         TypeError: If ``other`` is not given.
 
     Examples:
-
         >>> items = [{"x": f"foo-{x}", "sum": x} for x in range(5)]
         >>> other = ({"y": f"foo-{x}", "count": x + 5} for x in range(5))
         >>> conf = {"join_key": "x", "other_join_key": "y"}

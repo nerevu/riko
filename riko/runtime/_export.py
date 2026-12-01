@@ -3,7 +3,6 @@
 Stream export and the serialization formats it supports.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import export
@@ -55,7 +54,6 @@ def list_formats() -> list[str]:
     ``qif`` are present only with the ``finance`` extra installed.
 
     Examples:
-
         >>> formats = list_formats()
         >>> formats[:4]
         ['csv', 'geojson', 'json', 'jsonl']
@@ -223,11 +221,9 @@ def export(
     Converts a stream to ``type_``, optionally writing it to ``f``.
 
     Args:
-
         items: The stream to convert.
 
-    Kwargs:
-
+    Keyword Args:
         type_: The export type. ``list``/``tuple`` return ``items``. A ``Formats`` value
             serializes.
 
@@ -251,13 +247,11 @@ def export(
             ``csv`` or ``indent`` for ``json``.
 
     Returns:
-
         The items for ``list``/``tuple``, a ``StringIO`` for a ``Formats`` value (an
         iterable of lines for ``ofx``/``qif``), or the number of bytes written when
         ``f`` is given.
 
     Raises:
-
         ValueError: If ``type_`` is neither ``list``/``tuple`` nor a known format, or
             ``mode`` appends a format other than ``csv``/``jsonl``.
 
@@ -265,7 +259,6 @@ def export(
             converter option) is given with ``list``/``tuple``.
 
     Examples:
-
         >>> items = [{"x": 1}, {"x": 2}]
         >>>
         >>> export(items)

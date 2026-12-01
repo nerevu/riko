@@ -6,7 +6,6 @@ Produces one item per component: ``scheme``, ``netloc``, ``path``, ``params``,
 ``query``, and ``fragment``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.urlparse import pipe
@@ -16,7 +15,6 @@ Examples:
         {'component': 'scheme', 'content': 'http'}
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -52,17 +50,14 @@ def parser(
     Splits a url into one item per component.
 
     Args:
-
         url: The link to parse.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `normalize_key`.
 
     Returns:
-
         Six items, each ``{"component": <name>, <normalize_key>: <value>}``.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> objconf = Objectify({"normalize_key": "value"})
@@ -86,7 +81,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -96,8 +90,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the url (default: "content").
 
         assign (str): Field the components are assigned to. Ignored when ``emit``
@@ -107,7 +100,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
             them. Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``{"component": <name>, <normalize_key>: <value>}`` when ``emit`` is True
           (default)
         - ``{<assign>: <component>}`` when ``emit`` is False and no item given
@@ -115,7 +107,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
           False and item is given
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(anext, async_pipe({"content": "http://yahoo.com"}))
@@ -134,7 +125,6 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -144,8 +134,7 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the url (default: "content").
 
         assign (str): Field the components are assigned to. Ignored when ``emit``
@@ -155,7 +144,6 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
             them. Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``{"component": <name>, <normalize_key>: <value>}`` when ``emit`` is True
           (default)
         - ``{<assign>: <component>}`` when ``emit`` is False and no item given
@@ -163,7 +151,6 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[dict[str, str]]:
           False and item is given
 
     Examples:
-
         >>> item = {"content": "http://yahoo.com"}
         >>> next(pipe(item))
         {'component': 'scheme', 'content': 'http'}

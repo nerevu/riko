@@ -85,7 +85,6 @@ class DocstringIssue(NamedTuple):
     A docstring that breaks a documentation rule.
 
     Attributes:
-
         path: The file containing the docstring.
         lineno: The line its module, class, or function is defined on.
         name: The function or class name, or ``"<module>"``.
@@ -110,11 +109,9 @@ def summary_leads_with_output(summary: str) -> bool:
     Detects a docstring summary that opens with ``Returns``/``Yields``.
 
     Args:
-
         summary: The first line of a docstring.
 
     Returns:
-
         Whether the first word is a banned output verb.
 
     """
@@ -130,19 +127,15 @@ def get_name_verb(name: str, *, is_async: bool = False) -> str | None:
     named for its synchronous twin.
 
     Args:
-
         name: The function name.
 
-    Kwargs:
-
+    Keyword Args:
         is_async: Whether the function is an async function.
 
     Returns:
-
         The verb, or ``None`` when the name starts with none of them.
 
     Examples:
-
         >>> get_name_verb("_build_item_call")
         'build'
         >>> get_name_verb("_aload_settings", is_async=True)
@@ -163,15 +156,12 @@ def get_summary_verb(summary: str) -> str | None:
     Gets the general-purpose verb a docstring summary starts with.
 
     Args:
-
         summary: The first line of a docstring.
 
     Returns:
-
         The verb, or ``None`` when the summary starts with none of them.
 
     Examples:
-
         >>> get_summary_verb("Resolves a seed to one stream.")
         'resolve'
         >>> get_summary_verb("Finds the first match.")
@@ -189,15 +179,12 @@ def gen_example_prose(doc: str) -> Iterator[str]:
     allowed.
 
     Args:
-
         doc: A cleaned docstring.
 
     Yields:
-
         The first line of each narrating paragraph.
 
     Examples:
-
         >>> doc = ">>> f(1)\\n1\\n\\nWith two:\\n\\n>>> f(2)\\n2"
         >>> list(gen_example_prose(doc))
         ['With two:']
@@ -228,16 +215,13 @@ def gen_malformed_raises(doc: str) -> Iterator[str]:
     Finds ``Raises:`` entries that do not start with an exception name and a colon.
 
     Args:
-
         doc: A cleaned docstring.
 
     Yields:
-
         Each entry line that does not read ``SomeError: description``.
 
     Examples:
-
-        >>> doc = "Raises:\\n\\n    ValueError: If bad.\\n    KeyError if missing.\\n"
+        >>> doc = "Raises:\\n    ValueError: If bad.\\n    KeyError if missing.\\n"
         >>> list(gen_malformed_raises(doc))
         ['KeyError if missing.']
 
@@ -266,17 +250,14 @@ def gen_section_names(doc: str, section: str) -> Iterator[str]:
     Finds the parameter names a docstring section documents.
 
     Args:
-
         doc: A cleaned docstring.
-        section: The section header without its colon, e.g. ``"Kwargs"``.
+        section: The section header without its colon, e.g. ``"Keyword Args"``.
 
     Yields:
-
         Each entry's name, without any ``*``/``**`` prefix or type label.
 
     Examples:
-
-        >>> doc = "Args:\\n\\n    a: One.\\n        More.\\n    *rest (int): Two.\\n"
+        >>> doc = "Args:\\n    a: One.\\n        More.\\n    *rest (int): Two.\\n"
         >>> list(gen_section_names(doc, "Args"))
         ['a', 'rest']
 
@@ -300,28 +281,28 @@ def gen_section_names(doc: str, section: str) -> Iterator[str]:
 
 def gen_misplaced_params(node: FunctionDef | AsyncFunctionDef) -> Iterator[str]:
     """
-    Finds parameters documented in the wrong one of ``Args:`` and ``Kwargs:``.
+    Finds parameters documented in the wrong one of ``Args:`` and ``Keyword Args:``.
 
     A keyword-only parameter, a positional one with a default, and a ``**kwargs`` bag
-    belong under ``Kwargs:``. A positional parameter without a default belongs under
-    ``Args:``.
+    belong under ``Keyword Args:``. A positional parameter without a default belongs
+    under ``Args:``.
 
     Args:
-
         node: The function whose signature and docstring are compared.
 
     Yields:
-
         A ``name under Section: (move to Section:)`` note per misplaced parameter.
 
     Examples:
-
         >>> from ast import parse
         >>>
-        >>> source = "def f(a, *, c):\\n '''S.\\n\\n Args:\\n\\n  c: C.\\n\\n"
-        >>> source += " Kwargs:\\n\\n  a: A.\\n '''\\n"
-        >>> list(gen_misplaced_params(parse(source).body[0]))
-        ['c under Args: (move to Kwargs:)', 'a under Kwargs: (move to Args:)']
+        >>> source = "def f(a, *, c):\\n '''S.\\n\\n Args:\\n  c: C.\\n\\n"
+        >>> source += " Keyword Args:\\n  a: A.\\n '''\\n"
+        >>> first, second = gen_misplaced_params(parse(source).body[0])
+        >>> first
+        'c under Args: (move to Keyword Args:)'
+        >>> second
+        'a under Keyword Args: (move to Args:)'
 
     """
     get_arg = attrgetter("arg")
@@ -334,35 +315,32 @@ def gen_misplaced_params(node: FunctionDef | AsyncFunctionDef) -> Iterator[str]:
     doc = get_docstring(node) or ""
 
     for name in filter(keyword.__contains__, gen_section_names(doc, "Args")):
-        yield f"{name} under Args: (move to Kwargs:)"
+        yield f"{name} under Args: (move to Keyword Args:)"
 
-    for name in filter(required.__contains__, gen_section_names(doc, "Kwargs")):
-        yield f"{name} under Kwargs: (move to Args:)"
+    for name in filter(required.__contains__, gen_section_names(doc, "Keyword Args")):
+        yield f"{name} under Keyword Args: (move to Args:)"
 
 
 def gen_unordered_params(node: FunctionDef | AsyncFunctionDef) -> Iterator[str]:
     """
-    Finds ``Args:`` and ``Kwargs:`` entries listed out of signature order.
+    Finds ``Args:`` and ``Keyword Args:`` entries listed out of signature order.
 
     Entries that name no parameter, such as the keys of a ``**kwargs`` bag, are not
     compared.
 
     Args:
-
         node: The function whose signature and docstring are compared.
 
     Yields:
-
         A ``Section: earlier before later`` note per out-of-order pair.
 
     Examples:
-
         >>> from ast import parse
         >>>
-        >>> source = "def f(a, *, b=1, c=2):\\n '''S.\\n\\n Kwargs:\\n\\n"
+        >>> source = "def f(a, *, b=1, c=2):\\n '''S.\\n\\n Keyword Args:\\n"
         >>> source += "  c: C.\\n  b: B.\\n '''\\n"
         >>> list(gen_unordered_params(parse(source).body[0]))
-        ['Kwargs: c before b']
+        ['Keyword Args: c before b']
 
     """
     args = node.args
@@ -371,7 +349,7 @@ def gen_unordered_params(node: FunctionDef | AsyncFunctionDef) -> Iterator[str]:
     position = {param.arg: index for index, param in enumerate(params)}
     doc = get_docstring(node) or ""
 
-    for section in ("Args", "Kwargs"):
+    for section in ("Args", "Keyword Args"):
         listed = [*filter(position.__contains__, gen_section_names(doc, section))]
 
         for earlier, later in pairwise(listed):
@@ -387,15 +365,12 @@ def gen_null_checks(doc: str) -> Iterator[str]:
     demonstrates it.
 
     Args:
-
         doc: A cleaned docstring.
 
     Yields:
-
         Each ``>>>`` line ending in ``is None``.
 
     Examples:
-
         >>> doc = ">>> f(1) is None\\nTrue\\n>>> f(2)\\n"
         >>> list(gen_null_checks(doc))
         ['>>> f(1) is None']
@@ -414,16 +389,13 @@ def gen_run_bindings(doc: str, name: str) -> Iterator[str]:
     ``async`` or ``bado`` is skipped whole and passes.
 
     Args:
-
         doc: A cleaned docstring.
         name: The doctest name, a dotted module path plus qualified name.
 
     Yields:
-
         Each ``>>> NAME = run(`` line.
 
     Examples:
-
         >>> list(gen_run_bindings(">>> items = run(f())", "riko.mod.f"))
         ['>>> items = run(f())']
         >>> list(gen_run_bindings(">>> items = run(f())", "riko.mod.async_f"))
@@ -444,15 +416,12 @@ def gen_review_notes(doc: str) -> Iterator[str]:
     ``TODO`` mid-line is prose and passes.
 
     Args:
-
         doc: A cleaned docstring.
 
     Yields:
-
         Each line carrying a review note.
 
     Examples:
-
         >>> doc = "S.\\n\\n# TODO: clarify\\nA positional??? record.\\nA mid-line TODO."
         >>> len(list(gen_review_notes(doc)))
         2
@@ -469,16 +438,13 @@ def resolve_public_path(name: str) -> str | None:
     Finds the supported import path of a public name.
 
     Args:
-
         name: An importable name.
 
     Returns:
-
         The first of ``riko``, ``riko.ext``, ``riko.ext.codegen``, or ``riko.types``
         that exports ``name``, or ``None`` when no supported path does.
 
     Examples:
-
         >>> resolve_public_path("Pipeline")
         'riko'
         >>> resolve_public_path("processor")
@@ -511,15 +477,12 @@ def gen_private_imports(doc: str) -> Iterator[tuple[str, str, str]]:
     Finds doctest imports of public names through private module paths.
 
     Args:
-
         doc: A cleaned docstring.
 
     Yields:
-
         The offending import line, the imported name, and its public path.
 
     Examples:
-
         >>> doc = ">>> from riko.runtime._pipeline import Pipeline"
         >>> list(gen_private_imports(doc))
         [('from riko.runtime._pipeline import Pipeline', 'Pipeline', 'riko')]
@@ -576,16 +539,13 @@ def gen_own_name_imports(doc: str, *names: str) -> Iterator[tuple[str, str]]:
     its own module defines without importing them.
 
     Args:
-
         doc: A cleaned class or function docstring.
         names: The names the enclosing module defines.
 
     Yields:
-
         The offending import line and the imported name.
 
     Examples:
-
         >>> doc = ">>> from riko import Pipeline, run"
         >>> list(gen_own_name_imports(doc, "Pipeline"))
         [('from riko import Pipeline, run', 'Pipeline')]
@@ -615,17 +575,14 @@ def gen_unbound_names(doc: str, *defined: str) -> Iterator[str]:
     evaluated lazily, so the names it uses need not be bound.
 
     Args:
-
         doc: A cleaned docstring.
         defined: The enclosing module's names a class or function example may use
             bare; empty for a module docstring, whose examples import everything.
 
     Yields:
-
         Each unbound name, once, in sorted order.
 
     Examples:
-
         >>> doc = ">>> from riko import run\\n>>> items = [Path(), f()]"
         >>> list(gen_unbound_names(doc, "f"))
         ['Path']
@@ -818,16 +775,14 @@ def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
     function docstring, the names their own module defines, which they use bare
     rather than import. A module docstring imports its own names too.
 
-    A parameter with a default is documented under ``Kwargs:``, one without under
+    A parameter with a default is documented under ``Keyword Args:``, one without under
     ``Args:``. A private module without a public API or with only a type-only public API
     carries no module example, and one with a public runtime API carries one.
 
     Args:
-
         roots: Files or directories to scan.
 
     Yields:
-
         One :class:`DocstringIssue` per offending line, in path then line order.
 
     """

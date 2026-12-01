@@ -6,7 +6,6 @@ Each input item also passes through unchanged, so the module can be used in the
 middle of a pipeline.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.receive import pipe as receiver
@@ -22,7 +21,6 @@ Examples:
         {'x': 0}
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -70,7 +68,6 @@ async def async_parser(
     isn't left waiting.
 
     Args:
-
         stream: The sync or async input stream. Note: this shares the `tuples`
             iterator, so consuming it consumes `tuples` as well.
 
@@ -79,18 +76,15 @@ async def async_parser(
         tuples: Iterable of (item, objconf). Note: this shares the `stream`
             iterator, so consuming it consumes `stream` as well.
 
-    Kwargs:
-
+    Keyword Args:
         others: Receivers to push to. Required.
 
     Returns:
-
         A sync iterator over each input item, unchanged. Awaiting publishes the
         whole source, so an unbounded one never returns and a finite one is held
         in memory.
 
     Raises:
-
         TypeError: If ``others`` is not given.
         ReceiverUnavailableError: If a target never starts within ``max_wait``.
 
@@ -123,7 +117,6 @@ def parser(
     Publishes each item to every target, then yields it unchanged.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so
             consuming it consumes `tuples` as well.
 
@@ -132,22 +125,18 @@ def parser(
         tuples: Iterable of (item, objconf). Note: this shares the `stream`
             iterator, so consuming it consumes `stream` as well.
 
-    Kwargs:
-
+    Keyword Args:
         others: Receivers to push to. Required.
 
         ids: Mapping of receiver name to delivery id (default: None).
 
     Yields:
-
         Each input item, unchanged.
 
     Raises:
-
         TypeError: If ``others`` is not given.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from riko.modules.receive import pipe as receiver
         >>>
@@ -186,7 +175,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     source is published in full before the first item is observable downstream.
 
     Args:
-
         items (Feed): The sync or async input stream.
 
         conf (dict): The module configuration.
@@ -196,16 +184,13 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         others (list[str]): Receiver names each item is pushed to. Required.
 
     Yields:
-
         Item, unchanged.
 
     Raises:
-
         TypeError: If ``others`` is not given.
         ReceiverUnavailableError: If a target never subscribes within ``max_wait``.
 
@@ -221,26 +206,21 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Items pass through unchanged, so this can sit mid-pipeline.
 
     Args:
-
         items (Items): The input stream.
         conf (dict): The module configuration. Unused on this path.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         others (list[str]): Receiver names each item is pushed to. Required.
         ids (dict[str, int]): Mapping of receiver name to delivery id (default: None).
 
     Yields:
-
         Item, unchanged.
 
     Raises:
-
         TypeError: If ``others`` is not given.
 
     Examples:
-
         >>> from riko.modules.receive import pipe as receiver
         >>>
         >>> target = receiver(conf={"name": "receiver3", "wait": 0.01, "max_wait": 2})

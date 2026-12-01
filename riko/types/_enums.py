@@ -2,7 +2,6 @@
 String enums shared by Riko's stable, extension, and implementation APIs.
 
 Examples:
-
     >>> from riko import Formats
     >>>
     >>> Formats.JSON.value
@@ -206,7 +205,6 @@ def is_custom_user_agent(value: object) -> TypeIs[CustomUserAgent]:
     but none leading or trailing, that is not a ``UserAgent`` value.
 
     Examples:
-
         >>> is_custom_user_agent("riko/1.0")
         True
         >>> is_custom_user_agent("curl")
@@ -234,20 +232,16 @@ def require_custom_user_agent(value: object) -> CustomUserAgent:
     Requires ``value`` to be an agent string a request can send as is.
 
     Args:
-
         value: The agent to check.
 
     Returns:
-
         ``value`` narrowed to a ``CustomUserAgent``.
 
     Raises:
-
         ValueError: If ``value`` is empty, holds a control or non-ASCII character,
             starts or ends with whitespace, or is a ``UserAgent`` value.
 
     Examples:
-
         >>> require_custom_user_agent("riko/1.0")
         'riko/1.0'
         >>> require_custom_user_agent("")

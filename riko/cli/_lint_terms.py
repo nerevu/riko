@@ -28,7 +28,6 @@ class BannedTerm(NamedTuple):
     A phrase shipped text must not use, with the wording that replaces it.
 
     Attributes:
-
         phrase: The banned phrase (case-insensitive, whole words, optional plural, and
             matched across line breaks).
 
@@ -179,7 +178,6 @@ class TermIssue(NamedTuple):
     One banned phrase found in shipped text.
 
     Attributes:
-
         path: The file containing the phrase.
         lineno: The line the phrase is on.
         found: The phrase as written.
@@ -249,7 +247,6 @@ def gen_term_issues(*roots: Path) -> Iterator[TermIssue]:
     and ``PipelineResolver`` (or their test classes).
 
     Args:
-
         roots: Files or directories to scan. Skips the migration guide because it quotes
             released wording. Skips the banned list and its tests because they spell out
             every phrase. The changelog may still name the removed ``riko.ext``
@@ -257,7 +254,6 @@ def gen_term_issues(*roots: Path) -> Iterator[TermIssue]:
             since released entries keep the names they shipped with.
 
     Yields:
-
         One :class:`TermIssue` per match, in path then line order.
 
     """
@@ -276,11 +272,9 @@ def gen_phrase_issues(*roots: Path) -> Iterator[TermIssue]:
     reserved terms but not to the rules for shipped text.
 
     Args:
-
         roots: Files or directories to scan.
 
     Yields:
-
         One :class:`TermIssue` per match, in path then line order.
 
     """

@@ -53,20 +53,16 @@ def load_interfaces(
     Loads which of ``pipe`` and ``async_pipe`` a module defines.
 
     Args:
-
         name: Module name to load.
 
-    Kwargs:
-
+    Keyword Args:
         builtin: Whether ``name`` is a built-in ``riko.modules`` module.
         loader: Optional module loader overriding the default import.
 
     Returns:
-
         The subset of ``pipe``/``async_pipe`` the module exposes.
 
     Raises:
-
         UnsupportedModuleError: If ``builtin`` and ``name`` cannot be imported.
 
         UnsupportedWorkflowError: If not ``builtin`` and ``loader`` finds no ``name``.

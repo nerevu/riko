@@ -72,11 +72,9 @@ class Metadata(FrozenDict[str, object]):
     entry. Like other mappings, contents decide equality and canonical identity.
 
     Args:
-
         data: The facts, as a mapping or key/value pairs.
 
     Examples:
-
         >>> metadata = Metadata({"title": "News", "keys": 2})
         >>> metadata.title
         'News'
@@ -109,12 +107,10 @@ class FeedState(Generic[T_co]):  # noqa: UP046
     The resumable state a feed reports beside its result.
 
     Args:
-
         checkpoint: Where a later read resumes (``MISSING`` when the feed has none).
         observation: Facts observed while reading (``None`` when nothing was observed).
 
     Examples:
-
         >>> state = FeedState("2026-01-01", Metadata({"etag": "abc"}))
         >>> state.checkpoint, state.observation.etag
         ('2026-01-01', 'abc')
@@ -133,13 +129,11 @@ class FeedResult[Items]:
     A stream of items plus the facts that describe them.
 
     Args:
-
         items: A sync or async iterable.
         metadata: Result-scope facts (default: empty).
         state: The feed's resumable state (``None`` when it reports none).
 
     Examples:
-
         >>> result = FeedResult([{"x": 1}], Metadata({"title": "News"}))
         >>> list(result.items), result.metadata.title, result.state
         ([{'x': 1}], 'News', None)
@@ -165,17 +159,14 @@ def build_generation(
     ``digest``.
 
     Args:
-
         node_id: Id of the node that produces the item.
         parent: The identity the item descends from, or ``MISSING`` for a root.
         index: The item's position among the node's per-item results for ``parent``.
 
     Returns:
-
         The item identity.
 
     Examples:
-
         >>> from riko.base._sentinels import MISSING
         >>>
         >>> root = build_generation("fetch", MISSING, 0)
@@ -202,7 +193,6 @@ class _ItemEnvelope(NamedTuple, Generic[T_co]):  # noqa: UP046
     cross a process pool.
 
     Args:
-
         value: The item a module receives and yields.
         item_key: The item's durable key, or ``MISSING``.
 
@@ -215,7 +205,6 @@ class _ItemEnvelope(NamedTuple, Generic[T_co]):  # noqa: UP046
         observation: Facts observed for this item, or ``None``.
 
     Examples:
-
         >>> envelope = _ItemEnvelope({"x": 1}, generation=("fetch", 0))
         >>> moved = envelope.with_value({"x": 2})
         >>> moved.value
@@ -240,22 +229,18 @@ class _ItemEnvelope(NamedTuple, Generic[T_co]):  # noqa: UP046
         The new item inherits its parent's observation and gets a new generation.
 
         Args:
-
             parent: The envelope the new item derives from.
             node_id: Id of the node that yields the new item.
             value: The new item.
 
-        Kwargs:
-
+        Keyword Args:
             index: The new item's position among the node's per-item results for
                 ``parent`` (default: 0).
 
         Returns:
-
             The new item's envelope.
 
         Examples:
-
             >>> parent = _ItemEnvelope("a b", generation=("fetch", 0))
             >>> child = _ItemEnvelope.from_parent(parent, "split", "b", 1)
             >>> child.generation
@@ -270,15 +255,12 @@ class _ItemEnvelope(NamedTuple, Generic[T_co]):  # noqa: UP046
         Builds an envelope for a new value that preserves this item's identity.
 
         Args:
-
             value: The value the new envelope carries.
 
         Returns:
-
             A copy of this envelope with ``value`` in place of its value.
 
         Examples:
-
             >>> _ItemEnvelope(1, "k", ("n", 0)).with_value(2)
             _ItemEnvelope(value=2, item_key='k', generation=('n', 0), observation=None)
 
@@ -293,15 +275,12 @@ class _ItemEnvelope(NamedTuple, Generic[T_co]):  # noqa: UP046
         every other branch's value untouched.
 
         Args:
-
             memo: The ids of the objects already copied, mapped to their copies.
 
         Returns:
-
             A copy of this envelope holding a deep copy of its value.
 
         Examples:
-
             >>> from copy import deepcopy
             >>>
             >>> envelope = _ItemEnvelope({"x": 1}, generation=("n", 0))

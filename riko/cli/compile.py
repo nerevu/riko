@@ -6,7 +6,6 @@ module (``WorkflowModule``) is the Python source that rebuilds and runs it. Conv
 serialized ``PipeDef`` or ``PipeDag`` with ``build-workflow`` first.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import compile_workflow

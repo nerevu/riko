@@ -2,7 +2,6 @@
 Fetch freelance jobs, then drop duplicate links and PHP gigs.
 
 Examples:
-
     Run it::
 
         run-pipe gigs

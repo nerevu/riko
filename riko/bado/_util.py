@@ -3,7 +3,6 @@
 Provides utility helpers for the Riko async runtime.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import async_return, run
@@ -70,7 +69,6 @@ async def open_task_group() -> AsyncGenerator[TaskGroup, None]:
     Several failures still arrive together as an ``ExceptionGroup``.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def fail():
@@ -111,11 +109,9 @@ async def async_get(
     Fetches ``url`` via httpx and follows redirects.
 
     Args:
-
         url: The address to fetch.
 
-    Kwargs:
-
+    Keyword Args:
         params: Query parameters added to ``url``.
 
         timeout: Seconds to wait before giving up (default: ``RIKO_FETCH_TIMEOUT``,
@@ -125,11 +121,9 @@ async def async_get(
             agent of that kind (default: "riko/<version>").
 
     Returns:
-
         The final response after any redirects.
 
     Raises:
-
         ValueError: If ``timeout`` is 0, negative, or NaN.
 
         httpx.HTTPStatusError: If the final response reports a client or server error (a
@@ -239,8 +233,7 @@ class async_runner:  # noqa: N801
     constructor and ``using`` change how the call runs. ``maybe_async`` is the inline
     runner and ``asyncify`` the worker-thread one.
 
-    Kwargs:
-
+    Keyword Args:
         inline: Whether a blocking callable runs on the event loop.
 
         limiter: Caps the number of worker threads a non-inline call may hold. ``None``
@@ -251,7 +244,6 @@ class async_runner:  # noqa: N801
             logged as a warning.
 
     Examples:
-
         >>> import threading
         >>> from riko import run
         >>>
@@ -286,16 +278,13 @@ class async_runner:  # noqa: N801
         Runs ``func`` with the given arguments and awaits its result.
 
         Args:
-
             func: The callable to run.
             args: Positional arguments passed to ``func``.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: Keyword arguments passed to ``func``.
 
         Returns:
-
             The value ``func`` returns. It is awaited when awaitable.
 
         """
@@ -321,12 +310,10 @@ class async_runner:  # noqa: N801
         """
         Builds a runner with ``options`` in place of its current settings.
 
-        Kwargs:
-
+        Keyword Args:
             options: The settings to change (the rest are kept).
 
         Returns:
-
             The reconfigured runner.
 
         """
@@ -339,16 +326,13 @@ class async_runner:  # noqa: N801
         Builds a deferred call of ``func`` that this runner awaits.
 
         Args:
-
             func: The callable to run.
             args: Positional arguments passed to ``func``.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: Keyword arguments passed to ``func``.
 
         Returns:
-
             An async callable taking ``func``'s remaining arguments.
 
         """
@@ -377,22 +361,18 @@ def syncify[T, **P](
     no fallback to a fresh event loop. The blocking twin of ``asyncify``.
 
     Args:
-
         func: The callable whose awaitable result is awaited on the event loop, or an
             awaitable to await directly.
 
         args: Positional arguments forwarded to a callable ``func``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments forwarded to a callable ``func``.
 
     Returns:
-
         The awaited value.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def double(x):
@@ -423,20 +403,16 @@ def run_bridged[T](
     Runs ``func`` without a loop and awaits awaitable result through ``bridge``.
 
     Args:
-
         func: The value's close method or bound cleanup, from ``resolve_closer``.
 
-    Kwargs:
-
+    Keyword Args:
         bridge: Runs an awaitable to completion on the event loop the value runs on.
 
     Raises:
-
         InvalidPipelineError: If ``func`` returns an awaitable and there is no
             ``bridge``.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> f = StringIO()
@@ -460,17 +436,14 @@ async def amap_values[K, V, R](
     Applies an async function to each mapping value.
 
     Args:
-
         func: The async transform applied to each value.
         item: The source mapping.
 
     Returns:
-
         A new dict with the same keys, in the same order, holding the awaited
         transformed values.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def double(value):
@@ -492,16 +465,13 @@ class maybe_closing[T]:  # noqa: N801
     ``value``.
 
     Args:
-
         value: The value to close on exit.
 
     Raises:
-
         InvalidPipelineError: If ``value`` can only close asynchronously, or its
             ``close`` returns an awaitable, since there is no event loop to await it on.
 
     Examples:
-
         >>> def gen():
         ...     yield 1
         ...     yield 2
@@ -545,11 +515,9 @@ class maybe_aclosing[T: AsyncIterator[object]]:  # noqa: N801
     ``stream``.
 
     Args:
-
         stream: The async iterator to close on exit.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def gen():

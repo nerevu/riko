@@ -3,7 +3,6 @@
 Parses feeds and XML, HTML, and JSON documents.
 
 Attributes:
-
     XML_PARSER: Hardened lxml parser (entity, DTD, and network access disabled), or
         ``None`` when lxml is unavailable.
 
@@ -104,7 +103,6 @@ def _is_type_match(type_: str, token: str) -> bool:
     Checks whether a link's MIME type is ``token`` or has ``token`` as its subtype.
 
     Examples:
-
         >>> _is_type_match("application/rss+xml", "rss+xml")
         True
         >>> _is_type_match("application/opensearchdescription+xml", "xml")
@@ -122,8 +120,7 @@ class LinkParser(HTMLParser):
     resolved ``href``) and ``tag``. With no link types, every tag with an ``href``
     matches.
 
-    Kwargs:
-
+    Keyword Args:
         strict: Whether only the ``type`` attribute decides a match. When False, an
             ``href`` ending in an accepted type also matches.
 
@@ -133,7 +130,6 @@ class LinkParser(HTMLParser):
             links stay as written.
 
     Examples:
-
         >>> parser = LinkParser(link_type="rss+xml", base_url="https://example.com/")
         >>> parser.feed('<link type="application/rss+xml" href="/feed.xml">')
         >>> [entry["link"] for entry in parser.entry]
@@ -171,16 +167,13 @@ class LinkParser(HTMLParser):
         Ranks an entry by the position of its type among the accepted link types.
 
         Args:
-
             entry: A collected link entry.
 
         Returns:
-
             The index of the first accepted type the entry matches, or the number of
             accepted types when it matches none, so unmatched entries sort last.
 
         Examples:
-
             >>> parser = LinkParser(link_type=("atom+xml", "rss+xml"))
             >>> parser.keyfunc({"type": "application/rss+xml"})
             1
@@ -207,7 +200,6 @@ class LinkParser(HTMLParser):
         Collects a start tag as an entry when its link matches.
 
         Args:
-
             tag: The tag name.
             attrs: The tag's attributes as name/value pairs.
 
@@ -233,7 +225,6 @@ class LinkParser(HTMLParser):
         Writes a line of text.
 
         Args:
-
             data: The text between tags.
 
         """
@@ -245,15 +236,12 @@ def parse_feed(source: AnyStr | FileLike) -> ParsedFeed:
     Parses an RSS or Atom feed with whichever feed parser is installed.
 
     Args:
-
         source: The feed document, or an open file to read it from.
 
     Returns:
-
         The parsed feed: its ``entries`` plus feed-level keys such as ``bozo``.
 
     Examples:
-
         >>> content = (
         ...     b"<rss version='2.0'><channel><title>Example</title>"
         ...     b"<item><title>First</title></item></channel></rss>"
@@ -276,7 +264,6 @@ def get_text(html: str) -> str:
     Gets the text of ``html``, one line per node, with character references decoded.
 
     Examples:
-
         >>> get_text("<p>Hello</p><p>world</p>")
         'Hello\\nworld\\n'
 
@@ -292,16 +279,13 @@ def get_namespace(tree: AnyElementTree | AnyElement) -> str | None:
     Extracts the XML namespace URI from an element's tag.
 
     Args:
-
         tree: An element whose tag may contain a Clark-notation namespace, e.g.
             ``{http://example.com/ns}root``.
 
     Returns:
-
         The namespace URI, or ``None`` if the tag has no namespace.
 
     Examples:
-
         >>> from xml.etree.ElementTree import fromstring
         >>>
         >>> tree = fromstring('<root xmlns="http://example.com/ns"/>')
@@ -331,18 +315,15 @@ def get_xpath_pos(tree: AnyElementTree | AnyElement, pos: int, *tags: str) -> in
     the comparison.
 
     Args:
-
         tree: The root element to inspect.
         pos: Current position in *tags*.
         tags: Ordered tag names derived from the XPath expression.
 
     Returns:
-
         ``pos + 1`` if the local tag of *tree* equals ``tags[pos]``, otherwise *pos*
         unchanged.
 
     Examples:
-
         >>> from xml.etree.ElementTree import fromstring
         >>>
         >>> rss = fromstring('<rss/>')
@@ -392,11 +373,9 @@ def xpath(
     descendant searches start at the correct level.
 
     Args:
-
         tree: The root element to search.
 
-    Kwargs:
-
+    Keyword Args:
         path: An XPath-like expression. A leading ``/`` indicates an absolute
             path (sets initial *pos* to 1).
 
@@ -409,11 +388,9 @@ def xpath(
         ns_prefix: Prefix token used in namespace-qualified path segments.
 
     Yields:
-
         AnyElement: Each matched element.
 
     Examples:
-
         >>> from xml.etree.ElementTree import fromstring
         >>>
         >>> xml = '<rss><channel><item>a</item><item>b</item></channel></rss>'
@@ -478,7 +455,6 @@ def xml2etree(
     guard against XXE and entity-expansion attacks.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> xml2etree(StringIO('<r>hi</r>')).getroot().text
@@ -546,7 +522,6 @@ def element2dict(element: AnyElement) -> StringyDict:
     Converts an element tree into a dict imitating how Yahoo Pipes does it.
 
     Examples:
-
         >>> from xml.etree.ElementTree import fromstring
         >>> element2dict(fromstring("<a><b>hi</b></a>"))
         {'b': 'hi'}
@@ -578,7 +553,6 @@ def _gen_json_records(value: object, path: str) -> Stream:
     nothing.
 
     Examples:
-
         >>> list(_gen_json_records([{"a": 1}, None], ""))
         [{'a': 1}]
         >>> list(_gen_json_records(5, "a.b"))

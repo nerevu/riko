@@ -7,7 +7,6 @@ Assign ``ModuleDefinition``'s ``sync_pipe`` / ``async_pipe`` keyword arguments t
 ``riko-example-ext/``. For ``ModuleDefinition.from_module``, see ``register_alias.py``.
 
 Examples:
-
     Run it::
 
         python examples/register_module.py
@@ -46,11 +45,9 @@ def async_pipe(*args: Any, **kwargs: Any) -> Stream:
     to ``ModuleDefinition``'s ``async_pipe, because it sees ``SyncOperatorWrapper``.
 
     Yields:
-
         Each item with its ``content`` uppercased.
 
     Notes:
-
         ``_shout`` is synchronous, so this reuses the sync ``parser``. If it performed
         I/O, you should create an async version (e.g. ``httpx`` instead of ``requests``)
         and await it from an ``async_parser`` here. E.g.
@@ -66,7 +63,6 @@ def pipe(*args: Any, **kwargs: Any) -> Stream:
     Uppercases each item's ``content`` field.
 
     Yields:
-
         Each item with its ``content`` uppercased.
 
     """

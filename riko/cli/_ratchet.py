@@ -39,17 +39,14 @@ def get_ceiling(text: str, table: str, key: str) -> int | None:
     Gets a recorded ceiling from ``pyproject.toml`` text.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
         table: The ``[tool.riko.<table>]`` table holding the ceiling.
         key: The ceiling's key in that table.
 
     Returns:
-
         The ceiling, or ``None`` when none is recorded yet.
 
     Examples:
-
         >>> get_ceiling("[tool.riko.typing]\\nany = 9\\n", "typing", "any")
         9
 
@@ -63,17 +60,14 @@ def get_lowered(text: str, table: str, key: str) -> date | None:
     Gets the date a ceiling was last lowered from ``pyproject.toml`` text.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
         table: The ``[tool.riko.<table>]`` table holding the ceiling.
         key: The ceiling's key in that table.
 
     Returns:
-
         The ``<key>-lowered`` date, or ``None`` when none is recorded yet.
 
     Examples:
-
         >>> text = "[tool.riko.typing]\\nany = 9\\nany-lowered = 2026-10-27\\n"
         >>> get_lowered(text, "typing", "any")
         datetime.date(2026, 10, 27)
@@ -94,15 +88,12 @@ def get_stale_days(text: str) -> int | None:
     Gets how many days a ceiling may hold before it draws a warning.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
 
     Returns:
-
         ``[tool.riko.ratchet] stale-days``, or ``None`` when no window is set.
 
     Examples:
-
         >>> get_stale_days("[tool.riko.ratchet]\\nstale-days = 7\\n")
         7
 
@@ -118,22 +109,18 @@ def build_ceiling_text(
     Builds ``pyproject.toml`` text recording a ceiling or its date.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
         table: The ``[tool.riko.<table>]`` table holding the value.
         key: The value's key in that table.
         value: The ceiling or date to record.
 
-    Kwargs:
-
+    Keyword Args:
         after: The key whose line a missing key goes under (default: the table header).
 
     Returns:
-
         The text with the value set, adding the table or key when it is missing.
 
     Examples:
-
         >>> build_ceiling_text("[tool.riko.typing]\\nany = 9\\n", "typing", "any", 8)
         '[tool.riko.typing]\\nany = 8\\n'
         >>> text = "[tool.riko.typing]\\nlimit = 3\\nany = 9\\n"
@@ -190,19 +177,16 @@ def ratchet_ceiling(
     stale.
 
     Args:
-
         pyproject: The ``pyproject.toml`` file holding the ceiling.
         table: The ``[tool.riko.<table>]`` table holding the ceiling.
         key: The ceiling's key in that table.
         count: The measured count.
         noun: What ``count`` counts, for the printed report.
 
-    Kwargs:
-
+    Keyword Args:
         today: The day of the measurement (default: the current date).
 
     Returns:
-
         ``1`` when ``count`` exceeds the ceiling, else ``0``.
 
     """

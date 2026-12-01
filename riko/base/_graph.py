@@ -48,7 +48,6 @@ def scc_sort[T: Hashable](graph: Graph[T], reverse: bool | None = False) -> SCC[
     ``graph`` maps node names to sequences of successor nodes.
 
     Examples:
-
         # A --> B --> C --> D
         >>> graph = {"A": {"B"}, "B": {"C"}, "C": {"D"}}
         >>> scc_sort(graph)
@@ -95,7 +94,6 @@ def native_topological_sort[T: Hashable](
     Native topological sort.
 
     Examples:
-
         # A --> B --> C --> D
         >>> graph = {"A": {"B"}, "B": {"C"}, "C": {"D"}}
         >>> native_topological_sort(graph)
@@ -162,20 +160,16 @@ def topological_sort[T: Hashable](
     strongly connected components.
 
     Args:
-
         graph: Each node mapped to the nodes that come after it.
 
-    Kwargs:
-
+    Keyword Args:
         reverse: Whether to return the groups last first.
         key: Orders the nodes that become ready together in an acyclic graph.
 
     Returns:
-
         The nodes in topological order, grouped by strongly connected component.
 
     Examples:
-
         # A --> B --> D --> E
         # ↓           ↑
         # + --> C ----+
@@ -220,19 +214,15 @@ def cyclic_nodes[T: Hashable](
     node, or when it is its own successor.
 
     Args:
-
         graph: Each node mapped to the nodes that come after it.
 
-    Kwargs:
-
+    Keyword Args:
         groups: The graph's ``topological_sort`` groups, when already computed.
 
     Returns:
-
         The cyclic nodes, in group order.
 
     Examples:
-
         >>> cyclic_nodes({"a": {"b"}, "b": {"a"}, "c": {"c"}, "d": set()})
         ['c', 'a', 'b']
 
@@ -247,17 +237,14 @@ def get_cycle[T: Hashable](graph: AnyGraph[T], source: GraphNode[T]) -> NodeList
     Gets the first cycle reachable from a node.
 
     Args:
-
         graph: Each node mapped to the nodes that come after it.
         source: The node to start from.
 
     Returns:
-
         The cycle's nodes in edge order, starting where the path from ``source`` enters
         it, or an empty list when no cycle is reachable.
 
     Examples:
-
         >>> get_cycle({"a": {"b"}, "b": {"c"}, "c": {"b"}}, "a")
         ['b', 'c']
         >>> get_cycle({"a": {"b"}}, "a")
@@ -279,16 +266,13 @@ def edges_to_graph[T: Hashable](
     Builds a successor graph from ``(source, target)`` edges.
 
     Args:
-
         edges: The directed edges.
         nodes: Nodes to include first, even when no edge touches them.
 
     Returns:
-
         Each node mapped to the nodes its edges point to.
 
     Examples:
-
         >>> edges_to_graph([("a", "b")], "c")
         {'c': set(), 'a': {'b'}, 'b': set()}
 
@@ -309,20 +293,16 @@ def gen_components[T: Hashable](
     Generates the connected components of an undirected graph.
 
     Args:
-
         edges: The edges, read without direction.
 
-    Kwargs:
-
+    Keyword Args:
         nodes: Nodes to include first, even when no edge touches them.
 
     Yields:
-
         Each set of connected nodes, ordered by the first appearance of its
         earliest node in ``nodes`` and then ``edges``.
 
     Examples:
-
         >>> [sorted(component) for component in gen_components([(1, 2), (3, 4)], [5])]
         [[5], [1, 2], [3, 4]]
 
@@ -338,15 +318,12 @@ def reverse_graph[T: Hashable](graph: AnyGraph[T]) -> SetGraph[T]:
     Flips a graph's edges by mapping each node to the nodes that point to it.
 
     Args:
-
         graph: Each node mapped to the nodes that come after it.
 
     Returns:
-
         Each node, in ``graph`` order, mapped to the nodes that come before it.
 
     Examples:
-
         >>> reverse_graph({"a": {"b"}, "b": set()})
         {'a': set(), 'b': {'a'}}
 
@@ -365,15 +342,12 @@ def leaves[T: Hashable](graph: AnyGraph[T]) -> NodeList[T]:
     Collects the nodes nothing comes after.
 
     Args:
-
         graph: Each node mapped to the nodes that come after it.
 
     Returns:
-
         The nodes with no successors, in ``graph`` order.
 
     Examples:
-
         >>> leaves({"a": {"b"}, "b": set(), "c": set()})
         ['b', 'c']
 

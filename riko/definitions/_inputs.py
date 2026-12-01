@@ -11,7 +11,6 @@ also checks the given values against their ``InputSchema``. It rejects missing i
 and invalid values, and substitutes values for their references.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import CompiledInputSchemas
@@ -103,21 +102,17 @@ def compile_input_schema(name: str, schema: InputSchema) -> CompiledSchema:
     Must be a JSON Schema whose ``type``, when present, names JSON types.
 
     Args:
-
         name: The input name, used in error messages.
         schema: The input's schema.
 
     Returns:
-
         A function that raises ``JsonSchemaValueException`` for a value ``schema``
         rejects.
 
     Raises:
-
         InvalidPipelineError: If ``schema`` is not a valid JSON Schema.
 
     Examples:
-
         >>> validate = compile_input_schema("limit", {"type": "integer"})
         >>> validate(5)
         5
@@ -161,12 +156,10 @@ class CompiledInputSchemas:
     ``context.inputs`` with it. Each schema compiles once rather than per call.
 
     Attributes:
-
         schemas: Each input's schema, keyed by input name.
         compiled: Each input's compiled schema, keyed by input name.
 
     Examples:
-
         >>> schemas = CompiledInputSchemas({"limit": {"type": "integer", "default": 5}})
         >>> dict(schemas.resolve(None))
         {'limit': 5}
@@ -187,7 +180,6 @@ class CompiledInputSchemas:
         Compiles each input's schema and keys it by input name.
 
         Raises:
-
             InvalidPipelineError: If an input's schema is not a valid JSON Schema.
 
         """
@@ -200,11 +192,9 @@ class CompiledInputSchemas:
         Validates each input's schema.
 
         Raises:
-
             InvalidPipelineError: If an input's schema is not a valid JSON Schema.
 
         Examples:
-
             >>> CompiledInputSchemas({"limit": {"type": "integer"}}).validate()
             >>> CompiledInputSchemas({"q": {"type": "strng"}}).validate()
             Traceback (most recent call last):
@@ -222,16 +212,13 @@ class CompiledInputSchemas:
         schema passes through untouched.
 
         Args:
-
             given: Raw inputs keyed by input name, or ``None``.
 
         Returns:
-
             Inputs keyed by input name, or ``None`` when there are either no input
             schemas or no given values.
 
         Raises:
-
             InvalidPipelineError: If an input has neither a given value nor a default,
                 a value does not match its input's schema, or an input's schema is
                 malformed.
@@ -267,24 +254,19 @@ def normalize_input_schema(
     checks the result.
 
     Args:
-
         raw: A JSON type name or a JSON Schema.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages.
 
     Returns:
-
         The frozen JSON Schema.
 
     Raises:
-
         InvalidPipelineError: If ``raw`` is neither a string nor a mapping, or holds
             a value that is not JSON-native.
 
     Examples:
-
         >>> dict(normalize_input_schema("integer"))
         {'type': 'integer'}
         >>> dict(normalize_input_schema({"type": "string", "default": None}))
@@ -309,20 +291,16 @@ def freeze_inputs(value: Inputs | None) -> FrozenInputs | None:
     Freezes the inputs a ``Context`` carries.
 
     Args:
-
         value: The inputs keyed by input name, or ``None`` when none are given.
 
     Returns:
-
         The frozen inputs, or ``None`` when none are given.
 
     Raises:
-
         TypeError: If ``value`` is not a mapping.
         InvalidPipelineError: If a value is not JSON-native.
 
     Examples:
-
         >>> freeze_inputs({"tags": ["a", "b"]})
         FrozenDict({'tags': ('a', 'b')})
 
@@ -341,15 +319,12 @@ def gen_input_references(value: MaybeFrozenConf) -> Iterator[str]:
     A reference is an ``{"input": name}`` mapping nested anywhere inside ``value``.
 
     Args:
-
         value: A node configuration or keyword arguments.
 
     Yields:
-
         Each referenced input name.
 
     Examples:
-
         >>> from riko.types._frozendict import json_freeze
         >>>
         >>> conf = json_freeze({"url": {"input": "feed"}, "rule": [{"input": "q"}]})
@@ -372,17 +347,14 @@ def resolve_input_references(value: JSONValue, inputs: Inputs) -> JSONValue:
     Resolves every input reference inside a configuration to its input value.
 
     Args:
-
         value: A node configuration or keyword arguments.
         inputs: The resolved inputs keyed by input name.
 
     Returns:
-
         A copy of ``value`` with each ``{"input": name}`` mapping replaced by
         ``inputs[name]``. A list stays a list and a tuple stays a tuple.
 
     Examples:
-
         >>> conf = {"url": {"input": "feed"}, "limit": 2}
         >>> dict(resolve_input_references(conf, {"feed": "news.xml"}))
         {'url': 'news.xml', 'limit': 2}

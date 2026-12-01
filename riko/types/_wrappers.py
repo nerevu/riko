@@ -340,15 +340,12 @@ def is_wrapper_meta(value: object) -> TypeIs[WrapperMeta]:
     Reports whether ``value`` is callable and carries every ``WRAPPER_META`` attribute.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         Whether ``value`` is a callable carrying the wrapper metadata.
 
     Examples:
-
         >>> from riko.modules.hash import pipe
         >>>
         >>> is_wrapper_meta(pipe), is_wrapper_meta(len)
@@ -363,23 +360,18 @@ def require_wrapper_meta(value: object, what: str | None = "pipe", **_) -> Wrapp
     Requires ``value`` to be a callable carrying every ``WRAPPER_META`` attribute.
 
     Args:
-
         value: The object to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: How to name ``value`` in the error.
 
     Returns:
-
         ``value`` narrowed to the wrapper metadata it carries.
 
     Raises:
-
         TypeError: If ``value`` lacks the wrapper metadata a module decorator stamps.
 
     Examples:
-
         >>> from riko.modules.hash import pipe
         >>>
         >>> require_wrapper_meta(pipe).name
@@ -567,15 +559,12 @@ def is_subpipe(value: _SubPipeT | object) -> TypeIs[_SubPipeT]:
     Reports whether ``value`` is a callable the ``workflow`` decorator tagged.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         Whether ``value`` is tagged as a stored workflow's pipe.
 
     Examples:
-
         >>> from riko.ext import workflow
         >>> from riko.modules.hash import pipe
         >>>
@@ -594,19 +583,15 @@ def require_subpipe(value: object) -> SubPipe:
     Requires ``value`` to be a callable the ``workflow`` decorator tagged.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         ``value`` narrowed to a stored workflow's pipe.
 
     Raises:
-
         TypeError: If ``value`` is not tagged as a stored workflow's pipe.
 
     Examples:
-
         >>> require_subpipe(len)
         Traceback (most recent call last):
             ...
@@ -624,15 +609,12 @@ def is_sync_wrapper(value: object) -> TypeIs[SyncModuleWrapper]:
     Reports whether ``value`` is a sync pipe callable.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         Whether ``value`` is a module's ``pipe``.
 
     Examples:
-
         >>> from riko.modules.hash import async_pipe, pipe
         >>>
         >>> is_sync_wrapper(pipe), is_sync_wrapper(async_pipe), is_sync_wrapper(len)
@@ -647,15 +629,12 @@ def is_async_wrapper(value: object) -> TypeIs[AsyncModuleWrapper]:
     Reports whether ``value`` is an async pipe callable.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         Whether ``value`` is a module's ``async_pipe``.
 
     Examples:
-
         >>> from riko.modules.hash import async_pipe, pipe
         >>>
         >>> is_async_wrapper(async_pipe), is_async_wrapper(pipe), is_async_wrapper(len)
@@ -670,19 +649,15 @@ def require_sync_wrapper(value: object) -> SyncModuleWrapper:
     Requires ``value`` to be a sync pipe callable.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         ``value`` narrowed to a sync pipe callable.
 
     Raises:
-
         TypeError: If ``value`` is not a sync pipe callable.
 
     Examples:
-
         >>> from riko.modules.hash import async_pipe, pipe
         >>>
         >>> require_sync_wrapper(pipe) is pipe
@@ -704,19 +679,15 @@ def require_async_wrapper(value: object) -> AsyncModuleWrapper:
     Requires ``value`` to be an async pipe callable.
 
     Args:
-
         value: The object to check.
 
     Returns:
-
         ``value`` narrowed to an async pipe callable.
 
     Raises:
-
         TypeError: If ``value`` is not an async pipe callable.
 
     Examples:
-
         >>> from riko.modules.hash import async_pipe, pipe
         >>>
         >>> require_async_wrapper(async_pipe) is async_pipe
@@ -741,15 +712,12 @@ def is_splitter(pipe: ModuleWrapper) -> TypeIs[SplitterWrapper]:
     the shape of anything the pipe yields.
 
     Args:
-
         pipe: A resolved pipe wrapper.
 
     Returns:
-
         ``True`` when the pipe yields a stream of streams.
 
     Examples:
-
         >>> from riko.modules.count import pipe as count
         >>> from riko.modules.split import pipe as split
         >>> is_splitter(split), is_splitter(count)

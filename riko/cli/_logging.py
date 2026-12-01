@@ -20,13 +20,11 @@ def resolve_log_level(verbose: int = 0, quiet: bool = False) -> int:
     """
     Resolves the log level the ``-v``/``-q`` flags select.
 
-    Kwargs:
-
+    Keyword Args:
         verbose: How many times ``-v`` was given. One selects INFO, 2+ select DEBUG.
         quiet: Whether ``-q`` was given. Selects ERROR and wins over ``verbose``.
 
     Returns:
-
         The selected ``logging`` level (WARNING when no flag is given).
 
     """
@@ -49,7 +47,6 @@ def exception_hook(
     Logs an uncaught exception's last two traceback lines as an error.
 
     Args:
-
         etype: The exception's class.
         value: The exception instance.
         tb: The exception's traceback.

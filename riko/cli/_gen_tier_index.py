@@ -46,17 +46,14 @@ def gen_subjects(tree: ast.Module) -> Iterator[tuple[str, ast.ClassDef]]:
     Walks a test module for the index subjects its top-level classes own.
 
     Args:
-
         tree: The parsed test module.
 
     Yields:
-
         Each top-level ``Test<Subject>`` class's ``<Subject>`` and class, in file
         order, except a ``TestAsync<Subject>`` twin whose ``<Subject>`` or
         ``Sync<Subject>`` class is in the same module.
 
     Examples:
-
         >>> import ast
         >>>
         >>> tree = ast.parse("class TestSend: ...\\nclass TestAsyncSend: ...")
@@ -94,11 +91,9 @@ def build_index_rows(tier: Path) -> str:
     Renders a tier folder's index rows from its test files.
 
     Args:
-
         tier: The tier folder, such as ``tests/public``.
 
     Returns:
-
         One row per ``test_*.py`` file in name order, each line ending in a newline.
 
     """
@@ -119,16 +114,13 @@ def generate_tier_index(tier: Path) -> str:
     Generates a tier folder's ``__init__.py`` source with a current index.
 
     Args:
-
         tier: The tier folder, such as ``tests/public``.
 
     Returns:
-
         The whole ``__init__.py`` source: the generated-file header, then a
         docstring with the tier's summary and its index rows.
 
     Raises:
-
         ValueError: If the folder is not one of the test tiers.
 
     """

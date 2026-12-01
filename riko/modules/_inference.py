@@ -117,11 +117,9 @@ def _gen_members(annotation: object) -> Iterator[AnnotationMember]:
     the arm itself when it has none.
 
     Args:
-
         annotation: The return annotation to decompose.
 
     Yields:
-
         One ``AnnotationMember`` per surviving arm; nothing for an empty
         ``Awaitable``/``Coroutine`` with no type argument.
 
@@ -146,11 +144,9 @@ def _expression_path(node: ast.expr) -> str | None:
     guessing.
 
     Args:
-
         node: The call-target expression to render.
 
     Returns:
-
         The dotted path (``"itertools.chain"``, ``"map"``), or ``None`` for any
         node that is not a name or attribute chain.
 
@@ -175,12 +171,10 @@ def _infer_callable_kind(node: ast.expr) -> Inference:
     what defeated it.
 
     Args:
-
         node: The call-target expression (a call's ``func``, or a bare argument
             handed through from a passthrough call).
 
     Returns:
-
         An ``Inference`` pairing the classified kind with ``None``, or ``UNKNOWN``
         with a ``reason`` when the target is not whitelisted.
 
@@ -246,16 +240,13 @@ def _infer_expression_kind(
     the wrapper), otherwise the call target is classified directly.
 
     Args:
-
         node: The expression to classify (a function's final return value).
         seen: Names already being resolved, used to break assignment cycles.
 
-    Kwargs:
-
+    Keyword Args:
         assignments: Top-level name -> value bindings a returned name may resolve to.
 
     Returns:
-
         An ``Inference`` pairing the classified kind with ``None``, or ``UNKNOWN``
         with a ``reason`` when the expression cannot be classified.
 
@@ -301,16 +292,13 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
     function contract.
 
     Args:
-
         pipe: The undecorated pipe function to inspect.
 
     Returns:
-
         A ``ReturnInference`` whose ``source`` is ``AST`` on success, or ``None``
         with a populated ``reason`` when the return kind cannot be classified.
 
     Examples:
-
         >>> def mapped(items):
         ...     return map(str, items)
         >>>
@@ -392,16 +380,13 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
     annotation, it falls back to ``infer_from_source``'s AST inspection.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Yields:
-
         One ``ReturnInference`` per return arm (``UNKNOWN`` for an ``Any``/``object``
         return or a return alias the runtime cannot resolve).
 
     Examples:
-
         >>> from collections.abc import Iterator
         >>>
         >>> def dual(items) -> int | Iterator[dict]:
@@ -445,15 +430,12 @@ def gen_operator_return_kinds(pipe: Func[object]) -> Iterator[OperatorReturnKind
     unclassifiable kind matters.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Yields:
-
         The bare ``OperatorReturnKind`` of each inference.
 
     Examples:
-
         >>> def counted(items) -> int:
         ...     return sum(items)
         >>>
@@ -474,15 +456,12 @@ def infer_return_kinds(pipe: Func[object]) -> frozenset[OperatorReturnKind]:
     or source), which never changes once defined.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Returns:
-
         Every ``OperatorReturnKind`` the pipe may return.
 
     Examples:
-
         >>> def counted(items) -> int:
         ...     return sum(items)
         >>>

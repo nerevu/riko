@@ -3,7 +3,6 @@
 Synchronous file and URL I/O helpers.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_temp_file
@@ -15,7 +14,6 @@ Examples:
         b'hello'
 
 Attributes:
-
     STREAMING_THRESHOLD: Response size above which content is streamed.
 
 """
@@ -71,16 +69,13 @@ def ext_from_content_type(content_type: str | None) -> str | None:
     Maps a content type to its file extension.
 
     Args:
-
         content_type: The response content type, if the source reported one.
 
     Returns:
-
         ``"xml"``/``"json"`` for the feed types, otherwise the content subtype,
         or ``None`` when no content type is available.
 
     Examples:
-
         >>> ext_from_content_type("application/rss+xml; charset=utf-8")
         'xml'
         >>> ext_from_content_type("application/vnd.api+json")
@@ -109,15 +104,12 @@ def get_response_content_type(
     Reads the response's ``Content-Type`` header.
 
     Args:
-
         r: The HTTP response to inspect.
 
     Returns:
-
         The lowercased content type, or ``None`` when the header is absent.
 
     Examples:
-
         >>> from types import SimpleNamespace
         >>>
         >>> r = SimpleNamespace(headers={"Content-Type": "Application/JSON"})
@@ -136,19 +128,15 @@ def get_response_encoding(
     Gets the response's declared charset, or ``def_encoding`` when it declares none.
 
     Args:
-
         r: The HTTP response to inspect.
 
-    Kwargs:
-
+    Keyword Args:
         def_encoding: The fallback used when no charset is declared.
 
     Returns:
-
         The declared charset, otherwise ``def_encoding``.
 
     Examples:
-
         >>> from types import SimpleNamespace
         >>>
         >>> ct = "text/html; charset=latin-1"
@@ -178,15 +166,12 @@ def gen_rows(rows: Stream) -> Stream:
     yielding nothing; that error is dropped before the first row.
 
     Args:
-
         rows: The rows read from the table source.
 
     Yields:
-
         Each row.
 
     Examples:
-
         >>> from io import StringIO
         >>> from meza.io import read_csv
         >>>
@@ -236,20 +221,16 @@ def buffer(
     from the first chunk when not supplied.
 
     Args:
-
         f: The forward-only stream to copy.
 
-    Kwargs:
-
+    Keyword Args:
         binary: Whether the chunks are bytes. Auto-detected when omitted.
         encoding: Encoding used to decode byte chunks while buffering.
 
     Returns:
-
         A rewound spool holding the contents of ``f``.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> spool = buffer(StringIO("abc"))
@@ -295,20 +276,16 @@ def seekable(
     buffered, so close it separately.
 
     Args:
-
         f: The file to rewind or copy.
 
-    Kwargs:
-
+    Keyword Args:
         binary: Whether the chunks are bytes. Auto-detected when omitted.
         encoding: Encoding used to decode byte chunks while buffering.
 
     Returns:
-
         ``f`` itself when it rewound, otherwise a rewound spooled copy.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> f = StringIO("abc")
@@ -342,7 +319,6 @@ class ReplayReader(RawIOBase):
     reader closes the copy, not ``source``.
 
     Examples:
-
         >>> from io import BytesIO
         >>>
         >>> with ReplayReader(BytesIO(b"abcdef")) as reader:
@@ -509,11 +485,9 @@ def opener(
     text, and ``encoding`` decodes byte streams.
 
     Args:
-
         url: The resource to open.
 
-    Kwargs:
-
+    Keyword Args:
         memoize: Whether to buffer the body for re-reading.
         encoding: Encoding used to decode byte streams.
         params: Query parameters for http requests.
@@ -527,12 +501,10 @@ def opener(
             agent of that kind (default: "riko/<version>").
 
     Returns:
-
         A ``(stream, content_type)`` pair. ``content_type`` is ``None`` when the
         source reports none.
 
     Raises:
-
         TypeError: If ``url`` is empty.
         ValueError: If ``timeout`` is 0, negative, or NaN.
 
@@ -577,17 +549,14 @@ def build_opener(
     """
     Builds a URL opener cached by call arguments.
 
-    Kwargs:
-
+    Keyword Args:
         memoize: Whether the returned opener buffers responses for re-reading.
         user_agent: The HTTP ``User-Agent`` each request resolves and sends.
 
     Returns:
-
         An opener callable; identical arguments return the cached opener.
 
     Examples:
-
         >>> build_opener.cache_clear()
         >>> o1 = build_opener()
         >>> o1 is build_opener()
@@ -620,11 +589,9 @@ def get_temp_file() -> IO[bytes]:
     The file stays on disk inside the ``with`` block.
 
     Returns:
-
         The open temporary file.
 
     Examples:
-
         >>> from pathlib import Path
         >>>
         >>> with get_temp_file() as fp:
@@ -642,17 +609,14 @@ def get_temp_path(filename: str = "tmp", *, delete: bool = True) -> Generator[Pa
 
     The path and its directory are removed when the context exits.
 
-    Kwargs:
-
+    Keyword Args:
         filename: The path's file name, e.g. ``"items.csv"`` (default: "tmp").
         delete: Whether the context's exit removes the path (default: True).
 
     Yields:
-
         The unoccupied temporary path.
 
     Examples:
-
         >>> with get_temp_path("report.csv") as temp_path:
         ...     print(temp_path.name, temp_path.exists())
         ...     _ = temp_path.write_text("x\\n1\\n")
@@ -673,11 +637,9 @@ class Fetch[B: (Literal[True], Literal[False])]:
     missing file, or a ``requests`` error), as the asynchronous opener does.
 
     Args:
-
         url: The resource to open.
 
-    Kwargs:
-
+    Keyword Args:
         memoize: Whether to buffer the body so it can be re-read.
         binary: Whether to expose bytes rather than decoded text.
 
@@ -685,11 +647,9 @@ class Fetch[B: (Literal[True], Literal[False])]:
             agent of that kind (default: "riko/<version>").
 
     Raises:
-
         TypeError: If ``url`` is empty.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> with Fetch(get_path("spreadsheet.csv")) as f:

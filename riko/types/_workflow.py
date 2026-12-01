@@ -8,7 +8,6 @@ input reference shape, and the node/edge discriminant vocabularies. The concrete
 edge, and ``Pipeline`` definitions build on these.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Endpoint
@@ -106,15 +105,12 @@ def is_input_ref(value: object) -> TypeIs[InputRef]:
     Checks whether ``value`` is a reference to a workflow input.
 
     Args:
-
         value: The value to check.
 
     Returns:
-
         Whether ``value`` is a mapping with only a string ``input`` key.
 
     Examples:
-
         >>> is_input_ref({"input": "query"})
         True
         >>> is_input_ref({"input": "q", "x": 1})
@@ -181,7 +177,6 @@ class Endpoint:
     A reference to one port on one node that edges and outputs point through.
 
     Attributes:
-
         node_id: Id of the node the endpoint points into.
         port: The port on that node (e.g. ``out``/``in``/``in:1``).
 
@@ -199,11 +194,9 @@ class Endpoint:
         The node id and the port's canonical spelling.
 
         Raises:
-
             ValueError: If the port does not follow the port grammar.
 
         Examples:
-
             >>> Endpoint("b", "in:01").port_key
             ('b', 'in:1')
             >>> Endpoint("b", "in:1").port_key
@@ -254,16 +247,13 @@ def parse_port(port: Port) -> ParsedPort:
     Parses a port string into its direction and optional position or name.
 
     Args:
-
         port: A port following the ``in``/``out``, ``in:N``/``out:N`` (``N`` is
             1-based), or ``in:<name>``/``out:<name>`` grammar.
 
     Returns:
-
         The parsed direction, positional index, and semantic name.
 
     Examples:
-
         >>> parse_port("out:1")
         ParsedPort(direction='out', index=1, name=None)
         >>> parse_port("out:errors")
@@ -301,7 +291,6 @@ class WorkflowEdge:
     whether the target port is the default one.
 
     Attributes:
-
         source_id: Id of the node the edge leaves.
         target_id: Id of the node the edge enters.
         source_port: Output port on the source node (e.g. ``out``).
@@ -324,11 +313,9 @@ class WorkflowEdge:
         The source node id and the source port's canonical spelling.
 
         Raises:
-
             ValueError: If the source port does not follow the port grammar.
 
         Examples:
-
             >>> WorkflowEdge("a", "b", "out:01", "in").source_key
             ('a', 'out:1')
 
@@ -341,11 +328,9 @@ class WorkflowEdge:
         The target node id and the target port's canonical spelling.
 
         Raises:
-
             ValueError: If the target port does not follow the port grammar.
 
         Examples:
-
             >>> WorkflowEdge("a", "b", "out", "in:02").target_key
             ('b', 'in:2')
 
@@ -368,7 +353,6 @@ class WorkflowIndex:
     ``downstream`` projection carries only node-level ordering.
 
     Attributes:
-
         node_ids: Every node id, in declaration order.
         edges: Every edge, in listing order.
         outputs: The workflow outputs, keyed by name.
@@ -384,7 +368,6 @@ class WorkflowIndex:
             every node upstream of it), in ``order``.
 
     Examples:
-
         >>> edge = WorkflowEdge("a", "b", "out", "in")
         >>> index = WorkflowIndex(["a", "b"], [edge], {"default": Endpoint("b", "out")})
         >>> index.order, index.roots, index.leaves
@@ -462,15 +445,12 @@ class WorkflowIndex:
         and named ``in:<name>`` edges leave it open.
 
         Args:
-
             node_id: Id of the node to check.
 
         Returns:
-
             ``True`` when no edge targets the node's default input port.
 
         Examples:
-
             >>> named = WorkflowEdge("a", "c", "out", "in:count")
             >>> default = WorkflowEdge("b", "d", "out", "in")
             >>> index = WorkflowIndex(["a", "b", "c", "d"], [named, default], {})

@@ -44,8 +44,7 @@ def coroutine(
     registers it with ``sync_hub``. It is ready to be pushed to before the caller does
     anything else. The generator itself is returned, not the hub entry.
 
-    Kwargs:
-
+    Keyword Args:
         registry_name: Channel to register under. Defaults to the decorated
             function's name, which is only useful for a module-level receiver.
 
@@ -53,7 +52,6 @@ def coroutine(
             drops its oldest item.
 
     Raises:
-
         ValueError: If ``maxlen`` is set below 1. A ``0``-length queue would
             silently discard every item.
 

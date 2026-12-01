@@ -6,7 +6,6 @@ The field value is cast to text before hashing, so a missing field hashes the
 empty string.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.hash import pipe
@@ -15,7 +14,6 @@ Examples:
         913045020
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -55,17 +53,14 @@ def parser(
     Hashes ``content`` to an unsigned 32-bit integer.
 
     Args:
-
         content: The value to hash.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The process independent hash as an unsigned 32-bit integer.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> item = {"content": "hello world"}
@@ -86,13 +81,11 @@ def async_pipe(*args: Any, **kwargs: object) -> int:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         conf (dict): The module configuration. Unused.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to hash. Its value is cast to text first,
             so a missing field hashes ``""`` (default: "content").
 
@@ -103,14 +96,12 @@ def async_pipe(*args: Any, **kwargs: object) -> int:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <hash>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <hash>}`` when ``emit`` is False and no item given
         - ``<hash>`` when ``emit`` is True
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = async_pipe({"content": "hello world"})
@@ -130,13 +121,11 @@ def pipe(*args: Any, **kwargs: object) -> int:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         conf (dict): The module configuration. Unused.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to hash. Its value is cast to text first,
             so a missing field hashes ``""`` (default: "content").
 
@@ -147,14 +136,12 @@ def pipe(*args: Any, **kwargs: object) -> int:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <hash>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <hash>}`` when ``emit`` is False and no item given
         - ``<hash>`` when ``emit`` is True
 
     Examples:
-
         >>> next(pipe({"content": "hello world"}))
         {'content': 'hello world', 'hash': 913045020}
         >>> kwargs = {"field": "title", "assign": "result"}

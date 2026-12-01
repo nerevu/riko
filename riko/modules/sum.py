@@ -3,7 +3,6 @@
 Sums fields of the items in a stream.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.sum import pipe
@@ -13,7 +12,6 @@ Examples:
         Decimal('10')
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -75,7 +73,6 @@ def parser(
     ``group_key`` value.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -86,17 +83,14 @@ def parser(
             as well.
 
     Returns:
-
         ``{value: sum}`` per group when ``group_key`` is given, otherwise the total
         sum
 
     Returns:
-
         - ``Iterator[{<group>: <sum>}]`` when ``group_key`` is set
         - ``<sum>`` when ``group_key`` is unset
 
     Examples:
-
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
         >>>
@@ -148,7 +142,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
     whole source before returning.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -162,8 +155,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the sum is assigned to. Ignored when ``group_key`` is set
             (each group's value names its sum instead) or ``emit`` is True (default:
             "sum").
@@ -172,13 +164,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
             when ``group_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
-
         - ``{<group>: <sum>}`` when ``group_key`` is set
         - ``{<assign>: <sum>}`` when ``emit`` is False and ``group_key`` is unset
         - ``<sum>`` when ``emit`` is True and ``group_key`` is unset
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> items = ({"content": x} for x in range(5))
@@ -200,7 +190,6 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
     whole source before returning.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -214,8 +203,7 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the sum is assigned to. Ignored when ``group_key`` is set
             (each group's value names its sum instead) or ``emit`` is True (default:
             "sum").
@@ -224,13 +212,11 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
             when ``group_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
-
         - ``{<group>: <sum>}`` when ``group_key`` is set
         - ``{<assign>: <sum>}`` when ``emit`` is False and ``group_key`` is unset
         - ``<sum>`` when ``emit`` is True and ``group_key`` is unset
 
     Examples:
-
         >>> stream = ({"content": x} for x in range(5))
         >>> next(pipe(stream))["sum"]
         Decimal('10')

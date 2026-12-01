@@ -78,7 +78,6 @@ class Registry[T]:
         side effects.
 
         Raises:
-
             ValueError: If more than one plugin declares ``name``, or the loaded entry
                 is keyed by another name.
 
@@ -117,16 +116,13 @@ class Registry[T]:
         its own identity rather than being registered under a separate name.
 
         Args:
-
             entry: The self-keying entry to register.
 
-        Kwargs:
-
+        Keyword Args:
             replace: Whether the entry may replace an existing runtime registration,
                 or shadow an entry-point or built-in entry.
 
         Raises:
-
             ValueError: If ``entry`` has no derivable key, or its key is already
                 registered or names an entry-point or built-in entry and ``replace``
                 is False.

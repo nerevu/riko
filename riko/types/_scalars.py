@@ -67,15 +67,12 @@ def is_non_null_hashable(value: object) -> TypeIs[NonNullHashable]:
     holding a list does not.
 
     Args:
-
         value: The value to classify.
 
     Returns:
-
         ``True`` when ``value`` is a ``NonNullHashable``.
 
     Examples:
-
         >>> is_non_null_hashable(("v", 1, None))
         True
         >>> is_non_null_hashable(([1],))
@@ -103,15 +100,12 @@ def is_datedict(value: object) -> TypeIs[DateDict]:
     not qualify. Neither does an abbreviated ``timezone`` such as ``"CST"``.
 
     Args:
-
         value: The value to classify.
 
     Returns:
-
         ``True`` when ``value`` is a ``DateDict``.
 
     Examples:
-
         >>> from riko.base._require_guards import typed_dict_keys
         >>>
         >>> is_datedict({"utime": 0})

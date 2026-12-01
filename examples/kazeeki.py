@@ -6,7 +6,6 @@ Aggregate freelance jobs from several feeds and normalize their budgets.
 The feeds are odesk, guru, elance, and freelancer.
 
 Examples:
-
     Run it::
 
         run-pipe kazeeki

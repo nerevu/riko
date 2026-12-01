@@ -6,7 +6,6 @@ Consumption stops after ``count`` items, so the remainder of the source is not
 read.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.truncate import pipe
@@ -16,7 +15,6 @@ Examples:
         4
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -53,7 +51,6 @@ def parser(
     Keeps the ``count`` items beginning at ``start``.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -64,11 +61,9 @@ def parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         A lazy slice of the source, empty when ``count`` is 0.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>> from itertools import repeat
         >>>
@@ -94,7 +89,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Bound one with ``timeout`` instead.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -107,8 +101,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "truncate").
 
@@ -116,12 +109,10 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from riko import alist, run
         >>>
         >>> items = ({"x": x} for x in range(5))
@@ -141,7 +132,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: the source is read only until ``count`` items have been yielded.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -154,8 +144,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "truncate").
 
@@ -163,12 +152,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> items = [{"x": x} for x in range(5)]
         >>> len(list(pipe(items, conf={"count": "4"})))
         4

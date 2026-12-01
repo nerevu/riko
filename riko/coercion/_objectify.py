@@ -64,11 +64,9 @@ class Objectify[V](_Objectify, Mapping[str, V]):
         Initializes the object with lowercased attribute names.
 
         Args:
-
             data: The attributes to set.
 
-        Kwargs:
-
+        Keyword Args:
             func: Optional callable applied to each value on access.
             defaults: Default attributes, used for keys absent from ``data``.
 
@@ -123,16 +121,13 @@ def objectify[T, R](
     Wraps a mapping as ``Objectify`` and applies ``func`` to any other value.
 
     Args:
-
         data: The value to objectify.
 
-    Kwargs:
-
+    Keyword Args:
         func: Optional callable applied to non-mapping values.
         defaults: Default attributes for the resulting ``Objectify``.
 
     Returns:
-
         An ``Objectify`` for a mapping, a list for a sequence, ``func(data)``
         for any other value, or ``data`` unchanged when no ``func`` is given.
 

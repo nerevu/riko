@@ -69,7 +69,6 @@ class _NullEventSink:
         Discards an emitted execution event.
 
         Args:
-
             event: The event value produced during a run.
 
         """
@@ -215,7 +214,6 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Dispatches ``event`` to the execution event sink.
 
         Args:
-
             event: The event value produced during a run.
 
         """
@@ -268,7 +266,6 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Registers a synchronous ``func`` to run during exit-stack unwind.
 
         Args:
-
             func: A cleanup callable invoked with ``args`` on shutdown.
             args: Positional arguments forwarded to ``func``.
 
@@ -283,16 +280,13 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Runs a blocking sync callable on a worker thread from the running event loop.
 
         Args:
-
             func: A synchronous callable to run off the event loop.
             args: Positional arguments forwarded to ``func``.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: Keyword arguments forwarded to ``func``.
 
         Returns:
-
             The value ``func`` returns.
 
         """
@@ -304,17 +298,14 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Reserves every node thread a run may hold at once before it reads anything.
 
         Args:
-
             demand: The max number of node threads the run may hold at once.
             output: The name of the workflow output being run.
 
         Returns:
-
             The run's reservation. It is released when its output stream closes or the
             execution shuts down.
 
         Raises:
-
             InvalidPipelineError: If ``demand`` exceeds the event loop's node-thread
                 budget, or what this execution's open output streams leave free, or if
                 the run is read from a node thread and too few threads are free.
@@ -393,12 +384,10 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Selects a loop node's embed for the mode its host pipe runs in.
 
         Args:
-
             node: The prepared node whose embed to select.
             to_sync: Pulls an async-only embed's output stream under a sync host.
 
         Returns:
-
             The embed's callable for the host pipe's mode, else ``None`` when the node
             has no embed.
 
@@ -432,11 +421,9 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         Enters a synchronous ``cm`` on the execution exit stack.
 
         Args:
-
             cm: A synchronous context manager to own for the execution.
 
         Returns:
-
             The value ``cm`` yields on entry.
 
         """
@@ -472,13 +459,11 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         become the positional streams, and are ordered by ``n``.
 
         Args:
-
             steps: The streams each upstream port has left to hand out.
             incoming: The stream edges that target the node.
             seed: The items fed to the node's open input, if any.
 
         Returns:
-
             The node's input stream (``None`` when neither an edge nor ``seed`` fills
             the default port), its named streams, and its positional streams.
 

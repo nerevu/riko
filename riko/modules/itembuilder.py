@@ -10,7 +10,6 @@ input stream, an assigned value can read an existing field of that stream,
 so fields can be reassigned or used to build entirely new ones.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.itembuilder import pipe
@@ -20,7 +19,6 @@ Examples:
         'the title'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -69,17 +67,14 @@ def parser(
     ``{"desc": {"content": ...}}``.
 
     Args:
-
         _: The item. Unused; the fields arrive already resolved.
         extraction: The resolved fields, each with a `key` and `value`.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The built item.
 
     Examples:
-
         >>> attrs = [
         ...     {"key": "title", "value": "the title"},
         ...     {"key": "desc", "value": "the desc"}
@@ -98,7 +93,6 @@ def async_pipe(*args: Any, **kwargs: object) -> RikoDict:
     Asynchronously builds a single item from assigned fields.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, supplying values.
         conf (dict): The module configuration.
 
@@ -111,8 +105,7 @@ def async_pipe(*args: Any, **kwargs: object) -> RikoDict:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the built item is nested under. Ignored when ``emit``
             is True (default: "content").
 
@@ -120,17 +113,14 @@ def async_pipe(*args: Any, **kwargs: object) -> RikoDict:
             it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the built item when ``emit`` is True (default)
         - ``{<assign>: <built>}`` when ``emit`` is False and no item given
         - merged ``{Item, <assign>: <built>}`` when ``emit`` is False and item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``attrs`` key.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> attrs = [
@@ -151,7 +141,6 @@ def pipe(*args: Any, **kwargs: object) -> RikoDict:
     Builds a single item from assigned fields.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, supplying values.
         conf (dict): The module configuration.
 
@@ -164,8 +153,7 @@ def pipe(*args: Any, **kwargs: object) -> RikoDict:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the built item is nested under. Ignored when ``emit``
             is True (default: "content").
 
@@ -173,17 +161,14 @@ def pipe(*args: Any, **kwargs: object) -> RikoDict:
             it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the built item when ``emit`` is True (default)
         - ``{<assign>: <built>}`` when ``emit`` is False and no item given
         - merged ``{Item, <assign>: <built>}`` when ``emit`` is False and item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``attrs`` key.
 
     Examples:
-
         >>> attrs = [
         ...     {"key": "title", "value": "the title"},
         ...     {"key": "desc.content", "value": "the desc"}]

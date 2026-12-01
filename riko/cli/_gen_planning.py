@@ -106,7 +106,6 @@ class Snapshot(NamedTuple):
     The commit an export describes.
 
     Attributes:
-
         branch: The checked-out branch.
         commit: The ``HEAD`` commit hash its links point at.
         today: The export date.
@@ -354,18 +353,15 @@ def generate_planning_blocks(text: str, data: PlanningData, doc: str) -> str:
     Generates a planning document's ``planning-`` blocks from the planning data.
 
     Args:
-
         text: The document holding the marked blocks.
         data: The planning data.
         doc: The document's path relative to the plans directory; links are relative
             to it.
 
     Returns:
-
         The document with each marked block regenerated.
 
     Examples:
-
         >>> from riko.cli._planning import PlanningData
         >>>
         >>> plan = {"lanes": {"tidy": {"owner": "user", "trigger": "weekly"}}}
@@ -384,11 +380,9 @@ def gen_planning_offenders(data: PlanningData) -> Iterator[str]:
     Finds planning blocks that are unknown, missing, or drift from the planning data.
 
     Args:
-
         data: The planning data.
 
     Yields:
-
         One message per offending document.
 
     """
@@ -408,16 +402,13 @@ def build_plan_url(snapshot: Snapshot, section: Section) -> str:
     links to its line in the file's source view; the commit pins the line.
 
     Args:
-
         snapshot: The commit the link points at.
         section: The Markdown home.
 
     Returns:
-
         The web URL of the home's file, with its line or anchor when it has one.
 
     Examples:
-
         >>> from datetime import date
         >>> from riko.cli._planning import Section
         >>>
@@ -473,18 +464,15 @@ def build_export(data: PlanningData, snapshot: Snapshot) -> dict[str, object]:
     Builds the whole planning model as JSON-ready data.
 
     Args:
-
         data: The planning data.
         snapshot: The commit whose files the absolute links point at.
 
     Returns:
-
         The ``snapshot``, ``order``, ``next``, ``areas``, ``nodes``, ``slices``,
         ``decisions``, and ``lanes``, with every derived status, date, title,
         summary, anchor, location, link, and unlock.
 
     Examples:
-
         >>> from datetime import date
         >>> from riko.cli._planning import PlanningData
         >>>
@@ -570,15 +558,12 @@ def read_git(*args: str) -> str:
     Reads one git command's output, run in the repository root.
 
     Args:
-
         args: The git arguments.
 
     Returns:
-
         The command's standard output, stripped.
 
     Raises:
-
         RuntimeError: If git is not installed.
 
     """
@@ -596,11 +581,9 @@ def load_snapshot() -> Snapshot:
     Loads the checked-out commit, the repository URL, and the unreleased version.
 
     Returns:
-
         The snapshot of ``HEAD`` as of today.
 
     Raises:
-
         RuntimeError: If git is missing or ``pyproject.toml`` names no repository URL.
 
     """

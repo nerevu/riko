@@ -12,7 +12,6 @@ Nodes carry declarative intent, never execution state, and no node runs here.
 than a live resource or write session.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import ModuleNode
@@ -118,25 +117,20 @@ def require_binding(
     A bare name, or each name of an iterable, is bound to itself.
 
     Args:
-
         value: A name, an iterable of names, or a mapping of alias to name.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages.
         error: The exception raised for a malformed binding.
 
     Returns:
-
         The binding as a ``FrozenDict`` that maps local alias to Context name.
 
     Raises:
-
         error: If ``value`` has the wrong shape, an alias or name isn't a non-empty
             string, or an alias repeats.
 
     Examples:
-
         >>> require_binding(["db", "cache"])
         FrozenDict({'db': 'db', 'cache': 'cache'})
         >>> require_binding({"db": "primary_db"})
@@ -223,7 +217,6 @@ class RikoNode:
     The identity, resource bindings, and label every node family carries.
 
     Attributes:
-
         id: The workflow-unique node identifier.
         name: The registered implementation the node runs.
         resources: Each resource alias the node uses, bound to a Context resource name.
@@ -256,7 +249,6 @@ class ModuleNode(RikoNode):
     A module node: any module, including split/branch/route/union/join/loop.
 
     Attributes:
-
         conf: the configuration the node's own module parses.
 
         options: the call options forwarded to the module callable itself, such as
@@ -299,7 +291,6 @@ class CallableNode[T](RikoNode):
     identity, and has no ``WorkflowDocument`` representation.
 
     Attributes:
-
         fn: The callable to apply to each item.
 
         version: ``fn``'s durable behavior identity (``MISSING`` if not declared).
@@ -307,7 +298,6 @@ class CallableNode[T](RikoNode):
         kwargs: The JSON-native keywords passed to ``fn`` with each item.
 
     Raises:
-
         InvalidPipelineError: If any of these hold:
 
             - A resource alias is not a Python identifier.
@@ -320,7 +310,6 @@ class CallableNode[T](RikoNode):
         TypeError: If ``fn`` is not callable or ``version`` is ``None`` or unhashable.
 
     Examples:
-
         >>> node = CallableNode(id="len-1", name="len", fn=len, resources="db")
         >>> node.family, dict(node.resources)
         ('callable', {'db': 'db'})
@@ -385,20 +374,16 @@ class WriteNode(RikoNode):
         A target without a ``dest`` leaves the node's ``dest`` unset.
 
         Args:
-
             prepared: The validated write to record.
 
-        Kwargs:
-
+        Keyword Args:
             id: Id of the new write node.
 
         Returns:
-
             A ``write`` node with ``prepared``'s backend, destination, format, mode, and
             keys.
 
         Examples:
-
             >>> from riko.definitions._targets import build_write
             >>>
             >>> prepared = build_write("out.jsonl", "append")
@@ -473,19 +458,15 @@ def get_family_edges(edges: PortEdges, family: EdgeFamily = "stream") -> list[Po
     Selects the edges of one family, in listing order.
 
     Args:
-
         edges: The edges to select from.
 
-    Kwargs:
-
+    Keyword Args:
         family: The edge family to keep.
 
     Returns:
-
         The ``family`` edges among ``edges``.
 
     Examples:
-
         >>> from riko import Endpoint
         >>>
         >>> end = Endpoint("a", "out")

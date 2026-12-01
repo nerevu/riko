@@ -43,17 +43,14 @@ def get_worker_cnt(length: int = 0, *, threads: bool = True) -> int:
     """
     Computes a worker pool size, capped at the core count (doubled for threads).
 
-    Kwargs:
-
+    Keyword Args:
         length: The number of items to spread across the pool, or zero when unknown.
         threads: Whether the pool uses threads rather than processes.
 
     Returns:
-
         The worker count.
 
     Examples:
-
         >>> from multiprocessing import cpu_count
         >>>
         >>> get_worker_cnt(1)
@@ -76,27 +73,22 @@ def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Li
     Requires a whole-number limit of at least ``minimum``, or ``math.inf``.
 
     Args:
-
         value: The candidate limit.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name the error messages give the limit (default: "limit").
         minimum: The smallest whole number allowed (default: 1).
 
     Returns:
-
         The limit, unchanged.
 
     Raises:
-
         TypeError: If ``value`` is a bool, not a number, or a float other than
             ``math.inf``.
 
         ValueError: If ``value`` is an integer below ``minimum``.
 
     Examples:
-
         >>> from math import inf
         >>>
         >>> require_limit(4), require_limit(inf)
@@ -127,15 +119,12 @@ def as_maxsize(bound: Limit) -> int | None:
     Gets the ``lru_cache`` ``maxsize`` for a cache bound; ``inf`` means unbounded.
 
     Args:
-
         bound: A whole-number bound, or ``inf`` for no bound.
 
     Returns:
-
         The bound as an int, or ``None`` when it is infinite.
 
     Examples:
-
         >>> from math import inf
         >>>
         >>> as_maxsize(32)
@@ -278,16 +267,13 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     """
     Loads ``Settings`` from defaults overlaid with ``RIKO_*`` env vars.
 
-    Kwargs:
-
+    Keyword Args:
         env: The variables to read (default: the process environment).
 
     Returns:
-
         The settings, keeping the default for each malformed or out-of-range value.
 
     Examples:
-
         >>> load_settings({"RIKO_NODE_THREADS": "8"}).node_threads
         8
 

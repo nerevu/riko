@@ -8,7 +8,6 @@ helpers. It is part of the SemVer-guaranteed ``riko.ext`` surface. Every name he
 also re-exported from ``riko.ext``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import ModuleDefinition, ModuleRegistry
@@ -58,16 +57,13 @@ def get_conf_type(parser: object) -> type[DynamicConf]:
     checking, resolve against the generated module configuration types.
 
     Args:
-
         parser: The module parser whose ``objconf`` annotation to read.
 
     Returns:
-
         The annotated ``DynamicConf`` subclass, or ``DynamicConf`` itself when the
         parser declares no resolvable configuration type.
 
     Examples:
-
         >>> from riko.ext import DynamicConf
         >>> from riko.modules.fetch import parser as fetch_parser
         >>>

@@ -2,7 +2,6 @@
 General iterable composition, fan-out, interleaving, and deduplication helpers.
 
 Examples:
-
     Basic usage::
 
         >>> from io import StringIO
@@ -75,16 +74,13 @@ def gen_instances[T](
     Generates the items that are instances of ``accepted``.
 
     Args:
-
         items: The source iterable.
         accepted: The type, or tuple of types, an item must be an instance of.
 
     Yields:
-
         Each item that is an instance of ``accepted``.
 
     Examples:
-
         >>> list(gen_instances([1, "a", 2.0, None], (int, float)))
         [1, 2.0]
 
@@ -97,15 +93,12 @@ def gen_nested_mappings(value: object) -> Iterator[Mapping[str, object]]:
     Walks a nested value and emits every mapping in it.
 
     Args:
-
         value: The value to walk, such as a module configuration.
 
     Yields:
-
         Each mapping found, outermost first.
 
     Examples:
-
         >>> conf = {"rule": [{"field": "a"}, {"value": {"input": "q"}}]}
         >>> [sorted(found) for found in gen_nested_mappings(conf)]
         [['rule'], ['field'], ['value'], ['input']]
@@ -137,19 +130,15 @@ def unique_everseen[T](
     without it, when the elements themselves match.
 
     Args:
-
         content: The source iterable.
 
-    Kwargs:
-
+    Keyword Args:
         keyfunc: Optional function producing a uniqueness key per element.
 
     Yields:
-
         Each element the first time its key is seen.
 
     Examples:
-
         >>> list(unique_everseen("ABBcCaD", str.lower))
         ['A', 'B', 'c', 'D']
         >>> list(unique_everseen([1, 1, 2, 3, 2]))
@@ -298,11 +287,9 @@ def gen_non_null(  # noqa: C901
     value remains ``None``.
 
     Args:
-
         items: The source iterable.
 
-    Kwargs:
-
+    Keyword Args:
         func: Optional function applied to each selected value.
         cmp_pos: Item position to test for ``None``.
         arg_pos: Item position to yield (or pass to ``func``).
@@ -310,17 +297,14 @@ def gen_non_null(  # noqa: C901
         arg_attr: Attribute to yield (or pass to ``func``).
 
     Yields:
-
         Each selected non-None item, or ``func``'s result for it.
         Only the comparison value is checked for ``None``.
 
     Raises:
-
         TypeError: If a positional selector targets a non-sequence.
         AttributeError: If a selected attribute does not exist.
 
     Examples:
-
         >>> from types import SimpleNamespace
         >>>
         >>> list(gen_non_null([1, None, 0, 2]))
@@ -400,22 +384,18 @@ def betwix[T](
     Unlike ``islice``, the bounds match on an element's value.
 
     Args:
-
         iterable: The initial sequence.
 
-    Kwargs:
-
+    Keyword Args:
         start: The fragment to begin with (inclusive).
         stop: The fragment to finish at (exclusive).
         inc: Whether stop operates inclusively (useful if reading a file and
             the start and stop fragments are on the same line).
 
     Returns:
-
         The matching elements as an iterator.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> list(betwix('ABCDEFG', stop='C'))
@@ -462,16 +442,13 @@ def partition[T](
     Splits an iterable into matching and non-matching lists by a predicate.
 
     Args:
-
         predicate: The test applied to each element. ``None`` tests truthiness.
         values: The source iterable.
 
     Returns:
-
         A ``(matching, non_matching)`` pair of lists, each preserving order.
 
     Examples:
-
         >>> partition(lambda n: n % 2 == 0, [1, 2, 3, 4])
         ([2, 4], [1, 3])
         >>> partition(None, [0, 1, "", "x"])
@@ -496,15 +473,12 @@ def sort_stably[T](items: Iterable[T]) -> tuple[T, ...]:
     sorted by their ``repr`` instead.
 
     Args:
-
         items: The items to sort, such as a set.
 
     Returns:
-
         The items in a stable order.
 
     Examples:
-
         >>> sort_stably({"b", "a"})
         ('a', 'b')
         >>> sort_stably({1, "a"})
@@ -526,15 +500,12 @@ def unzip[T, U](pairs: Iterable[tuple[T, U]]) -> tuple[list[T], list[U]]:
     Splits pairs into a list of first elements and a list of second elements.
 
     Args:
-
         pairs: The pairs to split.
 
     Returns:
-
         The first elements and the second elements, each in input order.
 
     Examples:
-
         >>> unzip([("a", 1), ("b", 2)])
         (['a', 'b'], [1, 2])
         >>> unzip([])
@@ -562,21 +533,17 @@ def fan_out[T](func: Callable[[T], T], item: T, *keys: int) -> Iterator[tuple[in
                 \--> func(item) --> (key3, result)
 
     Args:
-
         func: The function applied to ``item``.
         item: The value passed to ``func``.
         keys: The branches that receive it.
 
     Yields:
-
         Each key paired with its own result of ``func(item)``.
 
     Raises:
-
         PipelineError: If the function call fails.
 
     Examples:
-
         >>> from copy import copy
         >>>
         >>> dict(fan_out(copy, "a", 1, 2))
@@ -597,13 +564,11 @@ def log_failure(error: BaseException | None, failure: BaseException, msg: str) -
     Logs a failure and notes it on the error it accompanies when there is one.
 
     Args:
-
         error: The error initially raised, if any.
         failure: The last error raised.
         msg: What caused ``failure``.
 
     Examples:
-
         >>> error = ValueError("read failed")
         >>> log_failure(error, OSError("close failed"), "closing the source")
         >>> error.__notes__
@@ -627,21 +592,17 @@ def raise_failures(
     and every note with it.
 
     Args:
-
         msg: What caused ``failures``.
         failures: The raised errors.
 
-    Kwargs:
-
+    Keyword Args:
         primary: The main error, if any.
 
     Raises:
-
         Exception: Failure, when there is only one and no ``primary``.
         ExceptionGroup: All failures, when there are multiple and no ``primary``.
 
     Examples:
-
         >>> failures = [OSError("a"), OSError("b")]
         >>> error = ValueError("read failed")
         >>> raise_failures("closing the stream", *failures, primary=error)
@@ -673,12 +634,10 @@ def has_open_resource(values: Iterable[object], *ignored: type) -> bool:
     cursor.
 
     Args:
-
         values: The values a wrapper would close.
         ignored: The types that are not resources.
 
     Examples:
-
         >>> from io import StringIO
         >>> from types import GeneratorType
         >>>
@@ -699,12 +658,10 @@ def warn_unclosed(source: object, msg: str) -> None:
     Call it from a finalizer. The warning is attributed to the caller's line.
 
     Args:
-
         source: The object left unclosed.
         msg: The warning message.
 
     Examples:
-
         >>> import warnings
         >>>
         >>> with warnings.catch_warnings(record=True) as caught:
@@ -735,23 +692,19 @@ class auto_close[T]:  # noqa: N801
     still be released.
 
     Args:
-
         source: The items to yield.
         closables: The values closed once iteration finishes.
 
-    Kwargs:
-
+    Keyword Args:
         bridge: Runs an awaitable to completion on an event loop. When given, a value
             whose only close is async closes through it.
 
     Warns:
-
         ResourceWarning: If a wrapper holding a resource (not just generators or other
             wrappers) is read from but garbage collected before it finishes or closes.
             It closes either way, as an abandoned generator does.
 
     Raises:
-
         InvalidPipelineError: If ``source`` or a closable can only close asynchronously,
             or their close returns an awaitable and ``bridge`` is not set.
 
@@ -761,7 +714,6 @@ class auto_close[T]:  # noqa: N801
         ExceptionGroup: If several closes fail.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> f = StringIO("hi")
@@ -863,7 +815,6 @@ class auto_close[T]:  # noqa: N801
         Closes the source and each closable (closing again does nothing).
 
         Raises:
-
             Exception: Whatever the one failing close raises.
             ExceptionGroup: If several closes fail.
 
@@ -896,7 +847,6 @@ class TeeRead[T]:
     What one upstream read of a tee publishes to its branches.
 
     Examples:
-
         >>> from collections import deque
         >>>
         >>> buffers = {0: deque(), 1: deque()}
@@ -920,11 +870,9 @@ class TeeRead[T]:
         Builds the read that fails every branch once one falls too far behind.
 
         Args:
-
             max_lag: The most items a branch may have queued.
 
         Returns:
-
             A read that discards every buffer and carries the overflow error.
 
         """
@@ -937,11 +885,9 @@ class TeeRead[T]:
         Builds the read that fails the other branches after an interrupted read.
 
         Args:
-
             exc: What interrupted the read.
 
         Returns:
-
             A read whose error is caused by ``exc``.
 
         """
@@ -955,17 +901,14 @@ class TeeRead[T]:
         Builds the read that queues one upstream item for the reader and its siblings.
 
         Args:
-
             item: The item read.
             key: The branch that read it.
             others: The live sibling branches.
 
-        Kwargs:
-
+        Keyword Args:
             isolate: Gives every sibling a deep copy of ``item``.
 
         Returns:
-
             A read that queues the item, or one that discards every buffer and carries
             the error when a copy fails.
 
@@ -987,7 +930,6 @@ class TeeRead[T]:
         Discarding clears every buffer first.
 
         Args:
-
             buffers: Each live branch's queued items.
 
         """
@@ -1014,15 +956,12 @@ def require_idle(state: _TeeState) -> None:
     Requires an idle tee (has not started reading and hasn't closed).
 
     Args:
-
         state: The tee's state.
 
     Raises:
-
         PipelineStateError: If the tee is not idle.
 
     Examples:
-
         >>> require_idle(_TeeState.IDLE)
 
     """
@@ -1035,17 +974,14 @@ def is_lagging[T](buffers: Mapping[int, deque[T]], key: int, max_lag: Limit) -> 
     Checks whether any of ``key``'s siblings has ``max_lag`` items queued.
 
     Args:
-
         buffers: Each live branch's queued items.
         key: The branch about to read upstream.
         max_lag: The most items a branch may have queued.
 
     Returns:
-
         Whether reading another item would overflow a sibling.
 
     Examples:
-
         >>> from collections import deque
         >>>
         >>> is_lagging({0: deque(), 1: deque([1, 2])}, 0, 2)
@@ -1106,16 +1042,13 @@ class Tee[T]:
     That reader closes the source when its read returns.
 
     Args:
-
         source: The items to share.
 
-    Kwargs:
-
+    Keyword Args:
         isolate: Gives every branch but the first reader a deep copy.
         max_lag: The most items a branch may have queued (default: no bound).
 
     Raises:
-
         PipelineError: If
 
             - A branch would queue more than ``max_lag`` items
@@ -1129,7 +1062,6 @@ class Tee[T]:
         ValueError: If ``max_lag`` is 0 or negative.
 
     Examples:
-
         >>> tee = Tee([{"n": 1}, {"n": 2}], isolate=True)
         >>> first, second = tee.branch(), tee.branch()
         >>> next(first)
@@ -1282,11 +1214,9 @@ class Tee[T]:
         Builds a new branch that yields every item the tee reads.
 
         Returns:
-
             The branch.
 
         Raises:
-
             PipelineStateError: If the tee has started reading or has closed.
 
         """
@@ -1303,7 +1233,6 @@ class Tee[T]:
         close to that reader.
 
         Raises:
-
             Exception: Whatever closing the source raises.
 
         """

@@ -18,7 +18,6 @@ awaits an async ``func`` over every item at once and returns the list in source 
 in completion or source order, for large or unbounded sources.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import async_map, run
@@ -111,20 +110,16 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
     Similar to how closing :func:`as_async` of an async iterable closes that iterable.
 
     Args:
-
         source: The sync iterable to wrap.
 
-    Kwargs:
-
+    Keyword Args:
         cooperative: Yield control before each item so concurrent tasks (e.g., a
             timeout) can run (default: False).
 
     Returns:
-
         An async stream of each item of *source* in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, async_iter(range(3)))
@@ -142,21 +137,17 @@ def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStrea
     Use ``alist`` or ``materialize`` instead to drain *source* rather than iterate it.
 
     Args:
-
         source: A sync or async iterable.
 
-    Kwargs:
-
+    Keyword Args:
         cooperative: For a sync *source*, yield control before each item so
             concurrent tasks (e.g. a timeout) can run (default: False).
 
     Returns:
-
         The async iterator of an already-async *source*, else *source* wrapped
             via :func:`async_iter`.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = as_async([1, 2])
@@ -184,16 +175,13 @@ def amap[T, S](func: Callable[[T], S], source: AsyncIterable[T]) -> aauto_close[
     ``async_map_stream`` to run an async *func* concurrently while streaming.
 
     Args:
-
         func: A sync function applied to each item.
         source: The async items to map over.
 
     Returns:
-
         An async stream of ``func`` of each item, in source order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, amap(str, as_async([1, 2])))
@@ -237,16 +225,13 @@ def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     first read), or fails.
 
     Args:
-
         source: The async items to slice.
         stop: The most items to take.
 
     Returns:
-
         An async stream of at most ``stop`` items, in source order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, aislice(as_async(range(5)), 2))
@@ -270,15 +255,12 @@ async def async_flatten[T](
     async iterable.
 
     Args:
-
         source: An async generator of batches.
 
     Yields:
-
         Each item of every batch, in batch order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pairs():
@@ -304,15 +286,12 @@ async def alist[T](source: AnyIterable[T]) -> list[T]:
     iterator rather than kept as a list.
 
     Args:
-
         source: A sync or async iterable.
 
     Returns:
-
         The items of *source* in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, as_async([1, 2]))
@@ -329,15 +308,12 @@ async def materialize[T](source: AnyIterable[T]) -> Iterator[T]:
     Use ``alist`` instead when the items are indexed, counted, or read more than once.
 
     Args:
-
         source: A sync or async iterable.
 
     Returns:
-
         An iterator over the items of *source* in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> next(run(materialize, as_async([1, 2])))
@@ -362,17 +338,14 @@ async def aiter_sentinel[T, R, S](
     them through an async ``func`` and stops at its sentinel.
 
     Args:
-
         func: Returns the next result from the iterator over ``source``.
         source: The items ``func`` reads.
         sentinel_type: The sentinel result type.
 
     Yields:
-
         Each ``func`` result before the sentinel.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pull(items):
@@ -408,23 +381,19 @@ class aauto_close[T]:  # noqa: N801
     must still be released.
 
     Args:
-
         source: The items to yield.
         closables: The values closed once iteration finishes.
 
-    Kwargs:
-
+    Keyword Args:
         inline: Whether a sync close runs on the event loop rather than a worker.
             Abandons a worker's close if the caller is cancelled. In that case, the
             worker finishes on its own.
 
     Warns:
-
         ResourceWarning: If a wrapper holding a resource (not just generators or other
             wrappers) is read from but garbage collected before it finishes or closes.
 
     Raises:
-
         Exception: Whatever a failing close raises, once every closable has been
             closed.
 
@@ -432,7 +401,6 @@ class aauto_close[T]:  # noqa: N801
             on that error instead.
 
     Examples:
-
         >>> from io import StringIO
         >>> from riko import run
         >>>
@@ -519,7 +487,6 @@ class aauto_close[T]:  # noqa: N801
         ``inline`` isn't set, a cancelled scope skips a sync close.
 
         Raises:
-
             BaseException: The cancellation that interrupted a close plus any failed
                 close noted on it.
 
@@ -570,21 +537,17 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
     sync step so concurrent tasks (e.g., a timeout) can run.
 
     Args:
-
         func: A two-argument reducer, e.g. ``lambda x, y: x + y``.
         source: The items to reduce.
 
-    Kwargs:
-
+    Keyword Args:
         initial: Starting accumulator value. When ``None`` (default) the first item is
             consumed as the starting value (``None`` if *source* is empty).
 
     Returns:
-
         The final accumulated value.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(coop_reduce, lambda x, y: x + y, range(5))
@@ -629,21 +592,17 @@ def async_reduce(
     yields control between sync steps.
 
     Args:
-
         func: A two-argument sync or async reducer.
         source: The items to reduce.
 
-    Kwargs:
-
+    Keyword Args:
         initial: Starting accumulator value. When ``None`` (default) consumes the first
             item as the starting value.
 
     Returns:
-
         The final accumulated value.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def add(x, y):
@@ -673,7 +632,6 @@ def _cap[T, S](
     Caps *func*'s concurrency against a shared *budget*.
 
     Returns:
-
         *func* wrapped to acquire *budget* per call, or *func* unchanged when
         *budget* is ``None``.
 
@@ -709,12 +667,10 @@ async def async_map[T, S](
     at once. Use ``amap`` for a sync *func* that needs no concurrency.
 
     Args:
-
         func: An async function applied to each item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls: an integer greater than 0, or
             ``math.inf`` for no limit (default: ``DEF_CONCURRENCY_LIMIT``, 16).
 
@@ -727,16 +683,13 @@ async def async_map[T, S](
         kwargs: Extra keyword arguments forwarded to *func*.
 
     Returns:
-
         The results, in source order.
 
     Raises:
-
         TypeError: If ``limit`` is neither an integer nor ``math.inf``.
         ValueError: If ``limit`` is 0 or negative.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def scale(x, factor=1):
@@ -793,19 +746,16 @@ async def _pool_stream[T, S](
     This bounds in-flight memory to ``limit`` open items plus ``buffer`` queued results.
 
     Args:
-
         drain: ``async (item, out) -> None`` — does the per-item work
             and ``await out.send(...)`` for each result to emit.
 
         source: Items to hand to the worker pool.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Number of concurrent workers (must be >= 1).
         buffer: Size of the completed-results queue (must be >= 0).
 
     Yields:
-
         Each result *drain* sends, in arrival order.
 
     """
@@ -864,12 +814,10 @@ def async_map_stream[T, S](
     ``async_map`` when you want the results in a list.
 
     Args:
-
         func: An async function applied to each input item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
 
         buffer: Size of the completed-results queue (default: 0).
@@ -881,11 +829,9 @@ def async_map_stream[T, S](
             *func* runs (default: None).
 
     Returns:
-
         A completion-order stream of each ``func(item)`` result.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def double(x):
@@ -922,12 +868,10 @@ async def async_map_ordered_stream[T, S](
     as soon as any call finishes, rather than once per window.
 
     Args:
-
         func: An async function applied to each input item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
 
         buffer: Extra items per window beyond *limit* (default: 0).
@@ -939,11 +883,9 @@ async def async_map_ordered_stream[T, S](
             *func* runs (default: None).
 
     Yields:
-
         Each ``func(item)`` result, in *source* order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def double(x):
@@ -984,22 +926,18 @@ def async_flat_map[T, S](
     Maps an async *func* over *source* concurrently and flattens each call's batch.
 
     Args:
-
         func: An async function returning a batch of results for one input item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         ordered: Whether batches keep *source* order rather than completion order.
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
         budget: A shared cap on simultaneous calls (default: None).
 
     Returns:
-
         A flat stream of every batch's results.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pair(x):
@@ -1033,22 +971,18 @@ def async_merge[S](
     another task.
 
     Args:
-
         source: The async iterables to merge.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of source items drained concurrently (default:
             ``DEF_CONCURRENCY_LIMIT``).
 
         buffer: Size of the merged-items queue (default: 0).
 
     Returns:
-
         An arrival-order stream of each source item.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def gen_items(*items):
@@ -1124,16 +1058,13 @@ class AsyncTee[T]:
     another task's read ends after that read. Cancel the consumer for a prompt exit.
 
     Args:
-
         source: The items to share.
 
-    Kwargs:
-
+    Keyword Args:
         isolate: Gives every branch but the first reader a deep copy.
         max_lag: The most items a branch may have queued (default: no bound).
 
     Raises:
-
         PipelineError: If
 
             - A branch would queue more than ``max_lag`` items
@@ -1147,7 +1078,6 @@ class AsyncTee[T]:
         ValueError: If ``max_lag`` is 0 or negative.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def gen_items():
@@ -1303,11 +1233,9 @@ class AsyncTee[T]:
         Builds a new branch that yields every item the tee reads.
 
         Returns:
-
             The branch.
 
         Raises:
-
             PipelineStateError: If the tee has started reading or has closed.
 
         """
@@ -1324,7 +1252,6 @@ class AsyncTee[T]:
         to that reader.
 
         Raises:
-
             Exception: Whatever closing the source raises.
 
         """

@@ -3,7 +3,6 @@
 Discovers RSS/Atom feed links advertised by a page.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_path
@@ -14,7 +13,6 @@ Examples:
         'file://riko/data/bbci.co.uk.xml'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -51,7 +49,6 @@ async def async_parser(
     Asynchronously discovers the feed links advertised by a page.
 
     Args:
-
         _: The item. Unused.
 
         extraction: The extracted conf value. Unused.
@@ -60,16 +57,13 @@ async def async_parser(
             `user_agent`.
 
     Returns:
-
         One item per discovered feed link.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key or it is empty.
         ValueError: If ``link_type`` is empty or repeats a type.
 
     Examples:
-
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
@@ -93,7 +87,6 @@ def parser(
     Discovers the feed links advertised by a page.
 
     Args:
-
         _: The item. Unused.
 
         extraction: The extracted conf value. Unused.
@@ -102,16 +95,13 @@ def parser(
             `user_agent`.
 
     Returns:
-
         One item per discovered feed link.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key or it is empty.
         ValueError: If ``link_type`` is empty or repeats a type.
 
     Examples:
-
         >>> from riko import get_path
         >>> from meza.fntools import Objectify
         >>>
@@ -141,7 +131,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Asynchronously discovers RSS/Atom feed links on a page.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -165,8 +154,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each link is nested under. Ignored when ``emit`` is
             True (default: "content").
 
@@ -174,19 +162,16 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<link>`` per discovered feed when ``emit`` is True (default)
         - ``{<assign>: <link>}`` per feed when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<link>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key or it is empty.
         ValueError: If ``link_type`` is empty or repeats a type.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> stream = async_pipe(conf={"url": get_path("bbc.html")})
@@ -203,7 +188,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Discovers RSS/Atom feed links on a page.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -227,8 +211,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each link is nested under. Ignored when ``emit`` is
             True (default: "content").
 
@@ -236,19 +219,16 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<link>`` per discovered feed when ``emit`` is True (default)
         - ``{<assign>: <link>}`` per feed when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<link>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key or it is empty.
         ValueError: If ``link_type`` is empty or repeats a type.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> conf = {"url": get_path("bbc.html")}

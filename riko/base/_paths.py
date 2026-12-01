@@ -3,7 +3,6 @@
 File and URL path resolution for bundled data and external resources.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_path
@@ -38,15 +37,12 @@ def is_http_url(url: str) -> bool:
     Reports whether ``url`` is an ``http://`` or ``https://`` URL.
 
     Args:
-
         url: The URL to check.
 
     Returns:
-
         Whether ``url`` is fetched over HTTP(S).
 
     Examples:
-
         >>> is_http_url("https://example.com/feed.xml")
         True
         >>> is_http_url("httpfeed.xml")
@@ -64,20 +60,16 @@ def normalize_url(url: str, absolute: bool = True, offline: bool = False) -> str
     set.
 
     Args:
-
         url: A URL, host, or file name.
 
-    Kwargs:
-
+    Keyword Args:
         absolute: Whether to resolve a relative ``file://`` path.
         offline: Whether a bare name is a bundled data file rather than a web host.
 
     Returns:
-
         The URL to open.
 
     Examples:
-
         >>> normalize_url("example.com/feed.xml")
         'http://example.com/feed.xml'
         >>> normalize_url("ftp://example.com/data.csv")
@@ -107,15 +99,12 @@ def get_path(name: str) -> str:
     through unchanged.
 
     Args:
-
         name: A file name in riko's bundled ``data`` directory, or a URL.
 
     Returns:
-
         The URL to read.
 
     Examples:
-
         >>> get_path("http_fixture.csv")
         'file://.../data/http_fixture.csv'
         >>> get_path("https://example.com/feed.xml")

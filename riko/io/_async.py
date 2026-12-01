@@ -3,7 +3,6 @@
 Asynchronous file and URL I/O helpers.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import async_url_open, get_path, run
@@ -103,23 +102,19 @@ def chunk(
     A ``chunksize`` of ``None`` yields the whole content as one chunk.
 
     Args:
-
         content: The source data to split.
         args: Extra positional arguments forwarded to meza.
 
-    Kwargs:
-
+    Keyword Args:
         chunksize: The number of units per chunk, or ``None`` for a single chunk.
         kwargs: Extra keyword arguments forwarded to meza.
 
     Yields:
-
         Each chunk; a bare ``str``/``bytes`` for a file-like source (read via
         ``.read``), or a ``list`` of characters or ints for a ``str``/``bytes``
         source.
 
     Examples:
-
         >>> list(chunk("abcdef", 3))
         [['a', 'b', 'c'], ['d', 'e', 'f']]
         >>> list(chunk(b"abcdef", 3))
@@ -144,19 +139,15 @@ def _chunk_content(
     Splits content into whole ``str`` or ``bytes`` chunks.
 
     Args:
-
         content: The source data to split.
 
-    Kwargs:
-
+    Keyword Args:
         chunksize: The number of units per chunk, or ``None`` for a single chunk.
 
     Yields:
-
         Each chunk as a ``str`` for a text source or ``bytes`` for a binary one.
 
     Examples:
-
         >>> list(_chunk_content("abcdef", 3))
         ['abc', 'def']
         >>> list(_chunk_content(b"abcdef", 3))
@@ -186,7 +177,6 @@ def _gen_normalized_chunks(
     Normalizes chunks into ``str`` or ``bytes`` for writing.
 
     Examples:
-
         >>> list(_gen_normalized_chunks([b"h\\xc3", b"\\xa9"], False, "utf-8"))
         ['h', 'é', '']
 
@@ -237,16 +227,13 @@ async def _read_bytes(
     Reads a resource as raw bytes over HTTP or from the local filesystem.
 
     Args:
-
         url: An ``http(s)`` URL or a local path, optionally ``file://``-prefixed.
         timeout: The HTTP request timeout in seconds (ignored for local reads).
 
-    Kwargs:
-
+    Keyword Args:
         user_agent: The HTTP ``User-Agent`` to send (ignored for local reads).
 
     Returns:
-
         The content bytes, a name (the URL for HTTP, the ``file://``-stripped
         path locally), and the content type (populated only for HTTP).
 
@@ -349,11 +336,9 @@ def async_url_open(
     reads it).
 
     Args:
-
         url: An ``http(s)`` URL or a local path.
 
-    Kwargs:
-
+    Keyword Args:
         timeout: The HTTP request timeout in seconds (default: ``RIKO_FETCH_TIMEOUT``,
             30 seconds). ``inf`` waits forever; ``0`` raises ``ValueError``.
 
@@ -365,17 +350,14 @@ def async_url_open(
             agent of that kind (default: "riko/<version>").
 
     Returns:
-
         A handle whose buffer is a ``BytesIO`` when ``binary`` is True, else a
         ``NamedTextIOWrapper`` carrying the source name and content type.
 
     Raises:
-
         RuntimeError: If the handle is re-entered before the previous ``async with``
             exits.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> url = get_path("spreadsheet.csv")
@@ -416,11 +398,9 @@ async def async_url_read(
     Reads a URL or local file in full.
 
     Args:
-
         url: An ``http(s)`` URL or a local path; resolved to an absolute path.
 
-    Kwargs:
-
+    Keyword Args:
         timeout: The HTTP request timeout in seconds (default: ``RIKO_FETCH_TIMEOUT``,
             30 seconds). ``inf`` waits forever; ``0`` raises ``ValueError``.
 
@@ -430,11 +410,9 @@ async def async_url_read(
             agent of that kind (default: "riko/<version>").
 
     Returns:
-
         The full resource contents as text.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> run(async_url_read, get_path("spreadsheet.csv"))[:6]
@@ -464,12 +442,10 @@ async def async_write(
     Asynchronously writes content to a file.
 
     Args:
-
         dest: The destination path.
         content: The data to write.
 
-    Kwargs:
-
+    Keyword Args:
         mode: The file mode; a ``"b"`` in it selects binary I/O.
         encoding: The text encoding used when ``mode`` is not binary.
         chunksize: The units to write per ``content`` chunk, or ``None`` for a single
@@ -477,11 +453,9 @@ async def async_write(
             object).
 
     Returns:
-
         The number of units (bytes or characters) written.
 
     Examples:
-
         >>> from io import StringIO
         >>> from riko import run
         >>>
@@ -522,12 +496,10 @@ def async_get_temp_file() -> NamedTemporaryFile[bytes]:
     ``async with`` needs no ``await`` on the call itself.
 
     Returns:
-
         An anyio ``NamedTemporaryFile`` context manager over a binary temp file
         that is removed when the context exits.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def main():
@@ -562,17 +534,14 @@ def async_get_temp_path(
 
     The path and its directory are removed when exiting the async context manager.
 
-    Kwargs:
-
+    Keyword Args:
         filename: The path's file name, e.g. ``"items.csv"`` (default: "tmp").
         delete: Whether the context's exit removes the path (default: True).
 
     Returns:
-
         An async context manager for the unoccupied temporary path.
 
     Examples:
-
         >>> from io import StringIO
         >>> from riko import run
         >>>

@@ -10,7 +10,6 @@ For explicit interface callables, see ``register_module.py``. For the installabl
 plugin, see ``riko-example-ext/``.
 
 Examples:
-
     Run it::
 
         python examples/register_alias.py

@@ -1956,8 +1956,8 @@ No tripwire (the current code is correct).
 Rides along (user, 2026-11-22): the D101 docstrings for the config `TypedDict`s and
 config-rule records in `riko/types/modules.py`, the ruling on whether the 76
 `parser`/`async_parser` `**kwargs` bags join the pipe docstring exception, whether
-`Test*` classes require docstrings, and then the `Kwargs:`-aware parameter check in
-`manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
+`Test*` classes require docstrings, and then the `Keyword Args:`-aware parameter check
+in `manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
 
 **R4E.add: Conf validated at plan build.** Registered module conf is validated at plan
 build; the strict-xfail tripwire table
@@ -3123,7 +3123,7 @@ Its tripwires:
 
 The batch also carries the ruff policy-ignore audit (user, 2026-11-22): a keep/retire
 decision per `pyproject.toml` `ignore` entry that is policy rather than a docs-standard
-conflict (`T201`/`T203`, `E731`, `D301`/`D412`, `S404`/`S602`/`S603`), with per-file
+conflict (`T201`/`T203`, `E731`, `D301`, `S404`/`S602`/`S603`), with per-file
 ignores where a tree legitimately needs one; `D203`/`D212` are pair-incompatible with
 the selected rules and stay, and `D401`/`D105`/`D107` stay ignored for good.
 
@@ -3642,14 +3642,16 @@ concept docstring (declarative types document the concept in prose), unless the 
 decides to exempt them in the standard instead (`R4E.config-docstrings`). The parser
 `**kwargs` and `Test*`-docstring rulings ride with it.
 
-**docstring-ratchet.kwargs-check: `Kwargs:`-aware parameter check.** Pinned to R4E by
-the user (2026-11-22), beside D101, since R4E redefines the conf and parser contracts.
-ruff's D417 reads only `Args:`, so it stays ignored. Promote
-`.claude/skills/drafts/kwargs_d417.py` into `manage lint --docstrings` as a check for
-parameters with no entry and for entries that name no parameter (the gap that let
-`with_nodes` keep documenting `node` after its signature became `*nodes`). First decide
-whether the 76 `parser`/`async_parser` `**kwargs` bags join the pipe exception or get
-documented.
+**docstring-ratchet.kwargs-check: `Keyword Args:`-aware parameter check.** Pinned to R4E
+by the user (2026-11-22), beside D101, since R4E redefines the conf and parser
+contracts. ruff's D417 reads `Args:` and `Keyword Args:` entries, bare or starred
+variadic names alike, but stays silent on a function with no `Args:`/`Keyword Args:`
+section and never flags an entry that names no parameter (the gap that let `with_nodes`
+keep documenting `node` after its signature became `*nodes`), so it stays ignored.
+Promote the untracked draft `.claude/skills/drafts/kwargs_d417.py` into
+`manage lint --docstrings` as a check for parameters with no entry and for entries that
+name no parameter. First decide whether the 76 `parser`/`async_parser` `**kwargs` bags
+join the pipe exception or get documented.
 
 **policy-ignore-audit: ruff policy-ignore audit.** A review of the ruff policy `ignore`
 entries in `pyproject.toml`, batched with R10's parity bugfixes.

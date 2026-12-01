@@ -67,7 +67,6 @@ def parse_item_key(key: Key | None = None) -> list[str]:
     Parses an item key into its path, reading ``""`` as the literal empty key.
 
     Examples:
-
         >>> parse_item_key("")
         ['']
         >>> parse_item_key("a.b")
@@ -82,16 +81,13 @@ def match_key(data: object, key: str) -> str | None:
     Case insensitively finds the ``data`` key named by ``key``.
 
     Args:
-
         data: The mapping to look in (non-mappings will match nothing).
         key: The key to look up.
 
     Returns:
-
         The key as ``data`` stores it, or ``None`` when no key matches.
 
     Examples:
-
         >>> match_key({"Title": 1}, "TITLE")
         'Title'
 
@@ -268,7 +264,6 @@ def gen_dict(
     Generates a data tuple.
 
     Examples:
-
         >>> dict(gen_dict('bar'))
         {'self': 'bar'}
         >>> dict(gen_dict('bar', default_key='value'))
@@ -327,7 +322,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
     A dictionary whose keys can be accessed using dot notation.
 
     Examples:
-
         >>> r = DotDict({'a': {'content': 'value'}})
         >>> r.get('a')
         {'content': 'value'}
@@ -453,7 +447,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Parse value helper.
 
         Examples:
-
             >>> dd = DotDict()
             >>> dd._parse_value([10, 20], 1, 'missing')
             20
@@ -506,7 +499,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         __getitem__.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r['key']
             'bar'
@@ -540,7 +532,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Checks whether a key, dotted path, or subkey mapping resolves to a value.
 
         Examples:
-
             >>> r = DotDict({'A': {'content': 'value'}})
             >>> 'a' in r
             True
@@ -574,7 +565,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         __setitem__.
 
         Examples:
-
             >>> r = DotDict({'author': 'bar'})
             >>> r
             {'author': 'bar'}
@@ -617,7 +607,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Merge another mapping, widening the value type to cover both mappings.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r | {'key': 'baz'}
             {'key': 'baz'}
@@ -648,7 +637,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Retrieves a value from a DotDict.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r.get('key')
             'bar'
@@ -716,7 +704,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Matching is case-insensitive at every level, including nested plain-dict values.
 
         Examples:
-
             >>> r = DotDict({'author': {'name': 'bar', 'url': 'x.com'}})
             >>> r.delete('AUTHOR.NAME')
             >>> r.asdict()
@@ -765,7 +752,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Supports dot notation for nested keys.
 
         Examples:
-
             >>> r = DotDict({'author': 'bar'})
             >>> r
             {'author': 'bar'}
@@ -813,7 +799,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Formats a DotDict as a standard dictionary.
 
         Examples:
-
             >>> plain = DotDict({'a': {'value': 'bar'}})
             >>> plain
             {'a': {'value': 'bar'}}

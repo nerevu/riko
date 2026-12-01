@@ -2,7 +2,6 @@
 Declares resource definitions riko closes or the caller closes, one-shot or reusable.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Resource
@@ -67,7 +66,6 @@ class Resource[T]:
     and otherwise with the value's own ``aclose``/``close``.
 
     Attributes:
-
         credential: A credential reference for a factory. Not yet honored: a run never
             resolves it, so the factory receives no credential.
 
@@ -199,7 +197,6 @@ class Resource[T]:
         The resolved value an external or value resource carries.
 
         Raises:
-
             AttributeError: When a factory or lifecycle produces the value at
                 acquisition instead.
 
@@ -317,15 +314,12 @@ class Resource[T]:
         Creates a resource that the caller closes.
 
         Args:
-
             value: The resolved external value.
 
         Returns:
-
             A resource that always resolves to ``value`` and never closes it.
 
         Examples:
-
             >>> class Client:
             ...     closed = False
             ...     def close(self):
@@ -359,12 +353,10 @@ class Resource[T]:
         :meth:`from_external`, for a resource riko closes.
 
         Args:
-
             factory: A sync/async generator function or context manager that
                 yields the value, or a callable that produces one.
 
-        Kwargs:
-
+        Keyword Args:
             credential: A credential reference for a factory. Not yet honored: a run
                 never resolves it, so the factory receives no credential.
 
@@ -372,11 +364,9 @@ class Resource[T]:
                 acquires every resource its nodes bind, whether or not it is used.
 
         Returns:
-
             A resource riko closes.
 
         Examples:
-
             >>> def db():
             ...     yield object()
             >>>

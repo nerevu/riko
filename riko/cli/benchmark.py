@@ -108,16 +108,13 @@ def get_chunksize(length: int, workers: int) -> int:
     Computes items per worker task, targeting four batches per worker.
 
     Args:
-
         length: The number of items to spread across the pool.
         workers: The pool size.
 
     Returns:
-
         The batch size, never less than one.
 
     Examples:
-
         >>> get_chunksize(80, 4), get_chunksize(3, 4)
         (5, 1)
 

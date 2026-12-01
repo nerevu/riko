@@ -50,12 +50,10 @@ Concepts:
         If a name exists in both store kinds, the ``ModuleStore`` wins.
 
 Attributes:
-
     workflow_resolver: Process-global resolver. Core ships it with no stores
         registered, since a bare install has no stored workflows.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Pipeline, get_temp_path
@@ -143,7 +141,6 @@ def _build_resolved_workflow(
     ``flow`` when called.
 
     Args:
-
         name: The stored workflow's ``pipe_<id>`` name.
 
         flow: The ``Workflow`` the pipes run.
@@ -152,15 +149,12 @@ def _build_resolved_workflow(
             or a stored workflow's ``pipe_<id>``.
 
     Returns:
-
         The ``ResolvedWorkflow`` (a module exposing ``pipe`` and ``async_pipe``).
 
     Raises:
-
         InvalidPipelineError: If ``flow`` cannot be planned.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -196,7 +190,6 @@ class WorkflowResolver:
     as ``fetch``, are looked up through ``ModuleRegistry`` instead.
 
     Examples:
-
         >>> from types import ModuleType
         >>>
         >>> from riko.runtime._workflow_stores import MappingStore
@@ -230,12 +223,10 @@ class WorkflowResolver:
         itself here, since it also sends ``pipe_<id>`` names to this resolver.
 
         Args:
-
             dispatcher: Finds each node's pipe by name, whether a module such as
                 ``fetch`` or a stored workflow's ``pipe_<id>``.
 
         Examples:
-
             >>> from riko.runtime._resolver import dispatcher
             >>>
             >>> resolver = WorkflowResolver()
@@ -275,8 +266,7 @@ class WorkflowResolver:
         and/or ``async_pipe``). A ``DocumentStore`` returns the ``Workflow`` a
         ``WorkflowDocument`` (serialized ``Workflow``) describes.
 
-        Kwargs:
-
+        Keyword Args:
             module_store: The ``ModuleStore`` to register.
 
             document_store: The ``DocumentStore`` to register.
@@ -285,12 +275,10 @@ class WorkflowResolver:
                 registered.
 
         Raises:
-
             ValueError: If a store of the same kind is already registered and
                 ``replace`` is False.
 
         Examples:
-
             >>> from riko.runtime._workflow_stores import MappingStore
             >>>
             >>> resolver = WorkflowResolver()
@@ -329,7 +317,6 @@ class WorkflowResolver:
         Chiefly used for test isolation.
 
         Examples:
-
             >>> from types import ModuleType
             >>> from riko.runtime._workflow_stores import MappingStore
             >>>
@@ -348,16 +335,13 @@ class WorkflowResolver:
         Checks whether ``name`` names a stored workflow.
 
         Args:
-
             name: A module name such as ``fetch``, or a stored workflow's ``pipe_<id>``
                 name or ``pipe:<id>`` alias.
 
         Returns:
-
             Whether this resolver handles ``name`` (otherwise ``ModuleRegistry`` does).
 
         Examples:
-
             >>> resolver = WorkflowResolver()
             >>> resolver.is_compatible("pipe:demo"), resolver.is_compatible("fetch")
             (True, False)
@@ -378,12 +362,10 @@ class WorkflowResolver:
         ``DocumentStore`` entry that shadows a ``ModuleStore`` entry is never read.
 
         Args:
-
             pipe_id: Id of the stored workflow being loaded.
             dependencies: The names its nodes and loop embeds run.
 
         Raises:
-
             InvalidPipelineError: If a stored workflow embeds itself. The error names
                 the cycle and points to ``loop`` for repeating its steps.
 
@@ -427,16 +409,13 @@ class WorkflowResolver:
         reused afterward, but not run.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name (``pipe:<id>`` is accepted
                 and read as ``pipe_<id>``).
 
         Returns:
-
             The ``ResolvedWorkflow``, or ``None`` if no store supplies ``name``.
 
         Raises:
-
             InvalidPipelineError: If the ``DocumentStore`` holds a malformed
                 ``WorkflowDocument`` named ``name``, or the stored workflow embeds
                 itself through the workflows its nodes name.
@@ -445,7 +424,6 @@ class WorkflowResolver:
                 dispatcher is registered to run it.
 
         Examples:
-
             >>> from types import ModuleType
             >>> from riko.runtime._workflow_stores import MappingStore
             >>>
@@ -487,22 +465,18 @@ class WorkflowResolver:
         Finds a stored workflow's pipe by its ``pipe_<id>`` name, or raises.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name (``pipe:<id>`` is accepted
                 and read as ``pipe_<id>``).
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether to find ``async_pipe`` instead of ``pipe``.
 
         Returns:
-
             The pipe, tagged as a stored workflow's pipe, which lets ``loop`` run it
             without the ``conf`` and ``emit`` it passes other embeds. An untagged
             pipe is tagged ``"transformer"``, like ``@workflow``'s default.
 
         Raises:
-
             InvalidPipelineError: If the ``DocumentStore`` holds a malformed
                 ``WorkflowDocument`` named ``name``, or the stored workflow embeds
                 itself through the workflows its nodes name.
@@ -513,7 +487,6 @@ class WorkflowResolver:
                 is registered to run it.
 
         Examples:
-
             >>> from types import ModuleType
             >>> from riko.runtime._workflow_stores import MappingStore
             >>>
@@ -551,16 +524,13 @@ class WorkflowResolver:
         Finds which of ``pipe`` and ``async_pipe`` a stored workflow defines.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name to inspect
                 (``pipe:<id>`` is accepted and read as ``pipe_<id>``).
 
         Returns:
-
             The subset of ``pipe``/``async_pipe`` its ``ResolvedWorkflow`` exposes.
 
         Raises:
-
             InvalidPipelineError: If the ``DocumentStore`` holds a malformed
                 ``WorkflowDocument`` named ``name``, or the stored workflow embeds
                 itself through the workflows its nodes name.
@@ -569,7 +539,6 @@ class WorkflowResolver:
                 ``DocumentStore`` supplies it but no dispatcher is registered to run it.
 
         Examples:
-
             >>> from types import ModuleType
             >>> from riko.runtime._workflow_stores import MappingStore
             >>>
@@ -588,22 +557,18 @@ class WorkflowResolver:
         Loads ``name``'s ``Workflow`` from a ``DocumentStore`` without running it.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name (``pipe:<id>`` is accepted
                 and read as ``pipe_<id>``).
 
-        Kwargs:
-
+        Keyword Args:
             directory: A directory of ``WorkflowDocument`` files to read from instead of
                 the registered ``DocumentStore``.
 
         Returns:
-
             The ``Workflow`` the ``WorkflowDocument`` (serialized ``Workflow``)
             describes.
 
         Raises:
-
             InvalidPipelineError: If the ``WorkflowDocument`` named ``name`` is
                 malformed.
 
@@ -612,7 +577,6 @@ class WorkflowResolver:
                 ``name``.
 
         Examples:
-
             >>> from riko import get_temp_path
             >>>
             >>> document = '{"nodes": [{"name": "forever"}]}'
@@ -648,8 +612,7 @@ def register_workflow_store(
     """
     Registers workflow stores (``WorkflowStore``) on the process-global resolver.
 
-    Kwargs:
-
+    Keyword Args:
         package: A package, or its import path, whose ``pipe_<id>.py`` files are each
             imported as a ``ResolvedWorkflow`` (a module exposing ``pipe`` and/or
             ``async_pipe``). When the functions are ``@riko.ext.workflow`` tagged,
@@ -663,13 +626,11 @@ def register_workflow_store(
         replace: Whether to replace a store of the same kind that is already registered.
 
     Raises:
-
         ModuleNotFoundError: If ``package`` is an import path that does not exist.
         ValueError: If ``package`` is a module rather than a package, or a store of
             the same kind is already registered and ``replace`` is False.
 
     Examples:
-
         >>> import riko.modules
         >>> from riko.ext import temporary_registrations
         >>>

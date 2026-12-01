@@ -11,7 +11,6 @@ class VerbRule(NamedTuple):
     One general-purpose verb a function name may start with.
 
     Attributes:
-
         verb: The name prefix.
         meaning: What a function named with it does.
         raises: When it raises.
@@ -115,7 +114,6 @@ class VerbPair(NamedTuple):
     Two verbs that are easy to mistake for each other.
 
     Attributes:
-
         first: One verb of the pair.
         second: The other verb of the pair.
         test: The question that tells them apart.

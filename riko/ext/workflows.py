@@ -8,7 +8,6 @@ workflow module's pipe uses. It is part of the SemVer-guaranteed ``riko.ext`` su
 Every name here is also re-exported from ``riko.ext``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Endpoint, Workflow

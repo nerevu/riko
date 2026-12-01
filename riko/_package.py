@@ -27,16 +27,13 @@ def default_user_agent(name: str = "riko") -> str:
     """
     Formats the default user agent as ``name/version``.
 
-    Kwargs:
-
+    Keyword Args:
         name: The product name in the ``name/version`` string.
 
     Returns:
-
         The ``name/version`` user agent string.
 
     Examples:
-
         >>> default_user_agent("app")  # doctest: +ELLIPSIS
         'app/...'
 

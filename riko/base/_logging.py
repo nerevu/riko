@@ -64,11 +64,9 @@ def set_log_level(level: int) -> None:
     Sets the level every riko logger inherits.
 
     Args:
-
         level: The minimum level riko logs, e.g. ``logging.INFO``.
 
     Examples:
-
         >>> from logging import WARNING
         >>>
         >>> set_log_level(WARNING)
@@ -82,15 +80,12 @@ def get_logger(name: str) -> Logger:
     Gets the riko logger for a module name.
 
     Args:
-
         name: The module's ``__name__``.
 
     Returns:
-
         The module's logger, which follows ``set_log_level``.
 
     Examples:
-
         >>> get_logger("riko.modules.fetch").name
         'riko.modules.fetch'
 

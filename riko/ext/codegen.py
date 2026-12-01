@@ -5,7 +5,6 @@ Generates module discovery names and ids from the runtime module catalog.
 Generated name and id output is deterministic.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext.codegen import enum_member_name

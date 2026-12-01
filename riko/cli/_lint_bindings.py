@@ -51,7 +51,6 @@ class BindingIssue(NamedTuple):
     One ``Workflow`` value bound to the reserved name.
 
     Attributes:
-
         path: The file containing the binding.
         lineno: The line the binding is on.
 
@@ -195,20 +194,16 @@ def gen_binding_lines(source: str, *, is_python: bool = True) -> Iterator[int]:
     Finds each reserved-name ``Workflow`` binding in a source or prose file's text.
 
     Args:
-
         source: The text to check.
 
-    Kwargs:
-
+    Keyword Args:
         is_python: Whether ``source`` is Python (code and docstring examples) rather
             than prose, whose doctest examples alone are checked.
 
     Yields:
-
         The line of each offending binding, in line order.
 
     Examples:
-
         >>> header = "def run(workflow: Workflow):\\n"
         >>> source = header + "    workflow = pipeline.workflow\\n"
         >>> list(gen_binding_lines(source))
@@ -236,11 +231,9 @@ def gen_binding_issues(*roots: Path) -> Iterator[BindingIssue]:
     files in their doctest examples.
 
     Args:
-
         roots: Files or directories to scan.
 
     Yields:
-
         One :class:`BindingIssue` per binding, in path then line order.
 
     """

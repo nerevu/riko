@@ -74,14 +74,12 @@ def prepare_call(
     ``context``, and keyword arguments. Can be pickled whenever ``wrapper`` can.
 
     Args:
-
         wrapper: The pipe to call.
 
         _: The names of the extra inputs delivered with each item. Unused, since
             ``wrapper`` sees each call's keyword arguments itself.
 
-    Kwargs:
-
+    Keyword Args:
         conf: The module configuration.
 
         assign (str): The field results are assigned to. Defaults to the module
@@ -97,11 +95,9 @@ def prepare_call(
             every result.
 
     Returns:
-
         A call that takes one item at a time.
 
     Examples:
-
         >>> def pipe(item=None, conf=None, context=None, **kwargs):
         ...     return iter([{**item, **conf, **kwargs}])
         >>>
@@ -155,15 +151,13 @@ def build_call(
     ``prepare_call``.
 
     Args:
-
         pipe: The pipe to call.
 
         extras: The names of the extra inputs delivered with each item: a named
             input stream under its port name, positional streams as ``others``, bound
             resources as ``resources``, and a loop's embed as ``embed``.
 
-    Kwargs:
-
+    Keyword Args:
         conf: The module configuration.
 
         assign (str): The field results are assigned to. Defaults to the module
@@ -179,11 +173,9 @@ def build_call(
             every result.
 
     Returns:
-
         A call that takes one item at a time.
 
     Examples:
-
         >>> def pipe(item=None, conf=None, context=None, **kwargs):
         ...     return iter([{**item, **conf}])
         >>>
@@ -223,11 +215,9 @@ def stamp_wrapper_meta(
     ``prepare`` that applies configuration and call options for reuse.
 
     Args:
-
         target: The callable to annotate in place.
 
-    Kwargs:
-
+    Keyword Args:
         name: The module name.
         module_type: The module kind, e.g., "processor" (stored as ``type``).
         subtype: The primary module subtype.
@@ -248,7 +238,6 @@ def stamp_wrapper_meta(
             (default: none).
 
     Examples:
-
         >>> def pipe(item=None, **kwargs):
         ...     return iter([])
         >>>
@@ -295,16 +284,13 @@ def validate_call_keywords(name: str, names: Iterable[str]) -> None:
     A pipe only runs. What a workflow reads and runs comes from ``describe_module``.
 
     Args:
-
         name: The pipe's module name, used in the error.
         names: The keyword argument names the call supplied.
 
     Raises:
-
         RemovedOptionError: When ``names`` includes ``mode`` (a ``TypeError``).
 
     Examples:
-
         >>> validate_call_keywords("hash", ["conf"])
         >>> validate_call_keywords("hash", ["mode"])
         Traceback (most recent call last):

@@ -8,7 +8,6 @@ Names prefixed with ``pipe_`` or ``pipe:`` resolve as stored workflows
 ``ModuleRegistry``.
 
 Attributes:
-
     dispatcher: Finds each node's pipe by name, whether a module such as ``fetch``
         or a stored workflow's ``pipe_<id>``.
 
@@ -43,7 +42,6 @@ class ResolverDispatcher:
     ``ModuleRegistry`` accepts every other name, such as ``fetch``.
 
     Examples:
-
         >>> count = dispatcher.resolve("count")
         >>> list(count([{"x": 1}, {"x": 2}]))
         [{'count': 2}]
@@ -58,11 +56,9 @@ class ResolverDispatcher:
         Selects the first resolver that accepts ``name``.
 
         Returns:
-
             The first resolver whose ``is_compatible`` accepts ``name``.
 
         Raises:
-
             UnsupportedModuleError: If no resolver accepts ``name``.
 
         """
@@ -87,7 +83,6 @@ class ResolverDispatcher:
         Requires the ``pipe`` ``name`` names, or its ``async_pipe`` when ``is_async``.
 
         Raises:
-
             UnsupportedModuleError: If no module has that name, or the module lacks
                 ``pipe`` (or ``async_pipe`` when ``is_async``).
 
@@ -103,15 +98,12 @@ class ResolverDispatcher:
         Reports which of ``pipe``/``async_pipe`` a module or stored workflow defines.
 
         Args:
-
             name: Module name or ``pipe_<id>`` name to inspect.
 
         Returns:
-
             The subset of ``pipe``/``async_pipe`` the name exposes.
 
         Examples:
-
             >>> "pipe" in dispatcher.require_interfaces("count")
             True
 
@@ -123,11 +115,9 @@ class ResolverDispatcher:
         Validates that ``name`` exposes ``pipe`` and/or ``async_pipe``.
 
         Args:
-
             name: Module name or ``pipe_<id>`` name to check.
 
         Raises:
-
             UnsupportedModuleError: If no module has that name, or the module exposes
                 neither interface.
 
@@ -135,7 +125,6 @@ class ResolverDispatcher:
                 name, or its ``ResolvedWorkflow`` exposes neither interface.
 
         Examples:
-
             >>> dispatcher.validate("count")
 
         """
@@ -151,19 +140,15 @@ class ResolverDispatcher:
         Reports whether ``name`` exposes ``pipe``, or ``async_pipe`` when ``is_async``.
 
         Args:
-
             name: Module name or ``pipe_<id>`` name to inspect.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether to check the ``async_pipe``.
 
         Returns:
-
             Whether the name exposes the interface.
 
         Examples:
-
             >>> dispatcher.is_capable("count")
             True
             >>> dispatcher.is_capable("count", is_async=True)
@@ -188,15 +173,12 @@ class ResolverDispatcher:
         Resolves ``name`` to its ``pipe`` (or ``async_pipe`` when ``is_async``).
 
         Args:
-
             name: Module name or ``pipe_<id>`` name to inspect.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether to check the ``async_pipe``.
 
         Returns:
-
             The resolved ``pipe``/``async_pipe``, or ``None`` when ``name`` doesn't
             expose it.
 

@@ -8,7 +8,6 @@ items, so the result is usually assigned to a field or fed to the regex
 module.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.fetchpage import pipe
@@ -20,7 +19,6 @@ Examples:
         'CNN.com International'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -73,23 +71,19 @@ async def async_parser(
     Asynchronously fetches the page and returns the requested slice.
 
     Args:
-
         _: The item. Unused.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `url`, `start`, `end`, `token`,
             `detag`, and `user_agent`.
 
     Returns:
-
         One string, or one per ``token`` separated piece. Each is stripped of
         surrounding whitespace.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
@@ -122,23 +116,19 @@ def parser(
     Fetches the page and returns the requested slice.
 
     Args:
-
         _: The item. Unused.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `url`, `start`, `end`, `token`,
             `detag`, and `user_agent`.
 
     Returns:
-
         One string, or one per ``token`` separated piece. Each is stripped of
         surrounding whitespace.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>> from riko import get_path
         >>>
@@ -168,7 +158,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[str]:
     Asynchronously fetches the content of a web page as a string.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -195,8 +184,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[str]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each string is assigned to. Ignored when ``emit`` is
             True (default: "content").
 
@@ -204,18 +192,15 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[str]:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<text>`` as a bare string when ``emit`` is True (default)
         - ``{<assign>: <text>}`` when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<text>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> url = get_path("bbc.html")
@@ -234,7 +219,6 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[str]:
     Fetches the content of a web page as a string.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -261,8 +245,7 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[str]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each string is assigned to. Ignored when ``emit`` is
             True (default: "content").
 
@@ -270,18 +253,15 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[str]:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<text>`` as a bare string when ``emit`` is True (default)
         - ``{<assign>: <text>}`` when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<text>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> url = get_path("bbc.html")

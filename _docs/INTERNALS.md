@@ -329,13 +329,13 @@ sync when source is moved between package groups.
   Under GitHub Actions the warning, and any `pyproject.toml` change the run makes (CI
   discards it), print as `::warning::` annotations.
 - **Docstring parameter-section lint.** `manage lint --docstrings` flags a parameter
-  with a default under `Args:`, one without under `Kwargs:`, and a `**kwargs` bag
-  under `Args:` (`gen_misplaced_params`); `Args:`/`Kwargs:` entries out of signature
-  order, ignoring names that are no parameter such as bag keys
+  with a default under `Args:`, one without under `Keyword Args:`, and a `**kwargs`
+  bag under `Args:` (`gen_misplaced_params`); `Args:`/`Keyword Args:` entries out of
+  signature order, ignoring names that are no parameter such as bag keys
   (`gen_unordered_params`); and a run of two or more blank lines in any docstring.
   Built-in pipe docstrings list `item`, `conf`, and `context` under `Args:` and the
-  call options under `Kwargs:`; a pipe's signature is `*args, **kwargs`, so none of
-  those names is a parameter and the checks never see them.
+  call options under `Keyword Args:`; a pipe's signature is `*args, **kwargs`, so none
+  of those names is a parameter and the checks never see them.
 - **Docstring review-note lint.** `manage lint --docstrings` flags a docstring line
   that starts with a `TODO` marker (bare or after `#`) or carries an unquoted `???`
   outside doctest source (`gen_review_notes`); a mid-line `TODO` and a double-backtick

@@ -11,7 +11,6 @@ and imported like any Python source. Once saved as ``pipe_<id>.py`` in a package
 registered as a workflow store, it can also be embedded in a ``loop`` by its name.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Pipeline, compile_workflow
@@ -186,27 +185,22 @@ def compile_workflow(
     and yields the workflow's items.
 
     Args:
-
         flow: The ``Workflow``, or a ``RawWorkflow`` describing one.
 
-    Kwargs:
-
+    Keyword Args:
         name: The name the module documents itself by.
         is_async: Whether to generate the ``async_pipe``.
 
     Returns:
-
         The formatted ``WorkflowModule``. It carries the workflow's input schemas,
         modules, and stored workflows. Use ``describe_module`` to list them.
 
     Raises:
-
         InvalidPipelineError: If the workflow is invalid, has a callable node (a Python
             callable has no generated form), or carries a node family that cannot be
             generated yet.
 
     Examples:
-
         >>> raw = {"nodes": [{"name": "forever"}]}
         >>> source = compile_workflow(raw, "pipe_demo")
         >>> print(next(l for l in source.splitlines() if l.startswith("flow")))

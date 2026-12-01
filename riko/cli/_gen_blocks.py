@@ -51,20 +51,16 @@ def build_block_pattern(
     Builds the pattern matching a document's marked blocks.
 
     Args:
-
         keys: The block keys to match; longer keys are tried first.
 
-    Kwargs:
-
+    Keyword Args:
         fmt: The document's markup.
         prefix: The text every marker puts before its key, such as ``"api-surface:"``.
 
     Returns:
-
         A pattern whose matches carry the block's ``key`` and its ``end`` marker.
 
     Examples:
-
         >>> pattern = build_block_pattern(["rules"])
         >>> pattern.search("<!-- rules -->\\nold\\n<!-- /rules -->")["key"]
         'rules'
@@ -84,19 +80,15 @@ def build_marker_pattern(prefix: str, fmt: TableFormat = "md") -> Pattern[str]:
     unclosed block still matches.
 
     Args:
-
         prefix: The text every marker puts before its key, such as ``"api-surface:"``.
 
-    Kwargs:
-
+    Keyword Args:
         fmt: The document's markup.
 
     Returns:
-
         A pattern whose matches carry the marker's ``key``.
 
     Examples:
-
         >>> pattern = build_marker_pattern("plan-")
         >>> pattern.search("<!-- plan-tabel -->\\n")["key"]
         'tabel'
@@ -117,23 +109,19 @@ def generate_blocks(
     Generates every marked block of a document from its key.
 
     Args:
-
         text: The document holding the marked blocks.
         pattern: The block pattern, from :func:`build_block_pattern`.
         render: Renders one block's body, ending in a newline, from its key.
         note: The do-not-edit note each begin marker carries.
 
-    Kwargs:
-
+    Keyword Args:
         fmt: The document's markup.
         prefix: The text every marker puts before its key.
 
     Returns:
-
         The document with each marked block regenerated.
 
     Examples:
-
         >>> pattern = build_block_pattern(["rules"])
         >>> text = "<!-- rules -->\\nold\\n<!-- /rules -->"
         >>> print(generate_blocks(text, pattern, str.upper, "Generated."))
@@ -172,25 +160,21 @@ def gen_block_offenders(
     Finds a document's marked blocks that are missing or drift from their source.
 
     Args:
-
         path: The document; an absent file has no blocks.
         pattern: The block pattern, from :func:`build_block_pattern`.
         expected: The block keys the document must hold.
         regenerate: Regenerates the whole document's blocks.
         selector: The ``manage codegen`` selector that regenerates them.
 
-    Kwargs:
-
+    Keyword Args:
         markers: The open marker pattern, from :func:`build_marker_pattern`; begin
             markers it finds that ``pattern`` does not are reported.
 
     Yields:
-
         One message naming the unknown or unclosed blocks, if any, then one naming
         the missing blocks, or else one saying the blocks are stale.
 
     Examples:
-
         >>> from pathlib import Path
         >>>
         >>> pattern = build_block_pattern(["rules"])
@@ -219,15 +203,12 @@ def build_md_table(table: Sequence[Sequence[str]]) -> str:
     Builds a Markdown table from its header row and body rows.
 
     Args:
-
         table: The header row followed by the body rows.
 
     Returns:
-
         The table's lines, without a trailing newline.
 
     Examples:
-
         >>> print(build_md_table([("Verb", "Rule"), ("`get`", "Reads")]))
         | Verb | Rule |
         | --- | --- |

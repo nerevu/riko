@@ -39,30 +39,25 @@ def run_pipeline[T](
     closed.
 
     Args:
-
         definition: The pipeline definition to run, with its context and settings.
 
         dispatcher: Finds each node's pipe by name, whether a module such as ``fetch``
             or a stored workflow's ``pipe_<id>``.
 
-    Kwargs:
-
+    Keyword Args:
         seed: Items for the definition's open input: one item, an item stream, an async
             item stream, or an awaitable resolving to one of those. Omit it when the
             definition is self-starting (default: None).
 
     Yields:
-
         The items the definition produces.
 
     Raises:
-
         InvalidPipelineError: If the definition's workflow cannot be planned, a declared
             input is missing or invalid, or no ``seed`` is given and the definition is
             not self-starting.
 
     Examples:
-
         >>> from riko.definitions._pipeline_definition import PipelineDefinition
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -92,30 +87,25 @@ async def arun_pipeline[T](
     exits.
 
     Args:
-
         definition: The pipeline definition to run, with its context and settings.
 
         dispatcher: Finds each node's pipe by name, whether a module such as ``fetch``
             or a stored workflow's ``pipe_<id>``.
 
-    Kwargs:
-
+    Keyword Args:
         seed: Items for the definition's open input: one item, an item stream, an async
             item stream, or an awaitable resolving to one of those. Omit it when the
             definition is self-starting (default: None).
 
     Yields:
-
         The items the definition produces.
 
     Raises:
-
         InvalidPipelineError: If the definition's workflow cannot be planned, a declared
             input is missing or invalid, or no ``seed`` is given and the definition is
             not self-starting.
 
     Examples:
-
         >>> from riko import alist, run
         >>> from riko.definitions._pipeline_definition import PipelineDefinition
         >>> from riko.runtime._resolver import dispatcher
@@ -148,13 +138,11 @@ class _PipelineStream[T]:
     started but was neither consumed nor closed warns when it is garbage collected.
 
     Attributes:
-
         definition: The pipeline definition to run.
         dispatcher: Finds each node's pipe by name.
         seed: Items for the definition's open input.
 
     Examples:
-
         >>> from riko.definitions._pipeline_definition import PipelineDefinition
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -203,19 +191,15 @@ class _PipelineStream[T]:
         (``items | pipeline | other``), however, is valid.
 
         Args:
-
             other: The value on the right of ``|``.
 
         Returns:
-
             ``NotImplemented`` so a pipeline on the right takes the stream as its seed.
 
         Raises:
-
             TypeError: If ``other`` is a module name, with a hint to compose first.
 
         Examples:
-
             >>> from riko.definitions._pipeline_definition import PipelineDefinition
             >>> from riko.runtime._resolver import dispatcher
             >>>
@@ -237,11 +221,9 @@ class _PipelineStream[T]:
         Starts synchronous iteration.
 
         Returns:
-
             This stream.
 
         Raises:
-
             PipelineStateError: If the stream is iterated asynchronously.
 
         """
@@ -255,11 +237,9 @@ class _PipelineStream[T]:
         Synchronously reads the run's next item.
 
         Returns:
-
             The pipeline's next item.
 
         Raises:
-
             StopIteration: When the run is consumed or closed, and on every later call.
             PipelineStateError: If the stream is iterated asynchronously.
 
@@ -283,7 +263,6 @@ class _PipelineStream[T]:
         Stops the run and releases its resources (closing again does nothing).
 
         Raises:
-
             PipelineStateError: If the stream is being iterated asynchronously. Use
                 ``aclose`` instead.
 
@@ -305,11 +284,9 @@ class _PipelineStream[T]:
         Starts asynchronous iteration.
 
         Returns:
-
             This stream.
 
         Raises:
-
             PipelineStateError: If the stream is iterated synchronously.
 
         """
@@ -323,11 +300,9 @@ class _PipelineStream[T]:
         Asynchronously reads the run's next item.
 
         Returns:
-
             The pipeline's next item.
 
         Raises:
-
             StopAsyncIteration: When the run is consumed or closed, and on every later
                 call.
 
@@ -363,7 +338,6 @@ class _PipelineStream[T]:
         Refuses ``with`` since a stream is not a context manager.
 
         Raises:
-
             TypeError: Always. ``pipeline.open(items)`` returns a context manager.
 
         """
@@ -378,7 +352,6 @@ class _PipelineStream[T]:
         Refuses ``async with`` since a stream is not an async context manager.
 
         Raises:
-
             TypeError: Always. ``pipeline.open(items)`` returns a context manager.
 
         """
@@ -409,11 +382,9 @@ class _PipelineRun[T]:
     Leaving the block closes the run in the task that opened it.
 
     Attributes:
-
         stream: The run's stream.
 
     Examples:
-
         >>> from riko.definitions._pipeline_definition import PipelineDefinition
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -433,7 +404,6 @@ class _PipelineRun[T]:
         Starts the run synchronously.
 
         Returns:
-
             An iterator over the pipeline's items.
 
         """
@@ -448,7 +418,6 @@ class _PipelineRun[T]:
         Starts the run asynchronously.
 
         Returns:
-
             An async iterator over the pipeline's items.
 
         """

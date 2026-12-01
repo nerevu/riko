@@ -317,13 +317,11 @@ class _ModuleScan(NamedTuple):
         Finds this module's chains based on imports and subclasses elsewhere.
 
         Args:
-
             outside: The number of modules importing each name.
             overrides: The modules whose subclasses define or call each
                 ``(class name, method)`` pair.
 
         Yields:
-
             Each chain, ordered by the callee's name.
 
         """
@@ -386,7 +384,6 @@ class ChainReport(NamedTuple):
     by ruling, which the count and the printed chains skip.
 
     Examples:
-
         >>> from pathlib import Path
         >>> source = "def run():\\n    _a()\\ndef _a():\\n    _b()\\ndef _b(): ..."
         >>> report = ChainReport.from_sources({Path("mod.py"): source})
@@ -414,19 +411,15 @@ class ChainReport(NamedTuple):
         subclass in another module defines or uses on ``self``.
 
         Args:
-
             sources: Each module's source code, keyed by its path.
 
-        Kwargs:
-
+        Keyword Args:
             keep: The ``(path, helper)`` pairs that stay by ruling (default: none).
 
         Returns:
-
             The report, with its chains sorted by path and line.
 
         Examples:
-
             >>> from pathlib import Path
             >>> helper = "def run():\\n    _a()\\ndef _a():\\n    _b()\\ndef _b(): ..."
             >>> sources = {Path("a.py"): helper, Path("b.py"): "from .a import _b"}
@@ -450,19 +443,15 @@ class ChainReport(NamedTuple):
         Builds the report for every module under ``roots``.
 
         Args:
-
             roots: The package folders to scan.
 
-        Kwargs:
-
+        Keyword Args:
             keep: The ``(path, helper)`` pairs that stay by ruling (default: none).
 
         Returns:
-
             The report, with its chains sorted by path and line.
 
         Examples:
-
             >>> from tempfile import TemporaryDirectory
             >>> from pathlib import Path
             >>> with TemporaryDirectory() as tmp:

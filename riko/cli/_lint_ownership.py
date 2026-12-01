@@ -138,7 +138,6 @@ class OwnershipIssue(NamedTuple):
     One stream the execution layer builds or registers outside the ownership rules.
 
     Attributes:
-
         path: The file containing the call.
         lineno: The line the call is on.
         message: What the rule found and what to do instead.
@@ -375,15 +374,12 @@ def gen_ownership_lines(source: str) -> Iterator[tuple[int, str]]:
     Finds one module's streams built or registered outside the ownership rules.
 
     Args:
-
         source: The module's source code.
 
     Yields:
-
         Each issue's line and message, in line order.
 
     Examples:
-
         >>> source = "def f(s):\\n    amap(str, s)\\n    return amap(str, s)\\n"
         >>> [line for line, _ in gen_ownership_lines(source)]
         [2]
@@ -399,11 +395,9 @@ def gen_ownership_issues(*roots: Path) -> Iterator[OwnershipIssue]:
     Walks ``roots`` for streams built or registered outside the ownership rules.
 
     Args:
-
         roots: Python files or directories to scan.
 
     Yields:
-
         One :class:`OwnershipIssue` per finding, in path then line order.
 
     """

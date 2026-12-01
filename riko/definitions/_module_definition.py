@@ -2,7 +2,6 @@
 Module definitions shared by the extension API and runtime registry.
 
 Examples:
-
     >>> from riko.ext import ModuleDefinition
     >>>
     >>> def pipe(*args, **kwargs):
@@ -61,7 +60,6 @@ class ModuleDefinition:
     The definition is a snapshot: changes to the module or callables don't alter it.
 
     Attributes:
-
         declared_name: The identifier as given (the ``name`` constructor argument, or
             the last part of the Python module's ``__name__`` that ``from_module``
             read), the entry-point key, or an empty string when omitted. Required by
@@ -72,7 +70,6 @@ class ModuleDefinition:
         description: Summary used by module discovery.
 
     Examples:
-
         >>> def pipe(*args, **kwargs):
         ...     return []
         >>>
@@ -97,21 +94,17 @@ class ModuleDefinition:
         Builds a definition from a module exposing ``pipe`` and/or ``async_pipe``.
 
         Args:
-
             module: Object having ``pipe``/``async_pipe``, e.g., a ``ModuleType`` or
                 ``ResolvedWorkflow``.
 
-        Kwargs:
-
+        Keyword Args:
             name: Declared name (default: last component of module's ``__name__``).
             description: Summary (default: first non-blank line of module's docstring).
 
         Returns:
-
             The definition with the module's interface callables attached.
 
         Examples:
-
             >>> from types import SimpleNamespace
             >>>
             >>> def pipe(*args, **kwargs):
@@ -152,20 +145,16 @@ class ModuleDefinition:
         stored workflow's generic ``pipe``/``async_pipe`` leaves ``name`` empty.
 
         Args:
-
             pipe: A pipe callable, e.g., a module's ``pipe`` or ``async_pipe``.
 
-        Kwargs:
-
+        Keyword Args:
             description: Summary (default: first non-blank line of the pipe's
                 docstring).
 
         Returns:
-
             The definition with ``pipe`` attached as its sync or async callable.
 
         Examples:
-
             >>> from riko.runtime._resolver import dispatcher
             >>>
             >>> async_pipe = dispatcher.require("hash", is_async=True)
@@ -201,11 +190,9 @@ class ModuleDefinition:
         un-nameable, so those require an explicit ``name``.
 
         Returns:
-
             The derived registry key, or an empty string when none can be derived.
 
         Examples:
-
             >>> def double(source, **kwargs):
             ...     return source
             >>> ModuleDefinition(sync_pipe=double).name
@@ -225,11 +212,9 @@ class ModuleDefinition:
         written one what ``@workflow`` declared.
 
         Returns:
-
             The schemas, empty for a module, or ``None`` when the pipe declares none.
 
         Examples:
-
             >>> from riko.ext import workflow
             >>>
             >>> @workflow(subtype="source", input_schemas={"q": "string"})
@@ -251,11 +236,9 @@ class ModuleDefinition:
         written one what ``@workflow`` declared.
 
         Returns:
-
             The names, empty for a module, or ``None`` when the pipe declares none.
 
         Examples:
-
             >>> from riko.ext import workflow
             >>>
             >>> @workflow(subtype="source", dependencies=["fetch", "count"])
@@ -272,16 +255,13 @@ class ModuleDefinition:
         """
         Selects this definition's sync or async pipe callable.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether to return ``async_pipe`` instead of ``pipe``.
 
         Returns:
-
             The interface callable, or ``None`` when that interface is undefined.
 
         Examples:
-
             >>> def sync_pipe(*args, **kwargs):
             ...     return []
             >>> definition = ModuleDefinition(sync_pipe=sync_pipe)
@@ -298,11 +278,9 @@ class ModuleDefinition:
         Which of ``pipe`` and ``async_pipe`` this definition provides.
 
         Returns:
-
             The subset of ``pipe``/``async_pipe`` with a callable.
 
         Examples:
-
             >>> def pipe(source, **kwargs):
             ...     return source
             >>>
@@ -326,15 +304,12 @@ def normalize_module_name(name: ModuleNameLike | None) -> str:
     Normalizes a module name to its canonical string value.
 
     Args:
-
         name: String or ``ModuleName`` value, or ``None``.
 
     Returns:
-
         The underlying module-name string, or an empty string for ``None``.
 
     Examples:
-
         >>> normalize_module_name("fetch")
         'fetch'
         >>> normalize_module_name(None)

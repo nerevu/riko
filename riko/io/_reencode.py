@@ -32,7 +32,6 @@ def gen_without_bom(chunks: Iterable[str]) -> Iterator[str]:
     Generates decoded text chunks without a leading byte order mark (BOM).
 
     Examples:
-
         >>> list(gen_without_bom(["", "\\ufeffhi", "\\ufeffthere"]))
         ['', 'hi', '\\ufeffthere']
 

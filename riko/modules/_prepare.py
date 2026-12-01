@@ -62,21 +62,17 @@ def build_conf(
     back so the caller keeps access to the full conf.
 
     Args:
-
         parsed_conf: The per-item parsed conf, or ``None``.
         defaults: The module's default conf.
         opts: The decoration options (``extract``/``listize``).
 
-    Kwargs:
-
+    Keyword Args:
         module: The module name, used in the error message.
 
     Returns:
-
         The extracted value or merged conf, paired with the merged conf.
 
     Raises:
-
         TypeError: When ``extract`` names a key absent from the merged conf.
 
     """
@@ -117,11 +113,9 @@ def _build_caster[T](
     (pass-through) rather than raising.
 
     Args:
-
         type_: The cast type, or ``None`` for pass-through.
 
     Returns:
-
         A caster callable taking content and optional kwargs.
 
     """
@@ -144,12 +138,10 @@ def build_casters(opts: DecorationOptions) -> CastFuncs[ItemOrValue, object]:
     ``ptype`` disables casting for both.
 
     Args:
-
         opts: The decoration options (``ftype``/``ptype``/``extract``/
             ``listize``/``objectify``).
 
     Returns:
-
         The field, extract, and conf casters.
 
     """
@@ -189,7 +181,6 @@ class PreparedModule[T, E]:
     Immutable call-time module state that is prepared once and reused across items.
 
     Attributes:
-
         name: The module name.
         conf: The merged module configuration.
         opts: The decoration options plus the resolved call options.
@@ -210,7 +201,6 @@ class PreparedModule[T, E]:
             configuration does not vary per item.
 
     Examples:
-
         >>> prepared = PreparedModule(name="pipe", conf={"times": 2})
         >>> prepared.assign, prepared.is_dynamic, prepared.static_conf
         ('pipe', False, {'times': 2})
@@ -315,15 +305,12 @@ class PreparedModule[T, E]:
         plain flag use the flag's truthiness.
 
         Args:
-
             output: The parser's result.
 
         Returns:
-
             True when the result is emitted as is.
 
         Examples:
-
             >>> from riko.base._guards import is_mapping
             >>>
             >>> opts = {"assign": "content", "emit": is_mapping}
@@ -387,12 +374,10 @@ def resolve_and_cast[T, E](
     or value dispatch depending on whether the input is a mapping.
 
     Args:
-
         item: The input item or value.
         opts: The resolved decoration and call options.
 
-    Kwargs:
-
+    Keyword Args:
         parsers: The field and conf parsers.
         casters: The field, extract, and conf casters.
         defaults: The module's default conf.
@@ -401,7 +386,6 @@ def resolve_and_cast[T, E](
         kwargs: Extra keyword arguments forwarded to the parsers.
 
     Returns:
-
         An item or value dispatch pairing the original item with its cast pieces.
 
     """

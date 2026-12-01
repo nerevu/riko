@@ -159,13 +159,11 @@ class NodeInputs[V](NamedTuple):
     The streams wired onto a node's input ports.
 
     Attributes:
-
         stream: The stream on the default input port.
         named: The streams on the named input ports, keyed by port name.
         others: The streams on the positional input ports, in port order.
 
     Examples:
-
         >>> inputs = NodeInputs([0], {"part": [1, 2]}, None)
         >>> inputs.streams
         ([0], [1, 2])
@@ -202,13 +200,11 @@ class ExecutionExtras[V]:
     options.
 
     Attributes:
-
         others: The streams wired to the node's positional input ports.
         resources: The Context resources bound to the node.
         embed: The loop node's callable selected for the loop pipe's mode.
 
     Examples:
-
         >>> extras = ExecutionExtras(others=[[1]])
         >>> list(extras.kwargs)
         ['others']
@@ -233,12 +229,10 @@ class ExecutionExtras[V]:
         Gets the names of the fields an execution delivers to ``node``, in field order.
 
         Args:
-
             node: The node the execution calls.
             ports: The node's input ports.
 
         Returns:
-
             The delivered field names.
 
         """
@@ -258,16 +252,13 @@ class ExecutionExtras[V]:
         Builds a node's secondary input streams with ``func`` applied to each.
 
         Args:
-
             func: Applied to each ``named`` stream and each ``others`` stream.
             named: The streams wired to the node's named input ports.
 
         Returns:
-
             The mapped ``named`` and ``others`` streams, with no default-port stream.
 
         Examples:
-
             >>> extras = ExecutionExtras(others=[[1], [2]])
             >>> inputs = extras.map_inputs(len, {"other": [3, 4]})
             >>> inputs
@@ -283,16 +274,13 @@ class ExecutionExtras[V]:
         Builds a node's call kwargs from its built secondary input streams.
 
         Args:
-
             inputs: The node's ``named`` and ``others`` streams, as the call reads them.
 
         Returns:
-
             Each ``named`` stream by port name. Plus ``others``, ``resources``, and
             ``embed`` when they are set.
 
         Examples:
-
             >>> extras = ExecutionExtras(others=[[1], [2]])
             >>> inputs = extras.map_inputs(len, {"other": [3, 4]})
             >>> extras.build_kwargs(inputs)
@@ -379,21 +367,18 @@ class ResolvedModule:
     One module implementation, resolved for both sync and async.
 
     Attributes:
-
         name: The registered implementation name.
         conf: The configuration the implementation runs with.
         sync_pipe: The resolved synchronous callable, or ``None`` if unavailable.
         async_pipe: The resolved asynchronous callable, or ``None`` if unavailable.
 
     Raises:
-
         InvalidPipelineError: If neither callable is given or one callable fills both
             slots; or if the two callables disagree on whether the module is loopable,
             reads its input streams one at a time, is a splitter, or in its attributes
             (type, subtype, or identity mode).
 
     Examples:
-
         >>> from riko.runtime._resolver import dispatcher
         >>>
         >>> pipe = dispatcher.require("hash")
@@ -419,28 +404,23 @@ class ResolvedModule:
         Resolves the module named ``name`` through ``dispatcher`` for sync and async.
 
         Args:
-
             dispatcher: Finds the pipe by name, whether a module such as ``fetch`` or
                 a stored workflow's ``pipe_<id>``.
 
             name: The module name to look up.
 
-        Kwargs:
-
+        Keyword Args:
             conf: The configuration the resolved module runs with.
 
         Returns:
-
             The resolved module, with whichever of its sync and async callables the
             dispatcher provides.
 
         Raises:
-
             UnsupportedModuleError: If no module has the name.
             UnsupportedWorkflowError: If no stored workflow has the ``pipe_<id>`` name.
 
         Examples:
-
             >>> from riko.runtime._resolver import dispatcher
             >>>
             >>> module = ResolvedModule.from_dispatcher(dispatcher, "hash")
@@ -487,7 +467,6 @@ class ResolvedModule:
         identity.
 
         Raises:
-
             InvalidPipelineError: If the declared value is not an ``IdentityMode``.
 
         """
@@ -612,7 +591,6 @@ class SyncInterface[O]:
     A synchronous execution runs it natively, and an asynchronous execution adapts it.
 
     Attributes:
-
         pipe: The synchronous callable.
         call: The pipe with the node's configuration, options, and extras applied.
         item_call: The per-item call the mapped paths run (``call`` for a module node).
@@ -620,7 +598,6 @@ class SyncInterface[O]:
         item_normalizer: The function the pipe applies to each input item.
 
     Examples:
-
         >>> from riko.ext import ModuleNode
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -647,7 +624,6 @@ class AsyncInterface[O]:
     An asynchronous execution runs it natively, and a synchronous execution adapts it.
 
     Attributes:
-
         pipe: The asynchronous callable.
         call: The pipe with the node's configuration, options, and extras applied.
         item_call: The per-item call mapped paths run (``call`` for a module node).
@@ -655,7 +631,6 @@ class AsyncInterface[O]:
         item_normalizer: The function the pipe applies to each input item.
 
     Examples:
-
         >>> from riko.ext import ModuleNode
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -713,7 +688,6 @@ class _PreparedBase:
     What every graph node ready to run shares: the node, its module, and its inputs.
 
     Attributes:
-
         node: The ``Workflow`` module or callable node this was resolved from.
         module: The node's resolved implementation.
         incoming: The stream edges that target the node.
@@ -812,7 +786,6 @@ class PreparedNode(_PreparedBase):
     The node produces one output stream on its ``out`` port.
 
     Attributes:
-
         node: The ``Workflow`` module or callable node this was resolved from.
         module: The node's resolved implementation.
         incoming: The stream edges that target the node.
@@ -829,7 +802,6 @@ class PreparedNode(_PreparedBase):
             - embed: the callable selected for the loop pipe's mode
 
     Examples:
-
         >>> from riko.ext import ModuleNode
         >>> from riko.runtime._resolver import dispatcher
         >>> from riko.types._workflow import WorkflowEdge
@@ -884,8 +856,7 @@ class PreparedNode(_PreparedBase):
         an async-only node under a sync run. It does only when it reads its whole input
         in one call. A mappable node runs each item after reading it.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
 
         """
@@ -986,7 +957,6 @@ class PreparedSplitter(_PreparedBase):
     and so on. Each stream item keeps its input item's identity.
 
     Attributes:
-
         node: The ``Workflow`` module node this was resolved from.
         module: The node's resolved splitter.
         incoming: The stream edges that target the node.
@@ -996,11 +966,9 @@ class PreparedSplitter(_PreparedBase):
         async_interface: The asynchronous splitter with its call.
 
     Raises:
-
         InvalidPipelineError: When ``splits`` is read and is not an integer.
 
     Examples:
-
         >>> from riko.ext import ModuleNode
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -1034,12 +1002,10 @@ class PreparedSplitter(_PreparedBase):
         Validates that the splitter yielded one stream per declared split.
 
         Args:
-
             streams: The streams the splitter yielded, read up to one past ``splits``.
                 The run closes them.
 
         Raises:
-
             InvalidPipelineError: If the number of ``streams`` differs from ``splits``.
 
         """
@@ -1055,8 +1021,7 @@ class PreparedSplitter(_PreparedBase):
         A splitter the run adapts does. I.e., a sync-only splitter under an async run,
         or an async-only splitter under a sync run.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
 
         """
@@ -1122,7 +1087,6 @@ class ExecutionPlan:
     Running it streams the seed unchanged.
 
     Attributes:
-
         workflow: The graph the plan resolves.
         modules: The resolved implementation of each node, keyed by node id.
         embeds: The resolved sync and async callables, keyed by loop node id.
@@ -1131,7 +1095,6 @@ class ExecutionPlan:
         nodes: Each workflow node paired with its resolved module and embed.
 
     Raises:
-
         InvalidPipelineError: If any of these hold:
 
             - ``workflow`` is not a ``Workflow``, or its graph is invalid.
@@ -1144,7 +1107,6 @@ class ExecutionPlan:
             - A splitter has fewer than one split.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.ext import ModuleNode
         >>> from riko.runtime._resolver import dispatcher
@@ -1177,19 +1139,16 @@ class ExecutionPlan:
         callables with their own conf.
 
         Args:
-
             flow: The ``Workflow`` to prepare.
 
             dispatcher: Finds each node's pipe by name, whether a module such as
                 ``fetch`` or a stored workflow's ``pipe_<id>``.
 
         Returns:
-
             The prepared plan: its graph index and resolved nodes. No node runs and
             no resource is acquired here.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - The graph is invalid.
@@ -1206,7 +1165,6 @@ class ExecutionPlan:
                 a node gives.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1262,15 +1220,12 @@ class ExecutionPlan:
         Requires the plan to have a workflow output named ``output``.
 
         Args:
-
             output: The name of the workflow output to run.
 
         Returns:
-
             The output's endpoint.
 
         Raises:
-
             InvalidPipelineError: If the plan exposes no such workflow output.
 
         """
@@ -1287,19 +1242,15 @@ class ExecutionPlan:
         workflow output reads its own port once. A port the run never reads is absent.
 
         Args:
-
             output: The name of the workflow output being run.
 
         Returns:
-
             The port reader count, keyed by node id and canonical port.
 
         Raises:
-
             InvalidPipelineError: If the plan doesn't expose workflow ``output``.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1337,19 +1288,15 @@ class ExecutionPlan:
         sum of its input streams.
 
         Args:
-
             output: The name of the workflow output being run.
 
-        Kwargs:
-
+        Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
 
         Returns:
-
             The most node threads held at once while the workflow output is read.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1385,17 +1332,14 @@ class ExecutionPlan:
         """
         Whether a sync run of ``output`` reads a node or an embed through the portal.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output being run.
 
         Returns:
-
             ``True`` when a node that ``output`` runs, or its host embed, has only an
             async pipe.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1432,16 +1376,13 @@ class ExecutionPlan:
         ``PreparedNode.is_self_starting``). An empty workflow never does, since it
         streams its seed.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output to check.
 
         Returns:
-
             ``True`` when an unseeded run of ``output`` starts on its own.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1469,11 +1410,9 @@ class ExecutionPlan:
         self-starting (see ``PreparedNode.is_self_starting``).
 
         Args:
-
             output: The name of the workflow output being run.
 
         Raises:
-
             InvalidPipelineError: If a node that takes the default seed is not
                 self-starting.
 
@@ -1495,15 +1434,12 @@ class ExecutionPlan:
         self-starting, the one open node.
 
         Args:
-
             output: The name of the workflow output being run.
 
         Returns:
-
             The node id whose default input can accept a seed.
 
         Raises:
-
             InvalidPipelineError: If the output's subgraph doesn't have exactly one node
                 to feed.
 
@@ -1528,16 +1464,13 @@ class ExecutionPlan:
         without a seed, and exposes only the default workflow output.
 
         Args:
-
             seed: Items for the workflow output's open input.
             output: The name of the workflow output being run.
 
         Returns:
-
             ``seed``.
 
         Raises:
-
             InvalidPipelineError: If ``output`` is not the default workflow output, or
                 ``seed`` is not given.
 
@@ -1557,19 +1490,15 @@ class ExecutionPlan:
         Pairs each node that ``output`` runs, in build order, with the seed it takes.
 
         Args:
-
             output: The name of the workflow output being run.
 
-        Kwargs:
-
+        Keyword Args:
             seed: Items for the workflow output's open input.
 
         Yields:
-
             Each node id the output runs paired with the seed it takes, or ``None``.
 
         Raises:
-
             InvalidPipelineError: If a seed is given and the output's subgraph doesn't
                 have exactly one node for it to feed, or no seed is given and a node
                 requires one.
@@ -1593,21 +1522,17 @@ class ExecutionPlan:
         resolved module whose conf refers to no input is used as is.
 
         Args:
-
             inputs: The inputs keyed by input name.
 
         Returns:
-
             A new plan whose ``inputs`` hold the inputs its nodes' configurations were
             built from.
 
         Raises:
-
             InvalidPipelineError: If the plan's configurations were already built from
                 inputs.
 
         Examples:
-
             >>> from riko import Workflow
             >>> from riko.ext import ModuleNode
             >>> from riko.runtime._resolver import dispatcher
@@ -1691,7 +1616,6 @@ class ExecutionPlan:
         Validates that the workflow is runnable and the plan resolves its nodes.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - The graph is invalid.

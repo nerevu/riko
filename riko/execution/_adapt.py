@@ -63,19 +63,16 @@ class to_sync[T]:  # noqa: N801
     Exhausting, failing, or closing the result closes ``stream``.
 
     Args:
-
         bridge: Runs an awaitable to completion on the event loop that runs
             ``stream`` and returns its result.
 
         stream: The async iterator to read.
 
     Raises:
-
         Exception: Whatever closing ``stream`` raises. A close failure after a read
             error is noted on that error instead.
 
     Examples:
-
         >>> from riko import as_async, run
         >>> from riko.bado._util import asyncify, syncify
         >>>
@@ -137,20 +134,16 @@ def to_async[T](
     Exhausting, failing, or closing the result closes ``stream``.
 
     Args:
-
         func: Runs a blocking callable off the event loop.
         stream: The synchronous iterator to read.
 
-    Kwargs:
-
+    Keyword Args:
         inline: Whether to run ``stream``'s close on the event loop instead of a worker.
 
     Returns:
-
         The async stream over ``stream`` that pulls one item per request.
 
     Examples:
-
         >>> from riko import alist, run
         >>> from riko.bado._util import asyncify
         >>>
@@ -174,12 +167,10 @@ def _copy_wrapper_meta(
     cannot see past the adapter to a callable of the other kind (sync or async).
 
     Args:
-
         target: The adapter function to annotate.
         source: The pipe callable whose metadata is copied.
 
-    Kwargs:
-
+    Keyword Args:
         is_async: Whether the adapter is an ``async_pipe``.
 
     """
@@ -218,12 +209,10 @@ def adapt_embed(embed: AsyncModuleWrapper, to_sync: Drain[object]) -> SyncModule
     native sync embed.
 
     Args:
-
         embed: The asynchronous pipe to run per parent item.
         to_sync: Consumes an async stream from the thread the loop pipe runs on.
 
     Returns:
-
         A synchronous embed whose per-item stream is drained through ``to_sync``.
 
     """
@@ -247,12 +236,10 @@ def async_adapt_embed(
     loop, which the per-parent result count keeps bounded.
 
     Args:
-
         embed: The blocking pipe to run per parent item.
         run_sync: Runs a blocking callable off the event loop.
 
     Returns:
-
         An asynchronous embed whose per-item results are produced on a worker.
 
     """
@@ -275,22 +262,18 @@ def select_embed(
     Chooses a loop embed's callable to match whether its host pipe runs sync or async.
 
     Args:
-
         embed: The resolved embed module, with its sync and async callables.
 
-    Kwargs:
-
+    Keyword Args:
         host_is_async: Whether the loop pipe runs asynchronously.
         run_sync: Runs a sync-only embed off the event loop under an async host.
         to_sync: Pulls an async-only embed's output stream under a sync host.
 
     Returns:
-
         The embed's callable for the host's mode, else a wrapper adapting its other
         callable.
 
     Raises:
-
         InvalidPipelineError: If the embed has neither a sync nor an async callable.
 
     """

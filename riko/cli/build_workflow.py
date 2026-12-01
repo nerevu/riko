@@ -6,7 +6,6 @@ workflow document (``WorkflowDocument``) is a serialized ``Workflow``. A
 ``WorkflowDocument`` given as input is re-normalized and written back out.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Workflow

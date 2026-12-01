@@ -7,7 +7,6 @@ capabilities, and target registration. It is part of the SemVer-guaranteed ``rik
 surface. Every name here is also re-exported from ``riko.ext``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Backends, WriteMode

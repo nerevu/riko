@@ -58,18 +58,15 @@ def run_pickled_item[T](
     Runs one item through a pickled prepared pipe and collects its resulting envelopes.
 
     Args:
-
         payload: The node's pickled per-item call.
         node_id: Id of the node the pipe belongs to.
         identity: The node's identity mode.
         envelope: The input item's envelope.
 
     Returns:
-
         Resulting envelopes the pipe produced for the item.
 
     Examples:
-
         >>> import pickle
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -98,21 +95,17 @@ def build_item_call[T](
     read ``context``.
 
     Args:
-
         context: The run's context.
         node: The mappable node.
         interface: The node's synchronous pipe, with its call.
 
-    Kwargs:
-
+    Keyword Args:
         extra: Keyword arguments the execution adds to each call.
 
     Returns:
-
         A call that takes an item and returns its results.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.execution._prepared import ExecutionPlan
         >>> from riko.ext import ModuleNode
@@ -155,21 +148,17 @@ def build_tracked_call[T](
     that keeps or derives the item's identity. The node's identity mode decides which.
 
     Args:
-
         call: The node's per-item call with bound configuration and call options.
 
-    Kwargs:
-
+    Keyword Args:
         executor: The executor whose pool runs the items.
         node_id: Id of the node the call belongs to.
         identity: The node's identity mode.
 
     Returns:
-
         A function that collects one item's resulting envelopes.
 
     Examples:
-
         >>> from riko import Executor
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -228,18 +217,15 @@ def require_process_safe(
     build order, so the first unsafe one is the one reported.
 
     Args:
-
         plan: The execution plan being run.
         output: The name of the workflow output being run.
         context: The run environment shipped to each worker.
 
     Raises:
-
         InvalidPipelineError: If a mapped node declares resources, embeds a
             module with no synchronous implementation, or cannot be pickled.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.execution._prepared import ExecutionPlan
         >>> from riko.ext import ModuleNode

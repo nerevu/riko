@@ -5,7 +5,6 @@ Extracts a substring by starting position and length.
 Positions are zero-based, and a length past the end returns the remaining text.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.substr import pipe
@@ -16,7 +15,6 @@ Examples:
         'lo w'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -53,18 +51,15 @@ def parser(word: str, _: object, objconf: SubstrObjconf, **kwargs: object) -> st
     Slices ``word`` as described by the configuration.
 
     Args:
-
         word: The string to slice.
         _: The extracted conf value. Unused.
         objconf: The module configuration: `start` and `length`.
 
     Returns:
-
         The substring, or the remainder of ``word`` when ``length`` is 0 or
         runs past the end.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> item = {"content": "hello world"}
@@ -86,7 +81,6 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration. Each value is cast to an int, so a
@@ -99,8 +93,7 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to slice. Its value is cast to text first,
             so a missing field yields ``""`` (default: "content").
 
@@ -111,14 +104,12 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <substring>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <substring>}`` when ``emit`` is False and no item given
         - ``<substring>`` when ``emit`` is True
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> conf = {"start": "3", "length": "4"}
@@ -139,7 +130,6 @@ def pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration. Each value is cast to an int, so a
@@ -152,8 +142,7 @@ def pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to slice. Its value is cast to text first,
             so a missing field yields ``""`` (default: "content").
 
@@ -164,14 +153,12 @@ def pipe(*args: Any, **kwargs: object) -> str:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <substring>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <substring>}`` when ``emit`` is False and no item given
         - ``<substring>`` when ``emit`` is True
 
     Examples:
-
         >>> conf = {"start": "3", "length": "4"}
         >>> item = {"content": "hello world"}
         >>> next(pipe(item, conf=conf))["substr"]

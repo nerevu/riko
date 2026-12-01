@@ -743,7 +743,7 @@ EXAMPLE_PROSE = [
     pytest.param(">>> a\n1\n\nWith b\nand c:\n\n>>> b", ["With b"], id="multi-line"),
     pytest.param(">>> a\n1\n\nAsync usage::\n\n>>> b", [], id="labelled-group"),
     pytest.param("Calls a.\n\n>>> a\n1", [], id="before-examples"),
-    pytest.param(">>> a\n1\n\nRaises:\n\n    TypeError: x.", [], id="section"),
+    pytest.param(">>> a\n1\n\nRaises:\n    TypeError: x.", [], id="section"),
 ]
 
 
@@ -809,7 +809,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Raises:\n\n    KeyError if missing."),
+        _function("Raises:\n    KeyError if missing."),
         ["Raises: entry does not start with 'SomeError:'"],
         id="malformed-raises",
     ),
@@ -827,7 +827,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n    b: B.\n    c: C.").replace(
+        _function("Args:\n    a: A.\n    b: B.\n    c: C.").replace(
             "f()", "f(a, b=1, *, c)"
         ),
         ["documents a parameter in the wrong section"] * 2,
@@ -835,7 +835,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n\nKwargs:\n\n    b: B.\n    c: C.").replace(
+        _function("Args:\n    a: A.\n\nKeyword Args:\n    b: B.\n    c: C.").replace(
             "f()", "f(a, b=1, *, c)"
         ),
         [],
@@ -843,21 +843,21 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n    kwargs: K.").replace(
-            "f()", "f(a, **kwargs)"
-        ),
+        _function("Args:\n    a: A.\n    kwargs: K.").replace("f()", "f(a, **kwargs)"),
         ["documents a parameter in the wrong section"],
         id="bag-under-args",
     ),
     pytest.param(
         "mod.py",
-        _function("Kwargs:\n\n    c: C.\n    b: B.").replace("f()", "f(*, b=1, c=2)"),
+        _function("Keyword Args:\n    c: C.\n    b: B.").replace(
+            "f()", "f(*, b=1, c=2)"
+        ),
         ["lists parameters out of signature order"],
         id="unordered-params",
     ),
     pytest.param(
         "mod.py",
-        _function("More.\n\n\nArgs:\n\n    a: A.").replace("f()", "f(a)"),
+        _function("More.\n\n\nArgs:\n    a: A.").replace("f()", "f(a)"),
         ["has a run of blank lines"],
         id="blank-run",
     ),
@@ -1257,7 +1257,7 @@ class TestLiteralLint:
             "    Args:\n"
             "        a: The field (default: content).\n"
             "        b: The other field (default: content).\n"
-            "    Kwargs:\n"
+            "    Keyword Args:\n"
             "        c: A key (default: x).\n"
             "        d: A count (default: 3).\n"
             '    """\n',

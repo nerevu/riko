@@ -38,7 +38,6 @@ class RikoError(Exception):
     reaches the caller with its message and attributes unchanged.
 
     Examples:
-
         >>> import pickle
         >>>
         >>> error = pickle.loads(pickle.dumps(InvalidPipelineError("bad")))
@@ -71,7 +70,6 @@ class RemovedOptionError(ModuleError, TypeError):
     It is a ``TypeError``, like any other unexpected keyword argument.
 
     Examples:
-
         >>> error = RemovedOptionError("mode", name="hash", hint="a pipe only runs")
         >>> str(error)
         "the 'hash' module no longer takes 'mode'; a pipe only runs"
@@ -92,19 +90,16 @@ class UnsupportedModuleError(ModuleError):
     Reports an unusable module name with hints for close matches.
 
     Args:
-
         module_name: The unresolved module name.
         reason: Why the module is unusable (if it exists but lacks something).
         candidates: Known module names to suggest from.
 
     Attributes:
-
         module_name: The unresolved module name.
         reason: Why the module is unusable, or None.
         matches: The candidates that closely match ``module_name``, closest first.
 
     Examples:
-
         >>> str(UnsupportedModuleError("trunkate", candidates=["truncate", "split"]))
         "Unsupported riko module: trunkate (did you mean 'truncate'?)"
 

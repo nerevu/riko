@@ -2,14 +2,12 @@
 Configuration parsing and per-item resolution helpers.
 
 Examples:
-
     >>> from riko.parsing.config import resolve_conf
     >>>
     >>> resolve_conf(conf={"type": "text", "value": "hello"})
     'hello'
 
 Attributes:
-
     SKIP_SWITCH: Text predicates used by ``get_skip`` configuration rules.
 
 """
@@ -49,20 +47,16 @@ def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
     Reports whether configuration requires per-item parsing.
 
     Args:
-
         conf: Configuration value to inspect recursively.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Sentinel values used when identifying dynamic configuration.
 
     Returns:
-
         ``True`` when ``conf`` contains a subkey or sentinel that depends on an
         input item, otherwise ``False``.
 
     Examples:
-
         >>> conf_is_dynamic({'type': 'text', 'value': 'hello'})
         False
         >>> conf_is_dynamic({'type': 'text', 'subkey': 'title'})
@@ -91,19 +85,16 @@ def resolve_conf[VT](
     """
     Resolves configuration against an item by expanding subkeys and sentinels.
 
-    Kwargs:
-
+    Keyword Args:
         item: Input item used to resolve subkey references.
         conf: Configuration value to parse recursively.
         default: Value returned when ``conf`` does not produce another value.
         kwargs: Sentinel values and options forwarded while resolving config.
 
     Returns:
-
         The resolved configuration value, or ``default`` when unresolved.
 
     Examples:
-
         >>> param = {
         ...     "key": {"type": "text", "value": "q"},
         ...     "value": {"type": "text", "subkey": "title"}
@@ -167,21 +158,17 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
     Determines whether or not to skip an item.
 
     Args:
-
         item: The entry to process.
 
-    Kwargs:
-
+    Keyword Args:
         skip_if: The skipping criteria. A rule with only a ``field`` skips an item
             whose field is missing or ``None``; or, with ``include``, one whose field
             is present. ``0``, ``False``, and ``""`` count as present.
 
     Returns:
-
         Whether or not to skip.
 
     Examples:
-
         >>> item = {"content": "Some content"}
         >>> get_skip(item, lambda x: x["content"] == "Some content")
         True
@@ -225,19 +212,16 @@ def get_field(
     """
     Extracts a configured field from an item.
 
-    Kwargs:
-
+    Keyword Args:
         item: Mapping, ``DotDict``, or scalar value to inspect.
         field: Field name to extract; an empty name returns ``item`` unchanged.
         kwargs: Dynamic values forwarded to ``DotDict.get``.
 
     Returns:
-
         The requested field value, ``None`` when an ordinary mapping lacks the
         field, or ``item`` itself when no field is requested.
 
     Examples:
-
         >>> get_field({"title": "hello"}, "title")
         'hello'
         >>> get_field({"title": "hello"})

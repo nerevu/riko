@@ -3,7 +3,6 @@
 Provides functions for finding RSS feeds from a site's LINK tags.
 
 Attributes:
-
     FEED_LINK_TYPES: The link types accepted as feeds by default, most preferred first.
     TIMEOUT: Seconds to wait for the page to load.
 
@@ -53,8 +52,7 @@ class RSSLinkParser(LinkParser):
     """
     Collects the feed links a page advertises in its ``LINK`` tags.
 
-    Kwargs:
-
+    Keyword Args:
         link_type: The accepted link types, in preference order. ``keyfunc`` ranks links
             by this order (default: ``FEED_LINK_TYPES``).
 
@@ -65,12 +63,10 @@ class RSSLinkParser(LinkParser):
             ``href`` ending in an accepted type also matches (default: True).
 
     Raises:
-
         ValueError: If ``link_type`` names no link type, or names one twice.
         TypeError: If ``link_type`` is not a string or iterable of strings.
 
     Examples:
-
         >>> parser = RSSLinkParser(base_url="https://example.com/news/")
         >>> parser.feed('<link type="application/atom+xml" href="/atom.xml">')
         >>> [entry["link"] for entry in parser.entry]
@@ -94,16 +90,13 @@ def file2entries(f: StringFileLike | Iterable[str], parser: RSSLinkParser) -> St
     Feeds page lines to ``parser`` to identify feed links.
 
     Args:
-
         f: The page, as an open text file or an iterator of its lines.
         parser: The parser that collects the feed links.
 
     Yields:
-
         Found feed items. Resolves each link against the parser's ``base_url``.
 
     Examples:
-
         >>> parser = RSSLinkParser(base_url="https://example.com/")
         >>> lines = ["<head>", '<link type="application/rss+xml" href="/rss.xml">']
         >>> next(file2entries(lines, parser))["link"]
@@ -132,11 +125,9 @@ async def aload_rss_links(
     Asynchronously loads the feed links a page advertises in its ``LINK`` tags.
 
     Args:
-
         url: The URL or path of the page to search.
 
-    Kwargs:
-
+    Keyword Args:
         link_type: The accepted link types, in preference order (default:
             ``FEED_LINK_TYPES``).
 
@@ -150,16 +141,13 @@ async def aload_rss_links(
             ``href`` ending in an accepted type also matches (default: True).
 
     Returns:
-
         A stream of items of each feed found. Resolves each link against ``url``.
 
     Raises:
-
         ValueError: If ``link_type`` names no link type, or names one twice.
         TypeError: If ``link_type`` is not a string or iterable of strings.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> url = get_path("bbc.html")
@@ -196,11 +184,9 @@ def load_rss_links(
     Loads the feed links a page advertises in its ``LINK`` tags.
 
     Args:
-
         url: The URL or path of the page to search.
 
-    Kwargs:
-
+    Keyword Args:
         link_type: The accepted link types, in preference order (default:
             ``FEED_LINK_TYPES``).
 
@@ -214,16 +200,13 @@ def load_rss_links(
             ``href`` ending in an accepted type also matches (default: True).
 
     Returns:
-
         A stream of items of each feed found. Resolves each link against ``url``.
 
     Raises:
-
         ValueError: If ``link_type`` names no link type, or names one twice.
         TypeError: If ``link_type`` is not a string or iterable of strings.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> url = get_path("bbc.html")

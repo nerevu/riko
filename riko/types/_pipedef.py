@@ -38,7 +38,6 @@ def is_pipe_id(value: object) -> TypeIs[PipeId]:
     ``pipe:<id>`` is accepted too, since lookups read it as ``pipe_<id>``.
 
     Examples:
-
         >>> is_pipe_id("pipe_demo"), is_pipe_id("pipe:demo"), is_pipe_id("fetch")
         (True, True, False)
 

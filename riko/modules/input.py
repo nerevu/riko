@@ -8,7 +8,6 @@ otherwise from stdin. In a workflow run, each workflow input with a schema arriv
 outside a workflow run, or for an ``input_key`` with no schema in the workflow.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.input import pipe
@@ -18,7 +17,6 @@ Examples:
         30
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -72,7 +70,6 @@ def parser(
     otherwise prompts on stdin.
 
     Args:
-
         _: The item. Unused.
 
         extraction: The extracted conf value. Unused.
@@ -80,19 +77,16 @@ def parser(
         objconf: The module configuration: ``prompt``, ``default``, ``type``, ``test``,
             and ``input_key``.
 
-    Kwargs:
-
+    Keyword Args:
         inputs: Preset answers keyed by ``input_key``, used instead of prompting.
 
         test: Whether the run's ``Context`` is in test mode, which uses ``default``
             instead of prompting (ignored if ``objconf.test`` is set).
 
     Returns:
-
         The value cast to ``objconf.type``.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> inputs = {"age": "30"}
@@ -119,7 +113,6 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
     Asynchronously prompts for text and casts it into another type.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -143,8 +136,7 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         inputs (dict): Values used in place of prompting, keyed by
             ``input_key``, e.g. ``{"content": "30"}``.
 
@@ -158,13 +150,11 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<value>`` when ``emit`` is True (default)
         - ``{<assign>: <value>}`` when ``emit`` is False and no item given
         - merged ``{Item, <assign>: <value>}`` when ``emit`` is False and item is given
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> conf = {"prompt": "How old are you?", "type": "int"}
@@ -182,7 +172,6 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
     Prompts for text and casts it into another type.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -206,8 +195,7 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         inputs (dict): Values used in place of prompting, keyed by
             ``input_key``, e.g. ``{"content": "30"}``.
 
@@ -221,13 +209,11 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<value>`` when ``emit`` is True (default)
         - ``{<assign>: <value>}`` when ``emit`` is False and no item given
         - merged ``{Item, <assign>: <value>}`` when ``emit`` is False and item is given
 
     Examples:
-
         >>> conf = {"prompt": "How old are you?", "type": "int"}
         >>> next(pipe(conf=conf, inputs={"content": "30"}))
         30

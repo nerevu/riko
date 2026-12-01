@@ -73,15 +73,12 @@ def gen_plain_block_lines(text: str) -> Iterator[int]:
     ``Pending.`` sits immediately before or after it.
 
     Args:
-
         text: The RST source.
 
     Yields:
-
         int: The 1-based line number of each unmarked directive.
 
     Examples:
-
         >>> doctest = ".. code-block:: python\\n\\n    >>> 1 + 1\\n    2\\n"
         >>> list(gen_plain_block_lines(doctest))
         []
@@ -146,15 +143,12 @@ def gen_unrendered_literal_lines(doctree: document) -> Iterator[tuple[int, str]]
     comments, and raw directives are their own content and pass.
 
     Args:
-
         doctree: The parsed RST document.
 
     Yields:
-
         tuple[int, str]: The source line and text of each offending node.
 
     Examples:
-
         >>> from docutils.core import publish_doctree
         >>> quiet = {"report_level": 5}
         >>> nested = publish_doctree("**Drop ``x`` now**", settings_overrides=quiet)

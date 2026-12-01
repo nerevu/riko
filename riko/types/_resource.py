@@ -8,7 +8,6 @@ the value. Classifying either produces a resource plan: one record per way an
 execution acquires and cleans up a resource, independent of how it was declared.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.types import ResourceStrategy
@@ -150,16 +149,13 @@ def is_lifecycle_factory(val: object) -> TypeGuard[LifecycleFactory[object]]:
     Detects a factory that manages a lifecycle around the value it yields.
 
     Args:
-
         val: The value to test, usually a resource factory.
 
     Returns:
-
         Whether ``val`` is a sync or async generator function, including one wrapped
         by ``contextmanager``/``asynccontextmanager`` or another decorator.
 
     Examples:
-
         >>> from contextlib import contextmanager
         >>>
         >>> @contextmanager
@@ -200,7 +196,6 @@ class ExternalPlan[T]:
     Hands an execution a value the caller closes, never the execution.
 
     Attributes:
-
         value: The resolved value.
 
     """
@@ -214,7 +209,6 @@ class ValuePlan[T]:
     Hands an execution a value the execution closes when it ends.
 
     Attributes:
-
         value: The resolved value.
         cleanup: The cleanup override: a callable, ``False`` for none, or ``None``
             for the value's own ``close()``/``aclose()``.
@@ -231,7 +225,6 @@ class ValueFactoryPlan[T]:
     Calls a factory for the value and hands the value to a cleanup callback.
 
     Attributes:
-
         func: The callable that produces the value.
         cleanup: The cleanup callback, or ``False`` for none.
         args: Frozen positional arguments for ``func``.
@@ -256,7 +249,6 @@ class SyncLifecyclePlan[T]:
     Enters a sync context manager for the value and exits it when the execution ends.
 
     Attributes:
-
         source: The generator function, context-manager factory, or context manager
             the resource was declared with.
 
@@ -278,7 +270,6 @@ class AsyncLifecyclePlan[T]:
     Enters an async context manager for the value and exits it when the execution ends.
 
     Attributes:
-
         source: The generator function, context-manager factory, or context manager
             the resource was declared with.
 
@@ -304,26 +295,21 @@ def build_lifecycle_plan[T](
     Classifies a lifecycle declaration into the plan an execution enters.
 
     Args:
-
         factory: A sync/async generator function, a context-manager factory built
             with ``contextmanager``/``asynccontextmanager``, or a context manager.
 
         args: Positional arguments for ``factory``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments for ``factory``.
 
     Returns:
-
         The sync or async lifecycle plan.
 
     Raises:
-
         TypeError: When ``factory`` is none of those forms.
 
     Examples:
-
         >>> def db(name):
         ...     yield {"name": name}
         >>>
@@ -369,26 +355,21 @@ def build_factory_plan[T](
     other callable is a value factory and requires one.
 
     Args:
-
         factory: The lifecycle or value factory.
         args: Positional arguments for ``factory``.
 
-    Kwargs:
-
+    Keyword Args:
         cleanup: The value factory's cleanup callback, or ``False`` for none.
         kwargs: Keyword arguments for ``factory``.
 
     Returns:
-
         The value-factory or lifecycle plan.
 
     Raises:
-
         TypeError: When ``cleanup`` does not fit the factory, or ``factory`` is not
             callable.
 
     Examples:
-
         >>> plan = build_factory_plan(dict, cleanup=False, name="main")
         >>> type(plan).__name__
         'ValueFactoryPlan'

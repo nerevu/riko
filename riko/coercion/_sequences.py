@@ -51,15 +51,12 @@ def listize[T](value: T) -> T | Iterable[T]:
     Creates a listlike object from any value.
 
     Args:
-
         value: The object to convert.
 
     Returns:
-
         ``value`` as a listlike object (wrapped in a list, or itself).
 
     Examples:
-
         >>> generator = (x for x in range(3))
         >>> listize(generator) is generator
         True
@@ -111,20 +108,16 @@ def gen_items(
     Flattens nested Riko values into a stream of values or keyed items.
 
     Args:
-
         content: Scalar, mapping, or nested list/tuple content to emit.
 
-    Kwargs:
-
+    Keyword Args:
         key: Optional field name used to wrap each emitted value in a mapping.
         yield_if_none: Whether a top-level ``None`` should be emitted.
 
     Yields:
-
         Flattened values, or mappings of ``key`` to each value when ``key`` is set.
 
     Examples:
-
         >>> list(gen_items([1, [2, 3]]))
         [1, 2, 3]
         >>> list(gen_items({"a": 1}, key="value"))
@@ -147,20 +140,16 @@ def truncate_content(content: object, length: int = 20) -> object:
     Shortens every string or bytes value for a log message, recursing into containers.
 
     Args:
-
         content: A string, bytes, a mapping or sequence of values, or any other value.
 
-    Kwargs:
-
+    Keyword Args:
         length: The longest a string or bytes value stays before it is cut and marked
             with "…".
 
     Returns:
-
         The shortened value; a value with nothing to shorten is returned as is.
 
     Examples:
-
         >>> truncate_content({"a": "x" * 30, "n": 5}, length=4)
         {'a': 'xxxx…', 'n': 5}
         >>> truncate_content(b"x" * 30, length=4)
@@ -197,7 +186,6 @@ class Chainable:
     method's signature accepts it there, else as the second.
 
     Examples:
-
         >>> Chainable([3, 1, 2]).sorted().data
         [1, 2, 3]
 

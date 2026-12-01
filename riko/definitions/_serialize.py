@@ -70,20 +70,16 @@ def serialize_workflow(flow: Workflow, *, indent: int | None = 4) -> WorkflowDoc
     same workflow always yields identical bytes.
 
     Args:
-
         flow: The ``Workflow`` to serialize.
 
-    Kwargs:
-
+    Keyword Args:
         indent: Number of spaces to indent each nesting level by. Pass ``None`` for the
             compact single-line form.
 
     Returns:
-
         The ``WorkflowDocument`` as UTF-8 JSON bytes.
 
     Raises:
-
         InvalidPipelineError: If the workflow has a callable node.
 
     """
@@ -196,15 +192,12 @@ def get_document_shape(document: DocumentMapping) -> DocumentShape:
     ``conf``. Otherwise it is categorized as a ``PipeDag``.
 
     Args:
-
         document: The parsed JSON input.
 
     Returns:
-
         The detected :class:`~riko.types._enums.DocumentShape`.
 
     Raises:
-
         InvalidPipelineError: If the input lists neither ``nodes`` nor ``modules``.
 
     """
@@ -231,19 +224,15 @@ def require_unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     Requires a decoded JSON object's keys to be unique.
 
     Args:
-
         pairs: The object's key/value pairs, in document order.
 
     Returns:
-
         The object as a dict.
 
     Raises:
-
         InvalidPipelineError: If a key appears more than once.
 
     Examples:
-
         >>> import json
         >>>
         >>> json.loads('{"a": 1}', object_pairs_hook=require_unique_keys)
@@ -280,20 +269,16 @@ def parse_document(
     Parses a JSON input of any readable shape into the workflow mapping it describes.
 
     Args:
-
         document: The JSON input as bytes or text, or already parsed.
 
-    Kwargs:
-
+    Keyword Args:
         shape: The shape to read it as. Omit it to detect the shape from the input.
 
     Returns:
-
         The shorthand workflow mapping ``Workflow.from_raw`` builds a ``Workflow``
         from.
 
     Raises:
-
         InvalidPipelineError: If ``document`` is not valid JSON, is not a mapping, its
             shape cannot be detected, or it does not hold the shape it is read as.
 

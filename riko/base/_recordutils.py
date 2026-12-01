@@ -49,20 +49,16 @@ def serialize_dataclass(
     fields is left out unless it is named in ``keep_fields``.
 
     Args:
-
         value: The dataclass instance or class to read.
         keep_fields: Names of fields to include even when they are unset.
 
-    Kwargs:
-
+    Keyword Args:
         compact: Whether to leave out unset fields. When false, every field is kept.
 
     Returns:
-
         The field names mapped to their values.
 
     Examples:
-
         >>> from dataclasses import dataclass
         >>>
         >>> @dataclass
@@ -90,21 +86,17 @@ def serialize_attrs(
     including a ``FrozenDict``, is kept as is.
 
     Args:
-
         value: The attrs record to read.
         keep_fields: Names of fields to include even when they are unset.
 
-    Kwargs:
-
+    Keyword Args:
         recurse: Whether a field holding another attrs record is read into a dict too.
         compact: Whether to leave out unset fields. When false, every field is kept.
 
     Returns:
-
         The field names mapped to their values.
 
     Examples:
-
         >>> import attrs
         >>>
         >>> @attrs.define
@@ -162,15 +154,12 @@ def field_names(cls: type) -> frozenset[str]:
     Mimics dataclass's ``__dataclass_fields__`` which retains ``ClassVar`` attributes.
 
     Args:
-
         cls: An attrs-decorated or dataclass type.
 
     Returns:
-
         The instance field names together with every ``ClassVar`` member name.
 
     Examples:
-
         >>> from dataclasses import dataclass
         >>> from typing import ClassVar
         >>>
@@ -203,15 +192,12 @@ def required_attrs_keys(cls: type[AttrsInstance]) -> frozenset[str]:
     Names the ``__init__`` arguments of an attrs ``cls`` that have no default.
 
     Args:
-
         cls: An attrs-decorated type.
 
     Returns:
-
         The required argument names, using each field's init alias.
 
     Examples:
-
         >>> import attrs
         >>>
         >>> @attrs.define

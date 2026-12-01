@@ -25,20 +25,16 @@ def multi_try[T, S](
     ``default`` is returned.
 
     Args:
-
         source: The value passed to each callable.
         zipped: Pairs of ``(callable, exception_type)`` tried in order.
 
-    Kwargs:
-
+    Keyword Args:
         default: The value returned when every attempt raises.
 
     Returns:
-
         The first successful result, or ``default`` if none succeed.
 
     Examples:
-
         >>> from itertools import repeat
         >>>
         >>> multi_try("abc", zip([int, str.upper], repeat(ValueError)))
@@ -65,15 +61,12 @@ def noop[T](value: T) -> T:
     Passes a value through unchanged.
 
     Args:
-
         value: Value to pass through.
 
     Returns:
-
         The original ``value``.
 
     Examples:
-
         >>> noop({"value": 1})
         {'value': 1}
 
@@ -106,21 +99,17 @@ def compose[A, B, R, **P](
     so a process pool can run it.
 
     Args:
-
         outer: Called with the result of ``inner``, ``args``, and ``kwargs``.
         inner: Called with the composed function's argument.
         args: Positional arguments passed to ``outer``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments passed to ``outer``.
 
     Returns:
-
         A function equivalent to ``lambda value: outer(inner(value), *args, **kwargs)``.
 
     Examples:
-
         >>> to_int = compose(int, float)
         >>> to_int("2.5")
         2
@@ -157,21 +146,17 @@ def compose_inner[A, B, R, **P](
     so a process pool can run it.
 
     Args:
-
         outer: Called with ``inner``'s result.
         inner: Called with the composed function's argument, ``args``, and ``kwargs``.
         args: Positional arguments passed to ``inner``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments passed to ``inner``.
 
     Returns:
-
         A function equivalent to ``lambda value: outer(inner(value, *args, **kwargs))``.
 
     Examples:
-
         >>> from_binary = compose_inner(str, int, 2)
         >>> from_binary("101")
         '5'
@@ -190,21 +175,17 @@ def map_values[K, V, R](
     Applies a function to each mapping value.
 
     Args:
-
         func: The transform applied to each value.
         item: The source mapping.
 
-    Kwargs:
-
+    Keyword Args:
         non_null: Whether to drop the ``None`` values instead of transforming them.
         kwargs: Keyword arguments passed to ``func``.
 
     Returns:
-
         A new dict with the same keys, in the same order, holding transformed values.
 
     Examples:
-
         >>> map_values(len, {"a": "xy", "b": ""})
         {'a': 2, 'b': 0}
         >>> map_values(len, {"a": "xy", "b": None}, non_null=True)
@@ -237,22 +218,18 @@ def call_if_distinct[T, R, **P](
     The test is identity, never equality.
 
     Args:
-
         func: Called with ``value`` and the remaining arguments.
         value: The first argument to ``func``.
         other: The object ``value`` must not be.
         args: Positional arguments passed to ``func``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments passed to ``func``.
 
     Returns:
-
         The result of ``func`` when called, or ``None`` when ``value`` is ``other``.
 
     Examples:
-
         >>> calls = []
         >>> source, stream = [1], iter([1])
         >>> call_if_distinct(calls.append, stream, stream)
@@ -276,18 +253,15 @@ def map_keys[K, V, R](func: Callable[[K], R], item: Mapping[K, V]) -> dict[R, V]
     Applies a function to each key of a mapping.
 
     Args:
-
         func: The transform applied to each key.
         item: The source mapping.
 
     Returns:
-
         A new dict with the transformed keys, in the same order, holding the
         original values. When two keys transform to the same key, the later
         value wins.
 
     Examples:
-
         >>> map_keys(str.lower, {"A": 1, "b": 2})
         {'a': 1, 'b': 2}
         >>> map_keys(str.lower, {"A": 1, "a": 2})
@@ -307,23 +281,19 @@ def map_keys_and_values[K, V, RK, RV](
     Applies one function to each key of a mapping and another to each value.
 
     Args:
-
         key_func: The transform applied to each key.
         value_func: The transform applied to each value.
         item: The source mapping.
 
-    Kwargs:
-
+    Keyword Args:
         non_null: Whether to drop the ``None`` values instead of transforming them.
 
     Returns:
-
         A new dict with the transformed keys, in the same order, holding the
         transformed values. When two keys transform to the same key, the later
         value wins.
 
     Examples:
-
         >>> map_keys_and_values(str.lower, len, {"A": "xy", "b": ""})
         {'a': 2, 'b': 0}
 
@@ -368,16 +338,13 @@ def dispatch(split: Sequence[object], *funcs: Func[object]) -> tuple[object, ...
            \--> item3 --> max(item3) --------> /
 
     Args:
-
         split: The items to distribute.
         funcs: One function per item, applied positionally.
 
     Returns:
-
         The result of each function.
 
     Examples:
-
         >>> split = (3, 8365641317588141140, ["a", "b", "r"])
         >>> double = lambda item: item * 2
         >>> dispatch(split, double, oct, max)
@@ -414,20 +381,16 @@ def broadcast(
            \--> item --> sorted(item) -------> /
 
     Args:
-
         item: The value passed to every function.
         funcs: The functions applied to ``item``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Extra keyword arguments forwarded to each function.
 
     Returns:
-
         The result of each function.
 
     Examples:
-
         >>> broadcast("bar", len, str.upper, sorted)
         (3, 'BAR', ['a', 'b', 'r'])
 
@@ -440,15 +403,12 @@ def invert_dict[K, V](item: dict[K, V]) -> dict[V, K]:
     Swaps a dict's keys and values.
 
     Args:
-
         item: The dict to invert; its values must be hashable and unique.
 
     Returns:
-
         A new dict mapping each value back to its key.
 
     Examples:
-
         >>> invert_dict({"a": 1, "b": 2})
         {1: 'a', 2: 'b'}
 
@@ -505,20 +465,16 @@ def resolve_default(
     Resolves ``default`` when ``value`` is None, else ``fallback``.
 
     Args:
-
         value: The value to test against None.
 
-    Kwargs:
-
+    Keyword Args:
         default: The result when ``value`` is None (default: an empty dict).
         fallback: The result when ``value`` is present (``value`` when omitted).
 
     Returns:
-
         ``default`` or ``fallback``.
 
     Examples:
-
         >>> resolve_default(None)
         {}
         >>> resolve_default(0, 5)
@@ -539,16 +495,13 @@ def resolve_str[D](value: object, default: D) -> str | D:
     Resolves ``default`` when ``value`` is None, else ``value`` as a string.
 
     Args:
-
         value: The value to test against None.
         default: The result when ``value`` is None.
 
     Returns:
-
         ``default`` or ``str(value)``.
 
     Examples:
-
         >>> resolve_str(None, "module")
         'module'
         >>> resolve_str(3, "module")

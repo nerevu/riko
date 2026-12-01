@@ -132,7 +132,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
     use ``Pipeline`` instead.
 
     Attributes:
-
         workflow: The ``Workflow`` this pipeline composes.
 
         context: The environment each run uses, including the resources it provides, or
@@ -141,12 +140,10 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         settings: How each run executes its per-item work.
 
     Raises:
-
         TypeError: If ``context`` is not a ``Context`` or ``settings`` is not an
             ``ExecutionSettings``.
 
     Examples:
-
         >>> fetch = PipelineDefinition.from_module("fetch")
         >>> definition = fetch.sort(conf={"combine": "a"})
         >>> definition.workflow.outputs["default"]
@@ -185,21 +182,17 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         module-resolution failure.
 
         Args:
-
             name: The module's name.
 
-        Kwargs:
-
+        Keyword Args:
             conf: The module's configuration, if any.
             options: The call options forwarded to the module, if any.
             embed: The configured module a loop runs per item.
 
         Returns:
-
             A new pipeline whose sole node is the named module.
 
         Examples:
-
             >>> definition = PipelineDefinition.from_module("fetch")
             >>> definition.workflow.outputs["default"]
             Endpoint(node_id='fetch-1', port='out')
@@ -217,16 +210,13 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         The original is left unchanged, and the new pipeline keeps its context and
         execution settings.
 
-        Kwargs:
-
+        Keyword Args:
             workflow: Replacement workflow, or ``None`` to keep the current one.
 
         Returns:
-
             A new pipeline of the same type.
 
         Examples:
-
             >>> sort = PipelineDefinition.from_module("sort")
             >>> sorted(sort.workflow.nodes)
             ['sort-1']
@@ -251,7 +241,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         ``Pipeline.pipe`` documents the arguments and when the module is resolved.
 
         Examples:
-
             >>> fetch = PipelineDefinition.from_module("fetch")
             >>> definition = fetch.pipe("sort", conf={"combine": "a"})
             >>> definition.workflow.outputs["default"]
@@ -309,8 +298,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         destination, it chains the ``write`` module with module arguments instead.
         Supplying both a destination and module arguments is a call-site error.
 
-        Kwargs:
-
+        Keyword Args:
             dest: The destination path or write target, or ``None`` to chain the
                 ``write`` module.
 
@@ -322,11 +310,9 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             embed: The configured module a loop runs per item.
 
         Returns:
-
             A new pipeline that yields the appended node's items.
 
         Raises:
-
             TypeError: If ``dest`` is given together with ``conf``, ``options``,
                 or ``embed``.
 
@@ -334,7 +320,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 write the destination supports.
 
         Examples:
-
             >>> definition = PipelineDefinition.from_module("fetch").write("out.csv")
             >>> definition.workflow.outputs["default"]
             Endpoint(node_id='write-1', port='out')
@@ -374,8 +359,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         argument keeps the current setting. An explicit ``None`` restores that setting's
         default. Settings are validated here, not when the pipeline runs.
 
-        Kwargs:
-
+        Keyword Args:
             executor: Picks where per-item work runs: ``"auto"``, ``"inline"``,
                 ``"thread"``, or ``"process"`` (default: "auto").
 
@@ -403,11 +387,9 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 honored (default: None, i.e., no overrides).
 
         Returns:
-
             A new pipeline carrying the updated settings.
 
         Raises:
-
             ValueError: If ``executor`` names no known executor, ``concurrency`` is less
                 than one, ``shutdown_timeout`` is negative or NaN, ``overrides`` names
                 an unknown setting, or an override is less than one.
@@ -416,7 +398,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 ``strict``, ``overrides``, or an override has the wrong type.
 
         Examples:
-
             >>> base = PipelineDefinition.from_module("fetch")
             >>> threaded = base.with_execution(executor="thread", concurrency=4)
             >>> threaded.settings.executor.value, threaded.settings.concurrency
@@ -458,15 +439,12 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         this pipeline already carries.
 
         Args:
-
             context: The environment each run uses.
 
         Returns:
-
             A new pipeline that runs with ``context``.
 
         Examples:
-
             >>> from riko import Context
             >>>
             >>> context = Context(inputs={"limit": 5})
@@ -490,22 +468,18 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         ``default``. It rejects missing inputs and invalid values (a value that doesn't
         match the ``InputSchema``).
 
-        Kwargs:
-
+        Keyword Args:
             schemas: Each input's schema, keyed by input name. They replace existing
                 input schemas.
 
         Returns:
-
             A new pipeline whose workflow gives its inputs the schemas.
 
         Raises:
-
             InvalidPipelineError: If an input's schema is neither a mapping nor
                 JSON-native.
 
         Examples:
-
             >>> conf = {"url": {"input": "feed"}}
             >>> fetch = PipelineDefinition.from_module("fetch", conf=conf)
             >>> definition = fetch.with_input_schemas(feed={"type": "string"})
@@ -552,12 +526,10 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         apply only to a factory.
 
         Args:
-
             name: The Context name the resource is provided under.
             definition: A ``Resource``/``LifecycleFactory`` that wraps a resource value.
 
-        Kwargs:
-
+        Keyword Args:
             credential: A credential reference for a factory. Not yet honored: a run
                 never resolves it, so the factory receives no credential.
 
@@ -565,16 +537,13 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 acquires every resource its nodes bind, whether or not it is used.
 
         Returns:
-
             A new pipeline whose context carries the resource. This one is unchanged.
 
         Raises:
-
             TypeError: When ``credential``/``lazy`` accompany a ``Resource`` (they
                 belong on a ``LifecycleFactory``).
 
         Examples:
-
             >>> def open_db():
             ...     yield {"rows": []}
             >>>
@@ -594,15 +563,12 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         Reserves the local-subscription constructor; its arguments are not settled.
 
         Args:
-
             args: The not-yet-settled positional arguments.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: The not-yet-settled keyword arguments.
 
         Raises:
-
             NotImplementedError: Always; local subscriptions are not available yet.
 
         """
@@ -613,15 +579,12 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         Reserves publishing to a subscription; its arguments are not settled.
 
         Args:
-
             args: The not-yet-settled positional arguments.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: The not-yet-settled keyword arguments.
 
         Raises:
-
             NotImplementedError: Always; publishing is not available yet.
 
         """
@@ -633,25 +596,21 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
         Each branch runs the pipeline once and yields the pipeline's items.
 
-        Kwargs:
-
+        Keyword Args:
             splits: How many branches to fan out into (default: 2).
             isolate: Gives every branch but the first reader a deep copy (default:
                 True).
 
         Returns:
-
             One pipeline per branch.
 
         Raises:
-
             InvalidPipelineError: If ``splits`` is not an integer or is less than 1.
 
             PipelineError: On read, if a returned branch falls more than
                 ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
         Examples:
-
             >>> from riko import Pipeline
             >>>
             >>> items = [{"x": 1}, {"x": 2}]
@@ -691,15 +650,12 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         branches.
 
         Args:
-
             others: The pipelines to merge.
 
         Returns:
-
             A new pipeline containing items of every merged pipeline.
 
         Raises:
-
             TypeError: If one of ``others`` is not a pipeline.
 
             PipelineError: On read, if the merged pipelines include ``split`` branches
@@ -717,7 +673,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                   pipeline takes the seed.
 
         Examples:
-
             >>> from riko import Pipeline
             >>>
             >>> items = [{"x": 1}, {"x": 2}]
@@ -769,12 +724,10 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         ``Pipeline.map`` documents the call contract and its errors.
 
         Raises:
-
             InvalidPipelineError: If ``identity`` is ``"combine"``, or for any other
                 error ``Pipeline.map`` documents.
 
         Examples:
-
             >>> from operator import itemgetter
             >>>
             >>> fetch = PipelineDefinition.from_module("fetch")
@@ -891,7 +844,6 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         ``Pipeline.__or__`` documents the composition contract and its errors.
 
         Examples:
-
             >>> from riko import Transforms
             >>>
             >>> definition = PipelineDefinition.from_module("fetch") | "sort"

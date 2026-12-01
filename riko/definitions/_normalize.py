@@ -181,20 +181,16 @@ def get_free_occurrence(name: str, taken: Iterable[str], start: int = 1) -> int:
     Gets the first occurrence number from ``start`` whose ``<name>-<n>`` id is free.
 
     Args:
-
         name: The node name the id is based on.
         taken: The ids already in use.
 
-    Kwargs:
-
+    Keyword Args:
         start: The first occurrence number to try.
 
     Returns:
-
         The occurrence number of the first ``<name>-<n>`` not in ``taken``.
 
     Examples:
-
         >>> get_free_occurrence("fetch", ("fetch-1", "fetch-2"))
         3
         >>> get_free_occurrence("fetch", ["fetch-2"])
@@ -249,19 +245,15 @@ def build_nodes(raw_nodes: NodesLike) -> RikoNodeCollection:
     node's id.
 
     Args:
-
         raw_nodes: The authored nodes, listed or keyed by id.
 
     Returns:
-
         The built nodes keyed by id.
 
     Raises:
-
         InvalidPipelineError: If a node is malformed or two nodes share an id.
 
     Examples:
-
         >>> list(build_nodes([{"name": "fetch"}, {"name": "fetch"}]))
         ['fetch-1', 'fetch-2']
 
@@ -326,24 +318,19 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
     An edge without a ``family`` publishes when its target is a subscribe node.
 
     Args:
-
         raw: The authored edge: ``source`` and ``target`` endpoints, and an optional
             ``family``.
 
-    Kwargs:
-
+    Keyword Args:
         nodes: The workflow nodes keyed by id.
 
     Returns:
-
         The ``StreamEdge`` or ``PublishEdge``.
 
     Raises:
-
         InvalidPipelineError: If the edge or an endpoint is malformed.
 
     Examples:
-
         >>> source, target = {"node_id": "a"}, {"node_id": "b"}
         >>> edge = normalize_edge({"source": source, "target": target})
         >>> edge.source
@@ -376,24 +363,19 @@ def normalize_outputs(
     several nodes are leaves.
 
     Args:
-
         raw: The authored outputs keyed by name, or ``None`` when omitted.
         edges: The normalized workflow edges.
 
-    Kwargs:
-
+    Keyword Args:
         node_ids: The workflow node ids.
 
     Returns:
-
         The output endpoints keyed by name.
 
     Raises:
-
         InvalidPipelineError: If the outputs or an endpoint are malformed.
 
     Examples:
-
         >>> normalize_outputs(None, [], "fetch-1")
         {'default': Endpoint(node_id='fetch-1', port='out')}
         >>> normalize_outputs({"errors": {"node_id": "a", "port": "out:1"}}, [], "a")
@@ -417,21 +399,17 @@ def normalize_input_schemas(raw: InputSchemasLike | None) -> InputSchemas:
     Normalizes the inputs' schemas into full JSON Schemas.
 
     Args:
-
         raw: Each input's schema (a type name or JSON Schema) keyed by input name, or
             ``None``.
 
     Returns:
-
         Each input's JSON Schema keyed by input name.
 
     Raises:
-
         InvalidPipelineError: If ``raw`` is not a mapping or an input's schema is
             neither a type name nor a mapping.
 
     Examples:
-
         >>> schemas = normalize_input_schemas({"limit": "integer"})
         >>> {k: dict(v) for k, v in schemas.items()}
         {'limit': {'type': 'integer'}}
@@ -461,15 +439,12 @@ def build_raw_workflow(flow: Workflow) -> RawWorkflow:
     Builds the shorthand mapping a built workflow normalizes from.
 
     Args:
-
         flow: The ``Workflow`` to convert.
 
     Returns:
-
         The ``RawWorkflow`` describing the same graph.
 
     Raises:
-
         InvalidPipelineError: If the workflow has a callable node.
 
     """
