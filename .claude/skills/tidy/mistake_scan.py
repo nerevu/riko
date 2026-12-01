@@ -576,11 +576,15 @@ CLASS_HISTORY = {
         ),
     ),
     "inert-knob": BugClass(
-        "466a3477 (11-22 C90 selected; mccabe table configured without its rule)",
+        (
+            "466a3477 (11-22 C90 selected; mccabe table configured without its rule); "
+            "13a863f7 (12-01 yamlfmt config never read)"
+        ),
         (
             "for each [tool.ruff.lint.<plugin>] table, confirm its rule prefix is "
             "selected; for each [tool.*] threshold, confirm the tool that reads it "
-            "runs"
+            "runs; for each tool config file, confirm the tool finds it from where it "
+            "runs (`yamlfmt -debug config`)"
         ),
         (
             "a threshold read only by an explicit heavyweight check (pylint strict, "

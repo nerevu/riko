@@ -19,7 +19,7 @@ jobs:
     name: Create Release
     runs-on: ubuntu-latest
     permissions:
-      contents: write # Crucial permission required to create tags and releases
+      contents: write  # Crucial permission required to create tags and releases
     env:
       RELEASE_TAG: >-
         ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
@@ -27,12 +27,12 @@ jobs:
         ${{ github.event_name == 'workflow_dispatch' && inputs.notes_only || false }}
     steps:
       - name: Checkout Code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           ref: >-
             ${{ github.event_name == 'workflow_dispatch' && github.event.repository.default_branch || github.ref }}
       - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
           enable-cache: true
       - name: Install
@@ -54,8 +54,8 @@ jobs:
             "$RELEASE_TAG" > release-notes.md
       - name: Create or Update GitHub Release
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }} # Automatically provided by GitHub
-        run: |
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Automatically provided by GitHub
+        run: |-
           if [ "$NOTES_ONLY" = "true" ]; then
             if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
               echo "GitHub release $RELEASE_TAG does not exist"
