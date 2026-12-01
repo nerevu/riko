@@ -75,6 +75,9 @@ def _reducer(word: str | int, rule: StrTransformConfRule) -> str | int:
     if rule.transform not in ATTRS:
         logger.warning(f"Invalid transformation: {rule.transform}")
         result = word
+    elif not isinstance(word, str):
+        logger.warning(f"Cannot apply {rule.transform} to the non-string {word!r}")
+        result = word
     else:
         if isinstance(rule.args, str):
             args: Sequence[object] = rule.args.split(",") if rule.args else []

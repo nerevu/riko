@@ -283,8 +283,10 @@ Fixes
   - A ``regex`` rule whose ``field`` is ``None`` raises ``TypeError`` instead of
     silently changing nothing.
   - Module discovery raises ``TypeError`` for a registered module whose sync and async
-    pipes disagree about their metadata, as it does for a built-in, instead of
-    silently leaving it out.
+    pipes disagree about their metadata, as it does for a built-in, instead of silently
+    leaving it out.
+  - ``strtransform`` now warns and keeps the value instead of raising when a string
+    transform follows ``count`` or ``find``.
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
     now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
     matched before).
