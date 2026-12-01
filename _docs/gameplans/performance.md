@@ -30,7 +30,7 @@
 | **engine** | How a sample is taken: `native` parses the timing lines `benchmark.py` prints; `hyperfine` times the whole command externally. |
 | **sample** | One full command invocation. Statistics aggregate samples; the inner `NUMBER`/`LOOPS` repetition stays owned by the historical `benchmark.py`. |
 | **workload identity** | The git blob of the `benchmark.py` a commit carries, plus the fingerprints of the fixtures it reads. Every commit runs its *own* copy; there is no frozen or injected workload. Two commits whose workload identities differ are timing different code under the same names. |
-| **result identity** | The tuple that makes two rows comparable: commit, engine, workload identity, forwarded command, material measurement controls (§3.4), interpreter/dependency environment, host. Any difference that affects comparability yields a distinct identity. |
+| **result identity** | The tuple that makes two rows comparable: commit, engine, workload identity, forwarded command, material measurement controls (§3.4), interpreter/dependency environment, host (machine, OS, CPU model, power source). Any difference that affects comparability yields a distinct identity. |
 | **profile** | A diagnostic of *where* time or memory goes in one invocation. Never regression evidence. |
 
 ## 2. The benchmark harness (`riko/cli/benchmark.py`)
@@ -182,17 +182,46 @@ is mutually exclusive with `--min-runs`/`--max-runs`.
 * The CSV schema is versioned and migrated deliberately: the supplied schema cannot name
   the engine, so extending it without migration would corrupt resume/comparison. Columns
   at minimum: commit, date, subject, engine, measurement scope, workload blob, fixture
-  identity, command identity, status, error, sample count, mean, median, standard
-  deviation, min, max, source artifact reference.
+  identity, command identity, host, OS, CPU model, Python version, dependency lock hash,
+  power source (AC or battery), status, error, sample count, mean, median, standard
+  deviation, min, max, raw sample values, source artifact reference. The environment
+  columns make the result identity's environment and host parts recorded facts rather
+  than assumptions, so a run on another machine or interpreter starts its own series.
+* **Regression rule.** A change between two comparable results is reported only when
+  the median ratio passes a per-benchmark threshold (a default factor, overridable) and
+  the two raw sample sets are distinguishable by a Mann–Whitney U test at a stated
+  significance level. Anything less is reported as no change, so the report and the
+  compare mode (§3.6) never present noise as a regression.
 * Status taxonomy: `ok`, `skipped` (exit 125 or no script at that commit),
   `incompatible` (the forwarded command or its arguments do not exist at that revision),
   `install-error`, `timeout`, `error`. Raw Hyperfine JSON and any profile are kept
   **outside** the disposable worktree for audit.
 * Regressions are reported only within one engine, workload/command identity, fixture
-  set and comparable environment. A chronological CSV summary is enough; there is no
-  dashboard.
+  set and comparable environment.
+* **Report.** A report step renders the CSV into one self-contained static HTML file:
+  one line chart per benchmark over the commits run (date and subject on each point),
+  one series per engine and environment (host, interpreter, lock hash), and a break in
+  the line wherever the workload, fixture, or command identity changes, so numbers the
+  rule above forbids comparing are never joined. Within each unbroken series it marks
+  level shifts — the commit where the series steps to a new level under the regression
+  rule — rather than flagging every point-to-point wobble. Inline SVG, no JavaScript
+  dependency, viewable offline. The CSV stays the only source; the HTML is a disposable
+  build output, never checked in.
 
-### 3.6 Open decisions
+### 3.6 Compare mode
+
+A two-ref comparison for gating a branch before it merges: the merge-base and the branch
+head (or any two refs), each in its own detached worktree and prepared environment.
+`native` samples are interleaved across the two refs (A, B, A, B, …) so slow drift —
+thermal state, background load — hits both sides equally. The `hyperfine` engine keeps
+its own repetition (§3.2): each ref runs as one Hyperfine batch, so its comparisons get
+no drift protection. It applies the regression rule (§3.5)
+per benchmark, prints one verdict line per benchmark, and exits non-zero when any
+comparable benchmark regresses. Benchmarks whose workload identity differs between the
+refs are reported as not comparable, never as a speed change. Whether the pre-merge
+sequence runs it is decided when it exists, not here.
+
+### 3.7 Open decisions
 
 * **Where the runner lives.** `benchmark` is a shipped console script, but a
   git-worktree/`uv` orchestrator is developer tooling: a `manage benchmark-commits`
@@ -202,6 +231,12 @@ is mutually exclusive with `--min-runs`/`--max-runs`.
   Scalene and Austin stay external optional tools, never dependencies.
 * **Default branch.** The supplied runner defaults to `--branch next`; the default
   should name the branch that carries the experimental mainline at the time it lands.
+* **Where the report lives.** A `report` subcommand beside the runner (reading any CSV
+  the runner wrote) or a flag on the run itself (rendering after the last commit).
+* **Where the U test comes from.** The standard library has no Mann–Whitney U test: a
+  hand-rolled normal-approximation test in the runner, or an optional dev-only
+  dependency, never a runtime one. The default threshold factor and significance level
+  are settled with it.
 
 ## 4. Profiling methodology
 
@@ -241,7 +276,8 @@ Rules of use:
 * a Bash rewrite of the runner, or a Rich-bench / pytest-benchmark dependency;
 * `--test`, tags, or a benchmark registry/driver — pytest's selectors and verbatim
   command forwarding are the selection surface;
-* a performance dashboard, or any generic benchmarking framework;
+* a hosted or live performance dashboard, or any generic benchmarking framework (asv,
+  pytest-benchmark); the static report (§3.5) is the one view;
 * frozen workloads: injecting a `benchmark.py` or fixtures from another ref into a
   checkout (`--benchmark-ref`);
 * comparing `native` and `hyperfine` numbers, or same-named tests across a workload
@@ -266,8 +302,14 @@ Rules of use:
    per-test parsing.
 4. **Validate** comparable historical ranges; document installation
    (Hyperfine/Scalene/Austin as external optional tools), semantics, limitations,
-   representative commands and the CSV schema.
-5. **Profiler follow-on** (§4) for one commit/workload, only after 1–3 pass.
+   representative commands and the CSV schema. Document a `git bisect run` recipe for
+   locating the commit behind a level shift between two merges: a detached worktree and
+   a forwarded command that exits 0 (good), 1 (regressed under the regression rule), or
+   125 (skip, the runner's existing convention).
+5. **Report** (§3.5): the static HTML view of the CSV across merge commits, with
+   level-shift marks.
+6. **Compare mode** (§3.6): the interleaved two-ref gate.
+7. **Profiler follow-on** (§4) for one commit/workload, only after 1–3 pass.
 
 Acceptance:
 
@@ -286,7 +328,15 @@ Acceptance:
 6. Unit tests mock git/`uv`/Hyperfine; integration tests use a small local repository
    with worktrees and a synthetic benchmark command; a smoke test covers two genuinely
    compatible riko revisions when feasible.
-7. The applicable test, lint and typing gates pass.
+7. The report renders from a CSV fixture into one offline HTML file, draws one series
+   per engine and environment, breaks a series at every workload, fixture, or command
+   identity change, and never plots a non-`ok` row as a value.
+8. Rows from different hosts, interpreters, or lock hashes never share a series; the
+   regression rule reports no change for two sample sets drawn from one distribution
+   and a regression for a synthetic slowdown past the threshold.
+9. Compare mode interleaves `native` samples, exits non-zero only on a comparable
+   regression, and reports a workload change as not comparable.
+10. The applicable test, lint and typing gates pass.
 
 ## 7. Relationship to the P-track
 
