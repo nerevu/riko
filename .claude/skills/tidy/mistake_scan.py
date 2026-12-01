@@ -311,7 +311,7 @@ CLASS_HISTORY = {
             "input iterables); 7ee178c7 (10-31 regex, falsy func, rename '', DotDict "
             "''); 2bdc13e6 (11-11 skip_if presence); da63a1a3 (11-14 filter missing "
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
-            "default, not a falsy test); faec13da (11-30 join empty key); uncommitted "
+            "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
             "count/sum missing group read as empty)"
         ),
@@ -366,7 +366,7 @@ CLASS_HISTORY = {
             "47c409b5 (09-03 numeric strings); 9f1af91c (10-28 text-only XML root); "
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
-            "pairs); 4f642c6d (11-21 split count guard); c7fd76b3 (11-30 sum "
+            "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
             "non-numeric values, regex null field accepted)"
         ),
         (
@@ -448,7 +448,7 @@ CLASS_HISTORY = {
             "61aaa929 (11-21 failed close on a failed build); b2eceb31 (11-26 tee "
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
-            "shutdown finalizers); c7fd76b3 (11-30 registry twin mismatch swallowed)"
+            "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
