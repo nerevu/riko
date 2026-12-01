@@ -53,7 +53,11 @@ the reflow. The `heading_drift` section (already in `--leads` when the scope tou
 Markdown) lists each heading the change adds, removes, or re-levels and exits 1 on a
 re-level or a wrapped issue number turned heading (`## 60:`), the start of a
 `rumdl fmt` cascade that demotes every later heading in the file. Restore the levels
-and escape the number (`\#60`).
+and escape the number (`\#60`). When it shows a numbered heading renumbered (`3.6` →
+`3.7`), run `python .claude/skills/tidy/section_refs.py FILE OLD NEW` for each old
+number: it prints every `§OLD` reference left in the file and every cross-doc
+`FILE) §OLD` link under `_docs`, `.claude`, and `docs`; repoint each one that meant
+the moved section.
 
 A wholesale run ("tidy the repo") takes every tracked file and fans out one read-only
 agent per top-level package, then applies fixes centrally. Every agent brief opens with
