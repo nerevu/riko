@@ -168,6 +168,7 @@ Changes
 
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
+  - ``riko.async_map``'s ``limit`` is keyword-only
   - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
     take ``inf``, not ``0``, for no limit/timeout.
   - ``async_map_stream`` raises ``TypeError`` for a boolean, fractional, or infinite
@@ -448,7 +449,7 @@ New
 
 - ``compile-pipe`` now reads the ``PipeDef`` (pipe definition) from stdin when the path
   is ``-`` or omitted. It also composes with ``convert-dag`` in a shell pipeline. An
-  unreadable or malformed ``PipeDef`` now logs a warning and exits non-zero.
+  unreadable or malformed ``PipeDef`` now warns and exits non-zero.
 
 - Added ``-v``/``--verbose`` to ``compile-pipe`` to report the modules used and bytes
   written to stderr.
