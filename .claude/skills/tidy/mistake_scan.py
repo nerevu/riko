@@ -584,7 +584,7 @@ CLASS_HISTORY = {
         ),
         (
             "a threshold read only by an explicit heavyweight check (pylint strict, "
-            "pyright verify) that the standard lint suite leaves out"
+            "basedpyright verify) that the standard lint suite leaves out"
         ),
     ),
     "hand-parsed-format": BugClass(

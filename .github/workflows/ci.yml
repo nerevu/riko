@@ -37,7 +37,7 @@ jobs:
       fail-fast: false
       matrix:
         # Type-check on every supported version so version-specific type errors
-        # aren't hidden (pyright infers its target version from the interpreter).
+        # aren't hidden (basedpyright infers its target version from the interpreter).
         python-version: ["3.12", "3.13", "3.14"]
     steps:
       # Lint commands are config-driven, not runner-Python-specific, so run them once.
@@ -48,7 +48,7 @@ jobs:
           python-version: ${{ matrix.python-version }}
           enable-cache: true
       - name: Install dependencies
-        # All extras are required so pyright can resolve optional-dependency
+        # All extras are required so basedpyright can resolve optional-dependency
         # imports (anyio, lxml, httpx, csv2ofx); editable so the checkout's
         # source is type-checked rather than a cached wheel.
         run: |
@@ -73,7 +73,7 @@ jobs:
         run: |
           uv run --no-sync ruff --version
           uv run --no-sync rumdl --version
-          uv run --no-sync pyright --version
+          uv run --no-sync basedpyright --version
       - name: Check types
         run: uv run --no-sync manage lint --check-types
       - name: Verify types

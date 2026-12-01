@@ -12,7 +12,7 @@ with mezmorize's).
 
 `manage upgrade --daily` (not wrapped: `--daily` is its own once-a-day marker)
 re-resolves `uv.lock` to the newest allowed versions and syncs the active
-environment, so a new ruff, pyright, or runtime release breaks here instead of in
+environment, so a new ruff, basedpyright, or runtime release breaks here instead of in
 CI (CI installs the lock with `--locked` and never upgrades). A `uv.lock` diff is
 part of the change — keep it, and name upgraded packages in the report. If an
 upgrade breaks a gate, fixing the code is the default; holding a package back is a
@@ -72,7 +72,7 @@ never runs a whole-tree gate (`lint --all`, `lint --check-types`, `manage test`,
 ```bash
 uv run --active python -m riko.cli.manage prettify -w <file>  # once per touched file
 uv run --active pytest -q --no-cov -p no:cacheprovider <files>
-uv run --active pyright <files>
+uv run --active basedpyright <files>
 uv run --active ruff check <files>
 ```
 
@@ -194,7 +194,7 @@ an exported surface.
   missing count changed.
 - The rehearsal's build checks are ruff's undefined/unused names and
   `import riko`; `--full-checks` adds `lint --all`, `--verify-types`, and
-  full-project pyright; `--tests` runs the suite with the ratchet.
+  full-project basedpyright; `--tests` runs the suite with the ratchet.
 
 ## Report
 
@@ -216,4 +216,4 @@ an exported surface.
 - Script candidates include the tidy agent. Save drafts in `.claude/skills/drafts/`;
   a dropped or folded draft moves to `.claude/skills/disposed/`, which is
   git-ignored and cleared only by the user, never deleted by an agent. A promoted
-  draft may become a skill helper, a pyright or lint gate, or a new lint module.
+  draft may become a skill helper, a basedpyright or lint gate, or a new lint module.

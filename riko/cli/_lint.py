@@ -62,7 +62,7 @@ _TEXT_ROOTS: tuple[str, ...] = (
 _ruff: str | None = shutil.which("ruff")
 _rumdl: str | None = shutil.which("rumdl")
 _pylint: str | None = shutil.which("pylint")
-_pyright: str | None = shutil.which("pyright")
+_basedpyright: str | None = shutil.which("basedpyright")
 _actionlint: str | None = shutil.which("actionlint")
 _deptry: str | None = shutil.which("deptry")
 _shellcheck: str | None = shutil.which("shellcheck")
@@ -70,23 +70,23 @@ _yamlfmt: str | None = shutil.which("yamlfmt")
 
 
 def _lint_types(where: str | None = None) -> int:
-    """Checks type annotations with pyright."""
-    if not _pyright:
-        raise RuntimeError("pyright not found")
+    """Checks type annotations with basedpyright."""
+    if not _basedpyright:
+        raise RuntimeError("basedpyright not found")
 
     paths = where.split(" ") if where else []
-    return call([_pyright, "--threads", "-p", "pyproject.toml", *paths])
+    return call([_basedpyright, "--threads", "-p", "pyproject.toml", *paths])
 
 
 def _verify_types(where: str | None = None) -> int:
-    """Verifies type completeness with pyright."""
-    if not _pyright:
-        raise RuntimeError("pyright not found")
+    """Verifies type completeness with basedpyright."""
+    if not _basedpyright:
+        raise RuntimeError("basedpyright not found")
 
     paths = where.split(" ") if where else []
     return call(
         [
-            _pyright,
+            _basedpyright,
             "-p",
             "pyproject.toml",
             "--verifytypes",
@@ -366,8 +366,8 @@ def _check_command() -> None:
 @click.group(name="lint", invoke_without_command=True)
 @click.option("-w", "--where", help="Modules to check (repeatable)", multiple=True)
 @click.option("-F", "--unsafe-fixes", help="View unsafe fixes", is_flag=True)
-@click.option("-t", "--check-types", help="Check with pyright", is_flag=True)
-@click.option("-T", "--verify-types", help="Verify with pyright", is_flag=True)
+@click.option("-t", "--check-types", help="Check with basedpyright", is_flag=True)
+@click.option("-T", "--verify-types", help="Verify with basedpyright", is_flag=True)
 @click.option("-s", "--strict", help="Check with pylint", is_flag=True)
 @click.option("-d", "--dist", help="Check built distributions with twine", is_flag=True)
 @click.option(

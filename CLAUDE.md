@@ -358,9 +358,11 @@ a `normalize`; substituting a default the caller supplies or chooses
   `riko/modules/_names.py`, `riko/types/_module_ids.py`, `riko/base/_user_agents.py`,
   the marked name blocks in `_docs/API_SURFACE.md`, the verb tables in `CLAUDE.md`
   and `CONTRIBUTING.rst`, the `<!-- planning-* -->` blocks (sourced from
-  `_docs/gameplans/*.toml`; edit the TOML, run `manage codegen --planning`), and
-  the `tests/<tier>/__init__.py` tier indexes all have canonical sources and drift
-  guards. The `workflows`/`pyworkflows` fixture trees are not generated; they are
+  `_docs/gameplans/*.toml`; edit the TOML, run `manage codegen --planning`),
+  the `tests/<tier>/__init__.py` tier indexes, and `.basedpyright/baseline.json`
+  (regenerate with `basedpyright -p pyproject.toml --writebaseline`; it lowers
+  itself as `Any`s go) all have canonical sources and drift guards. The
+  `workflows`/`pyworkflows` fixture trees are not generated; they are
   `WorkflowDocument`s plus hand-maintained typed probes.
   Details: `_docs/INTERNALS.md`.
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);

@@ -22,6 +22,8 @@ class Run(Protocol):
     ) -> T: ...
 
 
+run: Run
+
 try:
     import anyio
     from asyncer import asyncify
@@ -64,7 +66,7 @@ except ImportError:
     ) -> T:
         return typing.cast("T", None)  # noqa: TID251
 
-    run: Run = _run
+    run = _run
 else:
     from anyio import (
         CancelScope,
@@ -91,7 +93,7 @@ else:
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
 
     backend = "anyio"
-    run: Run = anyio.run
+    run = anyio.run
 
 is_sync: bool = backend == "empty"
 is_async: bool = not is_sync

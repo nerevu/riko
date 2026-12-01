@@ -256,8 +256,7 @@ sync when source is moved between package groups.
   or import at; without PyPI it warns and passes. `tox -e floors` (also a CI job) runs
   the suite at the floors, and `tox -e <leg> -- pytest …` reproduces a CI leg.
   `--daily` skips when `.cache/last-upgrade` holds today's date, which
-  only a successful full upgrade and sync writes. `PYRIGHT_PYTHON_FORCE_VERSION` never
-  reaches tox (not in `pass_env`) and must not be added;
+  only a successful full upgrade and sync writes.
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.
 - **Test layout lint.** Each `tests/<tier>/__init__.py` is generated whole by
   `manage codegen --tests` (`riko/cli/_gen_tier_index.py`) from the files'
@@ -433,12 +432,12 @@ sync when source is moved between package groups.
   its other dependencies are tracked in
   [gameplans/upstream-fixes.md](gameplans/upstream-fixes.md).
 - **Local type stubs.** meza ships no type information, so `typings/meza/` holds
-  hand-written `.pyi` stubs that pyright reads from its default `stubPath`. They cover
-  only the meza names riko imports, so a new meza import needs its stub here first.
-  `pyright --verifytypes` does not read `stubPath`, so a meza base class of a riko
-  class that reaches the verified surface is declared instead as a `TYPE_CHECKING`
-  facade in the subclass's module, with the meza import in the `else:` branch
-  (`_Objectify` in `riko/coercion/_objectify.py`). feedparser is untyped too:
+  hand-written `.pyi` stubs that basedpyright reads from its default `stubPath`. They
+  cover only the meza names riko imports, so a new meza import needs its stub here
+  first. `basedpyright --verifytypes` does not read `stubPath`, so a meza base class of
+  a riko class that reaches the verified surface is declared instead as a
+  `TYPE_CHECKING` facade in the subclass's module, with the meza import in the `else:`
+  branch (`_Objectify` in `riko/coercion/_objectify.py`). feedparser is untyped too:
   `typings/feedparser/` stubs `parse` and `FeedParserDict`, typing `entries` (and its
   `items` alias from feedparser's `keymap`) as riko's `ParserRSSEntry`, so those entry
   TypedDicts in `riko/types/_rss.py` must keep matching what both feed parsers emit.

@@ -44,13 +44,13 @@ unread = []
 name = "check-types"
 command = "uv run --active python -m riko.cli.manage lint --check-types"
 suffix = ["lint", "--check-types"]
-unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings"]]
+unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "verify-types"
 command = "uv run --active python -m riko.cli.manage lint --verify-types"
 suffix = ["lint", "--verify-types"]
-unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings"]]
+unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "doctests"
@@ -94,5 +94,5 @@ label = "verify-types"
 command = "python -m riko.cli.manage lint --verify-types"
 
 [[rehearse.full]]
-label = "pyright"
-command = "pyright -p pyproject.toml"
+label = "basedpyright"
+command = "basedpyright -p pyproject.toml"

@@ -69,7 +69,7 @@ if etree is None:
     IS_LXML: bool = False
     XML_PARSER = None
 else:
-    IS_LXML: bool = True
+    IS_LXML = True
     XML_PARSER = etree.XMLParser(
         resolve_entities=False,
         no_network=True,

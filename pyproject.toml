@@ -78,6 +78,7 @@ test = [
 ]
 
 lint = [
+    "basedpyright>=1.40.2",
     "deptry>=0.25.1",
     "docutils>=0.21",
     "fake-useragent>=2.2.0",
@@ -85,7 +86,6 @@ lint = [
     "packaging>=26.3",
     "pygments>=2.20.0",
     "pylint>=4.0.5,<5.0.0",
-    "pyright>=1.1.414",
     "ruff>=0.17.6,<0.18.0",
     "rumdl>=0.3.2,<0.4.0",
     "types-lxml>=2026.2.16",
@@ -305,6 +305,8 @@ DEP002 = ["tzdata"]
 [tool.pyright]
 venv = "riko"
 pythonPlatform = "Linux"
+typeCheckingMode = "standard"
+reportExplicitAny = "error"
 reportUnnecessaryCast = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
 reportMissingTypeArgument = "error"
@@ -323,8 +325,8 @@ exclude = [
     "dist/*",
 ]
 executionEnvironments = [
-    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none" },
-    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none" },
+    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none" },
+    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none" },
     { root = "." },
 ]
 

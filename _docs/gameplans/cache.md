@@ -37,8 +37,8 @@ workaround gets an entry in [upstream-fixes.md](upstream-fixes.md).
 The private integration module may follow the same pattern as `_reencode.py`, for
 example `_mezmorize.py`: a runtime subclass of the upstream class, typed through a local
 `.pyi` stub under `typings/`. If the subclass reaches the surface
-`pyright --verifytypes` checks, which does not read local stubs, type its base through a
-`TYPE_CHECKING` facade instead, as `_objectify.py` does.
+`basedpyright --verifytypes` checks, which does not read local stubs, type its base
+through a `TYPE_CHECKING` facade instead, as `_objectify.py` does.
 
 ## 3. Definition versus contents
 
