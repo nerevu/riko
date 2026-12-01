@@ -500,6 +500,11 @@ LINT_SELECTORS = [
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
     pytest.param(["--bounds"], ["bounds"], id="bounds"),
 ]
+SPACED_WHERE = [
+    pytest.param([], ("_ruff", "_rumdl"), id="ruff"),
+    pytest.param(["--check-types"], ("_basedpyright",), id="check-types"),
+    pytest.param(["--verify-types"], ("_basedpyright",), id="verify-types"),
+]
 
 
 class TestLintCommand:
@@ -563,6 +568,23 @@ class TestLintCommand:
 
         assert result.exit_code == 0
         assert calls == expected
+
+    @pytest.mark.parametrize(("args", "tools"), SPACED_WHERE)
+    def test_a_where_path_with_spaces_reaches_the_tool_whole(
+        self, monkeypatch: pytest.MonkeyPatch, args: list[str], tools: tuple[str, ...]
+    ) -> None:
+        calls: list[list[str]] = []
+        path = "examples/customer data.py"
+
+        for tool in tools:
+            monkeypatch.setattr(_lint, tool, tool)
+
+        monkeypatch.setattr(_lint, "call", lambda argv: calls.append(argv) or 0)
+        result = CliRunner().invoke(manager, ["lint", "--where", path, *args])
+
+        assert result.exit_code == 0
+        assert calls
+        assert all(path in argv for argv in calls)
 
 
 def _coverage_report(root: Path, uncovered: int) -> Path:
@@ -642,6 +664,18 @@ class TestCoverageRatchet:
         assert present in command
         assert not absent or absent not in command
         assert data_file == expected
+
+    def test_command_passes_a_where_path_with_spaces_whole(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[list[str]] = []
+        monkeypatch.setattr(_test, "_pytest", "pytest")
+        monkeypatch.setattr(_test, "check_call", lambda cmd, **_: calls.append(cmd))
+
+        result = CliRunner().invoke(manager, ["test", "-q", "--where", "a b.py"])
+
+        assert result.exit_code == 0
+        assert "a b.py" in calls[0]
 
     @pytest.mark.parametrize("args", PARTIAL_RATCHET_CASES)
     def test_ratchet_refuses_a_partial_run(

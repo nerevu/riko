@@ -470,7 +470,8 @@ CLASS_HISTORY = {
     "option-forwarding": BugClass(
         (
             "274265b1 (10-21 run-pipe -t); e13819c4 (10-28 export writer/converter "
-            "options); 516ee2ab (11-05 user agent over HTTP)"
+            "options); 516ee2ab (11-05 user agent over HTTP); uncommitted (12-01 "
+            "--where paths with spaces)"
         ),
         (
             "trace each caller-supplied option (keyword, flag, header, conf key) from "

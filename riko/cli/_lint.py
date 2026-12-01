@@ -72,21 +72,19 @@ _shellcheck: str | None = shutil.which("shellcheck")
 _yamlfmt: str | None = shutil.which("yamlfmt")
 
 
-def _lint_types(where: str | None = None) -> int:
+def _lint_types(*where: str) -> int:
     """Checks type annotations with basedpyright."""
     if not _basedpyright:
         raise RuntimeError("basedpyright not found")
 
-    paths = where.split(" ") if where else []
-    return call([_basedpyright, "--threads", "-p", "pyproject.toml", *paths])
+    return call([_basedpyright, "--threads", "-p", "pyproject.toml", *where])
 
 
-def _verify_types(where: str | None = None) -> int:
+def _verify_types(*where: str) -> int:
     """Verifies type completeness with basedpyright."""
     if not _basedpyright:
         raise RuntimeError("basedpyright not found")
 
-    paths = where.split(" ") if where else []
     return call(
         [
             _basedpyright,
@@ -95,7 +93,7 @@ def _verify_types(where: str | None = None) -> int:
             "--verifytypes",
             "riko",
             "--ignoreexternal",
-            *paths,
+            *where,
         ]
     )
 
@@ -129,34 +127,34 @@ def _report_text_lint[I](gen: _IssueWalker[I], *roots: Path) -> int:
     return 1 if issues else 0
 
 
-def _run_text_lint[I](gen: _IssueWalker[I], where: str | None = "") -> int:
+def _run_text_lint[I](gen: _IssueWalker[I], *where: str) -> int:
     """Runs one shipped-text lint over ``where`` (or the text roots) and reports it."""
-    names = where.split(" ") if where else _TEXT_ROOTS
+    names = where or _TEXT_ROOTS
     return _report_text_lint(gen, *(ROOT_DIR / name for name in names))
 
 
-def _lint_docstrings(where: str | None = "") -> int:
+def _lint_docstrings(*where: str) -> int:
     """Checks docstring summaries and doctest examples against the docs standard."""
-    roots = [Path(p) for p in where.split(" ")] if where else [Path("riko")]
+    roots = [Path(p) for p in where] if where else [Path("riko")]
     return _report_text_lint(gen_docstring_issues, *roots)
 
 
-def _lint_terms(where: str | None = "") -> int:
+def _lint_terms(*where: str) -> int:
     """
     Checks shipped text and the as-built docs for banned wording.
 
     Shipped text is held to the banned phrases, phase codes, and removed paths; the
     as-built docs only to the banned phrases, since they cite phases by design.
 
-    Keyword Args:
-        where: Space-separated files or directories to check instead of the
-            shipped-text roots; the as-built docs are then left out.
+    Args:
+        where: Files or directories to check instead of the shipped-text roots. If set,
+            ignores the as-built docs.
 
     Returns:
         ``1`` when any issue was found, else ``0``.
 
     """
-    shipped = _run_text_lint(gen_term_issues, where)
+    shipped = _run_text_lint(gen_term_issues, *where)
     internal = 0 if where else _report_text_lint(gen_phrase_issues, *AS_BUILT_DOCS)
     return max(shipped, internal)
 
@@ -248,10 +246,10 @@ def _lint_helpers() -> int:
     return max(code, int(bool(report.stale)))
 
 
-def _lint_ownership(where: str | None = "") -> int:
+def _lint_ownership(*where: str) -> int:
     """Checks the execution layer for streams that no owner closes."""
     if where:
-        roots = [Path(p) for p in where.split(" ")]
+        roots = [Path(p) for p in where]
     else:
         roots = [PACKAGE_DIR / "execution"]
 
@@ -289,32 +287,31 @@ def _lint_bounds() -> int:
     return 1 if issues else 0
 
 
-def _lint_python(where: str | None = "", unsafe_fixes: bool = False) -> int:
+def _lint_python(*where: str, unsafe_fixes: bool = False) -> int:
     """Checks style and formatting with ruff."""
     if not _ruff:
         raise RuntimeError("ruff not found")
 
-    paths = where.split(" ") if where else []
     args = [_ruff, "check"]
 
     if unsafe_fixes:
         args.append("--unsafe-fixes")
 
-    return call([*args, *paths]) or call([_ruff, "format", "--check", *paths])
+    return call([*args, *where]) or call([_ruff, "format", "--check", *where])
 
 
-def _get_markdown_paths(where: str | None = "") -> list[str]:
+def _get_markdown_paths(*where: str) -> list[str]:
     """Gets the directories and Markdown files in ``where``, or the repository root."""
-    paths = where.split(" ") if where else ["."]
+    paths = where or (".",)
     return [path for path in paths if Path(path).is_dir() or path.endswith(".md")]
 
 
-def _lint_markdown(where: str | None = "") -> int:
+def _lint_markdown(*where: str) -> int:
     """Checks Markdown style, formatting, and links with rumdl."""
     if not _rumdl:
         raise RuntimeError("rumdl not found")
 
-    paths = _get_markdown_paths(where)
+    paths = _get_markdown_paths(*where)
     return call([_rumdl, "check", *paths]) if paths else 0
 
 
@@ -386,7 +383,7 @@ def _format_markdown(*where: str) -> int:
     if not _rumdl:
         raise RuntimeError("rumdl not found")
 
-    paths = _get_markdown_paths(" ".join(where))
+    paths = _get_markdown_paths(*where)
     return call([_rumdl, "fmt", *paths]) if paths else 0
 
 
@@ -486,7 +483,6 @@ def _lint_command(
 ) -> None:
     """Check style, documentation, and internal contracts."""
     if ctx.invoked_subcommand is None:
-        _where = " ".join(where)
         has_selector = any(
             (
                 strict,
@@ -513,27 +509,27 @@ def _lint_command(
         )
         lints_default = all_ or not has_selector
         checks = (
-            (lints_default, partial(_lint_python, _where, unsafe_fixes)),
-            (lints_default, partial(_lint_markdown, _where)),
-            (rst or all_, partial(lint_rst, _where)),
+            (lints_default, partial(_lint_python, *where, unsafe_fixes=unsafe_fixes)),
+            (lints_default, partial(_lint_markdown, *where)),
+            (rst or all_, partial(lint_rst, *where)),
             (docs or all_, lint_docs),
-            (docstrings or all_, partial(_lint_docstrings, _where)),
-            (terms or all_, partial(_lint_terms, _where)),
-            (literals or all_, partial(_lint_literals, _where)),
+            (docstrings or all_, partial(_lint_docstrings, *where)),
+            (terms or all_, partial(_lint_terms, *where)),
+            (literals or all_, partial(_lint_literals, *where)),
             (deps or all_, _lint_deps),
-            (bindings or all_, partial(_lint_bindings, _where)),
+            (bindings or all_, partial(_lint_bindings, *where)),
             (tests or all_, _lint_tests),
             (basenames or all_, _lint_basenames),
             (qualified_any or all_, _lint_qualified_any),
             (helpers or all_, _lint_helpers),
-            (ownership or all_, partial(_lint_ownership, _where)),
+            (ownership or all_, partial(_lint_ownership, *where)),
             (actions or all_, _lint_actions),
             (yaml or all_, partial(_lint_yaml, *where)),
             (all_, partial(run_import_checks, PACKAGE_DIR, *IMPORT_CHECKS)),
             (bounds, _lint_bounds),
             (dist, twine_check),
-            (check_types, partial(_lint_types, _where)),
-            (verify_types, partial(_verify_types, _where)),
+            (check_types, partial(_lint_types, *where)),
+            (verify_types, partial(_verify_types, *where)),
             (strict, partial(_lint_python_strict, parallel)),
         )
         return_codes = [check() for enabled, check in checks if enabled]
