@@ -4,11 +4,12 @@
 from __future__ import annotations
 
 import re
+import typing
 from abc import ABC, abstractmethod
 from codecs import iterdecode, iterencode
 from itertools import chain
 from os import linesep
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from meza import BOM
 from meza.io import IterStringIO as _IterStringIO
@@ -79,10 +80,10 @@ def _decode(
         chained = chain([first_line], f)
 
         if isinstance(first_line, bytes):
-            decoded = iterdecode(cast("Iterator[bytes]", chained), fromenc)
+            decoded = iterdecode(typing.cast("Iterator[bytes]", chained), fromenc)  # noqa: TID251
             proper_newline = first_line.endswith(linesep.encode(fromenc))
         else:
-            decoded = cast("Iterator[str]", chained)
+            decoded = typing.cast("Iterator[str]", chained)  # noqa: TID251
             proper_newline = first_line.endswith(linesep)
 
         if remove_BOM:

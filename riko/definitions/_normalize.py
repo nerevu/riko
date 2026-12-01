@@ -11,10 +11,11 @@ raises ``InvalidPipelineError``.
 
 from __future__ import annotations
 
+import typing
 from collections import defaultdict
 from functools import partial
 from itertools import count, starmap
-from typing import TYPE_CHECKING, Any, cast, get_args
+from typing import TYPE_CHECKING, Any, get_args
 
 from attrs import AttrsInstance
 
@@ -171,7 +172,7 @@ def _build_node(raw: NodeLike) -> RikoNode:
             raise InvalidPipelineError(f"unknown node family: {family!r}")
 
         require_from_attrs(builder)(aliases)
-        node = builder(**cast("dict[str, Any]", aliases))
+        node = builder(**typing.cast("dict[str, Any]", aliases))  # noqa: TID251
 
     return node
 

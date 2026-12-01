@@ -28,10 +28,11 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from functools import partial
 from inspect import signature
 from time import sleep
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from meza.fntools import dfilter
 
@@ -157,7 +158,7 @@ async def async_parser(
 
     async with async_hub.subscribe(name) as receive_stream:
         async for item in receive_stream:
-            results.append(cast("Item", apply(item)))
+            results.append(typing.cast("Item", apply(item)))  # noqa: TID251
 
     return iter(results)
 

@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Iterator
 from functools import cached_property, partial
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, overload
 
 from attrs import Factory, define, field
 
@@ -88,7 +89,7 @@ def build_conf(
             label = f"the {module!r} module" if module else "this module"
             raise TypeError(f"{label} requires the {extract!r} conf key")
 
-        pieces = cast("BasicReturn", merged_conf[matched])
+        pieces = typing.cast("BasicReturn", merged_conf[matched])  # noqa: TID251
 
         pieces_or_conf = listize(pieces) if opts.get("listize") else pieces
     else:
@@ -167,7 +168,7 @@ def build_casters(opts: DecorationOptions) -> CastFuncs[ItemOrValue, object]:
         extract_caster = value_caster
         _conf_caster = cast_pass
 
-    conf_caster = cast("SyncConfCastFunc", _conf_caster)
+    conf_caster = typing.cast("SyncConfCastFunc", _conf_caster)  # noqa: TID251
     return CastFuncs(field_caster, extract_caster, conf_caster)
 
 
@@ -279,7 +280,7 @@ class PreparedModule[T, E]:
     @cached_property
     def casters(self) -> CastFuncs[ItemOrValue, E]:
         """The field, extract, and conf casters."""
-        return cast("CastFuncs[ItemOrValue, E]", build_casters(self.opts))
+        return typing.cast("CastFuncs[ItemOrValue, E]", build_casters(self.opts))  # noqa: TID251
 
     @cached_property
     def static_casted(self) -> tuple[ArgCaster[T], E, DynamicConf] | None:
@@ -291,7 +292,7 @@ class PreparedModule[T, E]:
             parsed_conf = self.parsers.conf_parser({})
             args = (parsed_conf, self.defaults, self.opts, self.name)
             casted = dispatch(build_conf(*args), casters[1], casters[2])
-            field_caster = cast("ArgCaster[T]", casters[0])
+            field_caster = typing.cast("ArgCaster[T]", casters[0])  # noqa: TID251
             static_casted = (field_caster, casted[0], casted[1])
 
         return static_casted

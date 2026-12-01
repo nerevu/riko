@@ -165,6 +165,7 @@ extend-select = [
     "S",    # flake8-bandit
     "T20",  # flake8-print
     "TC",   # flake8-typing-imports
+    "TID251",  # banned-api: typing.cast (see banned-api below)
     "TID252",  # relative-imports: no parent-relative imports
     "UP",   # pyupgrade
     "W",    # pycodestyle warnings
@@ -211,6 +212,10 @@ max-complexity = 9
 [tool.ruff.lint.pylint]
 max-returns = 1
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
+"typing_extensions.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
+
 [tool.ruff.lint.isort]
 known-first-party = ["riko"]
 split-on-trailing-comma = false
@@ -223,6 +228,7 @@ split-on-trailing-comma = false
     "S101",   # Use of `assert` detected
     "S102",   # Use of `exec` detected
     "RUF029",  # unused-async
+    "TID251",  # typing.cast is banned in riko/ only
 ]
 
 "riko/**/*" = [
@@ -233,6 +239,7 @@ split-on-trailing-comma = false
     "D101",   # undocumented-public-class (the docs standard covers riko/ only)
     "D102",   # undocumented-public-method
     "D103",   # undocumented-public-function
+    "TID251",  # typing.cast is banned in riko/ only
 ]
 
 "conftest.py" = [

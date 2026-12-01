@@ -11,9 +11,10 @@ warns.
 
 from __future__ import annotations
 
+import typing
 from itertools import chain, pairwise
 from math import isfinite
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._config import DEFAULT_OUTPUT, INPUT_PORT, OUTPUT_MODULE, OUTPUT_PORT
 from riko.base._exceptions import InvalidPipelineError
@@ -132,7 +133,7 @@ def _lower_keys[T](obj: T) -> T:
     else:
         result = obj
 
-    return cast("T", result)
+    return typing.cast("T", result)  # noqa: TID251
 
 
 def _parse_write_mode(mode: str) -> WriteMode:

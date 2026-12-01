@@ -9,8 +9,9 @@ The node's per-item results come back in envelopes that carry their identities.
 from __future__ import annotations
 
 import pickle  # noqa: S403
+import typing
 from functools import lru_cache, partial
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._config import as_maxsize
 from riko.base._config import settings as config
@@ -76,7 +77,7 @@ def run_pickled_item[T](
         ['a', 'b']
 
     """
-    call = cast("ItemCall[T]", _load_call(payload))
+    call = typing.cast("ItemCall[T]", _load_call(payload))  # noqa: TID251
     return run_tracked_item(call, node_id, identity, envelope)
 
 
@@ -131,7 +132,7 @@ def build_item_call[T](
         _call = partial(item_call, context=_context, **extra)
 
     call = compose(require_stream, _call, node.module.name)
-    return cast("ItemCall[T]", call)
+    return typing.cast("ItemCall[T]", call)  # noqa: TID251
 
 
 def build_tracked_call[T](

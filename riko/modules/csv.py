@@ -23,7 +23,8 @@ Attributes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+import typing
+from typing import TYPE_CHECKING, Any
 
 from meza.io import read_csv
 
@@ -100,7 +101,7 @@ async def async_parser(
     renamed = {"first_row": first_row, "custom_header": custom_header}
     source = r if objconf.has_header else seekable(r, encoding=objconf.encoding)
     rkwargs = {**objconf, **renamed}
-    content = gen_rows(cast("Stream", read_csv(source, **rkwargs)))
+    content = gen_rows(typing.cast("Stream", read_csv(source, **rkwargs)))  # noqa: TID251
     return auto_close(content, source, r)
 
 
@@ -143,7 +144,7 @@ def parser(
     f = Fetch(url, encoding=objconf.encoding, user_agent=objconf.user_agent)
     source = f if objconf.has_header else seekable(f, encoding=objconf.encoding)
     rkwargs = {**objconf, **renamed}
-    content = gen_rows(cast("Stream", read_csv(source, **rkwargs)))
+    content = gen_rows(typing.cast("Stream", read_csv(source, **rkwargs)))  # noqa: TID251
     return auto_close(content, source, f)
 
 

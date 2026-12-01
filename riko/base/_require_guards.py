@@ -10,6 +10,7 @@ pipe call's missing required argument or conf key.
 from __future__ import annotations
 
 import ast
+import typing
 from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import partial
 from itertools import chain
@@ -20,7 +21,6 @@ from typing import (
     Literal,
     Protocol,
     TypeAliasType,
-    cast,
     get_args,
     get_origin,
     is_typeddict,
@@ -941,7 +941,7 @@ def require_from_form[T](
 
     def require(value: object, what: str | None = None, **_) -> T:
         """Narrows ``value`` to ``form``."""
-        return cast("T", check(value, resolve_default(what, default_what)))
+        return typing.cast("T", check(value, resolve_default(what, default_what)))  # noqa: TID251
 
     return require
 
@@ -1279,4 +1279,4 @@ def require_conf_key[T](
     if (value is None) or (strict and not value):
         raise TypeError(f"the {module!r} module requires the {key!r} conf key")
 
-    return cast("T", value)
+    return typing.cast("T", value)  # noqa: TID251

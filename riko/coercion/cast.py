@@ -22,6 +22,7 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from ast import literal_eval
 from datetime import UTC, date, timedelta
 from datetime import datetime as dt
@@ -30,7 +31,7 @@ from errno import EOVERFLOW
 from json import loads
 from operator import add, sub
 from time import gmtime, struct_time
-from typing import TYPE_CHECKING, Literal, cast, overload
+from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import quote, urlparse
 
 from riko.base._dateutils import load_local_tz
@@ -293,7 +294,7 @@ def cast_location(
 
     if location := result.get("location"):
         extra = LOCATIONS.get(str(location), {})
-        result = cast("AnyLocation", {**result, **extra})
+        result = typing.cast("AnyLocation", {**result, **extra})  # noqa: TID251
 
     return result
 

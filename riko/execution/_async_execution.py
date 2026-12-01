@@ -9,12 +9,13 @@ number of concurrent items.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
 from contextlib import AsyncExitStack, aclosing
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 
 from attrs import define, field
 
@@ -602,7 +603,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             iterator = aiter(_input)
             stream: AsyncStreamOf[T] = aauto_close(iterator)
         else:
-            iterator = iter(cast("Iterable[T]", listize(_input)))
+            iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
             stream = to_async(maybe_async, iterator, inline=True)
 
         call_if_distinct(self.async_queue_close, _input, iterator)

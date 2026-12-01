@@ -15,10 +15,11 @@ Attributes:
 from __future__ import annotations
 
 import re
+import typing
 from collections.abc import Callable, Sequence
 from functools import partial
 from time import struct_time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._funcutils import map_values
 from riko.base._guards import is_dataclass_inst, is_mapping
@@ -135,20 +136,20 @@ def resolve_conf[VT](
     if isinstance(dd_conf, DotDict):
         if subkey := dd_conf.get("subkey"):
             dd_item = DotDict.dictize(item) if item else DotDict[RikoValue]()
-            parsed = dd_item.get(cast("str", subkey), **kwargs)
+            parsed = dd_item.get(typing.cast("str", subkey), **kwargs)  # noqa: TID251
         elif is_sentinel(dd_conf, **kwargs) or is_type_value(dd_conf):
-            parsed = cast("DotDict[VT]", dd_conf).get()
+            parsed = typing.cast("DotDict[VT]", dd_conf).get()  # noqa: TID251
         else:
             parse = partial(resolve_conf, item, **kwargs)
             _parsed = map_values(parse, dd_conf.asdict(key=None, **kwargs))
-            parsed = cast("VT", _parsed)
+            parsed = typing.cast("VT", _parsed)  # noqa: TID251
     elif isinstance(dd_conf, (str, struct_time)):
         parsed = dd_conf
     elif isinstance(dd_conf, (list, tuple, Sequence)):
         _parsed = [resolve_conf(item, c, **kwargs) for c in dd_conf]
-        parsed = cast("VT", _parsed)
+        parsed = typing.cast("VT", _parsed)  # noqa: TID251
     elif dd_conf is not None:
-        parsed = cast("VT", dd_conf)
+        parsed = typing.cast("VT", dd_conf)  # noqa: TID251
 
     return parsed
 
@@ -230,7 +231,7 @@ def get_field(
 
     """
     if field and isinstance(item, DotDict):
-        value = item.get(field, **cast("dict[str, RikoValue]", kwargs))
+        value = item.get(field, **typing.cast("dict[str, RikoValue]", kwargs))  # noqa: TID251
     elif field and is_mapping(item):
         value = item.get(field)
     else:

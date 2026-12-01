@@ -31,7 +31,8 @@ Attributes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+import typing
+from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_conf_key
@@ -97,7 +98,7 @@ def parser(
     raw: str | Sequence[str] = require_conf_key(objconf, "path", "subelement")
     path = raw if isinstance(raw, str) else ".".join(raw)
     element = item.get(path, MISSING, **kwargs)
-    content = None if element is MISSING else cast("RikoValue", element)
+    content = None if element is MISSING else typing.cast("RikoValue", element)  # noqa: TID251
     return gen_items(content, objconf.token_key, yield_if_none=element is not MISSING)
 
 

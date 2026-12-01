@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from datetime import date
 from decimal import Decimal
 from functools import reduce
-from typing import TYPE_CHECKING, Self, TypeGuard, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Self, TypeGuard, TypeVar, overload
 
 from requests.structures import CaseInsensitiveDict
 
@@ -136,9 +137,9 @@ def detach_nested[VT](data: MutableMapping[str, VT], key: str) -> VT | None:
         copied = None
 
     if copied is not None:
-        raw_set(data, key, cast("VT", copied))
+        raw_set(data, key, typing.cast("VT", copied))  # noqa: TID251
 
-    return cast("VT | None", copied)
+    return typing.cast("VT | None", copied)  # noqa: TID251
 
 
 @overload
@@ -162,7 +163,7 @@ def resolve_sentinel[D, VT](
         key = replacer(value[SentinelValue], "")
 
         if stream := kwargs.get(key):
-            stream = cast("Stream", stream)
+            stream = typing.cast("Stream", stream)  # noqa: TID251
             parsed = next(stream, default)
         else:
             parsed = default
@@ -187,7 +188,7 @@ def resolve_sentinel[D, VT](
         for k, v in value.items():
             _parsed[k] = resolve_sentinel(v, v, **kwargs) if is_mapping(v) else v
 
-        parsed = cast("dict[str, VT]", _parsed)
+        parsed = typing.cast("dict[str, VT]", _parsed)  # noqa: TID251
 
     return parsed
 
@@ -515,7 +516,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
             if is_mapping(value):
                 nested = value if self.is_self(value) else DotDict(value)
-                value = cast("VT", nested[key])
+                value = typing.cast("VT", nested[key])  # noqa: TID251
             else:
                 logger.warning(msg)
 
@@ -523,7 +524,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         if is_mapping(value):
             parsed = resolve_sentinel(value, default=value)
-            result = cast("VT", self.dictize(parsed))
+            result = typing.cast("VT", self.dictize(parsed))  # noqa: TID251
 
         return result
 
@@ -583,10 +584,10 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         def reducer(item: Self, key: str) -> Self:
             if (existing := detach_nested(item, key) if key in item else None) is None:
-                existing = cast("VT", {})
+                existing = typing.cast("VT", {})  # noqa: TID251
                 raw_set(item, key, existing)
 
-            return cast("Self", existing)
+            return typing.cast("Self", existing)  # noqa: TID251
 
         keys = parse_item_key(key)
 
@@ -717,7 +718,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
             else:
                 value = None
 
-            return cast("Self | None", value)
+            return typing.cast("Self | None", value)  # noqa: TID251
 
         keys = parse_item_key(key)
         rest, last = keys[:-1], keys[-1]
@@ -764,7 +765,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         """
         if is_mapping(data):
-            data = cast("Mapping[str, VT]", data)
+            data = typing.cast("Mapping[str, VT]", data)  # noqa: TID251
 
             if self.is_self(data) and kwargs:
                 _dict = data | kwargs

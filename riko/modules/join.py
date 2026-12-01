@@ -28,7 +28,8 @@ Attributes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+import typing
+from typing import TYPE_CHECKING, Any
 
 from meza.process import merge
 
@@ -145,7 +146,7 @@ def parser(
             if compare(x, y, x_key=x_key, y_key=y_key)
         )
 
-    return cast("Stream", joined)
+    return typing.cast("Stream", joined)  # noqa: TID251
 
 
 @operator(DEFAULTS, is_async=True, **OPTS)

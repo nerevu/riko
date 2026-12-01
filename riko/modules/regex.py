@@ -26,9 +26,10 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from functools import reduce
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from riko.bado.itertools import async_reduce, coop_reduce
 from riko.base._funcutils import resolve_default
@@ -122,7 +123,7 @@ async def async_parser(
 
         rewritten = {} if replacement is MISSING else {field: replacement}
         result = DotDict({**item, **rewritten})
-        return cast("DotDict[RikoValue]", result)
+        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
 
     return await async_reduce(areducer, _process_rules(rules), item)
 
@@ -173,7 +174,7 @@ def parser(
 
         rewritten = {} if replacement is MISSING else {field: replacement}
         result = DotDict({**item, **rewritten})
-        return cast("DotDict[RikoValue]", result)
+        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
 
     return reduce(reducer, _process_rules(rules), item)
 

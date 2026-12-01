@@ -20,12 +20,13 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from contextlib import ExitStack, contextmanager
 from functools import partial, wraps
 from io import BytesIO, RawIOBase, StringIO
 from pathlib import Path
 from tempfile import NamedTemporaryFile, SpooledTemporaryFile, TemporaryDirectory
-from typing import IO, TYPE_CHECKING, Literal, cast, overload
+from typing import IO, TYPE_CHECKING, Literal, overload
 from urllib.request import Request, urlopen
 
 import mezmorize
@@ -259,7 +260,7 @@ def buffer(
         spool.write(first)
 
     for chunk in chunks:
-        spool.write(cast("bytes", chunk).decode(encoding) if decode else chunk)
+        spool.write(typing.cast("bytes", chunk).decode(encoding) if decode else chunk)  # noqa: TID251
 
     spool.seek(0)
     return spool

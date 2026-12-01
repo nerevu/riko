@@ -32,13 +32,14 @@ Examples:
 
 from __future__ import annotations
 
+import typing
 from collections import deque
 from collections.abc import AsyncIterable
 from contextlib import aclosing
 from itertools import chain, count
 from math import inf, isinf
 from types import AsyncGeneratorType, GeneratorType
-from typing import TYPE_CHECKING, Self, cast, overload
+from typing import TYPE_CHECKING, Self, overload
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import PipelineStateError
@@ -360,7 +361,7 @@ async def aiter_sentinel[T, R, S](
     stream = iter(source)
 
     while not isinstance(item := await func(stream), sentinel_type):
-        yield cast("R", item)
+        yield typing.cast("R", item)  # noqa: TID251
 
 
 class aauto_close[T]:  # noqa: N801

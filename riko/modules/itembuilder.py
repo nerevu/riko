@@ -26,7 +26,8 @@ Attributes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+import typing
+from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
 from riko.parsing._dotdict import DotDict
@@ -84,7 +85,7 @@ def parser(
 
     """
     item = {a["key"]: a["value"] for a in extraction}
-    return cast("RikoDict", DotDict(item).asdict())
+    return typing.cast("RikoDict", DotDict(item).asdict())  # noqa: TID251
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)

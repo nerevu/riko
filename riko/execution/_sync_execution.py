@@ -8,6 +8,7 @@ blocking portal for async-only components, and the run's one worker pool.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import ExitStack
@@ -15,7 +16,7 @@ from functools import partial
 from inspect import isawaitable
 from itertools import islice
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, ClassVar, Literal, Self, cast, overload
+from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 
 from attrs import define, field
 
@@ -651,7 +652,8 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         _input = self.run_async(seed) if is_awaitable(seed) else seed
 
         if isinstance(_input, Iterable) or not isinstance(_input, AsyncIterable):
-            iterator, is_async = iter(cast("Iterable[T]", listize(_input))), False
+            values = listize(_input)
+            iterator, is_async = iter(typing.cast("Iterable[T]", values)), False  # noqa: TID251
             stream: StreamOf[T] = auto_close(iterator)
         else:
             iterator, is_async = self.run_async(aiter, _input), True

@@ -19,6 +19,7 @@ Examples:
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from functools import partial, wraps
 from itertools import chain, repeat
@@ -31,7 +32,6 @@ from typing import (
     NamedTuple,
     TypeVar,
     Unpack,
-    cast,
     overload,
 )
 
@@ -280,7 +280,7 @@ class Module[B: bool]:
             msg = f"@{cls.__name__} takes either the function to wrap or decoration "
             raise TypeError(msg + "options, not both")
         elif callable(pipe):
-            wrap = cast("Callable[[Func[object]], ModuleWrapper]", cls())
+            wrap = typing.cast("Callable[[Func[object]], ModuleWrapper]", cls())  # noqa: TID251
             result = wrap(pipe)
         else:
             result = super().__new__(cls)
@@ -761,7 +761,7 @@ def _build_dispatcher[T, E](
             **kwargs,
         )
 
-    return cast("ItemDispatcher[T, E]", dispatch)
+    return typing.cast("ItemDispatcher[T, E]", dispatch)  # noqa: TID251
 
 
 # Declared covariant: inferred variance turns invariant on Python 3.13+, where the
@@ -844,10 +844,11 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
     ) -> SyncProcessorWrapperOutput | AsyncProcessorWrapperOutput:
         if self.wrapper.is_async:
             make = partial(self.arun_item, context, extra, item)
-            result = cast("AsyncProcessorWrapperOutput", _AsyncWrapperStream(make))
+            stream = _AsyncWrapperStream(make)
+            result = typing.cast("AsyncProcessorWrapperOutput", stream)  # noqa: TID251
         else:
             output = self.run_item(context, extra, item)
-            result = cast("SyncProcessorWrapperOutput", output)
+            result = typing.cast("SyncProcessorWrapperOutput", output)  # noqa: TID251
 
         return result
 
@@ -893,7 +894,7 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
             runs = map(self.run_item, repeat(context), repeat(extra), item)
             result = processed = chain.from_iterable(runs)
         else:
-            call = self._start(cast("ItemOrValue", item), context, **extra)
+            call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
                 casted = call.casted
@@ -918,10 +919,11 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
         processed: AsyncProcessorWrapperInternalOutput
 
         if is_streamlike(item):
-            run = cast("AsyncItemProcessor", partial(self.arun_item, context, extra))
+            processor = partial(self.arun_item, context, extra)
+            run = typing.cast("AsyncItemProcessor", processor)  # noqa: TID251
             processed = _aprocess_stream(run, as_async(item))
         else:
-            call = self._start(cast("ItemOrValue", item), context, **extra)
+            call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
                 casted = call.casted
@@ -967,11 +969,11 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
     ) -> SyncOperatorWrapperOutput | AsyncOperatorWrapperOutput:
         if self.wrapper.is_async:
             stream = self._agen(item, context, **extra)
-            result = cast("AsyncOperatorWrapperOutput", stream)
+            result = typing.cast("AsyncOperatorWrapperOutput", stream)  # noqa: TID251
         else:
-            items = cast("SyncOperatorWrapperInput", item)
+            items = typing.cast("SyncOperatorWrapperInput", item)  # noqa: TID251
             _result = self._gen(items, context, **extra)
-            result = cast("SyncOperatorWrapperOutput", _result)
+            result = typing.cast("SyncOperatorWrapperOutput", _result)  # noqa: TID251
 
         return result
 
@@ -1002,7 +1004,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
         **kwargs: object,
     ) -> SyncOperatorWrapperInternalOutput:
         _embed = kwargs.pop("embed", None)
-        embed = cast("SyncProcessorWrapper | SyncSubPipe | None", _embed)
+        embed = typing.cast("SyncProcessorWrapper | SyncSubPipe | None", _embed)  # noqa: TID251
         prepared = self.prepared
         field, count = self.field, self.count
         input_ = self.module.normalize_input(items)
@@ -1026,7 +1028,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
             result = processed = embed_stream
         else:
             parser = self.parser
-            sync_pipe = cast("SyncOperatorParser[ItemOrValue, object]", parser)
+            sync_pipe = typing.cast("SyncOperatorParser[ItemOrValue, object]", parser)  # noqa: TID251
             result = sync_pipe(orig_stream, casted.extraction, tuples, **pkwargs)
             processed = self._finish(result)
 
@@ -1056,7 +1058,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
             input_ = self.module.normalize_input(items)
 
         _embed = extra.pop("embed", None)
-        embed = cast("AsyncProcessorWrapper | AsyncSubPipe | None", _embed)
+        embed = typing.cast("AsyncProcessorWrapper | AsyncSubPipe | None", _embed)  # noqa: TID251
         kwargs = await _materialize_terminals(**extra)
         prepared = self.prepared
         field, count = self.field, self.count
@@ -1110,7 +1112,7 @@ class _PreparedSplitter(_PreparedCall["splitter[bool]"]):
 
         if self.wrapper.is_async:
             stream = _AsyncWrapperStream(partial(self._arun, item, kwargs))
-            result = cast("AsyncSplitterWrapperOutput", stream)
+            result = typing.cast("AsyncSplitterWrapperOutput", stream)  # noqa: TID251
         elif isinstance(item, AsyncIterable):
             msg = f"the sync {self.prepared.name!r} pipe cannot read an async stream"
             raise TypeError(msg)
@@ -1452,7 +1454,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncProcessorWrapperOutput:
             args = (wrapper, item)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            return cast("AsyncProcessorWrapperOutput", output)
+            return typing.cast("AsyncProcessorWrapperOutput", output)  # noqa: TID251
 
         def sync_wrapper(
             item: SyncProcessorWrapperInput | None = None,
@@ -1462,11 +1464,11 @@ class processor[B: bool](Module[B]):  # noqa: N801
         ) -> SyncProcessorWrapperInternalOutput:
             args = (wrapper, item)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncProcessorWrapperInternalOutput", output)
+            yield from typing.cast("SyncProcessorWrapperInternalOutput", output)  # noqa: TID251
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("ProcessorWrapper", _wrapper)
+        wrapper = typing.cast("ProcessorWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper
 
@@ -1855,7 +1857,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncOperatorWrapperInternalOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            stream = cast("AsyncOperatorWrapperInternalOutput", output)
+            stream = typing.cast("AsyncOperatorWrapperInternalOutput", output)  # noqa: TID251
 
             async with maybe_aclosing(stream):
                 async for item in stream:
@@ -1869,11 +1871,11 @@ class operator[B: bool](Module[B]):  # noqa: N801
         ) -> SyncOperatorWrapperInternalOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncOperatorWrapperInternalOutput", output)
+            yield from typing.cast("SyncOperatorWrapperInternalOutput", output)  # noqa: TID251
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("OperatorWrapper", _wrapper)
+        wrapper = typing.cast("OperatorWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper
 
@@ -2133,7 +2135,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncSplitterWrapperOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            return cast("AsyncSplitterWrapperOutput", output)
+            return typing.cast("AsyncSplitterWrapperOutput", output)  # noqa: TID251
 
         def sync_wrapper(
             items: SyncSplitterWrapperInput | None = None,
@@ -2143,10 +2145,10 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         ) -> SyncSplitterWrapperOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncSplitterWrapperOutput", output)
+            yield from typing.cast("SyncSplitterWrapperOutput", output)  # noqa: TID251
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("SplitterWrapper", _wrapper)
+        wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper

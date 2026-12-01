@@ -14,10 +14,11 @@ Examples:
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
-from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack, cast, overload
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack, overload
 
 from attrs import define, evolve, field
 
@@ -336,7 +337,8 @@ class async_runner:  # noqa: N801
             An async callable taking ``func``'s remaining arguments.
 
         """
-        return cast("AsyncFunc[T]", partial(self.__call__, func, *args, **kwargs))
+        deferred = partial(self.__call__, func, *args, **kwargs)
+        return typing.cast("AsyncFunc[T]", deferred)  # noqa: TID251
 
 
 maybe_async = async_runner()
