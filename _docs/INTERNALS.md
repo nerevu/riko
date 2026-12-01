@@ -104,8 +104,8 @@ at call sites.
   document wrapper since the artifact host adds one) to `output/forward-track.html`,
   which is never committed: overview tiles, Next up, Phases, History, Scheduled work
   (area boxes stacked per column, cards on a CSS grid, elbow connectors drawn by the
-  script, then the plans shelf as one disclosure row per plan) beside Release gates,
-  and a dialog per phase. It refuses (exit 1, no file)
+  script) beside Release gates, then the full-width plans shelf (one disclosure row
+  per plan), and a dialog per phase. It refuses (exit 1, no file)
   when the view fails its checks. Claude republishes the page to the progress-view
   artifact (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the

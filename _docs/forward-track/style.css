@@ -127,8 +127,7 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 .card-top h4 { margin: 0; font-size: 1.1rem; }
 .badges { margin-left: auto; display: flex; gap: 4px; }
 .needs { display: inline-block; font: 600 11px var(--sans); color: var(--next); background: var(--next-bg); border: 1px solid color-mix(in srgb, var(--next) 40%, transparent); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
-.shelf { margin-top: 36px; display: grid; gap: 6px; }
-.shelf h3 { font-size: 1.08rem; }
+.shelf { display: grid; gap: 6px; }
 .shelf .sub { margin: 0 0 6px; }
 .shelf-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px minmax(80px, 180px); gap: 12px; align-items: center; }
 .shelf-head { font: 11.5px var(--mono); color: var(--muted); letter-spacing: .04em; padding: 0 13px; }
