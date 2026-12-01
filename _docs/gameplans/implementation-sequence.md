@@ -2027,8 +2027,9 @@ Core gate (the `R11.read-only` slices, pulled ahead of R6):
   pagination including GraphQL body-variable pagination, credentials);
 - [provider-integrations.md](provider-integrations.md) P0–P1 (provider specs, auth
   lifecycle + Context resource bindings);
-- [azure-automation.md](azure-automation.md) AZ0, AZ2, AZ3 (Microsoft context,
-  multi-tenant credential providers, Graph REST).
+- [azure-automation.md](azure-automation.md) `microsoft-context`,
+  `credential-providers`, and `graph-adapter` (Microsoft context, multi-tenant
+  credential providers, Graph REST).
 
 Scenario gate (`riko-msp`): a SuperOps managed-asset read and a Graph users read,
 counted per client and reporting period, exported as one CSV record per client through
@@ -2080,8 +2081,9 @@ compute distinct-union licenses; emit the QA record; write Airtable with
 client's monthly dashboard is produced from live APIs into Airtable, and a second run
 for the same period creates no duplicate records.
 
-**Not in M4:** destructive plan/apply/verify (MD11, with microsoft-administration
-MA1–MA3 and provider-integrations P9) — the dashboard only detects and hands off
+**Not in M4:** destructive plan/apply/verify (MD11, with microsoft-administration's
+`change-plan`, `reconcilers`, and `approval-integration` and provider-integrations
+P9) — the dashboard only detects and hands off
 destructive candidates; the MD12 HTTP run surface and the R11 orchestration adapter;
 R5B; R8–R10 (except the parser-protocol design freeze, see R10); R11A; the CLI; and the
 1.0 gates of R12. Where `riko-msp` registers externally it doubles as a partial R12
@@ -3360,8 +3362,9 @@ Its two seams:
 
 **R11.read-only: Read-only connector slices.** The slices M3 needs: the shared
 credential-reference contract, rest-incremental R0–R4, provider-integrations P0–P1, and
-azure-automation AZ0/AZ2/AZ3. Those slices depend on the two resource seams R3 left
-unbuilt, which the resource-seams slice builds.
+azure-automation's `microsoft-context`, `credential-providers`, and `graph-adapter`.
+Those slices depend on the two resource seams R3 left unbuilt, which the
+resource-seams slice builds.
 
 **R11.remaining: Airtable and provider CRUD.** The remaining provider work beyond the
 read-only slices: the connectors and provider integrations M4 lists.
@@ -3433,6 +3436,13 @@ Operations as Code architecture without changing Core runtime contracts.
 **R11: the service seams it consumes.** This slice starts only after the relevant R11
 service seams exist.
 
+**mcp.plan-validation: the capability plans it aggregates.** `OperationPlan` aggregation
+and validation run over MCP's validated capability plans rather than a second catalog.
+
+**microsoft-administration.change-plan: the Microsoft plan it nests.** The Autopilot
+fixture nests a Microsoft `ChangePlan` inside `OperationPlan`, so that plan must exist
+first.
+
 It consumes, rather than redefines, the contracts in `operations-as-code.md`,
 `provider-integrations.md`, `mcp.md`, `orchestration.md`, `extensibility.md`, and
 `cli.md`.
@@ -3448,9 +3458,8 @@ R11A.5  apply + verify service using existing Pipeline/capability/provider contr
 R11A.6  source/deployment identity + automation-drift service
 R11A.7  common import provenance/lossiness + CompatibilityReport
 R11A.8  orchestration adapter for one-run and split plan/apply/verify flows
-R11A.9  Click command-provider stub for `riko operation ...`
-R11A.10 external operation-pack registration proof
-R11A.11 cross-package scenario fixtures
+R11A.9  external operation-pack registration proof
+R11A.10 cross-package scenario fixtures
 ```
 
 Implementation guardrails:
@@ -3461,7 +3470,8 @@ Implementation guardrails:
 - provider-specific import/export/deploy/inspect code lives with provider integrations;
 - orchestration carries exact plan identity across durable boundaries and never silently
   re-plans;
-- the CLI stays a thin service adapter;
+- R11A ships no CLI: the `riko operation` commands land after it with `cli.md`'s
+  `operations-commands` slice, as thin adapters over these services;
 - operation-pack discovery lands through extensibility after one external-pack proof;
 - common migration/compatibility logic does not embed any one RMM's API model.
 
@@ -3733,11 +3743,15 @@ microsoft-administration, azure-automation, autopilot-provisioning, and
 operations-as-code.
 
 **planning-data.provider-tomls: Provider and feed plans.** TOML sources for
-provider-integrations, rest-incremental, feed-monitoring, and highergov-feed.
+provider-integrations, rest-incremental, feed-monitoring, and highergov-feed. It adds
+the inbound edge from `azure-automation.operation-handles` (and through it the Microsoft
+reconcilers) to provider-integrations' `OperationHandle` and `wait_operation` slice (old
+P9).
 
 **planning-data.runtime-tomls: Runtime plans.** TOML sources for fanout-topology,
 orchestration, rdp-connect, bado-anyio-alignment, and performance; the last two list
-numbered steps rather than labelled slices.
+numbered steps rather than labelled slices. It adds the edge from
+`microsoft-administration.certificate-lifecycle` to orchestration's scheduling slice.
 
 **planning-data.data-tomls: Data and conversion plans.** TOML sources for
 artifact-conversion, tabular-interop, entity-resolution, enrichment-modules, and
@@ -3746,7 +3760,8 @@ reference-data.
 **planning-data.release-tomls: Release and site plans.** TOML sources for
 monthly-dashboard, riko-site, v1-cutover, correctness-audit, and dotdict-parsing, plus a
 decision on whether the ordered labels in extensibility, commercialization, and
-module-documentation count as slices.
+module-documentation count as slices. It also decides which plan owns the general retry
+policy (`RetryPolicy`, an open gap in execution-semantics.md that no slice covers).
 
 **planning-data.timing: Commit-derived durations.** A tool records each landed slice's
 elapsed days, active commit days, and active session hours from git and the session
@@ -3811,11 +3826,11 @@ The next coding work, in order (status: the R-track table in
 <!-- planning-next: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Slice | Phase | Status | Waiting on |
 | --- | --- | --- | --- |
-| [planning-data.microsoft-tomls · Microsoft and operations plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R4L.build · Build beside R7](#r4l-dotdict-literal-access) | [R4L · DotDict literal access](#r4l-dotdict-literal-access) | Planned |  |
 | [planning-data.provider-tomls · Provider and feed plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
+| [R7.pubsub · Object-first publish/subscribe](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.

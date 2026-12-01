@@ -290,7 +290,7 @@ slices = [
 
 [phases.R11A]
 area = "ecosystem"
-blocked_by = ["R11"]
+blocked_by = ["R11", "mcp.plan-validation", "microsoft-administration.change-plan"]
 slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R12]
@@ -359,7 +359,7 @@ slices = [
   { id = "html-view", started = 2026-11-27, landed = 2026-11-27 },
   { id = "plan-shelf", started = 2026-11-27, landed = 2026-11-27 },
   { id = "step-1", started = 2026-11-25, landed = 2026-11-27 },
-  { id = "microsoft-tomls", scheduled_after = ["R7.definition"] },
+  { id = "microsoft-tomls", scheduled_after = ["R7.definition"], started = 2026-12-01, landed = 2026-12-01 },
   { id = "provider-tomls", scheduled_after = ["R4L.build"] },
   { id = "runtime-tomls", scheduled_after = ["R7.fan-in"] },
   { id = "data-tomls", scheduled_after = ["R7.pubsub"] },

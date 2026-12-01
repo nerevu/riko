@@ -1,0 +1,49 @@
+# slices
+
+[[slices]]
+id = "ownership-boundary"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "repository-loader"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "operation-plan"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "apply-verify"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "overlays"
+blocked_by = ["R11A", "operations-as-code.repository-loader"]
+
+[[slices]]
+id = "deployment-targets"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "automation-drift"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "import-provenance"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "rmm-importer"
+blocked_by = ["R11A", "operations-as-code.import-provenance"]
+
+[[slices]]
+id = "cross-rmm-migration"
+blocked_by = ["R11A", "operations-as-code.rmm-importer"]
+
+[[slices]]
+id = "operation-packs"
+lands_with = ["R11A.add"]
+
+[[slices]]
+id = "cli-adapters"
+lands_with = ["cli.operations-commands"]

@@ -8,12 +8,12 @@ Index (file, then the subjects it owns, in file order):
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
                               LintCommand, CoverageRatchet, CeilingRatchet,
                               ConsoleScripts, Docstyle, DocsCitations, DocsTodos,
-                              PhaseClosure, TermLint, LiteralLint, RstLint, BindingLint,
-                              BasenameLint, QualifiedAnyLint, HelperLint, OwnershipLint,
-                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
-                              CanonicalImportLint, RelativeImportLint,
-                              ImportArchitectureLint, RequireWorkflow, RunTarget,
-                              ReadDocument, ResolveLogLevel
+                              LabelStragglers, PhaseClosure, TermLint, LiteralLint,
+                              RstLint, BindingLint, BasenameLint, QualifiedAnyLint,
+                              HelperLint, OwnershipLint, DepsLint, UpgradeHookPins,
+                              BoundsLint, GenPypiTags, CanonicalImportLint,
+                              RelativeImportLint, ImportArchitectureLint,
+                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowFixtures,

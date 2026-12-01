@@ -1,0 +1,51 @@
+# slices
+
+[[slices]]
+id = "admin-metadata"
+blocked_by = [
+  "mcp.capability-catalog",
+  "azure-automation.microsoft-context",
+  "azure-automation.credential-providers",
+]
+
+[[slices]]
+id = "change-plan"
+blocked_by = ["microsoft-administration.admin-metadata"]
+
+[[slices]]
+id = "reconcilers"
+blocked_by = [
+  "microsoft-administration.change-plan",
+  "azure-automation.operation-handles",
+]
+
+[[slices]]
+id = "approval-integration"
+blocked_by = ["microsoft-administration.change-plan", "mcp.plan-validation"]
+
+[[slices]]
+id = "audit-source"
+blocked_by = ["azure-automation.graph-adapter"]
+
+[[slices]]
+id = "handoffs"
+blocked_by = ["microsoft-administration.reconcilers"]
+
+[[slices]]
+id = "saml-reconciler"
+blocked_by = ["microsoft-administration.reconcilers"]
+
+[[slices]]
+id = "certificate-lifecycle"
+blocked_by = [
+  "microsoft-administration.reconcilers",
+  "microsoft-administration.approval-integration",
+  "microsoft-administration.handoffs",
+]
+
+[[slices]]
+id = "audit-evidence"
+blocked_by = [
+  "microsoft-administration.reconcilers",
+  "microsoft-administration.approval-integration",
+]

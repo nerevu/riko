@@ -88,11 +88,15 @@ PLANNING_DOCS: dict[Path, frozenset[str]] = {
     GAMEPLANS_DIR / "agent-scenarios.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "agents.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "ai-inference.md": frozenset({"slices"}),
+    GAMEPLANS_DIR / "autopilot-provisioning.md": frozenset({"slices"}),
+    GAMEPLANS_DIR / "azure-automation.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "cli.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "connectors.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "database-transforms.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "feed-native-streaming.md": frozenset({"slices"}),
     GAMEPLANS_DIR / "mcp.md": frozenset({"slices"}),
+    GAMEPLANS_DIR / "microsoft-administration.md": frozenset({"slices"}),
+    GAMEPLANS_DIR / "operations-as-code.md": frozenset({"slices"}),
 }
 
 PLANNING_PATTERN = build_block_pattern(

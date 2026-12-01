@@ -35,6 +35,7 @@ from riko.cli import (
     _upgrade,
 )
 from riko.cli._docs import (
+    gen_label_stragglers,
     gen_stale_path_citations,
     gen_stale_private_names,
     gen_stale_source_symbol_citations,
@@ -72,6 +73,7 @@ from riko.cli._lint_rst import (
 )
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
 from riko.cli._logging import exception_hook, resolve_log_level
+from riko.cli._planning import PlanningError
 from riko.cli._ratchet import build_ceiling_text, ratchet_ceiling
 from riko.cli._upgrade import _pin_hooks
 from riko.cli.manage import manager
@@ -1061,6 +1063,81 @@ class TestDocsTodos:
         )
         offenders = list(_docs._gen_todo_offenders())
         assert offenders == ["README.rst:1", "docs/FAQ.rst:3"]
+
+
+LABEL_STRAGGLERS = [
+    pytest.param("mcp | M3 (read-only)", "mcp", ["M3"], False, [], id="not-after-name"),
+    pytest.param("(`db.pushdown`, not `S3`)", "db", ["S3"], False, [], id="dotted-id"),
+    pytest.param("| C4 | [cli.md](cli.md) |", "cli", ["C4"], False, [], id="column"),
+    pytest.param(
+        "with ms-admin\nMA1–MA3 and",
+        "ms-admin",
+        ["MA1", "MA3"],
+        False,
+        [(2, "MA1"), (2, "MA3")],
+        id="wrapped-range",
+    ),
+    pytest.param(
+        "[az.md](az.md) AZ0, AZ2/AZ9",
+        "az",
+        ["AZ0", "AZ2"],
+        False,
+        [(1, "AZ0"), (1, "AZ2")],
+        id="link-list",
+    ),
+    pytest.param("C10 shipped", "cli", ["C1"], True, [], id="own-longer-label"),
+    pytest.param(
+        "Earlier notes call it C2.\n\nC2 shipped the registry.",
+        "cli",
+        ["C2"],
+        True,
+        [(3, "C2")],
+        id="own-recorded-label",
+    ),
+]
+
+
+class TestLabelStragglers:
+    """The internal-docs lint over migrated plans' old slice labels."""
+
+    @pytest.mark.parametrize(
+        ("text", "plan", "labels", "own", "expected"), LABEL_STRAGGLERS
+    )
+    def test_stragglers(
+        self,
+        text: str,
+        plan: str,
+        labels: list[str],
+        own: bool,
+        expected: list[tuple[int, str]],
+    ) -> None:
+        assert list(gen_label_stragglers(text, plan, *labels, own=own)) == expected
+
+    @pytest.mark.parametrize("parent", ["archive", "research"])
+    def test_checkout_under_an_unscanned_folder_name_is_scanned(
+        self, monkeypatch: pytest.MonkeyPatch, docs_root: Path, parent: str
+    ) -> None:
+        internal = docs_root / parent / "_docs"
+        gameplans = internal / "gameplans"
+        unscanned = internal / parent
+        gameplans.mkdir(parents=True)
+        unscanned.mkdir()
+        (gameplans / "cli.toml").write_text("", encoding="utf-8")
+        (gameplans / "cli.md").write_text(
+            "Earlier notes call it C2.\n", encoding="utf-8"
+        )
+        tracked = frozenset(
+            {gameplans / "cli.md", internal / "ROADMAP.md", unscanned / "old.md"}
+        )
+
+        for path in (internal / "ROADMAP.md", unscanned / "old.md"):
+            path.write_text("Needs cli C2 first.\n", encoding="utf-8")
+
+        monkeypatch.setattr(_docs, "INTERNAL_DOCS_DIR", internal)
+        monkeypatch.setattr(_docs, "GAMEPLANS_DIR", gameplans)
+        monkeypatch.setattr(_docs, "_tracked_docs", lambda: tracked)
+        offenders = _docs._gen_label_straggler_offenders(PlanningError("unloaded"))
+        assert list(offenders) == [f"{parent}/_docs/ROADMAP.md:1: cli C2"]
 
 
 _EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"

@@ -10,7 +10,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4346 passed / 120 xfailed**. The user commits.
+Suite: **4364 passed / 120 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -112,8 +112,8 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | R10, agents |
 | [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10 |
 | [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), R11 (only after the core contracts are stable) |
-| [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), R11A (the service seams it consumes), R12, agent-scenarios, connectors, mcp |
-| [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), before R12, cli |
+| [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), agent-scenarios, connectors, mcp, R11A (the service seams it consumes), R12 |
+| [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), before R12, cli, operations-as-code |
 | [R12 · External proof and release gate](gameplans/implementation-sequence.md#r12-external-proof-and-release-gate) | Planned |  | M5 (the external proof and release gate) |
 | [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4L (merged after the parity merge), before R4E (after the parity merge), M2, before planning-data |
 | [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | Planned |  | M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), before R11 (resource seams may land right after M2) |
