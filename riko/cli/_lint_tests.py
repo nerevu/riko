@@ -32,9 +32,8 @@ The ``timeout`` and ``faulthandler_timeout`` globals sit on the ladder too.
 ``faulthandler_timeout`` must be below ``timeout``. A test must never read a tracked
 Markdown or prose file. A check a doc edit would fail belongs in ``manage lint --docs``.
 
-Two counts only go down against ceilings in ``pyproject.toml``: ``parametrize`` tables
-written inline over several lines, and ``pytest.param`` rows in module-level tables
-that set no ``id=``.
+A ``parametrize`` table is never written inline over several lines, and a
+``pytest.param`` row in a module-level table always sets ``id=``.
 
 The checks read each file's syntax tree. Markers inside string fixtures are not seen,
 bounds that are neither literals nor module-level constants are skipped, and a
@@ -516,10 +515,11 @@ def _gen_bound_issues(
                 msg = f"{inner.text} must stay below {limit}"
                 yield LayoutIssue(path, inner.lineno, msg)
 
-        for blocking in scope.gen_sleeps(**constants):
-            if blocking.seconds >= seconds:
-                msg = f"{blocking.text} outlasts {limit}; the test can end only by its "
-                yield LayoutIssue(path, blocking.lineno, msg + "backstop")
+        sleeps = scope.gen_sleeps(**constants)
+
+        for blocking in (sleep for sleep in sleeps if sleep.seconds >= seconds):
+            msg = f"{blocking.text} outlasts {limit}; the test can end only by its "
+            yield LayoutIssue(path, blocking.lineno, msg + "backstop")
 
 
 def _get_subprocess_call(node: ast.Call) -> str | None:
@@ -667,21 +667,18 @@ def _gen_file_issues(
             yield LayoutIssue(path, node.lineno, message)
 
     if public:
-        imports = gen_instances(ast.walk(tree), ast.ImportFrom)
-
-        for node in imports:
-            for alias in node.names:
-                if alias.name.startswith("_"):
-                    message = f"public tests import supported names: {alias.name}"
-                    yield LayoutIssue(path, node.lineno, message)
+        for node in gen_instances(ast.walk(tree), ast.ImportFrom):
+            for alias in (alias for alias in node.names if alias.name.startswith("_")):
+                message = f"public tests import supported names: {alias.name}"
+                yield LayoutIssue(path, node.lineno, message)
 
     if path.name in SIZE_EXEMPT:
         pass
     elif lines > SPLIT_LINES:
         message = (
-            f"{lines} lines; move its largest concept (the subject rows that share it) "
+            f"{lines} lines. Move its largest concept (the subject rows that share it) "
             "into a file named for that concept, then check both files for overlaps, "
-            "misfits, and move candidates"
+            "misfits, and move candidates."
         )
         yield LayoutIssue(path, 1, message, fatal=False)
     elif lines < MERGE_LINES:

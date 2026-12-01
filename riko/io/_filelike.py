@@ -14,7 +14,7 @@ from codecs import StreamReader
 from collections.abc import Callable
 from io import BufferedIOBase, BytesIO, RawIOBase, StringIO, TextIOBase
 from tempfile import SpooledTemporaryFile
-from typing import TYPE_CHECKING, Literal, Protocol
+from typing import IO, TYPE_CHECKING, Literal, Protocol
 
 from typing_extensions import TypeIs
 
@@ -37,6 +37,7 @@ type BinaryFileLike = (
     | SpooledTemporaryFile[bytes]
     | addinfourl
     | URLLib3Response
+    | IO[bytes]
 )
 
 type StringFileLike = (

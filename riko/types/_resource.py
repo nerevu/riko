@@ -350,8 +350,7 @@ def build_lifecycle_plan[T](
         plan = SyncLifecyclePlan(factory, enter, args, kwargs)
     else:
         msg = f"Invalid lifecycle factory: {type(factory)}. Expected a generator or "
-        msg += "context manager factory."
-        raise TypeError(msg)
+        raise TypeError(msg + "context manager factory.")
 
     return plan
 
@@ -398,16 +397,14 @@ def build_factory_plan[T](
     if _is_lifecycle(factory):
         if cleanup is not None:
             msg = "Cleanup is not allowed for generator/context-manager factories. "
-            msg += "Use Resource.from_lifecycle(...) instead if you want riko to "
-            msg += "manage the lifecycle."
-            raise TypeError(msg)
+            msg += "Use Resource.from_lifecycle(…) instead if you want riko to "
+            raise TypeError(msg + "manage the lifecycle.")
 
         plan: ValueFactoryPlan[T] | LifecyclePlan[T]
         plan = build_lifecycle_plan(factory, *args, **kwargs)
     elif not _is_value_factory(factory):
         msg = f"Invalid resource factory: {type(factory)}. Expected a generator or "
-        msg += "context manager factory, or callable."
-        raise TypeError(msg)
+        raise TypeError(msg + "context manager factory, or callable.")
     elif cleanup is None:
         raise TypeError("ValueFactory requires an explicit cleanup function")
     else:

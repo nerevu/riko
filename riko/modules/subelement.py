@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
     from riko.coercion._configs import SubelementObjconf
     from riko.types._options import DecorationOptions, Defaults
-    from riko.types._streams import Item, Stream
+    from riko.types._streams import Item, StreamOrValueStream
     from riko.types._values import RikoValue
 
 logger: Logger = get_logger(__name__)
@@ -59,7 +59,7 @@ DEFAULTS: Defaults = {"token_key": "content"}
 
 def parser(
     item: Item, extraction: object, objconf: SubelementObjconf, **kwargs: RikoValue
-) -> Stream:
+) -> StreamOrValueStream:
     """
     Extracts the element ``path`` names from ``item``.
 
@@ -104,12 +104,11 @@ def parser(
     path = raw if isinstance(raw, str) else ".".join(raw)
     element = item.get(path, MISSING, **kwargs)
     content = None if element is MISSING else cast("RikoValue", element)
-    key = objconf.token_key or ""
-    return gen_items(content, key, yield_if_none=element is not MISSING)
+    return gen_items(content, objconf.token_key, yield_if_none=element is not MISSING)
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)
-def async_pipe(*args: Any, **kwargs: RikoValue) -> Stream:
+def async_pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
     """
     Asynchronously extracts sub-elements from an item.
 
@@ -169,7 +168,7 @@ def async_pipe(*args: Any, **kwargs: RikoValue) -> Stream:
 
 
 @processor(DEFAULTS, **OPTS)
-def pipe(*args: Any, **kwargs: RikoValue) -> Stream:
+def pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
     """
     Extracts sub-elements from an item.
 

@@ -7,9 +7,8 @@
 > before any primitive changes.
 >
 > **Prerequisite:** AnyIO **4.14** (task return handles, `anyio.functools.reduce`, async
-> `itertools`). `pyproject.toml` currently pins `anyio>=4.0.0` — the replacements below
-> require bumping the `async` extra to `anyio>=4.14` first; until then they are
-> advisory.
+> `itertools`). Met: the `async` extra's floor is `anyio>=4.15.0`, so the replacements
+> below are actionable.
 >
 > **Provenance.** Folded in from the untracked `_docs/async_eval.md` scratch analysis.
 >

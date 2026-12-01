@@ -79,13 +79,13 @@ async def async_parser(
     Args:
 
         stream: The input stream, either sync or async. Note: this shares the
-            ``tuples`` iterator, so consuming it will consume ``tuples`` as well.
+            ``tuples`` iterator, so consuming it consumes ``tuples`` as well.
 
         objconf: The item independent configuration: ``dest``, ``fmt``, and ``mode``.
 
         tuples: Iterable of ``(item, objconf)`` pairs, where ``item`` is an
             element in the input stream. Note: this shares the ``stream``
-            iterator, so consuming it will consume ``stream`` as well.
+            iterator, so consuming it consumes ``stream`` as well.
 
     Returns:
 
@@ -129,13 +129,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the ``tuples`` iterator, so
-            consuming it will consume ``tuples`` as well.
+            consuming it consumes ``tuples`` as well.
 
         objconf: The item independent configuration: ``dest``, ``fmt``, and ``mode``.
 
         tuples: Iterable of ``(item, objconf)`` pairs, where ``item`` is an
             element in the input stream. Note: this shares the ``stream``
-            iterator, so consuming it will consume ``stream`` as well.
+            iterator, so consuming it consumes ``stream`` as well.
 
     Returns:
 

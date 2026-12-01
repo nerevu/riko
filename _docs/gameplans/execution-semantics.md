@@ -650,6 +650,12 @@ laziness. Validation includes missing names, aliases, supported definition/facto
 shapes, invocation signatures, duplicate declarations, and cycles. A cycle is invalid
 even when every member is lazy.
 
+Today `AsyncExecution._acquire_entry_once` has no re-entrancy guard: a factory that
+re-enters acquisition of its own in-flight resource waits on its own single-flight
+event forever. Only the private execution can reach this today, since factories get no
+dependency handle, so preparation-time cycle validation must land together with
+declared resource dependencies (triaged 2026-11-30 from a repository audit).
+
 `lazy=True` delays acquisition only; it never delays definition/graph validation.
 Dependency demand counts as use: an eager resource that depends on a lazy resource
 acquires that dependency first, while an entirely unused lazy subgraph remains unopened.
@@ -1723,7 +1729,7 @@ Planner output for such regions is exposed through the planning diagnostics owne
 
 Map fusion is one such island (audit triage 2026-11-14): consecutive `map` steps run as
 separate nodes at about 3 µs per item each (sync, 5,000 items, identity `fn`;
-`.claude/skills/land/map_node_overhead_bench.py`). The functor composition law allows
+`benchmarks/map_node_overhead_bench.py`). The functor composition law allows
 merging `map(f).map(g)` into one `map(g∘f)` step only when both steps use `preserve`
 identity with the same resources and `version=`: under `derive`, two steps give a
 grandchild generation and one merged step a child, and each node's fingerprint and

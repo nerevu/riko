@@ -86,8 +86,8 @@ def build_fanin() -> Workflow:
     ]
     edges: list[RawEdge] = [
         {
-            "source": {"node": f"fetch-{pos}", "port": OUT},
-            "target": {"node": UNION_ID, "port": "in" if pos == 0 else f"in:{pos}"},
+            "source": {"node_id": f"fetch-{pos}", "port": OUT},
+            "target": {"node_id": UNION_ID, "port": "in" if pos == 0 else f"in:{pos}"},
         }
         for pos in range(length)
     ]
@@ -95,7 +95,7 @@ def build_fanin() -> Workflow:
     raw: RawWorkflow = {
         "nodes": nodes,
         "edges": edges,
-        "outputs": {"default": {"node": UNION_ID, "port": OUT}},
+        "outputs": {"default": {"node_id": UNION_ID, "port": OUT}},
     }
     return Workflow.from_raw(raw)
 
@@ -126,10 +126,12 @@ def get_chunksize(length: int, workers: int) -> int:
 
 
 def baseline_sync() -> list[None]:
+    """Sleeps once per feed in turn."""
     return list(map(sleep, iterable))
 
 
 def baseline_threads() -> list[None]:
+    """Sleeps once per feed across a thread pool."""
     workers = get_worker_cnt(pool_length)
     chunksize = get_chunksize(length, workers)
 
@@ -140,6 +142,7 @@ def baseline_threads() -> list[None]:
 
 
 def baseline_procs() -> list[None]:
+    """Sleeps once per feed across a process pool."""
     workers = get_worker_cnt(pool_length, threads=False)
     chunksize = get_chunksize(length, workers)
 
@@ -150,6 +153,7 @@ def baseline_procs() -> list[None]:
 
 
 def sync_module() -> ParserMaterializedOutput:
+    """Fetches every feed by calling the ``fetch`` module directly."""
     pipes = (fetch(conf=conf) for conf in confs)
     return list(chain.from_iterable(pipes))
 
@@ -168,6 +172,7 @@ def sync_prepared_per_item() -> Items:
 
 
 def sync_pipeline() -> Items:
+    """Fetches every feed through its own one-module ``Pipeline``."""
     results: list[Item] = []
 
     for conf in confs:
@@ -177,23 +182,28 @@ def sync_pipeline() -> Items:
 
 
 def sync_workflow() -> Items:
+    """Fetches every feed through one ``Pipeline`` fanning into a union."""
     return list(Pipeline(fanin))
 
 
 async def baseline_async() -> list[None]:
+    """Sleeps once per feed concurrently, the async floor."""
     return await async_map(async_sleep, iterable)
 
 
-async def delayed_fetch(conf: FetchConf) -> SyncProcessorWrapperOutput:
+async def _delayed_fetch(conf: FetchConf) -> SyncProcessorWrapperOutput:
+    """Sleeps for the benchmark delay, then fetches one feed asynchronously."""
     await async_sleep(DELAY)
     return await async_fetch({}, conf)
 
 
 async def async_module() -> list[SyncProcessorWrapperOutput]:
-    return await async_map(delayed_fetch, confs)
+    """Fetches each feed concurrently after the benchmark delay."""
+    return await async_map(_delayed_fetch, confs)
 
 
 async def async_pipeline() -> Items:
+    """Asynchronously fetches every feed through its own one-module ``Pipeline``."""
     results: list[Item] = []
 
     for conf in confs:
@@ -204,10 +214,12 @@ async def async_pipeline() -> Items:
 
 
 async def async_workflow() -> Items:
+    """Fetches every feed asynchronously through one fan-in ``Pipeline``."""
     return await alist(Pipeline(fanin))
 
 
-def summarize_results(results: Sequence[float]) -> tuple[float, str]:
+def _summarize_results(results: Sequence[float]) -> tuple[float, str]:
+    """Scales the best of the timings to the largest unit it fills."""
     switch = {0: "secs", 3: "msecs", 6: "usecs"}
     best = min(results)
 
@@ -219,13 +231,15 @@ def summarize_results(results: Sequence[float]) -> tuple[float, str]:
     return round(best * factor, 2), switch[places]
 
 
-def print_time(test: str, max_chars: int, run_time: float, units: str) -> None:
+def _print_time(test: str, max_chars: int, run_time: float, units: str) -> None:
+    """Prints one benchmark's best time beside its right-aligned label."""
     padded = test.zfill(max_chars).replace("0", " ")
     msg = "{0} - {1} repetitions/loop, best of {2} loops: {3} {4}"
     print(msg.format(padded, NUMBER, LOOPS, run_time, units))
 
 
-async def run_async(tests: Sequence[AsyncTest], max_chars: int) -> None:
+async def _run_async(tests: Sequence[AsyncTest], max_chars: int) -> None:
+    """Times each async benchmark and prints its best loop."""
     for test in tests:
         results = []
 
@@ -239,11 +253,12 @@ async def run_async(tests: Sequence[AsyncTest], max_chars: int) -> None:
 
             results.append(loop)
 
-        run_time, units = summarize_results(results)
-        print_time(test.__name__, max_chars, run_time, units)
+        run_time, units = _summarize_results(results)
+        _print_time(test.__name__, max_chars, run_time, units)
 
 
 def main() -> None:
+    """Times every supported benchmark and prints the results."""
     run = partial(repeat, repeat=LOOPS, number=NUMBER)
     sync_tests = [
         "baseline_sync",
@@ -267,11 +282,11 @@ def main() -> None:
 
     for test in sync_tests:
         results = run(f"{test}()", setup=f"from riko.cli.benchmark import {test}")
-        run_time, units = summarize_results(results)
-        print_time(test, max_chars, run_time, units)
+        run_time, units = _summarize_results(results)
+        _print_time(test, max_chars, run_time, units)
 
     if is_async:
-        async_run(run_async, async_tests, max_chars)
+        async_run(_run_async, async_tests, max_chars)
 
 
 if __name__ == "__main__":

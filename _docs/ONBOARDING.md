@@ -41,9 +41,6 @@ Skills prepare the tree and suggest a commit message; you run `git commit`.
 
 Repo-shipped skills live in `.claude/skills/` and come with the clone:
 
-- [ ] /land — runs the full pre-commit gate (prettify, codegen drift, `lint --all`,
-      tests, type check) and reports ready/not-ready with a suggested commit message.
-      Never commits.
 - [ ] /triage — decides who owns a defect *before* fixing it: local fix (regression
       test + CHANGES line) or a strict-xfail tripwire for the gameplan phase that owns
       it.
@@ -62,6 +59,11 @@ User-level skills (copy from a teammate's `~/.claude/skills/` and
 
 - [ ] /riko — codebase expert mode; loads the architecture/API/typing context for
       `next`. Invoke at the start of any non-trivial session.
+- [ ] /land — runs the full pre-commit gate (prettify, codegen drift, `lint --all`,
+      tests, type check) and reports ready/not-ready with a suggested commit message.
+      Never commits. It lives in `~/.claude/skills/land/` (from the dotfiles), needs
+      Python 3.12+, and reads riko's gates and steps from `.claude/land/land.toml`
+      and `.claude/land/land.md` in the repo.
 - [ ] /go — implement a feature end-to-end against project conventions and gates. The
       workhorse.
 - [ ] /architect — for multi-component or design-sensitive work: plan first, delegate

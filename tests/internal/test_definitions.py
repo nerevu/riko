@@ -680,7 +680,7 @@ class TestRawWorkflowFields:
 
     def test_raw_requiredness_matches_contract(self):
         assert typed_dict_keys(RawNode)[0] == {"name"}
-        assert typed_dict_keys(RawEndpoint)[0] == {"node"}
+        assert typed_dict_keys(RawEndpoint)[0] == {"node_id"}
         assert typed_dict_keys(RawEdge)[0] == {"source", "target"}
 
 

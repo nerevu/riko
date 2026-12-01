@@ -72,7 +72,7 @@ def _is_finite_number(value: object) -> bool:
     return isinstance(number, Decimal) and number.is_finite()
 
 
-def reducer(stream: Stream, rule: SortConfRule) -> Stream:
+def _reducer(stream: Stream, rule: SortConfRule) -> Stream:
     reverse = rule.dir.lower() == "desc" if rule.dir else False
 
     if rule.type is None:
@@ -98,13 +98,13 @@ async def async_parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         rules: The item independent sort rules.
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
 
@@ -128,7 +128,7 @@ async def async_parser(
         {'content': 4}
 
     """
-    return await async_reduce(reducer, list(reversed(rules)), stream)
+    return await async_reduce(_reducer, list(reversed(rules)), stream)
 
 
 def parser(
@@ -142,13 +142,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         rules: The item independent sort rules.
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
 
@@ -167,7 +167,7 @@ def parser(
         {'content': 4}
 
     """
-    return reduce(reducer, list(reversed(rules)), stream)
+    return reduce(_reducer, list(reversed(rules)), stream)
 
 
 @operator(DEFAULTS, is_async=True, **OPTS)

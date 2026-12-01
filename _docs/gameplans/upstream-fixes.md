@@ -21,16 +21,17 @@ file only tracks the dependency side.
   this file by hand.
 - **A defect with no workaround** (riko lives with it) keeps its canary or tripwire
   where the owning gameplan put it and gets an entry here that points at it.
-- **Upstream work** happens in the dependency's own repository. Each entry's branch/PR
-  line is refreshed in the same `/land` step from the meza checkout's branches and open
-  pull requests, so a fix that is written but not yet released is not lost.
+- **Upstream work** happens in the dependency's own repository, and each defect's
+  issue line links its upstream report. Each entry's branch/PR line is refreshed in
+  the same `/land` step from the meza checkout's branches and open pull requests, so a
+  fix that is written but not yet released is not lost.
 - **A new workaround adds an entry and a canary in the same change.** `/triage` routes
   dependency defects here.
 
 ## meza
 
 Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor is
-`meza>=0.47.1`.
+`meza>=0.48.1`.
 
 ### 1. `read_csv` raises on an empty source
 
@@ -44,6 +45,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Delete on fix:** `gen_rows` and its four call sites; keep
   `tests/internal/test_modules.py::TestCsvParser::test_empty_csv_yields_no_rows`.
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/72>
 
 ### 2. `Reencoder` decoding, `read(n)`, and close
 
@@ -61,6 +63,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Delete on fix:** the overridden methods, once every row passes; the subclass may
   stay for riko's `owner=` close hook.
 - **Upstream branch/PR:** none yet. The port is riko's `_decode`/`_gen_lines` logic.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/73>
 
 ### 3. `Objectify` has no length
 
@@ -69,6 +72,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Canary:** `tests/internal/test_upstream.py::TestMeza::test_objectify_has_a_length`.
 - **Delete on fix:** the `__len__` override.
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/74>
 
 ### 4. `IterStringIO` lacks the buffer protocol
 
@@ -78,19 +82,9 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   `tests/internal/test_upstream.py::TestMeza::test_iterstringio_supports_the_buffer_protocol`.
 - **Delete on fix:** the `IterStringIO` subclass.
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/75>
 
-### 5. `records2csv(bom=True)` writes bytes into a text buffer
-
-- **Defect:** `meza.convert.records2csv(..., bom=True)` raises `TypeError` for every
-  encoding.
-- **Workaround:** none; riko lives with it. CSV writing semantics are owned by
-  `artifact-conversion.md`.
-- **Tripwire:**
-  `tests/public/test_write.py::TestExportFormats::test_csv_bom_is_written_in_the_given_encoding`.
-- **Delete on fix:** the tripwire becomes a regular test.
-- **Upstream branch/PR:** none yet.
-
-### 6. meza ships no type information
+### 5. meza ships no type information
 
 - **Defect:** meza has no `py.typed` and no annotations.
 - **Workaround:** hand-written stubs in `typings/meza/` (13 of their `pyright: ignore`
@@ -103,8 +97,9 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Delete on fix:** `typings/meza/` and the `Objectify` stand-in, after checking that
   meza's annotations satisfy riko's pyright and `--verifytypes` gates.
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/76>
 
-### 7. Helpers riko keeps that belong in meza
+### 6. Helpers riko keeps that belong in meza
 
 - **Gap:** `listize` (`riko/coercion/_sequences.py`), `cast_datetime`
   (`riko/coercion/cast.py`), and `group_by` (`riko/modules/_sortutils.py`) are general
@@ -113,7 +108,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Delete on fix:** each riko copy once meza ships its equivalent.
 - **Upstream branch/PR:** none yet.
 
-### 8. `records2json` writes sets in hash order
+### 7. `records2json` writes sets in hash order
 
 - **Defect:** `meza.convert.records2json` writes a set cell in iteration order, so the
   same items serialize differently from run to run (`PYTHONHASHSEED`-dependent for
@@ -126,8 +121,9 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   converter in `CONVERSION_FUNCS` again (check its other options still match riko's
   sorted keys and non-ASCII output).
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/77>
 
-### 9. `chunk` splits a `str`/`bytes` into lists
+### 8. `chunk` splits a `str`/`bytes` into lists
 
 - **Defect:** `meza.fntools.chunk` yields lists of characters for a `str` and lists of
   ints for `bytes`, while a file-like source yields `str`/`bytes` chunks. Fixing it
@@ -139,6 +135,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   `tests/internal/test_upstream.py::TestMeza::test_chunk_splits_a_str_into_strs`.
 - **Delete on fix:** the join branches in `_chunk_content`.
 - **Upstream branch/PR:** none yet.
+- **Upstream issue:** <https://github.com/reubano/meza/issues/78>
 
 ## mezmorize
 

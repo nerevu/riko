@@ -17,7 +17,11 @@ from ._funcutils import map_values
 from ._iterutils import sort_stably
 
 if TYPE_CHECKING:
-    from riko.types._frozendict import FrozenDict, SortKey
+    from collections.abc import Callable
+
+    from _typeshed import SupportsRichComparison
+
+    from riko.types._frozendict import FrozenDict
 
 type GraphNode[T: Hashable] = T
 type GraphEdge[T] = tuple[GraphNode[T], GraphNode[T]]
@@ -30,6 +34,7 @@ type Graph[T: Hashable] = Mapping[GraphNode[T], GraphNodes[T]]
 type SetGraph[T: Hashable] = Mapping[GraphNode[T], NodeSet[T]]
 type FrozenGraph[T: Hashable] = FrozenDict[T, FrozenNodeSet[T]]
 type AnyGraph[T: Hashable] = Graph[T] | FrozenGraph[T]
+type SortKey[T] = Callable[[T], SupportsRichComparison] | None
 
 
 def _build_digraph[T: Hashable](graph: Graph[T]) -> nx.DiGraph[T]:
@@ -374,29 +379,6 @@ def leaves[T: Hashable](graph: AnyGraph[T]) -> NodeList[T]:
 
     """
     return [node for node, successors in graph.items() if not successors]
-
-
-def gen_redundant_edges[T: Hashable](graph: AnyGraph[T]) -> Iterator[GraphEdge[T]]:
-    """
-    Lists the edges of an acyclic graph that another path already implies.
-
-    Args:
-
-        graph: Each node mapped to the nodes that come after it.
-
-    Yields:
-
-        Each ``(source, target)`` edge that another path already implies.
-
-    Examples:
-
-        >>> next(gen_redundant_edges({"a": {"b", "c"}, "b": {"c"}}))
-        ('a', 'c')
-
-    """
-    digraph = _build_digraph(graph)
-    kept = nx.transitive_reduction(digraph).edges
-    yield from sort_stably(set(digraph.edges).difference(kept))
 
 
 def descendants[T: Hashable](

@@ -51,18 +51,20 @@ OPTS: DecorationOptions = {"ftype": BasicCastType.DECIMAL, "field": "content"}
 DEFAULTS: Defaults = {}
 
 
-def mean(*nums: NumLike) -> float:
+def _mean(*nums: NumLike) -> float:
     try:
-        return sum(nums) / len(nums)  # type: ignore[arg-type]
+        mean: float = sum(nums) / len(nums)  # type: ignore[arg-type]
     except ZeroDivisionError:
-        return float("inf")
+        mean = float("inf")
+
+    return mean
 
 
 OPS: dict[str, Callable[[Decimal, Decimal], NumLike]] = {
     "add": operator.add,
     "subtract": operator.sub,
     "multiply": operator.mul,
-    "mean": mean,
+    "mean": _mean,
     "divide": operator.truediv,
     "floor": operator.floordiv,
     "modulo": operator.mod,

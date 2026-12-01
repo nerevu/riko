@@ -58,8 +58,7 @@ def _metadata_from_targets(
 
             if actual != expected:
                 msg = f"{label} has inconsistent sync/async metadata: "
-                msg += f"{expected!r} != {actual!r}"
-                raise TypeError(msg)
+                raise TypeError(msg + f"{expected!r} != {actual!r}")
 
     if targets:
         first = targets[0]
@@ -71,9 +70,8 @@ def _metadata_from_targets(
             expected_type = SUBTYPES[subtype]
 
             if first.type != expected_type:
-                msg = f"{label} supports subtype {subtype!r}, "
-                msg += f"which requires type {expected_type!r}, not {first.type!r}"
-                raise TypeError(msg)
+                msg = f"{label} supports subtype {subtype!r}, which requires type "
+                raise TypeError(msg + f"{expected_type!r}, not {first.type!r}")
 
         metadata = ModuleMetadata(
             name=name,
@@ -100,14 +98,13 @@ def _load_registry_metadata(name: str) -> ModuleMetadata | None:
     require = partial(require_wrapper_meta, what=f"{name} pipe")
 
     try:
-        args = (name, tuple(map(require, pipes)))
-        metadata = _metadata_from_targets(*args, label=name, strict_naming=False)
+        targets = tuple(map(require, pipes))
     except (AttributeError, TypeError):
         # a callable that isn't a metadata-carrying pipe wrapper (e.g. a
         # bare lambda) — resolvable, but not catalogable
-        metadata = None
+        targets = ()
 
-    return metadata
+    return _metadata_from_targets(name, targets, label=name, strict_naming=False)
 
 
 def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
@@ -171,11 +168,15 @@ def gen_module_catalog() -> Iterator[ModuleMetadata]:
 
 def gen_registry_catalog() -> Iterator[ModuleMetadata]:
     """
-    Build metadata for registered and entry-point modules.
+    Builds metadata for registered and entry-point modules.
 
-    Derivation imports each entry-point extension. Listing the catalog is an
-    explicit show-everything operation. Definitions whose callables lack module
-    metadata, such as bare lambdas, are skipped.
+    Listing the catalog is an explicit show-everything operation. Skips definitions
+    whose callables lack module metadata, such as bare lambdas.
+
+    Raises:
+
+        TypeError: If a definition's sync and async pipe metadata disagree.
+
     """
     for name in module_registry.discovered_names:
         if metadata := _load_registry_metadata(name):

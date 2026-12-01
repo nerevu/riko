@@ -368,8 +368,7 @@ class _PipelineStream[T]:
 
         """
         msg = "a pipeline stream is not a context manager. "
-        msg += "Use `with pipeline.open(items)`, which returns one"
-        raise TypeError(msg)
+        raise TypeError(msg + "Use `with pipeline.open(items)`, which returns one")
 
     def __exit__(self, *exc: object) -> None:
         """Does nothing; ``__enter__`` always raises."""
@@ -383,9 +382,8 @@ class _PipelineStream[T]:
             TypeError: Always. ``pipeline.open(items)`` returns a context manager.
 
         """
-        msg = "a pipeline stream is not an async context manager. "
-        msg += "Use `async with pipeline.open(items)`, which returns one"
-        raise TypeError(msg)
+        msg = "a pipeline stream is not an async context manager. Use "
+        raise TypeError(msg + "`async with pipeline.open(items)`, which returns one")
 
     async def __aexit__(self, *exc: object) -> None:
         """Does nothing; ``__aenter__`` always raises."""
@@ -393,9 +391,13 @@ class _PipelineStream[T]:
     def __del__(self) -> None:
         """Warns when a started run is garbage collected before it finishes."""
         if getattr(self, "_started", False) and not getattr(self, "_finished", True):
-            msg = f"unclosed {_SUBJECT}. Iterate it to the end, close it, or "
-            msg += "iterate it inside `with pipeline.open(items)`"
-            warn_unclosed(self, msg)
+            msg = f"unclosed {_SUBJECT}. Iterate it to the end, close it, or iterate "
+            msg += "it inside `with pipeline.open(items)`."
+
+            try:
+                warn_unclosed(self, msg)
+            except (TypeError, AttributeError):  # globals are None at exit
+                pass
 
 
 @define(eq=False)

@@ -47,8 +47,11 @@ from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import is_async_callable
 from riko.base._iterutils import auto_close
 from riko.base._sentinels import MISSING
+from riko.definitions._pipeline_definition import PipelineDefinition
+from riko.runtime._resolver import dispatcher
+from riko.runtime._run import _PipelineStream
 from riko.types._io import require_closer
-from tests import async_test, skipif_sync
+from tests import X_ROWS, async_test, skipif_sync
 from tests._resources import AsyncConnection, Connection
 from tests._streams import AcloseOnlyClosable, BrokenClosable, Closable, gen_items
 
@@ -65,6 +68,8 @@ async def _double(x: int) -> int:
 _MAP = partial(async_map_stream, _double, range(3))
 _ORDERED = partial(async_map_ordered_stream, _double, range(3))
 _MERGE = partial(async_merge, [])
+_HELPERS = ("has_open_resource", "warn_unclosed")
+_HELPER_WARNINGS = ("riko.base._iterutils.warnings",)
 
 
 def _as_async_from_sync(source: Closable) -> AsyncIterator[int]:
@@ -181,6 +186,29 @@ def _drop_async_streams(closes: list[str]) -> None:
     run(main)
 
 
+def _open_sync() -> tuple[object, Callable[[], object]]:
+    wrapper = auto_close(iter([1, 2]), Closable("a", []))
+    next(wrapper)
+    return wrapper, wrapper.close
+
+
+def _open_async() -> tuple[object, Callable[[], object]]:
+    wrapper = aauto_close(as_async([1, 2]), Closable("a", []))
+
+    async def main() -> None:
+        await anext(wrapper)
+
+    run(main)
+    return wrapper, partial(run, wrapper.aclose)
+
+
+def _open_pipeline_run() -> tuple[object, Callable[[], object]]:
+    definition = PipelineDefinition.from_module("hash")
+    stream = _PipelineStream(definition, dispatcher, X_ROWS)
+    next(stream)
+    return stream, stream.close
+
+
 AUTO_CLOSERS = [
     pytest.param(_close_sync, id="sync"),
     pytest.param(_close_async, id="async", marks=skipif_sync),
@@ -211,6 +239,23 @@ AUTO_CLOSE_DRAINS = [
 ]
 
 
+# A started instance, and the module globals interpreter exit has set to None.
+FINALIZERS = [
+    pytest.param(
+        _open_sync, [f"riko.base._iterutils.{name}" for name in _HELPERS], id="sync"
+    ),
+    pytest.param(
+        _open_async,
+        [f"riko.bado.itertools.{name}" for name in _HELPERS],
+        id="async",
+        marks=skipif_sync,
+    ),
+    pytest.param(_open_async, _HELPER_WARNINGS, id="async-helpers", marks=skipif_sync),
+    pytest.param(_open_pipeline_run, ["riko.runtime._run.warn_unclosed"], id="run"),
+    pytest.param(_open_pipeline_run, _HELPER_WARNINGS, id="run-helpers"),
+]
+
+
 class _ClosableHandle(Closable):
     """Stands in for a closable handle that hands out a distinct closable cursor."""
 
@@ -234,11 +279,17 @@ def _self_iterating(closes: list[str]) -> tuple[Closable, ...]:
     return (Closable("stream", closes),)
 
 
+def _self_iterating_also_closable(closes: list[str]) -> tuple[Closable, ...]:
+    stream = Closable("stream", closes)
+    return stream, stream
+
+
 # A wrapper's source and closables, and the closes one wrapper close makes.
 OWNED_SOURCES = [
     pytest.param(_handle, ["cursor", "handle"], id="distinct-cursor"),
     pytest.param(_handle_also_closable, ["cursor", "handle"], id="handle-closable"),
     pytest.param(_self_iterating, ["stream"], id="self-iterating"),
+    pytest.param(_self_iterating_also_closable, ["stream"], id="self-closable"),
 ]
 
 
@@ -425,6 +476,29 @@ class TestAutoClose:
             start(closes, finish=False)
 
         assert closes == closed
+
+    @pytest.mark.parametrize(("start", "paths"), FINALIZERS)
+    def test_finalizing_during_interpreter_shutdown_does_not_raise(
+        self, start, paths, monkeypatch
+    ):
+        instance, close = start()
+
+        for path in paths:
+            monkeypatch.setattr(path, None)
+
+        instance.__del__()  # noqa: PLC2801 (calls the finalizer with globals cleared)
+        monkeypatch.undo()
+        close()
+
+    def test_a_failed_close_while_finalizing_stays_silent(self):
+        closes = []
+        wrapper = auto_close(iter([1, 2]), BrokenClosable("a", closes))
+        next(wrapper)
+
+        with pytest.warns(ResourceWarning, match="unclosed auto_close stream"):
+            wrapper.__del__()  # noqa: PLC2801 (calls the finalizer directly)
+
+        assert closes == ["a"]
 
     @pytest.mark.parametrize(("start", "name"), AUTO_CLOSE_STARTERS)
     def test_dropping_a_closed_wrapper_does_not_warn(self, start, name):

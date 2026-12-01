@@ -982,7 +982,7 @@ class TestBuildEnvelopeStream:
     def test_derives_a_declared_map_result(self) -> None:
         pipeline = _HASH.map(lambda item: {**item, "m": 1}, identity="derive")
         target = _seed_target(pipeline)
-        node_id = pipeline.workflow.outputs["default"].node
+        node_id = pipeline.workflow.outputs["default"].node_id
         results = _feed(pipeline, _FEED_SEED)
         expected = [
             build_generation(node_id, build_generation(target, MISSING, i), 0)

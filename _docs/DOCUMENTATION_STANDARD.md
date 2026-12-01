@@ -247,11 +247,13 @@ Within a private module, split the rule by name:
   object. A public class demonstrates construction plus its primary behavior in a
   class-level `Examples:`. The summary and any prose lead with the **why,
   invariant, assumption, or trap**; the sections stack on top, never in place of it.
-- An **underscore-prefixed helper may omit the sections — or the docstring
-  entirely — when it is obvious**: `_is_private_module(module) -> bool` needs
-  none, and `"""Get the field."""` is worse than nothing. But the moment a `_`
-  helper documents a why/invariant/trap, complete the sections its signature
-  implies rather than stopping at prose.
+- An **underscore-prefixed helper documents only what is necessary** — usually
+  the non-obvious why, invariant, or trap — and nothing else: no sections its
+  signature and names already make obvious, or no docstring at all when the whole
+  helper is obvious. `_is_upgraded_today(stamp) -> bool` needs none, and
+  `"""Get the field."""` is worse than nothing. Prose alone is fine; add a
+  section only when that entry is itself non-obvious (e.g., an untyped `**kwargs`
+  entry).
 
 The `Examples:` doctest is **required for the non-underscore case** and stays
 **optional for underscore helpers** (reserved for where a compact executable
@@ -272,17 +274,8 @@ docstrings:
 - Run `ruff check --fix` after editing docstrings; it normalizes both rules.
 - **Wrap docstring prose at 88 columns**, the same width as code.
 
-That last one is *not* enforced automatically, and it is the easiest rule to
-break: `E501` is in ruff's ignore list (`pyproject.toml`), and `ruff format`
-does not reflow docstring prose — it only touches code. The 88 comes from
-`[tool.pylint.format] max-line-length`. So a long `Args:` line passes
-`ruff check`, passes `ruff format --check`, and still violates house style.
-
-Check it explicitly after editing docstrings:
-
-```bash
-awk 'length($0)>88 {print FILENAME":"FNR" ("length($0)")"}' $(find riko -name '*.py')
-```
+Ruff's `E501` enforces the 88 columns (`line-length` in `pyproject.toml`) on
+docstring prose too, but `ruff format` does not reflow it, so rewrap by hand.
 
 Sync and async copies of the same paragraph must also wrap at the **same**
 points. Where the async version carries an extra sentence the fill legitimately
@@ -560,18 +553,18 @@ rather than using them bare.
   it no explicit hint: that includes an `Unpack[SomeTypedDict]` bag, so readers
   never have to look up the `TypedDict` to learn an entry's type (see the
   exception above). When `Kwargs:` names a bag's entries, do not also list the bag;
-  otherwise the bag itself is the last `Kwargs:` entry, never an `Args:` one. Both
-  sections list their entries in signature order. Pipes are the one exception: a
-  `pipe`/`async_pipe` keeps the stream, `conf`, and `context` under `Args:`, as in
-  the example above, because every caller supplies them.
+  otherwise the bag itself is the last `Kwargs:` entry, never an `Args:` one. A variadic
+  parameter's entry is its bare name (`args:`, `kwargs:`), never `*args:` or
+  `**kwargs:`. Both sections list their entries in signature order. Pipes are the one
+  exception: a `pipe`/`async_pipe` keeps the stream, `conf`, and `context` under
+  `Args:`, as in the example above, because every caller supplies them.
 - Give every non-underscore function the sections its signature implies: `Args:`
   for its parameters, `Returns:`/`Yields:` for its output. Model it on the file's
   *fullest* docstring, not its thinnest — in `riko/io/_sync.py` that is
   `ext_from_content_type`/`seekable`, not a bare summary. This holds across all
   tiers: a private module's public-named function is documented as completely as a
-  STABLE one. An underscore-prefixed helper may still stay bare when obvious (see
-  the PRIVATE-tier rule above), but once documented it never stops at prose when
-  its signature implies `Args:`/`Returns:`/`Yields:`.
+  STABLE one. An underscore-prefixed helper documents only what is non-obvious
+  and may stay bare or prose-only (see the PRIVATE-tier rule above).
 - Do not document `self` or `cls`.
 - Do not restate defaults obvious from the signature unless the default has
   semantic importance.

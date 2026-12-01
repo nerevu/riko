@@ -61,7 +61,7 @@ OPTS: DecorationOptions = {
 DEFAULTS: Defaults = {}
 
 
-def reducer(word: str, rule: FindConfRule) -> str:
+def _reducer(word: str, rule: FindConfRule) -> str:
     return reduce_find(word, rule, literal=True)
 
 
@@ -99,7 +99,7 @@ async def async_parser(
         hell
 
     """
-    return await coop_reduce(reducer, rules, word)
+    return await coop_reduce(_reducer, rules, word)
 
 
 def parser(
@@ -133,7 +133,7 @@ def parser(
         'hell'
 
     """
-    return reduce(reducer, rules, word)
+    return reduce(_reducer, rules, word)
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)

@@ -118,7 +118,7 @@ def require_stream[T](value: Iterable[T], name: str) -> StreamOf[T]:
     if not isinstance(value, Iterator):
         kind = type(value).__name__
         msg = f"module {name!r} returned a {kind}. A pipe must return an iterator "
-        raise TypeError(msg + "(wrap it in iter(...))")
+        raise TypeError(msg + "(wrap it in iter(…))")
 
     return value
 

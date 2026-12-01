@@ -2,18 +2,12 @@
 Times ``/land``'s read-only gates serially and side by side.
 
 Usage:
-    python .claude/skills/land/gate_bench.py [--mode serial|concurrent|both]
-        [--workers N]
+    python benchmarks/gate_bench.py [--mode serial|concurrent|both] [--workers N]
 
-Run it from the repository root in the active environment after any change to a
-gate's command, to see whether the change holds on the current tree. It runs lint,
-check-types, verify-types, and the suite (pytest-xdist with ``--workers``, default
-``auto``) in each chosen mode (default both) and prints one
+Run it from the repository root in the active environment after any change to a gate's
+command, to see whether the change holds on the current tree. It runs lint, check-types,
+verify-types, and the test suite in each chosen mode, and prints one
 ``<mode> <gate> rc=<code> <seconds>s`` line per gate plus the mode's wall time.
-Each gate's log goes to a fresh temporary folder, printed first. It leaves out
-prettify and codegen and runs the suite without ``--ratchet``, so it never records a
-gate marker, never edits the tree, and never touches the coverage ceiling in
-``pyproject.toml``.
 """
 
 from __future__ import annotations
@@ -24,32 +18,32 @@ import shlex
 import subprocess
 import tempfile
 import time
+import tomllib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-MANAGE = "uv run --active python -m riko.cli.manage"
+CONFIG = Path(".claude/land/land.toml")
+CONFIGURED = ("lint", "check-types", "verify-types")
 MODES = ("serial", "concurrent")
 
 
 def build_gates(log_dir: Path, workers: str) -> dict[str, list[str]]:
     """Builds each read-only gate's command."""
-    manage = shlex.split(MANAGE)
+    gates = tomllib.loads(CONFIG.read_text())["gate"]
+    commands = {gate["name"]: gate.get("command") for gate in gates}
     report = log_dir / "coverage.json"
-    return {
-        "lint": [*manage, "lint", "--all"],
-        "check-types": [*manage, "lint", "--check-types"],
-        "verify-types": [*manage, "lint", "--verify-types"],
-        "test": [
-            "pytest",
-            "-q",
-            "-p",
-            "no:cacheprovider",
-            "--cov=riko",
-            f"--cov-report=json:{report}",
-            "-n",
-            workers,
-        ],
-    }
+    cmd = [
+        "pytest",
+        "-q",
+        "-p",
+        "no:cacheprovider",
+        "--cov=riko",
+        f"--cov-report=json:{report}",
+        "-n",
+        workers,
+    ]
+
+    return {**{name: shlex.split(commands[name]) for name in CONFIGURED}, "test": cmd}
 
 
 def time_gate(name: str, command: list[str], log_dir: Path) -> tuple[str, int, float]:

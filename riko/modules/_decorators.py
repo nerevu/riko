@@ -362,10 +362,8 @@ class Module[B: bool]:
         if name == "pipe" and is_async:
             reason = "an async def" if awaitable else "marked is_async=True"
             qualified = f"{pipe.__module__}.{name}"
-            raise TypeError(
-                f"{qualified}: 'pipe' must be synchronous but is {reason}; "
-                "name it 'async_pipe' instead."
-            )
+            msg = f"{qualified}: 'pipe' must be synchronous but is {reason}; "
+            raise TypeError(msg + "name it 'async_pipe' instead.")
 
         return is_async
 
@@ -431,8 +429,7 @@ class Module[B: bool]:
         if invalid := sorted(fixed.intersection(names)):
             named = ", ".join(repr(key) for key in invalid)
             msg = f"the {wrapper.name!r} module fixes {named} when it is decorated, "
-            msg += "not with each call"
-            raise TypeError(msg)
+            raise TypeError(msg + "not with each call")
 
     def prepare(
         self,
@@ -686,7 +683,7 @@ async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
 
     Kwargs:
 
-        **kwargs: The passthrough keyword arguments, possibly holding async streams.
+        kwargs: The passthrough keyword arguments, possibly holding async streams.
 
     Returns:
 
@@ -724,8 +721,7 @@ def _validate_opts(
     if invalid := sorted(set(kwargs).difference(supported)):
         named = ", ".join(repr(opt) for opt in invalid)
         msg = f"{module_type} modules do not support the {named} option(s); "
-        msg += f"supported options are {', '.join(sorted(supported))}"
-        raise TypeError(msg)
+        raise TypeError(msg + f"supported options are {', '.join(sorted(supported))}")
 
 
 class _ProcessorCall(NamedTuple):
@@ -1360,7 +1356,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces the whole item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 
@@ -1759,7 +1755,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces each item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 
@@ -2143,7 +2139,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces each item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 

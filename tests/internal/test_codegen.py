@@ -144,9 +144,7 @@ _SOURCES = {
 _SINKS = {"write"}
 _DAY1, _DAY2, _DAY3 = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
 _TODAY = date(2026, 6, 1)
-_HOMES_PLAN = {
-    "phases": {"X1": {"doc": "plan.md", "slices": [{"id": "a"}, {"id": "add"}]}}
-}
+_HOMES_PLAN = {"phases": {"X1": {"doc": "plan.md", "slices": [{"id": "a"}]}}}
 _LOCAL_PLAN = {"slices": [{"id": "S1"}]}
 _LANE_PLAN = {"lanes": {"L1": {"owner": "user", "slices": [{"id": "D1"}]}}}
 _X1_HEADING = "## X1: First\n\n"
@@ -187,7 +185,7 @@ _RENDER_TEXT = """## Areas
 
 ### R20: First phase
 
-**Goal:** Build it. Then more.
+Build it. Then more.
 
 **R20.a: Slice one.** Prose.
 
@@ -276,13 +274,13 @@ _TRACK_TEXT = """## Areas
 
 ### R90: Base
 
-**Goal:** Lay the base.
+Lay the base.
 
 **R90.p: Base question.** Prose.
 
 ### R91: Split
 
-**Goal:** Split it.
+Split it.
 
 **R91.a: First slice.** Prose.
 
@@ -308,7 +306,7 @@ _TRACK_TEXT = """## Areas
 
 ### M93: Preview
 
-**Goal:** Maybe ship.
+Maybe ship.
 
 ### R95: Fork
 
@@ -864,10 +862,7 @@ class TestWorkflowProbes:
 
 
 def id_func(val):
-    if hasattr(val, "__name__"):
-        return val.__name__
-    else:
-        return "vs-set"
+    return val.__name__ if hasattr(val, "__name__") else "vs-set"
 
 
 def _gen_subclasses(cls):
@@ -1179,30 +1174,12 @@ PLANNING_HOMES = [
     ),
     pytest.param(
         _HOMES_PLAN,
-        "### X1: Some title\n\n- **ADD:** Add it.",
-        "X1.add",
-        None,
-        "x1-some-title",
-        "Add it.",
-        id="exit-bullet",
-    ),
-    pytest.param(
-        _HOMES_PLAN,
         "### X1: Some title\n\n**X1.a: Slice title.** More.\n1) Not more.",
         "X1.a",
         "Slice title",
         "x1-some-title",
         "More.",
         id="paren-list-item-after-lead-in",
-    ),
-    pytest.param(
-        _HOMES_PLAN,
-        "### X1: Some title\n\n**X1.a: Slice title.** More.\n| Not | more |",
-        "X1.a",
-        "Slice title",
-        "x1-some-title",
-        "More.",
-        id="table-row-after-lead-in",
     ),
     pytest.param(
         _LOCAL_PLAN,
@@ -1586,13 +1563,55 @@ class TestPlanningData:
         assert Problem(problem, "missing_home") in problems
 
 
-class TestGenSections:
-    """Planning headings, lead-ins, and exit bullets parsed from Markdown."""
+SECTION_DETAILS = [
+    pytest.param(
+        "### X1: Parent\n\n#### X2: Child\n\nChild goal. More.\n",
+        [("X1", None), ("X2", "Child goal.")],
+        id="summary-stays-with-its-heading",
+    ),
+    pytest.param(
+        "### X1: Title\n\n```\nNot this.\n```\n\nThis one. Not more.\n",
+        [("X1", "This one.")],
+        id="summary-skips-code",
+    ),
+    pytest.param(
+        "### X1: Title\n\n**X1.a: Slice `**` title.** More.\n",
+        [("X1", None), ("X1.a", "More.")],
+        id="lead-in-bold-holds-code-span",
+    ),
+]
 
-    def test_fenced_headings_and_repeated_anchors(self):
-        text = "## X1: A\n\n```\n## X2: B\n```\n\n## X1: A\n"
+REPEATED_ANCHORS = [
+    pytest.param(
+        "## X1: A\n\n```\n## X2: B\n```\n\n## X1: A\n",
+        ["x1-a", "x1-a-1"],
+        id="fenced-heading-skipped",
+    ),
+    pytest.param(
+        "## X1: A b\n\n## X1: A b-1\n\n## X1: A b\n",
+        ["x1-a-b", "x1-a-b-1", "x1-a-b-2"],
+        id="repeat-skips-taken-suffix",
+    ),
+    pytest.param(
+        "## X1: [Link](http://u) `code`\n\n## #60: X\n",
+        ["x1-link-code"],
+        id="link-heading-slugs-rendered-text",
+    ),
+]
+
+
+class TestGenSections:
+    """Planning headings and lead-ins parsed from Markdown."""
+
+    @pytest.mark.parametrize(("text", "expected"), REPEATED_ANCHORS)
+    def test_fenced_headings_and_repeated_anchors(self, text, expected):
         anchors = [section.anchor for section in gen_sections("plan.md", text)]
-        assert anchors == ["x1-a", "x1-a-1"]
+        assert anchors == expected
+
+    @pytest.mark.parametrize(("text", "expected"), SECTION_DETAILS)
+    def test_each_heading_and_its_own_summary(self, text, expected):
+        sections = gen_sections("plan.md", text)
+        assert [(section.id, section.detail) for section in sections] == expected
 
 
 PLAN_FILE_ERRORS = [

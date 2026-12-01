@@ -9,11 +9,12 @@ import sqlite3
 from collections.abc import AsyncIterator, Generator, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
 from functools import partial
 from inspect import isawaitable
 from itertools import count
 from time import struct_time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -26,6 +27,7 @@ from riko.base._paths import get_path
 from riko.coercion._dates import datetime_to_datedict
 from riko.coercion._dynamic_conf import DynamicConf
 from riko.definitions._context import Context
+from riko.definitions._module_definition import ModuleDefinition
 from riko.ext.codegen import (
     NameEntry,
     enum_member_name,
@@ -60,6 +62,7 @@ from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
 from riko.modules.sort import pipe as sort_pipe
 from riko.modules.subelement import pipe as subelement_pipe
+from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
 from riko.modules.tokenizer import pipe as tokenizer
 from riko.modules.udf import pipe as udf_pipe
@@ -70,6 +73,7 @@ from riko.runtime._registrations import temporary_registrations
 from riko.types._enums import CastType, SortableCastType
 from riko.types.modules import (
     ConfArg,
+    CountConf,
     CsvConf,
     ExchangeRateConf,
     FeedAutoDiscoveryConf,
@@ -92,6 +96,8 @@ from riko.types.modules import (
     SortConf,
     SortConfRule,
     SubelementConf,
+    SumConf,
+    TokenizerConf,
     XpathFetchPageConf,
 )
 from tests import async_test, get_values
@@ -104,11 +110,12 @@ if TYPE_CHECKING:
     from collections.abc import AsyncIterable, Callable
     from pathlib import Path
 
-    from riko.definitions._module_definition import ModuleDefinition
     from riko.types._streams import AsyncStream, Item
+    from riko.types._wrappers import AsyncModuleWrapper
     from riko.types.modules import Conf
 
 _ACME = "acme.mod"
+
 _ACME_META = {
     "type": "operator",
     "subtype": "composer",
@@ -117,12 +124,15 @@ _ACME_META = {
     "loopable": False,
     "is_async": False,
 }
+
 _OMITTED = object()
 _NUMBERS = ["1", "2", "3"]
 _DATES = ["2019-01-01", "2020-05-01", "2024-11-12"]
+
 _EARLIER_OFFSET_DATEDICT = datetime_to_datedict(
     datetime(2014, 12, 3, 9, tzinfo=timezone(timedelta(hours=8)))
 )
+
 _LATER_UTC_DATEDICT = datetime_to_datedict(datetime(2014, 12, 3, 2, tzinfo=UTC))
 _FEED_URL = "FEED_URL"
 _CSV = "a,b\n1,2\n"
@@ -131,10 +141,32 @@ _FX = '{"rates": {"USD": 1, "GBP": 0.5}}'
 _RSS = "<rss version='2.0'><channel><item><title>A</title></item></channel></rss>"
 _LINK = f'<link rel="alternate" type="application/rss+xml" href="{_FEED_URL}">'
 _SITE = f"<html><head>{_LINK}</head></html>"
+
 _FEEDS_PAGE = (
     '<link type="application/rss+xml" href="http://x/rss">'
     '<link type="application/atom+xml" href="http://x/atom">'
 )
+
+_NESTED = {"a": {"b": 1, "c": 2}}
+_FALLBACK = {"content": "fallback"}
+_ZY = {"match": "z", "replace": "y"}
+_EMPTY_KEYED = [{"": "a", "i": 0}]
+_EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
+
+_MISSING_GROUPS = [
+    {"x": "", "v": 1},
+    {"v": 2},
+    {"x": None, "v": 3},
+    {"x": "None", "v": 4},
+]
+
+_NO_X = ["count skipped 2 items without a value for 'x'"]
+_EMPTY_GROUPS = [{"": "a", "v": 1}, {"": "b", "v": 2}]
+_BAD_IN_TWO_GROUPS = [{"x": "a", "v": "abc"}, {"x": "b", "v": None}, {"x": "a", "v": 1}]
+_V_GROUPED_BY_X = SumConf(sum_key="v", group_key="x")
+_V = SumConf(sum_key="v")
+_VALID_TOTAL = [{"sum": Decimal("3.5")}]
+_ONE_BAD = ["sum skipped 1 missing or non-numeric 'v' value"]
 
 FETCH_MODULES = [
     "fetch",
@@ -150,6 +182,7 @@ JSON = b'{"items": [{"title": "A"}, {"title": "B"}]}'
 XML = b"<root><items><title>A</title></items><items><title>B</title></items></root>"
 USER_AGENT = "custom/1.0"
 AB_ROWS = ({"content": "a"}, {"content": "b"})
+STRING_FIELDS = [{"i": 0, "x": "web"}, {"i": 1}, {"i": 2, "x": None}]
 
 
 class TestInput:
@@ -554,13 +587,15 @@ ORDERED_COMPARES = [
     pytest.param(["-inf"], "less", "-5", [], id="inf-is-text"),
 ]
 
-STRING_FIELDS = [{"i": 0, "x": "web"}, {"i": 1}, {"i": 2, "x": None}]
 STRING_FIELDS += [{"i": 3, "x": ""}, {"i": 4, "x": "none of these"}]
+STRING_FIELDS += [{"i": 5, "x": "Straße"}]
 STRING_COMPARES = [
     pytest.param("contains", "non", [4], id="contains-skips-missing"),
     pytest.param("matches", "^N", [], id="matches-skips-missing"),
-    pytest.param("doesnotcontain", "web", [3, 4], id="doesnotcontain-skips-missing"),
-    pytest.param("contains", "", [0, 3, 4], id="empty-string-is-a-value"),
+    pytest.param("doesnotcontain", "web", [3, 4, 5], id="doesnotcontain-skips-missing"),
+    pytest.param("contains", "", [0, 3, 4, 5], id="empty-string-is-a-value"),
+    pytest.param("contains", "STRASSE", [5], id="caseless-contains"),
+    pytest.param("doesnotcontain", "STRASSE", [0, 3, 4], id="caseless-doesnotcontain"),
 ]
 
 
@@ -573,7 +608,7 @@ class TestFilter:
         assert get_values(filter_pipe(items, conf=conf), "x") == expected
 
     @pytest.mark.parametrize(("op", "value", "expected"), STRING_COMPARES)
-    def test_filter_string_compare_needs_a_value(self, op, value, expected):
+    def test_filter_string_compare(self, op, value, expected):
         rule = FilterConfRule(field="x", op=op, value=value)
         conf = FilterConf({"rule": rule})
         assert get_values(filter_pipe(STRING_FIELDS, conf=conf), "i") == expected
@@ -598,8 +633,6 @@ class TestDatebuilder:
         with pytest.raises(ValueError, match="got an unrecognized date"):
             next(datebuilder_pipe({"content": content}))
 
-
-_NESTED = {"a": {"b": 1, "c": 2}}
 
 # Each row: the input item, the rule's ``field`` and ``newval``, and the output.
 RENAME_LOOKUPS = [
@@ -634,8 +667,6 @@ class TestRename:
 
 _rule = partial(RegexConfRule, field="content")
 _parallel = partial(_rule, seriesmatch=False)
-_FALLBACK = {"content": "fallback"}
-
 
 # Each row: the rules, the conf's per-field ``default``, the input, and the output.
 REGEX_CASES = [
@@ -793,6 +824,19 @@ REGEX_CASES = [
     ),
 ]
 
+# Each row: a mapping rule and the error it raises. A ``default`` belongs on the conf,
+# keyed by field, not on a rule.
+REGEX_RULE_REJECTIONS = [
+    pytest.param(
+        {"field": "content", **_ZY, "default": "x"},
+        r"conf\['default'\]",
+        id="rule-default",
+    ),
+    pytest.param(
+        {"field": None, **_ZY}, "requires the 'field' conf key", id="null-field"
+    ),
+]
+
 
 class TestRegex:
     @pytest.mark.parametrize(("rules", "default", "text", "expected"), REGEX_CASES)
@@ -831,11 +875,9 @@ class TestRegex:
         with pytest.raises(re.error, match="invalid group reference 3"):
             next(regex({"content": "say hello world"}, conf=conf))
 
-    def test_regex_rejects_a_rule_default(self):
-        """A ``default`` belongs on the conf, keyed by field, not on a rule."""
-        rule = {"field": "content", "match": "z", "replace": "y", "default": "x"}
-
-        with pytest.raises(TypeError, match=r"conf\['default'\]"):
+    @pytest.mark.parametrize(("rule", "match"), REGEX_RULE_REJECTIONS)
+    def test_regex_rejects_an_invalid_mapping_rule(self, rule, match):
+        with pytest.raises(TypeError, match=match):
             next(regex({"content": "abc"}, conf=DynamicConf({"rule": rule})))
 
 
@@ -846,16 +888,29 @@ SUBELEMENT_CASES = [
     pytest.param({"a": {"b": 0}}, "content", [{"content": 0}], id="falsy-kept"),
     pytest.param({"a": {"c": 1}}, "content", [], id="missing-leaf"),
     pytest.param({"a": None}, "content", [], id="missing-parent"),
+    pytest.param({"a": {"b": ["x", "y"]}}, "", [{"": "x"}, {"": "y"}], id="empty-key"),
 ]
 
 
 class TestSubelement:
     @pytest.mark.parametrize(("item", "token_key", "expected"), SUBELEMENT_CASES)
-    def test_a_present_null_yields_and_a_missing_path_does_not(
-        self, item, token_key, expected
-    ):
+    def test_path_yields_its_tokens(self, item, token_key, expected):
         conf = SubelementConf(path="a.b", token_key=token_key)
         assert list(subelement_pipe(item, conf=conf)) == expected
+
+
+# Each row: the conf's ``token_key`` and the tokens ``"a,b"`` splits into.
+TOKENIZER_KEYS = [
+    pytest.param("", [{"": "a"}, {"": "b"}], id="empty-key"),
+    pytest.param(None, [{"content": "a"}, {"content": "b"}], id="null-key-defaults"),
+]
+
+
+class TestTokenizer:
+    @pytest.mark.parametrize(("token_key", "expected"), TOKENIZER_KEYS)
+    def test_tokens_take_the_token_key(self, token_key, expected):
+        conf = TokenizerConf(delimiter=",", token_key=token_key)
+        assert list(tokenizer({"content": "a,b"}, conf=conf)) == expected
 
 
 class TestHash:
@@ -881,7 +936,58 @@ def _gen_foo_rows() -> Iterator[Item]:
         yield {"x": "foo", "i": i}
 
 
+# Each row: the input, the conf, the stream joined against, and the output.
+JOIN_KEYS = [
+    pytest.param(
+        _EMPTY_KEYED,
+        JoinConf(join_key=""),
+        _EMPTY_OTHERS,
+        [{"": "a", "i": 0, "c": 1}],
+        id="empty-join-key",
+    ),
+    pytest.param(
+        _EMPTY_KEYED,
+        JoinConf(other_join_key=""),
+        _EMPTY_OTHERS,
+        [{"": "a", "i": 0, "c": 1}],
+        id="empty-other-join-key",
+    ),
+    pytest.param(
+        [{"": "a"}],
+        JoinConf(join_key=""),
+        [{"": "b"}],
+        [],
+        id="empty-join-key-mismatch",
+    ),
+    pytest.param(
+        [{"x": "a"}],
+        JoinConf(join_key="x", other_join_key=""),
+        [{"": "a", "c": 1}, {"x": "a", "c": 2}],
+        [{"x": "a", "": "a", "c": 1}],
+        id="empty-other-join-key-beside-join-key",
+    ),
+    pytest.param(
+        [{"x": "Straße", "i": 0}],
+        JoinConf(join_key="x", lower=True),
+        [{"x": "STRASSE", "c": 1}, {"x": "STRAND", "c": 2}],
+        [{"x": "STRASSE", "i": 0, "c": 1}],
+        id="lower-is-caseless",
+    ),
+    pytest.param(
+        [{"x": 1}, {"x": 2}],
+        JoinConf(),
+        [{"x": 1, "y": "a"}, {"x": 3, "y": "b"}],
+        [{"x": 1, "y": "a"}, {"x": 3, "y": "b"}] * 2,
+        id="keyless-cross-join-other-wins",
+    ),
+]
+
+
 class TestJoin:
+    @pytest.mark.parametrize(("items", "conf", "other", "expected"), JOIN_KEYS)
+    def test_join_on_keys(self, items, conf, other, expected):
+        assert list(join_pipe(items, conf=conf, other=other)) == expected
+
     def test_keyed_join_does_not_materialize_its_primary(self):
         """``other`` is the replayed side, so an unbounded primary must still emit."""
         source = PullLog(_gen_foo_rows())
@@ -894,8 +1000,8 @@ class TestJoin:
         assert next(joined) == {"x": "foo", "i": 1, "c": 5}
         assert len(source.pulled) <= 1 + LOOKAHEAD
 
-    def test_natural_join_does_not_materialize_its_primary(self):
-        """The keyless natural join is lazy in its primary stream too."""
+    def test_cross_join_does_not_materialize_its_primary(self):
+        """The keyless cross join is lazy in its primary stream too."""
         source = PullLog(_gen_foo_rows())
         joined = join_pipe(source, other=[{"c": 5}])
 
@@ -1003,7 +1109,32 @@ class TestSort:
         assert get_values(sort_pipe(items, conf=conf), "d") == expected
 
 
+# Each row: the items, the ``count_key``, the counts, and the warnings logged.
+COUNT_GROUPS = [
+    pytest.param(
+        [{"": "a"}, {"": "b"}, {"": "a"}], "", [{"a": 2}, {"b": 1}], [], id="empty-key"
+    ),
+    pytest.param(
+        _MISSING_GROUPS,
+        "x",
+        [{"": 1}, {"None": 1}],
+        _NO_X,
+        id="missing-and-null-skipped",
+    ),
+]
+
+
 class TestCount:
+    @pytest.mark.parametrize(
+        ("items", "count_key", "expected", "warnings"), COUNT_GROUPS
+    )
+    def test_count_groups_by_present_values(
+        self, items, count_key, expected, warnings, caplog
+    ):
+        counts = count_pipe(items, conf=CountConf(count_key=count_key))
+        assert list(counts) == expected
+        assert [r.message for r in caplog.records] == warnings
+
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,
@@ -1014,6 +1145,65 @@ class TestCount:
         items = [{"title": "riko pt. 1"}, {"title": "riko pt. 2"}]
         counts = count_pipe(items, conf={"count_key": "title"})
         assert list(counts) == [{"riko pt. 1": 1}, {"riko pt. 2": 1}]
+
+
+# Each row: the items, the conf, the sums, and the warnings logged.
+SUM_GROUPS = [
+    pytest.param(
+        _EMPTY_GROUPS,
+        SumConf(sum_key="v", group_key=""),
+        [{"a": Decimal(1)}, {"b": Decimal(2)}],
+        [],
+        id="empty-group-key",
+    ),
+    pytest.param(
+        _MISSING_GROUPS,
+        _V_GROUPED_BY_X,
+        [{"": Decimal(1)}, {"None": Decimal(4)}],
+        ["sum skipped 2 items without a value for 'x'"],
+        id="missing-and-null-groups-skipped",
+    ),
+    pytest.param(
+        _BAD_IN_TWO_GROUPS,
+        _V_GROUPED_BY_X,
+        [{"a": Decimal(1)}, {"b": Decimal(0)}],
+        ["sum skipped 2 missing or non-numeric 'v' values"],
+        id="bad-values-in-two-groups-warn-once",
+    ),
+    pytest.param(
+        [{"v": 1}, {}, {"v": "2.5"}], _V, _VALID_TOTAL, _ONE_BAD, id="missing-value"
+    ),
+    pytest.param(
+        [{"v": 1}, {"v": None}, {"v": "2.5"}],
+        _V,
+        _VALID_TOTAL,
+        _ONE_BAD,
+        id="null-value",
+    ),
+    pytest.param(
+        [{"v": 1}, {"v": ""}, {"v": "2.5"}],
+        _V,
+        _VALID_TOTAL,
+        _ONE_BAD,
+        id="empty-value",
+    ),
+    pytest.param(
+        [{"v": 1}, {"v": "abc"}, {"v": "2.5"}],
+        _V,
+        _VALID_TOTAL,
+        _ONE_BAD,
+        id="text-value",
+    ),
+]
+
+
+class TestSum:
+    @pytest.mark.parametrize(("items", "conf", "expected", "warnings"), SUM_GROUPS)
+    def test_sum_skips_what_it_cannot_sum(
+        self, items, conf, expected, warnings, caplog
+    ):
+        assert list(sum_pipe(items, conf=conf)) == expected
+        assert [r.message for r in caplog.records] == warnings
 
 
 class _FalsyFunc:
@@ -1189,6 +1379,26 @@ class TestListModules:
         with temporary_registrations():
             register_module(_acme_definition())
             assert _ACME not in list_modules()
+
+    def test_registered_module_with_mismatched_twins_raises(self):
+        """Discovery refuses twins that disagree, as it does for a built-in."""
+        sync_pipe = build_pipe_wrapper(name=_ACME, **_ACME_META)
+        async_meta = {**_ACME_META, "is_async": True, "pollable": True}
+        async_wrapper = build_pipe_wrapper(name=_ACME, **async_meta)
+        async_pipe = cast("AsyncModuleWrapper", async_wrapper)
+        definition = ModuleDefinition(
+            name=_ACME, sync_pipe=sync_pipe, async_pipe=async_pipe
+        )
+        match = "inconsistent sync/async metadata"
+
+        with temporary_registrations():
+            register_module(definition)
+
+            with pytest.raises(TypeError, match=match):
+                list_module_metadata()
+
+            with pytest.raises(TypeError, match=match):
+                get_module_metadata(_ACME)
 
     def test_list_modules_filters_by_provider(self):
         with temporary_registrations():

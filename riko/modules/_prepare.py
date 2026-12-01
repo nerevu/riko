@@ -398,7 +398,7 @@ def resolve_and_cast[T, E](
         defaults: The module's default conf.
         field: Optional field whose value replaces the item.
         module: The module name, used in error messages.
-        **kwargs: Extra keyword arguments forwarded to the parsers.
+        kwargs: Extra keyword arguments forwarded to the parsers.
 
     Returns:
 

@@ -373,8 +373,11 @@ named owner and removal point.
 Compatibility must terminate at an ingress boundary; it must not preserve a parallel
 runtime path.
 
-When a phase genuinely has nothing to migrate or delete, its exit criteria say `none`
-explicitly rather than omitting the category.
+A phase's exit answers them in order as its last three lead-ins,
+`**<phase>.add: <title>.**`, `**<phase>.migrate: <title>.**`, and
+`**<phase>.delete: <title>.**`. When a phase
+genuinely has nothing to migrate or delete, its exit criteria say `none` explicitly
+rather than omitting the category.
 
 ## Areas
 
@@ -407,7 +410,7 @@ Operations as Code, external proof, and the 1.0 release gate.
 
 ### R0: Characterization and internal naming
 
-**Goal:** create a safe seam before public runtime replacement.
+Create a safe seam before public runtime replacement.
 
 Changes:
 
@@ -423,17 +426,19 @@ Changes:
 Keep P8 behavior unchanged except for type-name cleanup. The characterization suites
 live in `tests/internal/`.
 
-**Exit:**
+**R0.add: Characterization tests pin the seams.** Characterization tests pin the
+resolver, source-normalization, one-shot lifecycle, and pub/sub seams that later phases
+replace.
 
-- **ADD:** characterization tests pin the resolver, source-normalization, one-shot
-  lifecycle, and pub/sub seams that later phases replace.
-- **MIGRATE:** the internal parser callable alias is `ModuleWrapper`, leaving `Pipeline`
-  available for the public definition type.
-- **DELETE:** none; R0 intentionally makes no released runtime deletion.
+**R0.migrate: Parser alias renamed.** The internal parser callable alias is
+`ModuleWrapper`, leaving `Pipeline` available for the public definition type.
+
+**R0.delete: No released runtime deletion.** None; R0 intentionally makes no released
+runtime deletion.
 
 ### R1: Stable errors first
 
-**Goal:** avoid landing new foundations with temporary builtin exceptions.
+Avoid landing new foundations with temporary builtin exceptions.
 
 Add/normalize the Riko-owned families needed by later PRs:
 
@@ -477,21 +482,21 @@ consumer rather than as unused types:
 - `ResourceError` → added when a resource failure contract is defined, most likely with
   R11 provider sessions.
 
-**Exit:**
+**R1.add: Stable error families exist.** The stable Riko-owned error families exist; the
+families listed above as deferred land with their consuming phases.
 
-- **ADD:** the stable Riko-owned error families exist; the families listed above as
-  deferred land with their consuming phases.
-- **MIGRATE:** new foundations use those errors, and legacy call sites migrate when
-  touched rather than introducing new builtin-exception contracts.
-- **DELETE:** none; untouched legacy call sites are intentionally not bulk-migrated in
-  R1.
+**R1.migrate: New foundations use them.** New foundations use those errors, and legacy
+call sites migrate when touched rather than introducing new builtin-exception contracts.
+
+**R1.delete: No bulk legacy migration.** None; untouched legacy call sites are
+intentionally not bulk-migrated in R1.
 
 ### R2A: Canonical value encoding
 
-As built: `IMPLEMENTED.md` §Canonical value encoder.
-
-**Goal:** one deterministic *value* encoder before checkpoints/idempotency/fingerprints
+One deterministic *value* encoder before checkpoints/idempotency/fingerprints
 depend on it.
+
+As built: `IMPLEMENTED.md` §Canonical value encoder.
 
 R2 is split because its two halves have very different confidence levels. R2A is
 mechanical, fully testable, and safe to make load-bearing. R2B is inherently incomplete
@@ -517,18 +522,19 @@ Deliver:
 `repr_cache` reuses the same freezing primitives but may bypass caching on unsupported
 values; durable consumers raise.
 
-**Exit:**
+**R2A.add: Golden encoder fixtures.** Golden canonical bytes/digests and cross-process
+deterministic fixtures prove the shared value encoder.
 
-- **ADD:** golden canonical bytes/digests and cross-process deterministic fixtures prove
-  the shared value encoder.
-- **MIGRATE:** `repr_cache` and every durable identity consumer use the shared freezing
-  primitives.
-- **DELETE:** Python's randomized `hash()` and parallel ad hoc encoders are absent from
-  durable identity paths. R5A/R5B/R6 may depend on R2A completely.
+**R2A.migrate: Identity consumers share primitives.** `repr_cache` and every durable
+identity consumer use the shared freezing primitives.
+
+**R2A.delete: Randomized hashing gone.** Python's randomized `hash()` and parallel ad
+hoc encoders are absent from durable identity paths. R5A/R5B/R6 may depend on R2A
+completely.
 
 ### R2B: Semantic identity and version contract
 
-**Goal:** node/resource semantic identity, deliberately weaker than R2A and documented
+Node/resource semantic identity, deliberately weaker than R2A and documented
 as such.
 
 **R2A: canonical encoding.** Node semantic fingerprints use R2A encoding.
@@ -582,14 +588,14 @@ software/dependency changes.
 `execution-semantics.md` owns the semantics; this split governs sequencing and scope
 only.
 
-**Exit:**
+**R2B.add: Explicit identity and versions.** Explicit node/resource identity and
+`version=` exist, with automatic fingerprinting kept best-effort.
 
-- **ADD:** explicit node/resource identity and `version=` exist, with automatic
-  fingerprinting kept best-effort.
-- **MIGRATE:** node/resource semantic identity construction follows the version-first
-  contract.
-- **DELETE:** none; R2B removes no runtime surface, but no durable contract may depend
-  on automatic callable introspection being complete.
+**R2B.migrate: Version-first identity construction.** Node/resource semantic identity
+construction follows the version-first contract.
+
+**R2B.delete: No runtime surface removed.** None; R2B removes no runtime surface, but no
+durable contract may depend on automatic callable introspection being complete.
 
 Note (2026-10-20, triage of the dict-key slowdown): the reference encoder is the cost
 floor for any mapping-keyed process-local cache. A `repr_cache` hit on a dict argument
@@ -602,7 +608,7 @@ revisiting only once the accelerated `perf`-extra backend owned here lands.
 
 ### R3: Immutable Context and Resource definitions
 
-**Goal:** establish the public environment/resource-definition model before Pipeline
+Establish the public environment/resource-definition model before Pipeline
 definitions bind resources and private executions acquire them.
 
 Replace today's mutable execution-oriented `Context` with the target immutable
@@ -690,22 +696,23 @@ invoking the same preparation/session under the private execution exit stack —
 not replacement. Because writes no longer ride a hidden `send` channel, R7 can remove
 send/receive without a write-specific compatibility path.
 
-**Exit:**
+**R3.add: Immutable definitions and write sessions.** Immutable Context/Resource
+definitions and the private sync/async write-session seam exist.
 
-- **ADD:** immutable Context/Resource definitions and the private sync/async
-  write-session seam exist.
-- **MIGRATE:** reusable resource declarations use the immutable definition model, and
-  writes use `WriteSession` rather than hidden pub/sub callbacks (the fluent verbs that
-  did so were later deleted at the v1 cutover; `WriteNode` in R5C is the future caller).
-- **DELETE:** mutable/catch-all Context definition behavior and the write path's hidden
-  `send`/`on_receive` dependency are absent; the explicitly bounded one-shot Resource
-  form remains.
+**R3.migrate: Declarations use the definition model.** Reusable resource declarations
+use the immutable definition model, and writes use `WriteSession` rather than hidden
+pub/sub callbacks (the fluent verbs that did so were later deleted at the v1 cutover;
+`WriteNode` in R5C is the future caller).
+
+**R3.delete: Mutable Context behavior gone.** Mutable/catch-all Context definition
+behavior and the write path's hidden `send`/`on_receive` dependency are absent; the
+explicitly bounded one-shot Resource form remains.
 
 ### R4A: Pipeline definition and Workflow v2
 
-Scope: the public `Pipeline` definition and the canonical Workflow v2 IR.
+Freeze one complete definition/serialization language.
 
-**Goal:** freeze one complete definition/serialization language.
+Scope: the public `Pipeline` definition and the canonical Workflow v2 IR.
 
 The new execution runtime consumes it only once it is frozen.
 
@@ -964,21 +971,21 @@ so no definition imports upward. No `riko/workflow/` package is added.
 `Workflow` envelope, and public `Pipeline[T]`. `Pipeline` is STABLE (`riko`); the
 node/edge/`Workflow`/`Endpoint` model is EXTENSION (`riko.ext`).
 
-**Exit:**
+**R4A.add: Pipeline and Workflow model.** The public immutable `Pipeline[T]` and strict
+`Workflow` model, validation, and serialization path exist.
 
-- **ADD:** the public immutable `Pipeline[T]` and strict `Workflow` model,
-  validation, and serialization path exist.
-- **MIGRATE:** compiler/CLI output and serialized `PipeDef` ingress normalize once into
-  a `Workflow`, including v1 `write` → `WriteNode` migration.
-- **DELETE:** v1 is absent as an emitted or internal/runtime representation. During 0.x,
-  only the bounded v1→v2 ingress migration remains; the offline pure migration utility
-  may survive 1.0.
+**R4A.migrate: One Workflow ingress.** Compiler/CLI output and serialized `PipeDef`
+ingress normalize once into a `Workflow`, including v1 `write` → `WriteNode` migration.
+
+**R4A.delete: Workflow v1 representation gone.** V1 is absent as an emitted or
+internal/runtime representation. During 0.x, only the bounded v1→v2 ingress migration
+remains; the offline pure migration utility may survive 1.0.
 
 ### R4B: Executions and lifetime
 
-Scope: private `SyncExecution`/`AsyncExecution` and their lifetime.
+Execute the frozen R4A definition model with one common lifetime boundary.
 
-**Goal:** execute the frozen R4A definition model with one common lifetime boundary.
+Scope: private `SyncExecution`/`AsyncExecution` and their lifetime.
 
 **R4A: the frozen definition model.** The executions consume the definition and
 serialization language R4A freezes.
@@ -1244,28 +1251,30 @@ per-run mapping policy both executions honor (details in
 [IMPLEMENTED §Private execution runtime](../IMPLEMENTED.md#private-execution-runtime--syncexecution--asyncexecution)).
 Concurrent pulling of fan-in branches is R7's (its deliverable list names it).
 
-**Exit:**
+**R4B.add: Executions own the lifetime.** Private sync/async executions own exit stacks,
+adaptation, resources, events, and shutdown (the async task group arrives with R7's
+spawned tasks).
 
-- **ADD:** private sync/async executions own exit stacks, adaptation, resources, events,
-  and shutdown (the async task group arrives with R7's spawned tasks).
-- **MIGRATE:** P10 bounded/executor mechanics and R3 resource acquisition run under the
-  common execution lifetime; resource declarations normalize once into the executable
-  lifecycle plan (`Resource._plan`). The write-session lifecycle part of this bullet is
-  **carried to R5C**: no node drives a write session until `WriteNode` executes
-  (tripwire `TestPipelineWrite` in `tests/public/test_write.py`).
-- **DELETE:** `SyncPipe`/`AsyncPipe`/Collection runtime classes and superseded one-shot
-  pipe lifecycle hosts are absent rather than wrapped; no parallel
-  task-group/exit-stack/portal runtime remains; the private resource-variant subclass
-  hierarchy is absent, replaced by the `Resource._plan` tagged union.
+**R4B.migrate: Mechanics run under executions.** P10 bounded/executor mechanics and R3
+resource acquisition run under the common execution lifetime; resource declarations
+normalize once into the executable lifecycle plan (`Resource._plan`). The write-session
+lifecycle part of this item is **carried to R5C**: no node drives a write session
+until `WriteNode` executes (tripwire `TestPipelineWrite` in
+`tests/public/test_write.py`).
+
+**R4B.delete: Pipe runtime classes gone.** `SyncPipe`/`AsyncPipe`/Collection runtime
+classes and superseded one-shot pipe lifecycle hosts are absent rather than wrapped; no
+parallel task-group/exit-stack/portal runtime remains; the private resource-variant
+subclass hierarchy is absent, replaced by the `Resource._plan` tagged union.
 
 ### R4C: Callable nodes
 
-Scope: pure one-to-one callable `map` nodes, plus the bare decorator form and
-`Pipeline.open()`.
-
-**Goal:** give `Pipeline.map(fn, ...)` a real node so a Python callable is a
+Give `Pipeline.map(fn, ...)` a real node so a Python callable is a
 first-class, mode-neutral graph step without a second wrapping path beside the
 decorator/preparation model.
+
+Scope: pure one-to-one callable `map` nodes, plus the bare decorator form and
+`Pipeline.open()`.
 
 [callable-pipes.md](callable-pipes.md) owns the semantics; this slot owns scope and
 order.
@@ -1320,24 +1329,6 @@ Out of scope here: `flat_map`/strict flat-map (needs R5A's derive/combine envelo
 side effects and idempotency (R6), state/checkpoints (R6), and per-item gating
 (`skip_if`, callable-pipes §Per-item gating, pending a decision).
 
-**Exit:**
-
-- **ADD:** `Pipeline.map` exists as a mode-neutral callable node; the callable-node
-  tripwires in `tests/public/test_pipeline.py` flip to passes. The bare decorator form
-  wraps (`tests/internal/test_modules.py::TestBareDecorator` checks the bare and called
-  forms wrap identically). `Pipeline.open()` exists, with sync and
-  async tests that a `break` inside the block closes the run in the opening task and
-  that concurrent `open()` calls on one pipeline run independently; README, FAQ, and the
-  abandoned-async-iteration note recommend it over `aclosing(aiter(...))`.
-- **MIGRATE:** the retired `udf(func=…)`-through-a-pipeline usages and the
-  kazeeki/example callables move onto `.map`; module preparation remains the single
-  definition mechanism.
-- **DELETE:** none at the public surface; no parallel callable-wrapping path exists
-  beside the decorator/preparation model. `PipelineDefinition.source` is deleted: no
-  stored seed coexists with per-run seeds (`pipeline(items)`/`open(items)`), and a
-  generator-seeded pipeline re-runs when handed a fresh seed (with `SourceLike` renamed
-  `InputLike`).
-
 **R4C.seeds: Per-run seeds and the open stream.** A pipeline takes its seed per run,
 and `Pipeline.open()` returns a single-use stream.
 
@@ -1348,9 +1339,28 @@ module) are unscheduled; they need R2B's `version=` for durable identity, and
 Strict xfail
 `tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor`.
 
+**R4C.add: Callable nodes and open streams.** `Pipeline.map` exists as a mode-neutral
+callable node; the callable-node tripwires in `tests/public/test_pipeline.py` flip to
+passes. The bare decorator form wraps
+(`tests/internal/test_modules.py::TestBareDecorator` checks the bare and called forms
+wrap identically). `Pipeline.open()` exists, with sync and async tests that a `break`
+inside the block closes the run in the opening task and that concurrent `open()` calls
+on one pipeline run independently; README, FAQ, and the abandoned-async-iteration note
+recommend it over `aclosing(aiter(...))`.
+
+**R4C.migrate: Callables move onto map.** The retired `udf(func=…)`-through-a-pipeline
+usages and the kazeeki/example callables move onto `.map`; module preparation remains
+the single definition mechanism.
+
+**R4C.delete: No second wrapping path.** None at the public surface; no parallel
+callable-wrapping path exists beside the decorator/preparation model.
+`PipelineDefinition.source` is deleted: no stored seed coexists with per-run seeds
+(`pipeline(items)`/`open(items)`), and a generator-seeded pipeline re-runs when handed a
+fresh seed (with `SourceLike` renamed `InputLike`).
+
 ### R4D: Workflow input schemas
 
-**Goal:** give each workflow input a top-level schema in the canonical IR, with
+Give each workflow input a top-level schema in the canonical IR, with
 execution values arriving through `Context.inputs`, per
 [extensibility.md §E3.6](extensibility.md#e36-inputs).
 
@@ -1430,28 +1440,30 @@ leaked into later calls. The describe modes are gone: `describe_module` reads th
 `input_schemas` and the `dependencies` tuple stamped on the pipe, so the tripwire
 `test_document_description_is_fresh_per_call` was deleted with them.
 
-**Exit:**
+**R4D.add: Typed input schemas.** Typed input schemas and `{"input": …}` references
+exist in the Workflow v2 IR and are validated against `Context.inputs` during
+preparation.
 
-- **ADD:** typed input schemas and `{"input": …}` references exist in the Workflow
-  v2 IR and are validated against `Context.inputs` during preparation.
-- **MIGRATE:** the `input` module's default/prompt/`test` behavior and the generated
-  module's describe-inputs mode read the declared inputs instead of scanning node
-  configuration. (Superseded 2026-11-09: the describe modes, including the `Pipeline`
-  xfail in `tests/public/test_pipeline.py` and the probes' describe-inputs branches,
-  were retired; the probes declare `@workflow(input_schemas=, dependencies=)` and
-  `TestWorkflowProbes.test_probe_declares_what_its_document_declares` compares them with
-  each sibling `Workflow`.) `migrate_v1_to_v2` declares a `PipeDef`'s `input` modules as
-  workflow inputs (pinned by
-  `tests/public/test_workflow_documents.py::TestMigrate::test_input_module_conf_migrates`).
-- **DELETE:** none at the public surface; no second input-declaration carrier exists
-  beside the IR.
+**R4D.migrate: Inputs read from declarations.** The `input` module's
+default/prompt/`test` behavior and the generated module's describe-inputs mode read the
+declared inputs instead of scanning node configuration. (Superseded 2026-11-09: the
+describe modes, including the `Pipeline` xfail in `tests/public/test_pipeline.py` and
+the probes' describe-inputs branches, were retired; the probes declare
+`@workflow(input_schemas=, dependencies=)` and
+`TestWorkflowProbes.test_probe_declares_what_its_document_declares` compares them with
+each sibling `Workflow`.) `migrate_v1_to_v2` declares a `PipeDef`'s `input` modules as
+workflow inputs (pinned by
+`tests/public/test_workflow_documents.py::TestMigrate::test_input_module_conf_migrates`).
+
+**R4D.delete: No second input carrier.** None at the public surface; no second
+input-declaration carrier exists beside the IR.
 
 ### M1: v1-parity merge
 
-Scope: the `next` → `features` merge.
-
-**Goal:** bring every v1 capability back on the v2 surface and merge `next` into
+Bring every v1 capability back on the v2 surface and merge `next` into
 `features`.
+
+Scope: the `next` → `features` merge.
 
 A milestone, not an R-phase: fixups are squashed and the changelog curated there per the
 branch model. The order to reach it was decided 2026-10-03.
@@ -1483,7 +1495,7 @@ here for merge sequencing; its correctness-audit rows remain the gate's defect h
 
 ### R4L: DotDict literal access
 
-**Goal:** stop `DotDict.get` from interpreting stored business data as configuration.
+Stop `DotDict.get` from interpreting stored business data as configuration.
 
 **R7.definition: no execution code.** R4L touches no execution code, so it is built
 between the R7 slices rather than after them (user, 2026-11-22), taking its turn in the
@@ -1515,24 +1527,29 @@ Deliver:
   `test_dot_only_key_keeps_the_empty_key`, `test_get_does_not_read_through_a_scalar`,
   `test_numeric_string_key_reads_literally`) and
   `tests/public/test_modules.py::TestCount::test_count_key_values_containing_dots_stay_literal`;
+- DotDict key lookup casefolds, and `group_by(ignore_case=True)` with it, flipping
+  the strict xfail
+  `tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless`;
 - the compatibility mode for migrated `PipeDef`s (phase 4) only if the v1 migration
   corpus needs it, scoped to the migration boundary.
 
-**Exit:**
+**R4L.add: Literal data access.** Literal data access and an explicit
+configuration-parsing path exist.
 
-- **ADD:** literal data access and an explicit configuration-parsing path exist.
-- **MIGRATE:** every internal `DotDict.get` call that interpreted configuration uses
-  `parse_conf`; module output writes keys literally.
-- **DELETE:** no runtime path interprets business data as typed configuration; any
-  legacy typed-value compatibility is bounded to the v1 migration ingress.
+**R4L.migrate: Configuration parsed explicitly.** Every internal `DotDict.get` call that
+interpreted configuration uses `parse_conf`; module output writes keys literally.
+
+**R4L.delete: Business data stays literal.** No runtime path interprets business data as
+typed configuration; any legacy typed-value compatibility is bounded to the v1 migration
+ingress.
 
 ### R4E: Module configuration contracts
 
+Check module configuration against typed contracts so invalid config fails
+before source consumption.
+
 Scope: module configuration contracts, strict conf validation, and `is_async` interface
 classification.
-
-**Goal:** check module configuration against typed contracts so invalid config fails
-before source consumption.
 
 **M1: after the parity merge.** Scheduled 2026-10-04 after the v1-parity merge.
 
@@ -1670,7 +1687,17 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
   attribute it reads agree across the twins (triaged 2026-11-21 from a repository
   audit), so the choice is immaterial today. When the interface slots change here,
   validate the twins at `ModuleDefinition` construction and keep mode-specific metadata
-  on the selected `SyncInterface`/`AsyncInterface`, retiring the projection;
+  on the selected `SyncInterface`/`AsyncInterface`, retiring the projection. That
+  validation covers the catalog path too, with one combined attribute list (triaged
+  2026-11-30 from a deep repository audit): the built-in catalog check
+  `_metadata_from_targets` (`riko/modules/_metadata.py`) compares
+  `name`/`type`/`subtype`/`subtypes`/`pollable`/`loopable` via `WRAPPER_META`, while
+  `_is_consistent` compares `loopable`/`sequential_inputs`/`type`/`subtype`/`identity`
+  and splitter-ness, so each misses attributes the other checks. Read the combined
+  list as a separate tuple with a defaulted `getattr` (`hash.pipe` has no `identity`);
+  never widen `WRAPPER_META`. Tripwire: `TestResolvedModule` in
+  `tests/internal/test_execution_plan.py`, test
+  `test_resolved_module_refuses_mismatched_pollable`;
 - near-duplicates this slice collapses (triaged 2026-11-24 from the
   `.claude/skills/tidy/reuse_scan.py --all --shapes` scan): the
   `require_conf_key(objconf, ..., strict=...)` call (18 sites in `riko/modules`), the
@@ -1932,29 +1959,29 @@ config-rule records in `riko/types/modules.py`, the ruling on whether the 76
 `Test*` classes require docstrings, and then the `Kwargs:`-aware parameter check in
 `manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
 
-**Exit:**
+**R4E.add: Conf validated at plan build.** Registered module conf is validated at plan
+build; the strict-xfail tripwire table
+`tests/public/test_workflow.py::TestValidate::test_invalid_conf_rejected_before_the_source_is_read`
+(rows `unknown-key`, `wrong-type`, `bad-op`, `missing-key`) flips to passes.
+`@processor async def pipe` wraps as async;
+`tests/public/test_modules.py::TestProcessor::test_async_named_pipe_raises` (which pins
+today's `TypeError`) is replaced by a test that it wraps.
 
-- **ADD:** registered module conf is validated at plan build; the strict-xfail tripwire
-  table
-  `tests/public/test_workflow.py::TestValidate::test_invalid_conf_rejected_before_the_source_is_read`
-  (rows `unknown-key`, `wrong-type`, `bad-op`, `missing-key`) flips to passes.
-  `@processor async def pipe` wraps as async;
-  `tests/public/test_modules.py::TestProcessor::test_async_named_pipe_raises` (which
-  pins today's `TypeError`) is replaced by a test that it wraps.
-- **MIGRATE:** module parsers stop defensively re-checking conf shapes the contract now
-  guarantees, including the per-item `TypeError`s for a missing `extract` key
-  (`build_conf` in `riko/modules/_prepare.py`) and an unsupported `simplemath` op, which
-  only the `bad-op` and `missing-key` rows exercise today (no passing test pins the
-  interim call-time error).
-- **DELETE:** none at the public surface; no second conf-schema carrier exists beside
-  the typed `<Name>Conf` contracts.
+**R4E.migrate: Parsers drop defensive checks.** Module parsers stop defensively
+re-checking conf shapes the contract now guarantees, including the per-item `TypeError`s
+for a missing `extract` key (`build_conf` in `riko/modules/_prepare.py`) and an
+unsupported `simplemath` op, which only the `bad-op` and `missing-key` rows exercise
+today (no passing test pins the interim call-time error).
+
+**R4E.delete: No second conf schema.** None at the public surface; no second conf-schema
+carrier exists beside the typed `<Name>Conf` contracts.
 
 ### M2: Announcement release
 
-Scope: the `features` → `main` merge and the first 0.x publish.
-
-**Goal:** publish the first public 0.x release of the `Pipeline` surface, the point at
+Publish the first public 0.x release of the `Pipeline` surface, the point at
 which the announcement post can go out.
+
+Scope: the `features` → `main` merge and the first 0.x publish.
 
 A milestone, not an R-phase. Decided 2026-10-04; R5C moved before it (user, 2026-11-22).
 
@@ -1976,7 +2003,7 @@ follow it.
 
 ### M3: Monthly-invoicing release
 
-**Goal:** ship the first release on which `riko-msp` produces each client's monthly
+Ship the first release on which `riko-msp` produces each client's monthly
 invoicing counts.
 
 A milestone, not an R-phase. Scoped 2026-10-04 as a read-only subset of the dashboard
@@ -2020,7 +2047,7 @@ invariants; everything else in M4.
 
 ### M4: Monthly-reports release
 
-**Goal:** ship the first release on which the external `riko-msp` package can produce an
+Ship the first release on which the external `riko-msp` package can produce an
 MSP client's monthly dashboard unattended.
 
 A milestone, not an R-phase, per [monthly-dashboard.md](monthly-dashboard.md). Scoped
@@ -2062,7 +2089,7 @@ external-extension proof, but R12 itself is not required.
 
 ### M5: Core 1.0
 
-**Goal:** release Core 1.0 once the completion criteria in §7 hold.
+Release Core 1.0 once the completion criteria in §7 hold.
 
 **M4: ships after the monthly-reports release.** Core 1.0 is the last release in the
 sequence; its work already waits on most of M4's.
@@ -2080,7 +2107,7 @@ type-check tier P13 introduces.
 
 ### M6: riko-ops preview
 
-**Goal:** preview the external `riko-ops` package; this milestone is proposed, not an
+Preview the external `riko-ops` package; this milestone is proposed, not an
 accepted plan.
 
 **R11A: its two exit fixtures.** The preview is gated on R11A's two
@@ -2090,11 +2117,11 @@ verified.
 
 ### R5A: Per-item results and provenance
 
-Scope: `FeedResult`, `Metadata`, and private per-item provenance.
-
-**Goal:** create the internal value envelope required by state, idempotency, generation,
+Create the internal value envelope required by state, idempotency, generation,
 cache replay, and cross-branch semantics without exposing wrapper objects to ordinary
 parsers.
+
+Scope: `FeedResult`, `Metadata`, and private per-item provenance.
 
 Deliver:
 
@@ -2167,14 +2194,15 @@ Decided design (2026-11-11):
   there, beside `join` (triage 2026-11-13; tripwire
   `tests/internal/test_execution.py::TestBuildEnvelopeStream::test_keeps_a_fan_in_node_s_declared_identity`).
 
-**Exit:**
+**R5A.add: Feed-native item envelope.** `FeedResult`, `Metadata`, and the private
+`_ItemEnvelope` provenance/identity envelope exist.
 
-- **ADD:** `FeedResult`, `Metadata`, and the private `_ItemEnvelope` provenance/identity
-  envelope exist.
-- **MIGRATE:** ordinary streaming transforms that are otherwise ready use the final
-  Feed-native envelope.
-- **DELETE:** none at the public surface; migrated modules retain no second per-item
-  provenance/identity carrier beside `_ItemEnvelope`.
+**R5A.migrate: Transforms use the envelope.** Ordinary streaming transforms that are
+otherwise ready use the final Feed-native envelope.
+
+**R5A.delete: No second provenance carrier.** None at the public surface; migrated
+modules retain no second per-item provenance/identity carrier beside `_ItemEnvelope`.
+
 - **CHANGES:** `riko.IdentityMode` was exported inert until this phase; its
   `docs/CHANGES.rst` entry lands here, where `map`'s `identity=` takes effect (triage
   2026-10-27).
@@ -2193,10 +2221,10 @@ The close tests split into `tests/internal/test_plan_closes.py`.
 
 ### R5B: Cache replay
 
-Scope: the `CacheNode` runtime and Mezmoize replay.
-
-**Goal:** implement explicit replay/materialization semantics without inventing another
+Implement explicit replay/materialization semantics without inventing another
 cache backend hierarchy inside Riko.
+
+Scope: the `CacheNode` runtime and Mezmoize replay.
 
 **R2B: cache keys use effective fingerprints.** R5B needs only R2B, since cache keys
 use the node's effective fingerprint. It is off the M4 path (user, 2026-11-22), and
@@ -2240,20 +2268,21 @@ Deliver the locked cache semantics:
 Cache capacity is Resource/backend policy, not a `.cache(limit=...)` node option.
 `ByteSize` is the public size-value type; canonical size representation is bytes.
 
-**Exit:**
+**R5B.add: Mezmoize replay runtime.** `CacheNode` has the finalized Mezmoize-backed
+chunk/manifest replay runtime.
 
-- **ADD:** `CacheNode` has the finalized Mezmoize-backed chunk/manifest replay runtime.
-- **MIGRATE:** cache identity, replay, invalidation, and backend access use the
-  canonical graph/R2A identity plus the private Mezmoize shim.
-- **DELETE:** superseded cache representations that bypass canonical identity or
-  manifest/generation publication are gone; no parallel Riko-owned cache-store hierarchy
-  remains.
+**R5B.migrate: Cache uses canonical identity.** Cache identity, replay, invalidation,
+and backend access use the canonical graph/R2A identity plus the private Mezmoize shim.
+
+**R5B.delete: No parallel cache hierarchy.** Superseded cache representations that
+bypass canonical identity or manifest/generation publication are gone; no parallel
+Riko-owned cache-store hierarchy remains.
 
 ### R5C: Write and action effects
 
-Scope: provider-neutral write/action effects.
+Establish one side-effect execution model.
 
-**Goal:** establish one side-effect execution model.
+Scope: provider-neutral write/action effects.
 
 **R4E: rescheduled ahead of M2.** Scheduled (user, 2026-11-22) after R4E so it lands
 before M2: R5C deletes `Sinks` and `riko.modules.write`, both STABLE today, and the
@@ -2376,22 +2405,23 @@ session here (or is dropped), so writing to a destination has one authority; unt
 `export` refuses an append `mode` for a whole-document format, mirroring `FileTarget`'s
 rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`).
 
-**Exit:**
+**R5C.add: Common effect runtime.** `WriteNode`/`ActionNode` execute through the common
+effect runtime and report `WriteResult`/`ActionResult` through `EventSink`.
 
-- **ADD:** `WriteNode`/`ActionNode` execute through the common effect runtime and report
-  `WriteResult`/`ActionResult` through `EventSink`.
-- **MIGRATE:** internal write execution uses the canonical `WriteNode` path and
-  execution-owned write-session/lifetime machinery.
-- **DELETE:** `riko.modules.write`, its discovery entry, `SINK_NAMES`, and the `Sinks`
-  discovery bucket are absent. The only legacy `write` behavior retained is bounded
-  persisted-v1 migration at the R4A Workflow ingress boundary.
+**R5C.migrate: Writes use WriteNode.** Internal write execution uses the canonical
+`WriteNode` path and execution-owned write-session/lifetime machinery.
+
+**R5C.delete: Legacy write module gone.** `riko.modules.write`, its discovery entry,
+`SINK_NAMES`, and the `Sinks` discovery bucket are absent. The only legacy `write`
+behavior retained is bounded persisted-v1 migration at the R4A Workflow ingress
+boundary.
 
 ### R6: Checkpoints and durable state
 
-Scope: `StateStore`, checkpoints, CAS, and idempotency.
-
-**Goal:** add durability through one CAS-protected `StateStore` protocol with
+Add durability through one CAS-protected `StateStore` protocol with
 checkpoints and idempotency.
+
+Scope: `StateStore`, checkpoints, CAS, and idempotency.
 
 Durability lands only after canonical identity, provenance, replay, and the effect
 runtime exist.
@@ -2448,22 +2478,22 @@ R6 adds checkpoint declarations to the canonical Workflow v2 structure (R4A did 
 build them) together with owner resolution, restore, persistence, CAS, cleanup, and
 runtime validation.
 
-**Exit:**
+**R6.add: One durability contract.** `StateStore`/`AsyncStateStore`, checkpoint
+ownership, CAS, and central idempotency key derivation form one durability contract.
 
-- **ADD:** `StateStore`/`AsyncStateStore`, checkpoint ownership, CAS, and central
-  idempotency key derivation form one durability contract.
-- **MIGRATE:** recovery checkpoints, intrinsic source/poll state, and R5C idempotent
-  effects use the shared state/identity contract.
-- **DELETE:** none if no parallel durability prototype exists; no `SourceCheckpoint`,
-  `CheckpointStore`, generic lease layer, or non-CAS persistence path may survive beside
-  StateStore.
+**R6.migrate: State uses the shared contract.** Recovery checkpoints, intrinsic
+source/poll state, and R5C idempotent effects use the shared state/identity contract.
+
+**R6.delete: No parallel persistence path.** None if no parallel durability prototype
+exists; no `SourceCheckpoint`, `CheckpointStore`, generic lease layer, or non-CAS
+persistence path may survive beside StateStore.
 
 ### R7: Publish, subscribe, and split
 
-Scope: execution-owned publish/subscribe and split.
-
-**Goal:** implement the R4A `SubscribeNode`/`PublishEdge` topology and replace hidden
+Implement the R4A `SubscribeNode`/`PublishEdge` topology and replace hidden
 global hub lifecycle.
+
+Scope: execution-owned publish/subscribe and split.
 
 **R5A: the final provenance envelope.** R7 depends on R5A so fanout transports the
 final `_ItemEnvelope` provenance envelope. It does not depend on cache/effects/state.
@@ -2542,15 +2572,21 @@ timing, a strict flag on `Tee`/`AsyncTee`; execution-semantics § 6.5, fanout-to
 §7) folds into R7.fan-in's shared plan walk, so the four tee sites and two cardinality
 sites in the sync/async twins are edited once.
 
+The definition half landed with R7.definition: `strict` and `overrides` (only
+`branch_buffer`) are stored but not yet honored. The per-run override's tripwire is
+`tests/public/test_pipeline.py::TestSplit::test_a_branch_buffer_override_lets_a_branch_lag_past_the_default`;
+`strict` has none yet, so R7.fan-in adds one before honoring it.
+
 Commit subjects call it Slice B.
 
-**R7.union: Pipeline union.** `Pipeline.union` is a graph merge in
-`riko/definitions/_pipeline_definition.py`; it flips
-`tests/public/test_pipeline.py::TestPipelineFanIn::test_union_merges_pipelines` and
-`TestSplit::test_union_of_split_branches_reads_the_upstream_once` (both marked
-`UNION_PENDING`), so both strict xfail markers flip in the same commit. The M1 note
-asking to confirm that test's count of 3 is settled: a hand-wired split→union already
-reads the upstream once.
+**R7.union: Pipeline union.** `Pipeline.union` is a graph merge (`Workflow.with_union`,
+`riko/definitions/_workflow_definition.py`): a new `union` node reads each pipeline's
+default output in turn, and a `split` with its upstream nodes, already present
+unchanged, stays one node, so the branches of one split read their source once. It
+flipped `tests/public/test_pipeline.py::TestPipelineFanIn::test_union_merges_pipelines`
+and `TestSplit::test_union_of_split_branches_reads_the_upstream_once`. Because union
+reads its inputs in turn, later split branches buffer the whole stream and overflow past
+`RIKO_BRANCH_BUFFER`; R7.fan-in's concurrent fan-in lifts that.
 
 **R7.fan-in: Task group and concurrent fan-in.** The task group and driver task,
 concurrent fan-in (with the max-to-sum thread-demand change; flips
@@ -2572,6 +2608,13 @@ shield and no pending-list interim. The unbounded `CancelScope(shield=True)` aro
 becomes redundant (the execution owns the close), so R7.fan-in retires it; until then it
 is a kept backstop. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAutoClose::test_a_cancelled_aclose_still_calls_every_later_close[asyncio-worker]`.
+
+`AsyncTee.aclose()` and `AsyncTee._aclose_source` shield the source close without a
+bound, so under an execution unwind a slow source close outlasts `shutdown_timeout`
+(external audit, triage 2026-11-27). R7.fan-in's driver task owns that close and runs it
+under `shutdown_timeout`, retiring both shields; until then they are a kept backstop.
+Tripwire:
+`tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_split_source_close_by_the_shutdown_timeout[asyncio]`.
 
 A Tee source close deferred to the reading thread (a `close()` requested during another
 thread's read) logs its failure, since neither thread has a caller to raise it to. That
@@ -2847,22 +2890,23 @@ applied. The Subscription runtime that replaces the module owns release on close
 (tripwire
 `tests/public/test_modules.py::TestReceive::test_receive_closed_early_releases_its_channel`).
 
-**Exit:**
+**R7.add: Execution-owned publish and subscribe.** Publish/subscribe/split use
+execution-owned topology, buffering, task ownership, and lifetime.
 
-- **ADD:** publish/subscribe/split use execution-owned topology, buffering, task
-  ownership, and lifetime.
-- **MIGRATE:** useful send/receive/split mechanics are Feed-native behind `PublishEdge`,
-  `SubscribeNode`, and the object-first API; wrapper call types distinguish splitters
-  from single-output pipes by module type, and single-output execution call sites carry
-  no splitter union and no second narrowing cast.
-- **DELETE:** legacy `send`/`receive` modules, global/context-local hub lifecycle, and
-  PENDING/DONE/sender-id stream bookkeeping are absent.
+**R7.migrate: Mechanics move behind the topology.** Useful send/receive/split mechanics
+are Feed-native behind `PublishEdge`, `SubscribeNode`, and the object-first API; wrapper
+call types distinguish splitters from single-output pipes by module type, and
+single-output execution call sites carry no splitter union and no second narrowing cast.
+
+**R7.delete: Hub lifecycle and bookkeeping gone.** Legacy `send`/`receive` modules,
+global/context-local hub lifecycle, and PENDING/DONE/sender-id stream bookkeeping are
+absent.
 
 ### R8: Batch execution
 
-Scope: single-`Pipeline` batch mode and representation negotiation.
+Add batching without a parallel BatchPipe hierarchy.
 
-**Goal:** add batching without a parallel BatchPipe hierarchy.
+Scope: single-`Pipeline` batch mode and representation negotiation.
 
 **M2: the spike needs only real graphs.** R8 is decoupled from R6's position: declared
 conversion costs and the tiebreak order need real graphs before they are fixed, not
@@ -2908,19 +2952,19 @@ current batch in batch mode.
 Batch-aware Feed-native representation optimization lands here; no separate R10 rewrite
 is required.
 
-**Exit:**
+**R8.add: Batch mode on Pipeline.** Batch mode runs on ordinary `Pipeline` with
+deterministic capability/conversion-cost representation negotiation.
 
-- **ADD:** batch mode runs on ordinary `Pipeline` with deterministic
-  capability/conversion-cost representation negotiation.
-- **MIGRATE:** batch-aware modules use the same Pipeline execution path and negotiated
-  Feed-native representations.
-- **DELETE:** none if no parallel batch prototype exists; no `BatchPipe`, public
-  `BatchPolicy`, or global backend-preference runtime may coexist with the
-  single-Pipeline model.
+**R8.migrate: Batch modules share execution.** Batch-aware modules use the same Pipeline
+execution path and negotiated Feed-native representations.
+
+**R8.delete: No parallel batch runtime.** None if no parallel batch prototype exists; no
+`BatchPipe`, public `BatchPolicy`, or global backend-preference runtime may coexist with
+the single-Pipeline model.
 
 ### R9: Resumable loops
 
-**Goal:** extend the existing `loop` module rather than add a LoopNode or agent
+Extend the existing `loop` module rather than add a LoopNode or agent
 execution engine.
 
 Current/default semantics stay unchanged: for each parent, run the embedded
@@ -3031,21 +3075,22 @@ closable result through `maybe_closing`. Consolidate the pure logic into one
 body behind an iterator adapter (as the execution split did for `_resolve_inputs`) when
 this phase settles the embed shape, since the names change then anyway.
 
-**Exit:**
+**R9.add: Resumable loop iteration.** The existing `loop` module supports
+bounded/conditional resumable iteration through R6 state while preserving its default
+one-run semantics.
 
-- **ADD:** the existing `loop` module supports bounded/conditional resumable iteration
-  through R6 state while preserving its default one-run semantics.
-- **MIGRATE:** iterative and resumed execution use the ordinary Pipeline/loop/StateStore
-  contracts.
-- **DELETE:** none if no parallel loop prototype exists; no `LoopNode`, feedback-graph
-  runtime, `AgentGraph`/`AgentNetwork`, or redundant iterative mode surface may coexist
-  with this model.
+**R9.migrate: Iteration uses ordinary contracts.** Iterative and resumed execution use
+the ordinary Pipeline/loop/StateStore contracts.
+
+**R9.delete: No parallel loop runtime.** None if no parallel loop prototype exists; no
+`LoopNode`, feedback-graph runtime, `AgentGraph`/`AgentNetwork`, or redundant iterative
+mode surface may coexist with this model.
 
 ### R10: Feed-native cleanup and parity proof
 
-Scope: the final Feed-native legacy-seam cleanup.
+Finish and prove the Feed-native migration rather than begin it here.
 
-**Goal:** finish and prove the Feed-native migration rather than begin it here.
+Scope: the final Feed-native legacy-seam cleanup.
 
 Migrations that naturally belong to earlier runtime capabilities move with their owning
 phases; R10 finishes what remains.
@@ -3275,21 +3320,22 @@ while fastfeedparser raises `ValueError` and never sets `bozo`, so `parse_rss`'s
 warning branch (`riko/rss/feeds.py`) runs only under feedparser. Settle malformed input
 under the same rule.
 
-**Exit:**
+**R10.add: Feed-native path proven.** No new public runtime abstraction;
+parity/laziness/memory proofs cover the final Feed-native execution path.
 
-- **ADD:** no new public runtime abstraction; parity/laziness/memory proofs cover the
-  final Feed-native execution path.
-- **MIGRATE:** all remaining eligible sources, composers, and modules use that path.
-- **DELETE:** the legacy whole-source materialization seam and obsolete
-  async-wrapper/shim shapes are gone; only intentionally eager operators still
-  materialize.
+**R10.migrate: Remaining sources migrate.** All remaining eligible sources, composers,
+and modules use that path.
+
+**R10.delete: Materialization seam gone.** The legacy whole-source materialization seam
+and obsolete async-wrapper/shim shapes are gone; only intentionally eager operators
+still materialize.
 
 ### R11: Adapters and providers
 
-Scope: CLI, orchestration, providers, and MCP.
-
-**Goal:** build the concrete adapters, CLI, orchestration, and provider integrations on
+Build the concrete adapters, CLI, orchestration, and provider integrations on
 the stabilized Core contracts.
+
+Scope: CLI, orchestration, providers, and MCP.
 
 **M2: resource seams may land right after M2.** The resource-seam core slice is the
 first R11 work, ahead of the core contracts the rest of the phase waits for.
@@ -3356,7 +3402,7 @@ The rest of the phase, with lazy acquire and resource dependency ordering kept h
 
 Naming (2026-10-10 naming triage): `run-pipe`'s internals wait for the CLI tree decision
 — `runner` (`riko/cli/runpipe.py`, overlaps `aemit_result`), `resolve_example` (exits on
-no match and executes the pipe script it finds: a `load`), `file2name` (no verb), and
+no match and executes the pipe script it finds: a `load`), and
 `get_example_dirs` (depends on the working directory). Rename them with the command.
 
 Audit note (2026-10-10 structural audit, CLI parity): `run-pipe`, `build-workflow`, and
@@ -3367,19 +3413,21 @@ examples although the README carries the pipeline recipe; example lookup leaks t
 checkout path and never searches `examples/pyworkflows/`. Settle these with the
 Click-native CLI tree (`run-pipe` already catches `RikoError`).
 
-**Exit:**
+**R11.add: Adapters on stable contracts.** Concrete adapters, Click-native CLI seams,
+orchestration adapters, provider sessions, and MCP/provider capability integration
+consume the stabilized Core contracts.
 
-- **ADD:** concrete adapters, Click-native CLI seams, orchestration adapters, provider
-  sessions, and MCP/provider capability integration consume the stabilized Core
-  contracts.
-- **MIGRATE:** provider state/effects/idempotency, long-running operation waiting, and
-  RDP projections use R3/R5C/R6/shared capability contracts.
-- **DELETE:** provider/RDP/orchestration-local duplicates of state, capability catalogs,
-  idempotency, provider waiting, or operation-planning ownership are absent.
+**R11.migrate: Providers use shared contracts.** Provider state/effects/idempotency,
+long-running operation waiting, and RDP projections use R3/R5C/R6/shared capability
+contracts.
+
+**R11.delete: No local duplicate ownership.** Provider/RDP/orchestration-local
+duplicates of state, capability catalogs, idempotency, provider waiting, or
+operation-planning ownership are absent.
 
 ### R11A: Operations as Code scaffolding
 
-**Goal:** introduce the minimum external/package scaffolding needed to prove the
+Introduce the minimum external/package scaffolding needed to prove the
 Operations as Code architecture without changing Core runtime contracts.
 
 **R11: the service seams it consumes.** This slice starts only after the relevant R11
@@ -3431,19 +3479,20 @@ Two implementation-readiness fixtures close the slice:
 Use fakes/golden fixtures first. Live provider implementations are later
 external-package work and do not block proving ownership boundaries.
 
-**Exit:**
+**R11A.add: Operations as Code scaffolding.** The external `riko-ops` scaffolding and
+both implementation-readiness fixtures compose the intended Operations as Code
+architecture.
 
-- **ADD:** the external `riko-ops` scaffolding and both implementation-readiness
-  fixtures compose the intended Operations as Code architecture.
-- **MIGRATE:** validate/plan/apply/verify flows consume the shared capability, provider,
-  orchestration, Microsoft-plan, and Pipeline contracts.
-- **DELETE:** none in Core; the slice is invalid if it introduces a second capability
-  catalog, state store, scheduler, provider waiter, Microsoft plan, or runtime execution
-  model.
+**R11A.migrate: Flows use shared contracts.** Validate/plan/apply/verify flows consume
+the shared capability, provider, orchestration, Microsoft-plan, and Pipeline contracts.
+
+**R11A.delete: Nothing new in Core.** None in Core; the slice is invalid if it
+introduces a second capability catalog, state store, scheduler, provider waiter,
+Microsoft plan, or runtime execution model.
 
 ### R12: External proof and release gate
 
-**Goal:** prove the architecture with an external plugin and pass the release-readiness
+Prove the architecture with an external plugin and pass the release-readiness
 gates.
 
 **P14: an external extension proves the surface.** The extension surface is frozen only
@@ -3466,15 +3515,15 @@ extensible without requiring `riko-ops`.
 Then run the release-readiness wheel, typing, docs, optional-dependency, public-surface,
 and Workflow v1-cutoff gates.
 
-**Exit:**
+**R12.add: External plugin and release gates.** An external plugin proves the frozen
+resource/state/pubsub/target/action seams, and the 1.0 release-readiness gates pass.
 
-- **ADD:** an external plugin proves the frozen resource/state/pubsub/target/action
-  seams, and the 1.0 release-readiness gates pass.
-- **MIGRATE:** generated discovery, release docs, wheels, and public-surface checks
-  describe only the final architecture.
-- **DELETE:** remaining superseded 0.x APIs/categories and normal Workflow v1 runtime
-  loading are gone. Only the explicitly allowed offline pure v1→v2 migration utility may
-  remain.
+**R12.migrate: Docs describe the final architecture.** Generated discovery, release
+docs, wheels, and public-surface checks describe only the final architecture.
+
+**R12.delete: Superseded APIs gone.** Remaining superseded 0.x APIs/categories and
+normal Workflow v1 runtime loading are gone. Only the explicitly allowed offline pure
+v1→v2 migration utility may remain.
 
 ## 4a. Contracts that are not frozen yet
 
@@ -3559,10 +3608,10 @@ slice-shaped item rides a slice in the order; only tooling chores stay on
 | --- | --- | --- | --- | --- |
 | [announcement-post · M2 announcement post](#housekeeping-lanes) | user |  |  | Planned |
 | [inline-tables · Inline parametrize-table ceiling](#housekeeping-lanes) | user | next /land after the ceiling-holder tables are folded |  | Complete |
-| [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R7.definition, R4E | In progress |
+| [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R4E | In progress |
 | [planning-data · Generated planning data](#housekeeping-lanes) | user |  |  | In progress |
 | [policy-ignore-audit · ruff policy-ignore audit](#housekeeping-lanes) |  |  | R10.parity-batch | Planned |
-| [skill-tooling · Skill tooling](#housekeeping-lanes) | the skill being touched | next /wrapup or /land touching those skills |  | Planned |
+| [skill-tooling · Skill tooling](#housekeeping-lanes) | the skill being touched | next /wrapup or /land touching those skills |  | In progress |
 <!-- /planning-lanes -->
 
 **docstring-ratchet: pydocstyle ratchet.** Each R7 slice also retires part of the
@@ -3575,18 +3624,16 @@ for `ModuleMetadata`, `LinkParser`, and the `timeout` iterators, along with the 
 D101/D102/D103 ignores for `tests/`, `.claude/`, `benchmarks/`, `examples/`, and
 `conftest.py`, where the standard does not apply.
 
-**docstring-ratchet.D103: Function docstrings.** 33 sites; re-homed from R7.settings by
-the user (2026-11-22), since it touches no execution code. Module-level helpers used
-only by their own module (`reducer` in sort, refind, rename, strfind, strreplace, and
-strtransform; `cast_arg`, `get_rate`/`get_cross_rate`, `get_string`, `mean`) get a
-leading `_`. The cross-package `riko/rss` functions (`file2entries`,
-`aload_rss_links`/`load_rss_links`, `augment_entries`) and `riko/cli/runpipe.py` get
-full docstrings with doctests. Check whether `riko/cli/benchmark.py` looks its 15
-functions up by name before choosing to rename or document them. Also drop the unused
-`**kwargs` bags in `map_values` (`riko/base/_funcutils.py`) and `cast_value`
-(`riko/coercion/cast.py`). Move D401, D105, and D107 under a comment saying they
-conflict with `_docs/DOCUMENTATION_STANDARD.md`: they stay ignored for good.
-`register_receiver` is not documented: `receive.py` is deleted at R7's exit.
+**docstring-ratchet.D103: Function docstrings.** Re-homed from R7.settings by the user
+(2026-11-22) and landed with R7.definition: D103 is enforced. Module-local helpers took
+a leading `_` (`_reducer` in six modules, `_cast_arg`, `_get_rate`/`_get_cross_rate`,
+`_get_string`, `_mean`); the `riko/rss` functions and `runpipe.load_file` gained
+docstrings with doctests (`runner` became `_runner`); `riko/cli/benchmark.py` documents
+`main`, `get_chunksize`, and its case functions and made its four helpers private.
+`map_values` documents its `**kwargs` instead of dropping it; `cast_value`'s bag is
+untouched. D105, D107, and D401 stay ignored for good, since the documentation standard
+rules them out. `register_receiver` carries `# noqa: D103` until `receive.py` is deleted
+at R7's exit.
 
 **docstring-ratchet.D101: Config type docstrings.** 56 sites; moved from R7.fan-in by
 the user (2026-11-22), because these types feed R4E's schema descriptions: the config
@@ -3607,14 +3654,14 @@ documented.
 **policy-ignore-audit: ruff policy-ignore audit.** A review of the ruff policy `ignore`
 entries in `pyproject.toml`, batched with R10's parity bugfixes.
 
-**inline-tables: Inline parametrize-table ceiling.** `[tool.riko.tests] inline-tables`
-in `pyproject.toml` caps the inline parametrize tables; lowering it is a user call.
+**inline-tables: Inline parametrize-table ceiling.** The inline parametrize-table
+ceiling reached zero; `manage lint --tests` now rejects any such table outright.
 
 **skill-tooling: Skill tooling.** Chores on the `/land` and `/wrapup` skills, done when
 those skills are next touched.
 
 **skill-tooling.repo-fixture: Shared repo fixture.** A shared `repo` fixture in
-`.claude/skills/land/conftest.py` (approved 2026-11-22).
+`~/.claude/skills/land/tests/conftest.py` (approved 2026-11-22).
 
 **skill-tooling.surface-diff: Surface-diff fold.** Folding
 `.claude/skills/drafts/surface_signature_diff.py` into
@@ -3631,7 +3678,7 @@ sibling `.toml` for each gameplan with its own slice scheme, slice ids namespace
 file name).
 
 **planning-data.forward-track-links: Located, labelled work items.** Every planning
-home records the line its lead-in, exit bullet, or heading starts on, and the `--json`
+home records the line its lead-in or heading starts on, and the `--json`
 export gives each slice, decision, and exit item a `line`, a `doc`, its enclosing
 heading's text as `section`, and a `plan_url` pinned to the export's commit
 (`blob/<sha>/<path>?plain=1#L<line>`; phases and milestones keep their rendered heading
@@ -3728,9 +3775,18 @@ owning gameplan's TOML or moves to RUNTIME_CONTRACT.md when it is a guarantee. T
 done-phase summaries in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md) fold into their
 phases' lead-ins, history of removed behavior (such as the "Subscription lifecycle"
 section) moves to the owning gameplan, and [MILESTONES.md](../MILESTONES.md) is
-archived under `archive/` (the user makes the file move; ten files reference it,
-including the docs lint's file lists). It follows the five migration batches because
-most of the prose belongs to gameplans they migrate.
+deleted from the tree, with git history keeping it (the user makes the deletion; ten
+files reference it, including the docs lint's file lists). It follows the five
+migration batches because most of the prose belongs to gameplans they migrate.
+
+**planning-data.retire-landed: Retired landed plans.** Once every slice of a gameplan
+section has landed and its guarantees live in the runtime contract or in docstrings, the
+section's design prose leaves the tracked plan. The section keeps the landed lead-ins
+that the as-built view quotes, its exit lead-ins, each old-label note, and a short list
+of the rulings later work must still respect. The slice records the last commit that
+held the prose, and a lookup command prints that prose from git history on request.
+The material still under `archive/` leaves the tree the same way, and
+`manage lint --docs` fails a fully landed section that grows past a few lines.
 
 **planning-data.empty-focus: Progress view without a focus.** The progress view
 requires a focus today, so it cannot be generated once no main-track slice is ready,
@@ -3748,11 +3804,11 @@ The next coding work, in order (status: the R-track table in
 <!-- planning-next: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Slice | Phase | Status | Waiting on |
 | --- | --- | --- | --- |
-| [R7.definition · The small definition-layer PR](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.microsoft-tomls · Microsoft and operations plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R4L.build · Build beside R7](#r4l-dotdict-literal-access) | [R4L · DotDict literal access](#r4l-dotdict-literal-access) | Planned |  |
 | [planning-data.provider-tomls · Provider and feed plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
+| [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.

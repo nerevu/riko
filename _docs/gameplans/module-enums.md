@@ -82,7 +82,7 @@ next touched.
 
 ### P9: Fluent discoverability
 
-**Goal:** make every module in the installed environment discoverable through generated
+Make every module in the installed environment discoverable through generated
 names and fluent stubs.
 
 The built-in names are P9A's (§ Scope); this section holds the installed-environment

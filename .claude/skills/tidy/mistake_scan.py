@@ -47,9 +47,6 @@ Rules (code, class, what it flags):
                       callable chosen at runtime (it may ``int()`` an infinite value)
     RM1102 bad-config  an ``_env_int``/``_env_bound`` ``RIKO_*`` read with no
                       ``minimum=`` (an out-of-range value is kept)
-    RM901 multi-return  a function with more than one ``return`` (the house style is
-                      a single return at the end); each ``return`` is a lead, so a
-                      change to any of them is in scope
 
 Classes with no rule (``equivalent-spellings``, ``races``, ``mixed-input``, and the
 other probe-only classes ``--classes`` lists) carry only an audit probe in
@@ -113,9 +110,6 @@ Inputs:
                    place and exits 1 when any is left
     paths          restrict to these files/directories
 
-RM901 is a style rule, not a mined defect class: it has no fix history and sorts
-last. Nested functions, lambdas, and classes count their own returns.
-
 Truthiness and frozen-record rules skip ``riko/cli`` (flags and argv, not data).
 Suppress a reviewed site with a trailing ``# mistake-ok: RM101`` comment, not
 ``noqa``: ``ruff --fix`` strips unknown ``noqa`` codes.
@@ -131,7 +125,7 @@ day.
 
 Run:
 
-    python .claude/skills/land/gates.py scope tidy \\
+    python ~/.claude/skills/land/gates.py scope tidy \\
         | python .claude/skills/tidy/mistake_scan.py --diff-file -
     python .claude/skills/tidy/mistake_scan.py --since main
     python .claude/skills/tidy/mistake_scan.py --classes
@@ -237,19 +231,10 @@ MUTABLE_TYPES = {
     "MutableSet",
     "bytearray",
 }
-FROZEN_TYPES = {
-    "frozenset",
-    "tuple",
-    "FrozenDict",
-    "AbstractSet",
-    "Mapping",
-    "Sequence",
-}
 SET_OPS = (ast.BitOr, ast.BitAnd, ast.Sub, ast.BitXor)
 OVERFLOW_CATCHES = {"OverflowError", "ArithmeticError", "Exception", "BaseException"}
 BOUNDED_ENV_READERS = {"_env_int", "_env_bound"}
 TEST_PARENTS = (ast.If, ast.While, ast.IfExp, ast.Assert)
-SCOPE_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 NON_BEHAVIORAL = (
     "9e0c0fbf",
     "ac572190",
@@ -304,7 +289,8 @@ CLASS_HISTORY = {
             "aclose stops before later closers; cancellation mid-close); 6f4187b9 "
             "(11-25 auto_close source whose iterator is a separate object; no close "
             "call); 6f4187b9 (11-25 auto_close skipped an async-only close silently); "
-            "6f4187b9 (11-26 maybe_closing async-only)"
+            "6f4187b9 (11-26 maybe_closing async-only); 7e6c124f (11-27 auto_close "
+            "repeated value; scanner miss, probe only)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -325,7 +311,9 @@ CLASS_HISTORY = {
             "input iterables); 7ee178c7 (10-31 regex, falsy func, rename '', DotDict "
             "''); 2bdc13e6 (11-11 skip_if presence); da63a1a3 (11-14 filter missing "
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
-            "default, not a falsy test)"
+            "default, not a falsy test); faec13da (11-30 join empty key); uncommitted "
+            "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
+            "count/sum missing group read as empty)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -378,7 +366,8 @@ CLASS_HISTORY = {
             "47c409b5 (09-03 numeric strings); 9f1af91c (10-28 text-only XML root); "
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
-            "pairs); 4f642c6d (11-21 split count guard)"
+            "pairs); 4f642c6d (11-21 split count guard); c7fd76b3 (11-30 sum "
+            "non-numeric values, regex null field accepted)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -438,7 +427,8 @@ CLASS_HISTORY = {
             "cdbeda1a (10-31 port spellings); ededc9ce (11-03 regex field case); "
             "83630c28 (11-03 dotted/case rename fields); 9bbcf0ab (11-14 ModuleName "
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
-            "Decimal negative zero identity)"
+            "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
+            "values)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "
@@ -446,8 +436,9 @@ CLASS_HISTORY = {
             "one entry"
         ),
         (
-            "`.lower()` rather than `casefold` (it matches DotDict); numeric-string "
-            "DotDict keys read as indexes (pending its literal-access boundary)"
+            "field-name lookups keep `.lower()` to match DotDict; data-value "
+            "comparisons casefold; numeric-string DotDict keys read as indexes "
+            "(pending its literal-access boundary)"
         ),
     ),
     "failure-propagation": BugClass(
@@ -456,7 +447,8 @@ CLASS_HISTORY = {
             "9173167b (10-27 lone task failure); dd6867e8 (10-27 pickled errors); "
             "61aaa929 (11-21 failed close on a failed build); b2eceb31 (11-26 tee "
             "interrupted copy left the close failure off the interrupt); 53e28632 "
-            "(11-27 failed run close left the run unfinished)"
+            "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
+            "shutdown finalizers); c7fd76b3 (11-30 registry twin mismatch swallowed)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -595,6 +587,18 @@ CLASS_HISTORY = {
             "pyright verify) that the standard lint suite leaves out"
         ),
     ),
+    "hand-parsed-format": BugClass(
+        (
+            "00b6133e (11-29 planning parser on wenmode); 00b6133e (11-30 link-heading "
+            "anchor)"
+        ),
+        (
+            "feed each hand-written parser of a standard format the format's edge "
+            "cases (a longer or nested fence, a child section, an underlined heading) "
+            "and diff its output with a reference parser's"
+        ),
+        _NONE_RECORDED,
+    ),
     "other": BugClass(
         (
             "5196ad3a (09-09 default sink mode); ae33e7ba (09-09 FeedParserDict key "
@@ -610,9 +614,6 @@ CLASS_HISTORY = {
             "change touches the same code"
         ),
         "a self-embedding stored workflow rejected statically, with no depth limit",
-    ),
-    "multi-return": BugClass(
-        "house style: one return per function", "none (a style rule)", _NONE_RECORDED
     ),
 }
 
@@ -1066,25 +1067,17 @@ class Scanner(ast.NodeVisitor):
     def visit_AsyncFor(self, node: ast.AsyncFor) -> None:
         self.visit_For(node)
 
-    def visit_Call(self, node: ast.Call) -> None:
-        name = label(node.func)
-        last = name.split(".")[-1].rstrip("()")
-
+    def _get_hash_order_message(self, node: ast.Call, name: str) -> str | None:
+        """Gets the hash-order finding for a call, if it has one."""
         if any(isinstance(a, ast.Starred) and is_set_expr(a.value) for a in node.args):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "set splatted into a call; argument order varies with PYTHONHASHSEED",
+            message = (
+                "set splatted into a call; argument order varies with PYTHONHASHSEED"
             )
         elif name == "hash" and (
             self.function is None or self.function.name != "__hash__"
         ):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "builtin hash() is seeded per process; use coercion._canonical.digest",
+            message = (
+                "builtin hash() is seeded per process; use coercion._canonical.digest"
             )
         elif (
             name in {"list", "tuple", "sorted"}
@@ -1092,19 +1085,21 @@ class Scanner(ast.NodeVisitor):
             and is_set_expr(node.args[0])
             and name != "sorted"
         ):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                f"{name}() of a set; order varies with PYTHONHASHSEED",
-            )
+            message = f"{name}() of a set; order varies with PYTHONHASHSEED"
         elif name.endswith(".join") and node.args and is_set_expr(node.args[0]):
-            self.add(
-                node,
-                "RM201",
-                "hash-order",
-                "join over a set; order varies with PYTHONHASHSEED",
-            )
+            message = "join over a set; order varies with PYTHONHASHSEED"
+        else:
+            message = None
+
+        return message
+
+    def visit_Call(self, node: ast.Call) -> None:
+        name = label(node.func)
+        last = name.split(".")[-1].rstrip("()")
+        hash_order = self._get_hash_order_message(node, name)
+
+        if hash_order is not None:
+            self.add(node, "RM201", "hash-order", hash_order)
         elif (
             name in {"json.load", "json.loads"}
             or (name in {"load", "loads"} and self._json_imported)
@@ -1473,33 +1468,6 @@ def _check_colors(tree: ast.Module, path: Path) -> Iterator[Lead]:
                 )
 
 
-def _gen_returns(node: ast.AST) -> Iterator[ast.Return]:
-    for child in ast.iter_child_nodes(node):
-        if isinstance(child, ast.Return):
-            yield child
-        elif not isinstance(child, SCOPE_NODES):
-            yield from _gen_returns(child)
-
-
-def _check_returns(tree: ast.Module, path: Path) -> Iterator[Lead]:
-    for node in ast.walk(tree):
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            returns = list(_gen_returns(node))
-
-            if len(returns) > 1:
-                lines = ", ".join(str(r.lineno) for r in returns)
-
-                for ret in returns:
-                    yield Lead(
-                        path,
-                        ret.lineno,
-                        "RM901",
-                        "multi-return",
-                        f"`{node.name}` returns at lines {lines}; "
-                        "use one return at the end",
-                    )
-
-
 def _annotate_parents(tree: ast.AST) -> None:
     for node in ast.walk(tree):
         for child in ast.iter_child_nodes(node):
@@ -1516,7 +1484,6 @@ def scan_file(path: Path) -> list[Lead]:
         *scanner.leads,
         *_check_parity(tree, path),
         *_check_colors(tree, path),
-        *_check_returns(tree, path),
         *_check_kwarg_shadow(tree, path),
     ]
     lines = scanner.lines

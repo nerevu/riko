@@ -66,19 +66,19 @@ def parser(
     """
     Joins the source against ``other`` by merging each matching pair.
 
-    Falls back to a natural join when neither join key is set.
+    Falls back to a cross join, merging every item with every ``other`` item, when
+    neither join key is set. ``other``'s fields win on shared names.
 
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
-        objconf: The module configuration: `join_key`, `other_join_key`
-            and `lower`.
+        objconf: The module configuration: `join_key`, `other_join_key` and `lower`.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Kwargs:
 
@@ -127,7 +127,7 @@ def parser(
             if x_value is MISSING or y_value is MISSING:
                 equal = False
             elif lower and isinstance(x_value, str) and isinstance(y_value, str):
-                equal = x_value.lower() == y_value.lower()
+                equal = x_value.casefold() == y_value.casefold()
             else:
                 equal = x_value == y_value
         else:
@@ -136,9 +136,14 @@ def parser(
 
         return equal
 
-    if objconf.join_key or objconf.other_join_key:
-        x_key = objconf.join_key or objconf.other_join_key
-        y_key = objconf.other_join_key or x_key
+    join_key, other_join_key = objconf.join_key, objconf.other_join_key
+    x_key = other_join_key if join_key is None else join_key
+
+    if x_key is None:
+        others = list(filter(is_mapping, other))
+        joined = (merge([x, y]) for x in stream for y in others)
+    else:
+        y_key = x_key if other_join_key is None else other_join_key
         others = list(other)
         joined = (
             merge([x, y])
@@ -146,9 +151,6 @@ def parser(
             for y in others
             if compare(x, y, x_key=x_key, y_key=y_key)
         )
-    else:
-        others = list(filter(is_mapping, other))
-        joined = (merge([x, y]) for x in stream for y in others)
 
     return cast("Stream", joined)
 
@@ -170,11 +172,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             join_key (str): Field to join ``items`` on (default: the value of
                 ``other_join_key``).
 
-            other_join_key (str): Field to join ``other`` on (default: the value
-                of ``join_key``).
+            other_join_key (str): Field to join ``other`` on (default: the value of
+                ``join_key``).
 
-            lower (bool): Whether to compare string values case-insensitively
-                (default: False).
+            lower (bool): Whether to compare string values case-insensitively (default:
+                False).
 
         context (Context): the run environment
 
@@ -182,11 +184,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         other (Items): The stream to join against. Required.
 
-        assign (str): Field each item is nested under. Ignored when ``emit`` is
-            True (default: "join").
+        assign (str): Field each item is nested under. Ignored when ``emit`` is True
+            (default: "join").
 
-        emit (bool): Whether to emit each item directly rather than assign it.
-            Overrides ``assign`` (default: True).
+        emit (bool): Whether to emit each item directly rather than assign it. Overrides
+            ``assign`` (default: True).
 
     Yields:
 
@@ -195,7 +197,8 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
     Notes:
 
-        A natural join is used when neither join key is set. Items missing the
+        Performs a cross join when neither join key is set. Merges every item with
+        every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:
@@ -233,11 +236,11 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             join_key (str): Field to join ``items`` on (default: the value of
                 ``other_join_key``).
 
-            other_join_key (str): Field to join ``other`` on (default: the value
-                of ``join_key``).
+            other_join_key (str): Field to join ``other`` on (default: the value of
+                ``join_key``).
 
-            lower (bool): Whether to compare string values case-insensitively
-                (default: False).
+            lower (bool): Whether to compare string values case-insensitively (default:
+                False).
 
         context (Context): the run environment
 
@@ -258,7 +261,8 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
     Notes:
 
-        A natural join is used when neither join key is set. Items missing the
+        Performs a cross join when neither join key is set. Merges every item with
+        every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:

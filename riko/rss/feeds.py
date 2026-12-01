@@ -74,7 +74,7 @@ def parse_rss(
         user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
             member selects an agent of that kind (default: "riko/<version>").
 
-        **kwargs: Additional options forwarded to ``Fetch`` when reading ``url``.
+        kwargs: Additional options forwarded to ``Fetch`` when reading ``url``.
 
     Returns:
 
@@ -120,9 +120,11 @@ def parse_rss(
 
     if bozo is False and not entry_count:
         logger.warning(f"Parsed {source_name} successfully but no entries were found.")
-    elif (bozo is False) or (entry_count > 3):
-        pass
-    elif bozo_exception := parsed.get("bozo_exception"):
+    elif (
+        bozo is not False
+        and entry_count <= 3
+        and (bozo_exception := parsed.get("bozo_exception"))
+    ):
         if isinstance(bozo_exception, SAXParseException):
             msg = bozo_exception.getMessage()
             logger.warning(f"Error parsing {source_name}: {msg}")
@@ -202,6 +204,29 @@ def resolve_date(entry: ParserRSSEntry, *keys: str) -> struct_time | None:
 
 
 def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
+    """
+    Adds Yahoo! Pipes fields and resolved dates to each parsed feed entry.
+
+    ``summary`` and ``description`` fall back to the entry's first non-empty text.
+    ``updated_parsed`` falls back to the published date.
+
+    Args:
+
+        entries: Feed parser entries.
+
+    Yields:
+
+        Each entry merged with its ``y:*``, ``author.*``, ``dc:creator``, and
+        ``pubDate`` fields.
+
+    Examples:
+
+        >>> raw = {"title": "First", "summary": "Hi", "published": "2020-06-15"}
+        >>> entry = next(augment_entries([raw]))
+        >>> entry["y:title"], entry["description"], entry["pubDate"][:3]
+        ('First', 'Hi', (2020, 6, 15))
+
+    """
     keys = ("published_parsed", "published")
 
     for raw in entries:

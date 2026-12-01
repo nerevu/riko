@@ -16,7 +16,9 @@ Examples:
         ...         {"id": "gen", "name": "forever"},
         ...         {"id": "trunc", "name": "truncate", "conf": {"count": 3}},
         ...     ],
-        ...     "edges": [{"source": {"node": "gen"}, "target": {"node": "trunc"}}],
+        ...     "edges": [
+        ...         {"source": {"node_id": "gen"}, "target": {"node_id": "trunc"}},
+        ...     ],
         ... }
         >>> source = compile_workflow(raw, "pipe_demo")
         >>> print(next(l for l in source.splitlines() if l.startswith("pipe")))

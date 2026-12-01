@@ -58,13 +58,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         objconf: The module configuration: `count`.
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Yields:
 

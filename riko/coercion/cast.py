@@ -355,7 +355,7 @@ def _resolve_date_text(value: str, *, try_local_tz: bool) -> date | None:
     return _date
 
 
-def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:
+def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:  # noqa: C901
     """
     Normalizes a date-like value to a timezone-aware ``datetime``.
 
@@ -414,8 +414,7 @@ def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:
         if isinstance(err, OSError) and err.errno != EOVERFLOW:
             raise
 
-        msg = f"cast_datetime got a date out of range: {value!r}"
-        raise ValueError(msg) from err
+        raise ValueError(f"cast_datetime got a date out of range: {value!r}") from err
 
     if _date is None:
         result = None

@@ -58,7 +58,3 @@ def main() -> int:
     """Regenerate the API-surface reference document from the contract."""
     API_SURFACE_PATH.write_text(generate_api_surface(API_SURFACE_PATH.read_text()))
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

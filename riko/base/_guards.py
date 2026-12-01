@@ -190,8 +190,7 @@ def _get_instance_methods(
 
     for name, _ in filter(isnt_instance_method, available):
         if not selected or name in selected:
-            msg = f"{protocol.__name__}.{name} must be an instance method"
-            raise TypeError(msg)
+            raise TypeError(f"{protocol.__name__}.{name} must be an instance method")
 
     return filterfalse(isnt_instance_method, available), selected
 

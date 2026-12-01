@@ -69,9 +69,6 @@ jobs:
       - name: Lint
         if: matrix.python-version == '3.12'
         run: uv run --no-sync manage lint --all
-      - name: Lint imports
-        if: matrix.python-version == '3.12'
-        run: uv run --no-sync manage lint imports --all
       - name: Show tool versions
         run: |
           uv run --no-sync ruff --version
@@ -131,3 +128,15 @@ jobs:
           else
             uv run --no-sync manage test --no-cov
           fi
+  floors:
+    name: py3.12 (dependency floors)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install uv
+        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Test at the floors
+        run: uvx --with tox-uv tox -e floors

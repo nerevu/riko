@@ -221,12 +221,12 @@ def find_method(cls: ast.ClassDef, name: str) -> ast.FunctionDef | ast.AsyncFunc
 def get_helpers(
     tree: ast.Module, moved: ast.stmt, owner: ast.stmt | None = None
 ) -> tuple[list[ast.stmt], set[str]]:
-    defs = {}
-
-    for stmt in (s for s in tree.body if s is not moved and s is not owner):
-        for name in get_defined(stmt):
-            defs[name] = stmt
-
+    defs = {
+        name: stmt
+        for stmt in tree.body
+        if stmt is not moved and stmt is not owner
+        for name in get_defined(stmt)
+    }
     wanted, queue = {}, list(get_used(moved))
 
     while queue:
@@ -367,6 +367,16 @@ def get_import_adds(
     return adds
 
 
+def require_dest_shape(
+    method: ast.FunctionDef | ast.AsyncFunctionDef | None, dest_cls: list[str]
+) -> None:
+    """Requires DEST to name a class for a method and only a path for a class."""
+    if method is not None and not dest_cls:
+        raise SystemExit("moving a method needs DEST as path::Class")
+    if method is None and dest_cls:
+        raise SystemExit("moving a class needs DEST as a path")
+
+
 def move(
     dest: str,
     spec: Spec,
@@ -384,11 +394,7 @@ def move(
     method = None if spec.method is None else find_method(cls, spec.method)
     node = cls if method is None else method
 
-    if method is not None and not dest_cls:
-        raise SystemExit("moving a method needs DEST as path::Class")
-    if method is None and dest_cls:
-        raise SystemExit("moving a class needs DEST as a path")
-
+    require_dest_shape(method, dest_cls)
     helpers, shared = select_helpers(src_tree, cls, method, with_helpers and not same)
 
     blocks = [(get_start(h, src_lines), h.end_lineno or 0) for h in helpers]
@@ -423,40 +429,39 @@ def move(
 
     print_move_plan(spec, dest, helpers, missing, adds)
 
-    if dry:
-        return []
-
-    removed = set(chain.from_iterable(range(start, end) for start, end in blocks))
-    if whole is not None:
-        removed |= set(range(*whole))
-        print(f"  removed emptied class {spec.cls}")
-    inserts = build_inserts(
-        dest_tree,
-        dest_lines,
-        dest_cls[0] if method is not None else None,
-        before,
-        helper_text,
-        body,
-        adds,
-    )
-
-    if same:
-        spec.path.write_text(splice(src_lines, removed, inserts))
-        touched = [spec.path]
-    else:
-        dest_file.write_text(splice(dest_lines, set(), inserts))
-        spec.path.write_text(
-            "".join(line for i, line in enumerate(src_lines) if i not in removed)
+    if not dry:
+        removed = set(chain.from_iterable(range(start, end) for start, end in blocks))
+        if whole is not None:
+            removed |= set(range(*whole))
+            print(f"  removed emptied class {spec.cls}")
+        inserts = build_inserts(
+            dest_tree,
+            dest_lines,
+            dest_cls[0] if method is not None else None,
+            before,
+            helper_text,
+            body,
+            adds,
         )
-        touched = [dest_file, spec.path]
 
-    old = (_rel(spec.path), spec.cls, spec.method)
-    if method is None:
-        new = (_rel(dest_file), rename or spec.cls, None)
-    else:
-        new = (_rel(dest_file), dest_cls[0], rename or spec.method)
-    rewrite_citations(old, new)
-    return touched
+        if same:
+            spec.path.write_text(splice(src_lines, removed, inserts))
+            touched = [spec.path]
+        else:
+            dest_file.write_text(splice(dest_lines, set(), inserts))
+            spec.path.write_text(
+                "".join(line for i, line in enumerate(src_lines) if i not in removed)
+            )
+            touched = [dest_file, spec.path]
+
+        old = (_rel(spec.path), spec.cls, spec.method)
+        if method is None:
+            new = (_rel(dest_file), rename or spec.cls, None)
+        else:
+            new = (_rel(dest_file), dest_cls[0], rename or spec.method)
+        rewrite_citations(old, new)
+
+    return [] if dry else touched
 
 
 def _rel(path: Path) -> str:
@@ -582,13 +587,19 @@ def rename_class(spec: Spec, new: str, dry: bool) -> list[Path]:
         cited = rewrite(body)
         texts[path] = (body, cited if ambiguous else word.sub(new, cited))
 
-    for path, (before, after) in texts.items():
-        pairs = zip(before.splitlines(), after.splitlines(), strict=True)
-        for number, (line, updated) in enumerate(pairs, 1):
-            if line != updated:
-                print(f"{_rel(path)}:{number}: {old} -> {new}")
-            if word.search(updated):
-                print(f"{_rel(path)}:{number}: {old} (ambiguous, left)")
+    lines = (
+        (path, number, line, updated)
+        for path, (before, after) in texts.items()
+        for number, (line, updated) in enumerate(
+            zip(before.splitlines(), after.splitlines(), strict=True), 1
+        )
+    )
+
+    for path, number, line, updated in lines:
+        if line != updated:
+            print(f"{_rel(path)}:{number}: {old} -> {new}")
+        if word.search(updated):
+            print(f"{_rel(path)}:{number}: {old} (ambiguous, left)")
 
     print(f"renamed {spec.path}::{old} -> {new}")
     writes = {path: after for path, (before, after) in texts.items() if after != before}
@@ -667,14 +678,15 @@ def sort_class(spec: Spec, dry: bool) -> list[Path]:
         name = getattr(stmt, "name", type(stmt).__name__)
         print(f"  {names[kind]:9} {name}")
 
-    if dry or not moved:
-        return []
+    written = not dry and bool(moved)
 
-    begin = get_start(sortable[0], lines)
-    stop = sortable[-1].end_lineno or 0
-    body = "\n".join(chunk for _, _, chunk, _ in ordered)
-    spec.path.write_text("".join(lines[:begin]) + body + "".join(lines[stop:]))
-    return [spec.path]
+    if written:
+        begin = get_start(sortable[0], lines)
+        stop = sortable[-1].end_lineno or 0
+        body = "\n".join(chunk for _, _, chunk, _ in ordered)
+        spec.path.write_text("".join(lines[:begin]) + body + "".join(lines[stop:]))
+
+    return [spec.path] if written else []
 
 
 def gen_split_plan(path: Path) -> Iterator[str]:
@@ -768,16 +780,17 @@ def delete(spec: Spec, dry: bool) -> list[Path]:
     if node is cls and spec.method is not None:
         print(f"  removed emptied class {spec.cls}")
 
-    if dry:
-        return []
+    if not dry:
+        spec.path.write_text("".join(lines[:start] + lines[end:]))
+        symbol = spec.cls if spec.method is None else f"{spec.cls}::{spec.method}"
+        cited = re.compile(rf"\b{re.escape(symbol)}(?:`|::|\[)")
+        for path in _gen_doc_paths():
+            if path.exists() and cited.search(path.read_text()):
+                print(
+                    f"  still cited in {path.relative_to(ROOT)}; repoint or remove it"
+                )
 
-    spec.path.write_text("".join(lines[:start] + lines[end:]))
-    symbol = spec.cls if spec.method is None else f"{spec.cls}::{spec.method}"
-    cited = re.compile(rf"\b{re.escape(symbol)}(?:`|::|\[)")
-    for path in _gen_doc_paths():
-        if path.exists() and cited.search(path.read_text()):
-            print(f"  still cited in {path.relative_to(ROOT)}; repoint or remove it")
-    return [spec.path]
+    return [] if dry else [spec.path]
 
 
 def _gen_row_ids(element: ast.expr):
@@ -845,14 +858,13 @@ def drop_rows(path: Path, table: str, ids: list[str], dry: bool) -> list[Path]:
 
     print(f"{path}::{table}: dropped {len(spans)} row(s): {', '.join(ids)}")
 
-    if dry:
-        return []
+    if not dry:
+        for start, end in sorted(spans, reverse=True):
+            text = text[:start] + text[end:]
 
-    for start, end in sorted(spans, reverse=True):
-        text = text[:start] + text[end:]
+        path.write_text(text)
 
-    path.write_text(text)
-    return [path]
+    return [] if dry else [path]
 
 
 def _get_segments(tree: ast.Module, lines: list[str]) -> list[tuple[str, int, int]]:
@@ -896,21 +908,20 @@ def place(specs: list[Spec], above: str, dry: bool) -> list[Path]:
     blocks = sorted(segments[name] for name in names)
     print(f"{path}: placing {', '.join(names)} above {above}")
 
-    if dry:
-        return []
+    if not dry:
+        removed = set(chain.from_iterable(range(start, end) for start, end in blocks))
+        text = "\n\n".join("".join(lines[s:e]).rstrip("\n") for s, e in blocks)
+        out = []
 
-    removed = set(chain.from_iterable(range(start, end) for start, end in blocks))
-    text = "\n\n".join("".join(lines[s:e]).rstrip("\n") for s, e in blocks)
-    out = []
+        for index, line in enumerate(lines):
+            if index == target:
+                out.append(text + "\n\n\n")
+            if index not in removed:
+                out.append(line)
 
-    for index, line in enumerate(lines):
-        if index == target:
-            out.append(text + "\n\n\n")
-        if index not in removed:
-            out.append(line)
+        path.write_text("".join(out))
 
-    path.write_text("".join(out))
-    return [path]
+    return [] if dry else [path]
 
 
 def place_leads(paths: list[Path], dry: bool) -> list[Path]:
@@ -1011,63 +1022,61 @@ def main() -> int:  # noqa: C901
         (name, KINDS[kind]) for name, _, kind in (k.partition("=") for k in args.kind)
     )
 
+    touched: set[Path] = set()
+    status = 0
+
     if args.plan_split:
         for line in chain.from_iterable(
             gen_split_plan(Path(path)) for path in args.args
         ):
             print(line)
-        return 0
-
-    if args.place_leads:
-        return _fix(set(place_leads([Path(a) for a in args.args], args.dry_run)))
-
-    if args.drop_row:
+    elif args.place_leads:
+        touched = set(place_leads([Path(a) for a in args.args], args.dry_run))
+    elif args.drop_row:
         table, *ids = args.args
         path, _, name = table.partition("::")
         touched = set(drop_rows(Path(path), name, ids, args.dry_run))
-        return _fix(touched)
-    dest, specs = parse_specs(args)
+    elif args.place:
+        _, specs = parse_specs(args)
+        touched = set(place(specs, args.above, args.dry_run))
+    else:
+        dest, specs = parse_specs(args)
 
-    if args.place:
-        return _fix(set(place(specs, args.above, args.dry_run)))
-
-    touched = set()
-    status = 0
-
-    for spec in specs:
-        if args.delete:
-            touched |= set(delete(spec, args.dry_run))
-        elif args.check:
-            private = check(spec)
-            where = (
-                f"{spec.path}::{spec.cls}{'::' + spec.method if spec.method else ''}"
-            )
-            verdict = "supported only" if not private else "uses " + ", ".join(private)
-            print(f"{where}: {verdict}")
-            status |= bool(private)
-        elif args.sort:
-            touched |= set(sort_class(spec, args.dry_run))
-        elif args.merge:
-            touched |= set(merge(dest, spec, args.dry_run, args.with_helpers))
-        elif (
-            args.rename is not None
-            and spec.method is None
-            and Path(dest).resolve() == spec.path.resolve()
-        ):
-            if args.before is not None:
-                raise SystemExit("an in-place --rename takes no --before")
-            touched |= set(rename_class(spec, args.rename, args.dry_run))
-        else:
-            touched |= set(
-                move(
-                    dest,
-                    spec,
-                    args.before,
-                    args.rename,
-                    args.dry_run,
-                    args.with_helpers,
+        for spec in specs:
+            if args.delete:
+                touched |= set(delete(spec, args.dry_run))
+            elif args.check:
+                private = check(spec)
+                suffix = "" if spec.method is None else f"::{spec.method}"
+                where = f"{spec.path}::{spec.cls}{suffix}"
+                verdict = (
+                    "supported only" if not private else "uses " + ", ".join(private)
                 )
-            )
+                print(f"{where}: {verdict}")
+                status |= bool(private)
+            elif args.sort:
+                touched |= set(sort_class(spec, args.dry_run))
+            elif args.merge:
+                touched |= set(merge(dest, spec, args.dry_run, args.with_helpers))
+            elif (
+                args.rename is not None
+                and spec.method is None
+                and Path(dest).resolve() == spec.path.resolve()
+            ):
+                if args.before is not None:
+                    raise SystemExit("an in-place --rename takes no --before")
+                touched |= set(rename_class(spec, args.rename, args.dry_run))
+            else:
+                touched |= set(
+                    move(
+                        dest,
+                        spec,
+                        args.before,
+                        args.rename,
+                        args.dry_run,
+                        args.with_helpers,
+                    )
+                )
 
     return _fix(touched) or status
 

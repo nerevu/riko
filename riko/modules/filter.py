@@ -99,8 +99,8 @@ SWITCH: dict[str, Func[bool]] = {
     "atleast": _ordered(op.ge),
     "atmost": _ordered(op.le),
     "before": op.lt,
-    "contains": lambda x, y: y.lower() in x.lower(),
-    "doesnotcontain": lambda x, y: y.lower() not in x.lower(),
+    "contains": lambda x, y: y.casefold() in x.casefold(),
+    "doesnotcontain": lambda x, y: y.casefold() not in x.casefold(),
     "eq": op.eq,
     "falsy": op.not_,
     "greater": _ordered(op.gt),
@@ -118,7 +118,7 @@ PASSTHROUGH_OPS = {"truthy", "falsy", "eq", "is", "isnot"}
 TRUTHINESS_OPS = {"truthy", "falsy"}
 
 
-def cast_arg[VT](arg: VT, op: str) -> str | date | VT | None:
+def _cast_arg[VT](arg: VT, op: str) -> str | date | VT | None:
     if op in STRING_OPS:
         value = resolve_str(arg, None)
     elif op in DATE_OPS:
@@ -165,8 +165,8 @@ def evaluate_rule(rule: FilterConfRule, item: Item, **kwargs: object) -> bool:
 
     if has_value and not truthiness and _x is not None:
         try:
-            x = cast_arg(_x, rule.op)
-            y = cast_arg(_y, rule.op)
+            x = _cast_arg(_x, rule.op)
+            y = _cast_arg(_y, rule.op)
         except (
             AttributeError,
             TypeError,
@@ -216,7 +216,7 @@ def parser(
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Yields:
 

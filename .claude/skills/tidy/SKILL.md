@@ -16,14 +16,14 @@ needs is the diff and the rule files named below.
 
 Tidy's marker is the `tidy` entry of `.claude/gate-markers.json` (untracked,
 per worktree, survives `/clear`, shared by every session), written by
-`python .claude/skills/land/gates.py`. The marker is the working tree's content
+`python ~/.claude/skills/land/gates.py`. The marker is the working tree's content
 tree id, so committing, staging, an autosquash, or another session's earlier
 tidy keeps it valid; only a content edit invalidates it.
 
 Resolve the whole scope, and run every opening check over it, with **one call**:
 
 ```bash
-date && python .claude/skills/land/gates.py scope tidy --leads
+date && python ~/.claude/skills/land/gates.py scope tidy --leads
 ```
 
 It prints which base applies (the tidied tree when git still holds it, so work the pass
@@ -100,13 +100,14 @@ until touched.
 
 Open with the lints that already enforce part of this list: the `lint` section (already
 in `--leads` output; it ran
-`manage lint --terms --literals --docstrings --bindings --tests`). Its output is
-findings. It owns: banned phrases and phase codes in shipped text (`--terms`), summary
-verbs matching the verb table (`--docstrings`), `pipeline`/`flow` bindings
-(`--bindings`), test file/class layout (`--tests`). Do not re-check those by hand; the
-hand checks below cover what a regex cannot. Independent probes go in one response as
-parallel tool calls, or in one chained Bash command — never one grep per turn — and
-`sed -n` ranges of several files go in the same call.
+`manage lint --terms --literals --docstrings --bindings --tests --helpers`). Its output
+is findings. It owns: banned phrases and phase codes in shipped text (`--terms`),
+summary verbs matching the verb table (`--docstrings`), `pipeline`/`flow` bindings
+(`--bindings`), test file/class layout (`--tests`), single-use helper chains
+(`--helpers`). Do not re-check those by hand; the hand checks below cover what a regex
+cannot. Independent probes go in one response as parallel tool calls, or in one chained
+Bash command — never one grep per turn — and `sed -n` ranges of several files go in the
+same call.
 
 The `mistake_scan` section (already in `--leads` output) scans the added lines for
 the defect classes past fix sessions kept repairing (closing, last-wins, truthiness,
@@ -179,7 +180,7 @@ neighborhood it affects:
    type spelled out three or more times (a `type` alias); a bool property
    restating `x.attr is None` that callers cannot narrow through. Before proposing
    to inline a single-use helper, run `.claude/skills/tidy/complexity_scores.sh
-   <files>` (each function's McCabe score) so the merged caller stays at C90 ≤ 10;
+   <files>` (each function's McCabe score) so the merged caller stays at C90 ≤ 9;
    keep helpers that hold or sit inside a try/except, are passed by reference, are
    cached, recursive, a per-item-closing generator, or mirror a sync/async twin.
 4. **Idioms** — truthiness where `is None` is required, `cast` where narrowing
@@ -197,7 +198,10 @@ neighborhood it affects:
    docs cited from stable docs. To check a bullet's "before" claim against the last
    release, run a probe with `python .claude/skills/tidy/release_probe.py VERSION
    PROBE.py --root SCRATCHPAD`, passing the session's scratchpad directory (pre-2026
-   releases: `--python 3.8 --build-pin 'setuptools<58' --build-pin 'cython<3'`).
+   releases: `--python cpython-3.8-macos-x86_64 --build-pin 'setuptools<58'
+   --build-pin 'cython<3'`; the x86_64 interpreter runs under Rosetta and takes
+   `cffi`'s Intel wheel, which has no Python 3.8 arm64 build to compile under
+   the `setuptools<58` pin).
    When the scope touches `docs/CHANGES.rst`, the `changelog_widows` section (already
    in `--leads`, advisory) lists unreleased bullets
    that spill a word or two onto an extra line; reword one only when a word can go
@@ -214,7 +218,9 @@ neighborhood it affects:
    `python .claude/skills/tidy/inspiration_drift.py`: a snapshot whose body differs
    from its `source:` readme is a finding, and snapshot bodies are never edited.
    `sync_snapshot.py` installs candidates and copies staged snapshots back;
-   `removed_content.py` lists dropped-content leads after a readme rewrite.
+   `removed_content.py` lists dropped-content leads after a readme rewrite, and
+   `readme_flag_check.py README REPO` lists the flags and `-Params` a rewritten readme
+   cites that its source repo never defines (exit 1 on any; leads to read).
 9. **Test ownership** — for each new or moved test (`manage lint --tests` already holds
    the file to its index row and class layout): is it in the right tier (functional if
    it runs a CLI command, `examples` pipeline, or stored fixture end to end; public if
@@ -272,9 +278,11 @@ neighborhood it affects:
    `python .claude/skills/tidy/move_tests.py` (`--check` before a move to public,
    `--merge` to fold one class into another, `--sort` for in-class order,
    `--delete`/`--drop-row` for trims, `--place` to put helpers above their user,
-   `--with-helpers` so a moved method carries the helpers only it used, `--plan-split`
-   for each class's footprint before a split; moves repoint doc citations), and find a
-   test's current home with `overlap_scan.py --where NAME`. Usage:
+   `--place-leads FILE...` to apply every `placement` lead (a twin pair's helper goes
+   above the sync class), `--with-helpers` so a moved method carries the helpers only
+   it used, `--plan-split` for each class's footprint before a split; moves repoint doc
+   citations), and find a test's current home with `overlap_scan.py --where NAME`.
+   Usage:
    `move_tests.py DEST SPEC... [--before CLASS] [--rename NEW]` (plus `--with-helpers`,
    `--dry-run`), `SPEC` being `path::Class` or `path::Class::method` and `DEST` a path
    (classes) or `path::Class` (methods); `--rename` with `DEST` equal to the spec's file
@@ -335,9 +343,9 @@ verify: go straight to the marker.
 ## 6. Mark and report
 
 Under `/land`, skip the record: land records tidy after your report. Under `/wrapup`
-or a direct run, run `python .claude/skills/land/gates.py record tidy`. It records
-the tree as tidy left it, so an untouched tree skips the next run from any session,
-and any later edit reopens the range since that `head`.
+or a direct run, run `python ~/.claude/skills/land/gates.py record tidy`. It
+records the tree as tidy left it, so an untouched tree skips the next run from any
+session, and any later edit reopens the range since that `head`.
 
 Report: the scope resolved, each fix applied (file:line, rule), findings sent
 to `/triage`, questions asked and their answers, lint promotions proposed, script

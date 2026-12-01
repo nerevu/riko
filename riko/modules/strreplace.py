@@ -62,7 +62,7 @@ OPS: dict[str, Callable[[str, StrReplaceConfRule], str]] = {
 }
 
 
-def reducer(word: str, rule: StrReplaceConfRule) -> str:
+def _reducer(word: str, rule: StrReplaceConfRule) -> str:
     return OPS.get(rule.param, OPS["every"])(word, rule)
 
 
@@ -101,7 +101,7 @@ async def async_parser(
         bye world
 
     """
-    return await coop_reduce(reducer, rules, word)
+    return await coop_reduce(_reducer, rules, word)
 
 
 def parser(
@@ -134,7 +134,7 @@ def parser(
         'bye world'
 
     """
-    return reduce(reducer, rules, word)
+    return reduce(_reducer, rules, word)
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)

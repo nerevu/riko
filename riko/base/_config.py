@@ -20,44 +20,6 @@ logger: Logger = get_logger(__name__)
 
 type Limit = int | float
 
-LAYER_DEPENDENCIES: dict[str, tuple[str, ...]] = {
-    "base": (),
-    "types": ("base",),
-    "coercion": ("types",),
-    "bado": ("types",),
-    "definitions": ("types",),
-    "io": ("bado", "coercion", "definitions"),
-    "parsing": ("io",),
-    "rss": ("parsing",),
-    "execution": ("bado", "coercion", "definitions"),
-    "runtime": ("execution", "parsing"),
-    "modules": ("runtime", "rss"),
-    "api": ("modules",),
-    "cli": ("api",),
-}
-
-EXACT_LAYERS: dict[str, str] = {
-    "riko": "api",
-    "riko._package": "base",
-    "riko.exceptions": "base",
-}
-
-PREFIX_LAYERS: dict[str, str] = {
-    "riko.bado": "bado",
-    "riko.base": "base",
-    "riko.cli": "cli",
-    "riko.coercion": "coercion",
-    "riko.definitions": "definitions",
-    "riko.ext": "modules",
-    "riko.io": "io",
-    "riko.modules": "modules",
-    "riko.parsing": "parsing",
-    "riko.rss": "rss",
-    "riko.runtime": "runtime",
-    "riko.execution": "execution",
-    "riko.types": "types",
-}
-
 INPUT_PORT = "_INPUT"
 OUTPUT_PORT = "_OUTPUT"
 DEFAULT_OUTPUT = "default"

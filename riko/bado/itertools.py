@@ -53,6 +53,7 @@ from riko.base._iterutils import (
     log_failure,
     raise_failures,
     require_idle,
+    unique_everseen,
     warn_unclosed,
 )
 from riko.base._logging import get_logger
@@ -462,11 +463,9 @@ class aauto_close[T]:  # noqa: N801
         self, source: AsyncIterable[T], *closables: object, inline: bool = True
     ) -> None:
         self.source: AsyncIterator[T] = aiter(source)
-        owned = (self.source, *closables)
-        distinct = all(value is not source for value in owned)
-        self.closables: tuple[object, ...] = (
-            (source, *closables) if distinct else closables
-        )
+        owned = unique_everseen((source, *closables), id)
+        kept = (value for value in owned if value is not self.source)
+        self.closables: tuple[object, ...] = tuple(kept)
         self.inline: bool = inline
         self._open = [True]
         self._started: bool = False
@@ -502,9 +501,12 @@ class aauto_close[T]:  # noqa: N801
         values = (getattr(self, "source", None), *getattr(self, "closables", ()))
         ignored = (GeneratorType, AsyncGeneratorType, auto_close, aauto_close)
 
-        if started and has_open_resource(values, *ignored):
-            msg = "unclosed aauto_close stream. Exhaust or close it"
-            warn_unclosed(self, msg)
+        try:
+            if started and has_open_resource(values, *ignored):
+                msg = "unclosed aauto_close stream. Exhaust or close it."
+                warn_unclosed(self, msg)
+        except (TypeError, AttributeError):  # globals are None at exit
+            pass
 
     async def aclose(self) -> None:
         """
@@ -656,6 +658,14 @@ def async_reduce(
     return _reduce_seeded(func, items, value)
 
 
+def _validate_pool_bounds(limit: int, buffer: int) -> None:
+    """Validates a worker-pool *limit* (at least 1) and *buffer* (non-negative)."""
+    if limit < 1:
+        raise ValueError("limit must be at least 1")
+    elif buffer < 0:
+        raise ValueError("buffer cannot be negative")
+
+
 def _cap[T, S](
     func: Callable[[T], Awaitable[S]], budget: Semaphore | None
 ) -> Callable[[T], Awaitable[S]]:
@@ -714,7 +724,7 @@ async def async_map[T, S](
             they await never get one and may deadlock. A call holds a slot only while
             *func* runs (default: None).
 
-        **kwargs: Extra keyword arguments forwarded to *func*.
+        kwargs: Extra keyword arguments forwarded to *func*.
 
     Returns:
 
@@ -799,11 +809,7 @@ async def _pool_stream[T, S](
         Each result *drain* sends, in arrival order.
 
     """
-    if limit < 1:
-        raise ValueError("limit must be at least 1")
-    elif buffer < 0:
-        raise ValueError("buffer cannot be negative")
-
+    _validate_pool_bounds(limit, buffer)
     item_send, item_recv = create_memory_object_stream[T](max_buffer_size=0)
     result_send, result_recv = create_memory_object_stream[S](max_buffer_size=buffer)
 
@@ -948,11 +954,7 @@ async def async_map_ordered_stream[T, S](
         [0, 2, 4, 6]
 
     """
-    if limit < 1:
-        raise ValueError("limit must be at least 1")
-    elif buffer < 0:
-        raise ValueError("buffer cannot be negative")
-
+    _validate_pool_bounds(limit, buffer)
     window = max(limit + buffer, 1)
     batch: list[T] = []
 
@@ -1230,24 +1232,30 @@ class AsyncTee[T]:
             if not isinstance(failure, Exception):
                 raise
 
+    async def _aread(self, key: int, *, full: bool) -> TeeRead[T]:
+        """Reads the next item for branch ``key``, or fails a lagging branch."""
+        if full:
+            read = TeeRead[T].from_lag(self._max_lag)
+        else:
+            try:
+                item = await anext(self._source)
+            except StopAsyncIteration:
+                read = TeeRead[T](done=True)
+            except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
+                read = TeeRead[T](error=read_error)
+            else:
+                # Reads keys after the read so branches closed by then get no copy.
+                others = tuple(k for k in tuple(self._buffers) if k != key)
+                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+
+        return read
+
     async def _aadvance(self, key: int, *, full: bool) -> None:
         read = TeeRead[T]()
         interrupted: BaseException | None = None
 
         try:
-            if full:
-                read = TeeRead[T].from_lag(self._max_lag)
-            else:
-                try:
-                    item = await anext(self._source)
-                except StopAsyncIteration:
-                    read = TeeRead[T](done=True)
-                except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
-                    read = TeeRead[T](error=read_error)
-                else:
-                    # Reads keys after the read so branches closed by then get no copy.
-                    others = tuple(k for k in tuple(self._buffers) if k != key)
-                    read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+            read = await self._aread(key, full=full)
         except BaseException as exc:  # noqa: BLE001 (re-raised below)
             interrupted = exc
             read = TeeRead[T].from_interrupt(exc)

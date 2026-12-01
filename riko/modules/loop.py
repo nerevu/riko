@@ -69,7 +69,7 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so
-            consuming it will consume `tuples` as well.
+            consuming it consumes `tuples` as well.
 
         objconf: The module configuration. Unused.
 

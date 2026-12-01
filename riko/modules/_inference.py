@@ -217,6 +217,22 @@ def _infer_passthrough_kind(
     return kind, reason
 
 
+def _infer_name_kind(
+    name: ast.Name, /, *seen: str, **assignments: ast.expr
+) -> Inference:
+    """Classifies a returned name by following it to its top-level assignment."""
+    kind = OperatorReturnKind.UNKNOWN
+
+    if name.id in seen:
+        reason = f"assignment cycle detected while resolving {name.id!r}"
+    elif value := assignments.get(name.id):
+        kind, reason = _infer_expression_kind(value, *seen, name.id, **assignments)
+    else:
+        reason = f"returned name {name.id!r} has no supported top-level assignment"
+
+    return kind, reason
+
+
 def _infer_expression_kind(
     node: ast.expr, /, *seen: str, **assignments: ast.expr
 ) -> Inference:
@@ -248,12 +264,7 @@ def _infer_expression_kind(
     reason = None
 
     if isinstance(node, ast.Name):
-        if node.id in seen:
-            reason = f"assignment cycle detected while resolving {node.id!r}"
-        elif value := assignments.get(node.id):
-            kind, reason = _infer_expression_kind(value, *seen, node.id, **assignments)
-        else:
-            reason = f"returned name {node.id!r} has no supported top-level assignment"
+        kind, reason = _infer_name_kind(node, *seen, **assignments)
     elif isinstance(node, (ast.Await, ast.NamedExpr)):
         kind, reason = _infer_expression_kind(node.value, *seen, **assignments)
     elif isinstance(node, ast.GeneratorExp):

@@ -134,7 +134,7 @@ def require_rates(document: object) -> Mapping[str, object]:
     return rates
 
 
-def get_rate(currency: str, **rates: _ParsedRate) -> Decimal:
+def _get_rate(currency: str, **rates: _ParsedRate) -> Decimal:
     rate_text = f"USD/{currency} rate"
     rate, raw = rates.get(currency, (None, None))
 
@@ -151,7 +151,7 @@ def get_rate(currency: str, **rates: _ParsedRate) -> Decimal:
     return rate
 
 
-def get_cross_rate(
+def _get_cross_rate(
     from_cur: str,
     to_cur: str,
     places: Decimal = Decimal("0.0001"),
@@ -160,10 +160,10 @@ def get_cross_rate(
     if from_cur == to_cur:
         rate = Decimal(1)
     elif to_cur == "USD":
-        rate = get_rate(from_cur, **rates)
+        rate = _get_rate(from_cur, **rates)
     else:
-        usd_to_given = get_rate(from_cur, **rates)
-        usd_to_default = get_rate(to_cur, **rates)
+        usd_to_given = _get_rate(from_cur, **rates)
+        usd_to_default = _get_rate(to_cur, **rates)
         rate = usd_to_given / usd_to_default
 
     return (Decimal(1) / rate).quantize(places)
@@ -226,7 +226,7 @@ async def async_parser(
     if _rates is not None:
         places = Decimal(10) ** -objconf.precision
         rates = build_rates(verbose=objconf.verbose, **_rates)
-        rate = get_cross_rate(base, objconf.currency, places=places, **rates)
+        rate = _get_cross_rate(base, objconf.currency, places=places, **rates)
 
     return rate
 
@@ -279,7 +279,7 @@ def parser(
             _rates = require_rates(load(f))
             places = Decimal(10) ** -objconf.precision
             rates = build_rates(verbose=objconf.verbose, **_rates)
-            rate = get_cross_rate(base, objconf.currency, places=places, **rates)
+            rate = _get_cross_rate(base, objconf.currency, places=places, **rates)
 
     return rate
 

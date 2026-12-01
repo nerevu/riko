@@ -92,8 +92,8 @@ lines. An `auditor` agent starts with about 23k of fixed context (a `general-pur
 one with about 50k, so never use it here), and verifying costs about 23 tokens per
 assigned line in tool results plus about 500 per turn (2–4.5k-line groups ran all eight
 agents of the 2026-10-29 audit to 145–189k). Run
-`python .claude/skills/land/require_agents.py` first (on failure, stop and report its
-output). Split `auditor` agents by file group (`model: "opus"`), give each agent the
+`python ~/.claude/skills/land/require_agents.py` first (on failure, stop and report
+its output). Split `auditor` agents by file group (`model: "opus"`), give each agent the
 scan leads for its files, and require both sides of every suspected duplicate to be
 read. A brief spends the read where no script looks: the agent verifies its scan
 leads, then checks the remaining tests only for the hand-only dimensions
@@ -267,8 +267,8 @@ then **duplicates**, then **layout**, **bounds**, and **speed**. Each finding ge
   the seconds it costs);
 - the rule it breaks, cited by owner file from the table above;
 - verified/unverified status;
-- the mechanical fix it implies (`move_tests.py --delete/--drop-row/--merge/--place`,
-  a new table row) as a hint for triage, not something applied.
+- the mechanical fix it implies (`move_tests.py --delete/--drop-row/--merge/--place`
+  or `--place-leads`, a new table row) as a hint for triage, not something applied.
 
 Close with:
 
@@ -276,7 +276,13 @@ Close with:
   cuts.
 - **Scope covered**, and anything skipped.
 - **Triage handoff**: each finding marked phase-owned (tripwire / gameplan row),
-  local, or needs a decision. Triage is always the next step.
+  local, or needs a decision. Triage is always the next step. When there are
+  more than about 10 findings or this session's context is past half full,
+  write every finding in full (title, file:line evidence, the consequence, how
+  it was verified, likely route) to `findings.md` in a fresh `mktemp -d` folder,
+  print its absolute path, and recommend `/clear` and then `/triage <path>`, so
+  triage re-checks the findings without this session's framing and without a
+  compaction partway through; otherwise recommend `/triage` here.
 - **Slice plan for the fix**: broken tests first, then layout moves, then
   dedup/folds, then rules or lints. Each slice is verified by a sorted collect-id
   diff against a clean HEAD worktree (only the stated deletions differ), a bare

@@ -32,22 +32,6 @@ def manager(verbose: int = 0, quiet: bool = False) -> None:
     set_log_level(resolve_log_level(verbose, quiet))
 
 
-@manager.command()
-def hello() -> None:
-    """Say hello."""
-    print("Hello world")
-
-
-@manager.command()
-@click.pass_context
-def help(ctx: click.Context) -> None:
-    """Show available commands."""
-    commands = "\n  ".join(manager.list_commands(ctx))
-    print("Usage: manage <command> [OPTIONS]")
-    print("commands:")
-    print(f"  {commands}")
-
-
 for _command in (
     BACKFILL_COMMAND,
     BUILD_COMMAND,

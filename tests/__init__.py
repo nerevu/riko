@@ -53,6 +53,13 @@ inline table spanning several lines counts against a ceiling recorded in
 states a distinct rule stays its own test, as do sync and async twins. Folding
 tests should leave the file shorter; if it grows, compact the rows.
 
+Tests standardize so they can share. An id, module name, key, or value the test
+never refers to is arbitrary, so align it with the shared form and let one constant
+or helper serve every site. A shared definition goes in the most widely shared test
+module its imports allow (this file, else the lowest ``tests/_*.py``), after
+checking riko for an existing equivalent. Shared constants use immutable types:
+``freeze(...)`` for rows and mappings, frozen node definitions, and tuples.
+
 Every bound a test sets (``mark.timeout``, ``fail_after``, a ``wait``/``join``/
 ``result`` timeout, and the ``timeout``/``faulthandler_timeout`` globals in
 ``pyproject.toml``) is the smallest feasible value, never a round guess: measure the

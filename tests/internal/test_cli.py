@@ -7,7 +7,7 @@ import io
 import json
 import tomllib
 from contextlib import nullcontext
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from logging import DEBUG, ERROR, INFO, WARNING, getLogger
 from pathlib import Path
@@ -16,7 +16,9 @@ from types import ModuleType
 from typing import TYPE_CHECKING
 
 import pytest
+import requests
 from click.testing import CliRunner
+from packaging.version import Version
 
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_keys
@@ -27,6 +29,8 @@ from riko.cli import (
     _document,
     _import_commands,
     _lint,
+    _lint_bounds,
+    _release,
     _test,
     _upgrade,
 )
@@ -40,9 +44,15 @@ from riko.cli._docs import (
 )
 from riko.cli._docstyle import gen_docstring_issues, gen_example_prose
 from riko.cli._document import read_document, require_workflow
-from riko.cli._import_graph import InvalidArchitectureError
 from riko.cli._lint_basenames import BasenameIssue, gen_basename_issues
 from riko.cli._lint_bindings import gen_binding_issues, gen_binding_lines
+from riko.cli._lint_bounds import (
+    UNREACHABLE_WARNING,
+    BoundIssue,
+    DeclaredBounds,
+    load_bound_issues,
+    load_newest_release,
+)
 from riko.cli._lint_canonical_imports import _iter_issues as canonical_issues
 from riko.cli._lint_deps import (
     gen_hook_pin_issues,
@@ -52,16 +62,15 @@ from riko.cli._lint_deps import (
 )
 from riko.cli._lint_escapes import get_escape_counts
 from riko.cli._lint_helpers import ChainReport
-from riko.cli._lint_import_architecture import (
-    _validate_graph,
-    lint_architecture,
-    load_architecture_report,
-    render_architecture,
-)
+from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_literals import gen_literal_issues
 from riko.cli._lint_ownership import ADD_MESSAGE, gen_ownership_lines
 from riko.cli._lint_relative_imports import _iter_issues as relative_issues
-from riko.cli._lint_rst import gen_plain_block_lines, gen_unrendered_literal_lines
+from riko.cli._lint_rst import (
+    _get_doc_anchors,
+    gen_plain_block_lines,
+    gen_unrendered_literal_lines,
+)
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
 from riko.cli._logging import exception_hook, resolve_log_level
 from riko.cli._ratchet import build_ceiling_text, ratchet_ceiling
@@ -111,14 +120,14 @@ _SHARED = "basename is shared; rename one or allowlist the pair"
 _STALE_BASENAME = "allowlisted basename is no longer duplicated; remove it"
 _ANY = "from typing import Any\n"
 _ANY_CAST = "from typing import Any, cast\nx: Any = cast(Any, y)\n"
-_UPWARD = "from riko.runtime.b import thing\n"
-_GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _UPWARD
+_SAME_LAYER = "from layered.types.b import thing\n"
+_GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _SAME_LAYER
 
 _NEGATED = (
     "from typing import TYPE_CHECKING\nif not TYPE_CHECKING:\n    pass\nelse:\n    "
 )
 
-_LOCAL = "def load():\n    " + _UPWARD + "\n    return thing\n"
+_LOCAL = "def load():\n    " + _SAME_LAYER + "\n    return thing\n"
 
 _RUN_BINDING = (
     "binds a run( result that is skipped without async support "
@@ -169,6 +178,7 @@ _PATCHED_LINTS = (
     ("_lint_terms", "terms"),
     ("_lint_literals", "literals"),
     ("_lint_deps", "deps"),
+    ("_lint_bounds", "bounds"),
     ("_lint_bindings", "bindings"),
     ("_lint_tests", "tests"),
     ("_lint_actions", "actions"),
@@ -182,6 +192,13 @@ _PATCHED_LINTS = (
     ("_verify_types", "verify-types"),
     ("twine_check", "dist"),
     ("_lint_python_strict", "strict"),
+)
+_CUTOFF = datetime(2026, 11, 1, tzinfo=UTC)
+_EARLY = {"upload_time_iso_8601": "2026-10-01T00:00:00+00:00"}
+_LATE = {"upload_time_iso_8601": "2026-11-15T00:00:00+00:00"}
+_YANKED = {**_EARLY, "yanked": True}
+_REPEATED_EXTRA = (
+    '[project.optional-dependencies]\na = ["attrs>=26.1.0"]\nb = ["attrs>=25.1.0"]\n'
 )
 
 SYNC = ["uv", "sync", "--active", "--locked", "--group", "dev", "--all-extras"]
@@ -317,6 +334,7 @@ def _record_upgrade(
 
     monkeypatch.setattr(_upgrade, "_uv", "uv")
     monkeypatch.setattr(_upgrade, "call", call)
+    monkeypatch.setattr(_upgrade, "load_bound_issues", lambda *_: [])
     return calls
 
 
@@ -382,6 +400,17 @@ class TestUpgradeCommand:
         assert result.exit_code == 0
         assert not stamp.exists()
 
+    def test_upgrade_warns_about_bounds_without_failing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """A contradicted bound after an upgrade is a warning, not a failure."""
+        _record_upgrade(monkeypatch, tmp_path / "stamp")
+        issues = [BoundIssue("cap", "ruff", "<0.17", "excludes 0.17.6")]
+        monkeypatch.setattr(_upgrade, "load_bound_issues", lambda *_: issues)
+        result = CliRunner().invoke(manager, ["upgrade"])
+        assert result.exit_code == 0
+        assert f"Warning: {issues[0]}" in result.output
+
 
 def _record_path(calls: list[str], name: str, code: int = 0) -> Callable[[Path], int]:
     def runner(_: Path) -> int:
@@ -406,6 +435,9 @@ IMPORT_SELECTORS = [
         ["canonical", "relative", "architecture"],
         1,
         id="all-continues-past-a-failure",
+    ),
+    pytest.param(
+        ["--architecture", "--root", "riko/io"], (), [], 2, id="root-with-architecture"
     ),
 ]
 
@@ -466,6 +498,7 @@ LINT_SELECTORS = [
     pytest.param(["--check-types", "--strict"], ["types", "strict"], id="types-strict"),
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
+    pytest.param(["--bounds"], ["bounds"], id="bounds"),
 ]
 
 
@@ -1020,15 +1053,17 @@ class TestDocsTodos:
         assert offenders == ["README.rst:1", "docs/FAQ.rst:3"]
 
 
-_EXIT = "\n\n**Exit:**\n\n"
+_EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
 PHASE_CLOSURES = [
+    pytest.param(f"### R90: Done\n\n**R90.slice: S.** s\n\n{_EXIT}", [], id="closed"),
     pytest.param(
-        f"### R90: Done{_EXIT}- **ADD:** a\n- **MIGRATE:** b\n- **DELETE:** c\n",
-        [],
-        id="closed",
+        "### R90: Open\n\n**R90.delete: C.** c\n\n**R90.migrate: B.** b\n\n"
+        "**R90.add: A.** a\n",
+        ["R90"],
+        id="unordered",
     ),
     pytest.param(
-        f"### R90: Open{_EXIT}- **DELETE:** c\n- **ADD:** a\n", ["R90"], id="unordered"
+        f"### R90: Open\n\n{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"
     ),
     pytest.param("### R90 — Old\n\nNo exit.\n", ["no phase heading found"], id="none"),
 ]
@@ -1280,9 +1315,13 @@ UNRENDERED_LITERAL_CASES = [
     pytest.param("Use ``a``X`` here.\n", [], id="glued-literal"),
 ]
 
+DOC_ANCHOR_CASES = [
+    pytest.param("A b\n===\n\nA b\n===\n", {"a-b", "a-b-1"}, id="repeated-title")
+]
+
 
 class TestRstLint:
-    """The plain Python code-block marker and nested inline literal checks."""
+    """The plain Python code-block marker, nested inline literal, and anchor checks."""
 
     @pytest.mark.parametrize(("text", "expected"), PLAIN_BLOCK_CASES)
     def test_plain_python_blocks_need_a_marker(
@@ -1297,6 +1336,12 @@ class TestRstLint:
         core = pytest.importorskip("docutils.core")
         doctree = core.publish_doctree(text, settings_overrides={"report_level": 5})
         assert list(gen_unrendered_literal_lines(doctree)) == expected
+
+    @pytest.mark.parametrize(("text", "expected"), DOC_ANCHOR_CASES)
+    def test_heading_anchors_follow_github(self, text: str, expected: set[str]) -> None:
+        core = pytest.importorskip("docutils.core")
+        doctree = core.publish_doctree(text, settings_overrides={"report_level": 5})
+        assert _get_doc_anchors(doctree) == expected
 
 
 BINDING_CASES = [
@@ -1770,6 +1815,120 @@ class TestUpgradeHookPins:
             get_locked_version(lockfile, "pyright")
 
 
+BOUNDS_TOML = """
+[project]
+requires-python = ">=3.12"
+dependencies = ["{requirement}"]
+"""
+BOUND_CASES = [
+    pytest.param("python-dateutil>=2.8.1,<3", "4.0.0", "2.8.1", ["cap"], id="cap"),
+    pytest.param(
+        "pygogo>=0.12.0", "1.3.0", "0.13.2", ["unreachable-floor"], id="lifted-floor"
+    ),
+    pytest.param("babel>=2.8.0,<3", "2.19.0", "2.8.0", [], id="cap-admits-newest"),
+]
+NEWEST_RELEASE_CASES = [
+    pytest.param([_LATE, _EARLY], "2.0.0", id="later-file-by-cutoff"),
+    pytest.param([_YANKED, _EARLY], "2.0.0", id="later-file-unyanked"),
+    pytest.param([_LATE, _LATE], "1.0.0", id="every-file-after-cutoff"),
+]
+
+
+def _bound_kinds(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    requirement: str,
+    newest: str,
+    picked: str,
+) -> list[str]:
+    pyproject = tmp_path / "pyproject.toml"
+    pyproject.write_text(BOUNDS_TOML.format(requirement=requirement), encoding="utf-8")
+    name = requirement.split(">", maxsplit=1)[0]
+    monkeypatch.setattr(_lint_bounds, "has_pypi_access", lambda: True)
+    monkeypatch.setattr(_lint_bounds, "load_newest_release", lambda *_: Version(newest))
+    monkeypatch.setattr(_lint_bounds, "load_lowest_pins", lambda *_: {name: picked})
+    monkeypatch.setattr(_lint_bounds, "gen_install_issues", lambda *_: iter(()))
+    return [issue.kind for issue in load_bound_issues(pyproject)]
+
+
+class TestBoundsLint:
+    """The dependency bounds lint check against PyPI and the resolver."""
+
+    @pytest.mark.parametrize(
+        ("requirement", "newest", "picked", "expected"), BOUND_CASES
+    )
+    def test_bounds_are_held_to_the_newest_release_and_the_floor_pick(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        requirement: str,
+        newest: str,
+        picked: str,
+        expected: list[str],
+    ) -> None:
+        kinds = _bound_kinds(monkeypatch, tmp_path, requirement, newest, picked)
+        assert kinds == expected
+
+    @pytest.mark.parametrize("reachable", [False, True], ids=["offline", "erroring"])
+    def test_unanswered_pypi_warns_and_passes(
+        self, monkeypatch: pytest.MonkeyPatch, capsys, reachable: bool
+    ) -> None:
+        """Without PyPI answers, the check warns instead of failing."""
+
+        def load_newest_release(*_: object) -> Version:
+            raise TimeoutError
+
+        monkeypatch.setattr(_lint_bounds, "has_pypi_access", lambda: reachable)
+        monkeypatch.setattr(_lint_bounds, "load_newest_release", load_newest_release)
+        assert _lint._lint_bounds() == 0
+        assert UNREACHABLE_WARNING in capsys.readouterr().out
+
+    def test_only_identical_repeated_requirements_collapse(
+        self, tmp_path: Path
+    ) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        text = BOUNDS_TOML.format(requirement="attrs>=25.1.0")
+        pyproject.write_text(f"{text}{_REPEATED_EXTRA}", encoding="utf-8")
+        bounds = DeclaredBounds.from_pyproject(pyproject)
+        assert list(map(str, bounds.runtime)) == ["attrs>=25.1.0", "attrs>=26.1.0"]
+
+    @pytest.mark.parametrize(("files", "expected"), NEWEST_RELEASE_CASES)
+    def test_any_unyanked_file_by_the_cutoff_makes_a_release_eligible(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        files: list[dict[str, object]],
+        expected: str,
+    ) -> None:
+        releases = {"1.0.0": [_EARLY], "2.0.0": files}
+        payload = json.dumps({"releases": releases}).encode()
+        monkeypatch.setattr(
+            _lint_bounds, "urlopen", lambda *_, **__: io.BytesIO(payload)
+        )
+        assert load_newest_release("attrs", _CUTOFF) == Version(expected)
+
+    def test_an_unreadable_window_raises(self, tmp_path: Path) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        text = BOUNDS_TOML.format(requirement="attrs>=26.1.0")
+        pyproject.write_text(f'{text}[tool.uv]\nexclude-newer = "2026-11-01"\n')
+
+        with pytest.raises(ValueError, match="'2026-11-01'"):
+            DeclaredBounds.from_pyproject(pyproject)
+
+
+class TestGenPypiTags:
+    """The release tags read from PyPI."""
+
+    def test_a_failed_response_raises_its_status(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        response = requests.Response()
+        response.status_code = 503
+        monkeypatch.setattr(_release.requests, "get", lambda *_, **__: response)
+
+        with pytest.raises(requests.HTTPError, match="503"):
+            list(_release._gen_pypi_tags())
+
+
 class TestCanonicalImportLint:
     """The canonical-import lint check."""
 
@@ -1798,54 +1957,38 @@ class TestRelativeImportLint:
 
 
 ARCHITECTURE_IMPORTS = [
-    pytest.param(_UPWARD, ["runtime"], id="upward"),
-    pytest.param(_GUARDED, [], id="type-checking-is-exempt"),
-    pytest.param(_NEGATED + _UPWARD, [], id="negated-type-checking-else-is-exempt"),
-    pytest.param(_LOCAL, ["runtime"], id="function-local-upward-fails"),
-]
-
-LAYER_GRAPH_REJECTIONS = [
-    pytest.param(
-        {"a": {"b", "c"}, "b": {"c"}, "c": set()},
-        "redundant dependency: a -> c",
-        id="redundant",
-    ),
-    pytest.param({"a": {"b"}, "b": {"a"}}, "cyclic layer graph", id="cyclic"),
-    pytest.param({"a": {"b"}}, "undeclared layers: b", id="undeclared"),
+    pytest.param(_SAME_LAYER, 1, id="public-same-layer"),
+    pytest.param(_GUARDED, 0, id="type-checking-is-exempt"),
+    pytest.param(_NEGATED + _SAME_LAYER, 1, id="negated-type-checking-else-counts"),
+    pytest.param(_LOCAL, 1, id="function-local-fails"),
+    pytest.param("from layered.types._c import thing\n", 0, id="private-is-exempt"),
 ]
 
 
 class TestImportArchitectureLint:
-    """The import-architecture lint check."""
+    """The same-layer rule's import-linter contract."""
 
-    @pytest.mark.parametrize(("source", "targets"), ARCHITECTURE_IMPORTS)
-    def test_architecture(self, tmp_path: Path, source, targets) -> None:
-        root = tmp_path / "riko"
+    @pytest.mark.parametrize(("source", "count"), ARCHITECTURE_IMPORTS)
+    def test_same_layer_imports(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source, count
+    ) -> None:
+        pytest.importorskip("importlinter")
+        grimp = pytest.importorskip("grimp")
+        root = tmp_path / "layered"
         write(root, "__init__.py", "")
-        write(root, "types/__init__.py", "")
+        write(root, "types/__init__.py", "from .b import thing\n")
         write(root, "types/a.py", source)
-        write(root, "runtime/__init__.py", "")
-        write(root, "runtime/b.py", "thing = 1\n")
-        report = load_architecture_report(root)
-        assert not report.unclassified
-        assert [v.target_label for v in report.violations] == targets
-        assert ("architecture violations:" in render_architecture(report)) == bool(
-            targets
+        write(root, "types/b.py", "thing = 1\n")
+        write(root, "types/_c.py", "thing = 1\n")
+        monkeypatch.syspath_prepend(tmp_path)
+        graph = grimp.build_graph(
+            "layered", exclude_type_checking_imports=True, cache_dir=None
         )
-        assert lint_architecture(report) == (1 if targets else 0)
-
-    def test_unclassified_fails(self, tmp_path: Path) -> None:
-        root = tmp_path / "riko"
-        write(root, "__init__.py", "")
-        write(root, "mystery/__init__.py", "")
-        report = load_architecture_report(root)
-        assert report.unclassified[0].module == "riko.mystery"
-        assert lint_architecture(report) == 1
-
-    @pytest.mark.parametrize(("graph", "match"), LAYER_GRAPH_REJECTIONS)
-    def test_layer_graph_validation_rejects(self, graph, match):
-        with pytest.raises(InvalidArchitectureError, match=match):
-            _validate_graph("test", graph)
+        layers = ImportLayers(((("layered.types",),),))
+        module = import_module("riko.cli._lint_import_architecture")
+        monkeypatch.setattr(module, "load_import_layers", lambda: layers)
+        check = module.SameLayerContract("same layer", {}, {}).check(graph, False)
+        assert len(check.metadata["issues"]) == count
 
 
 LEGACY = [pytest.param(DAG, id="dag"), pytest.param(PIPE_DEF, id="v1")]
@@ -1943,7 +2086,7 @@ class TestResolveLogLevel:
     @pytest.mark.usefixtures("riko_level")
     @pytest.mark.parametrize(("args", "level"), MANAGER_LEVELS)
     def test_manager_sets_the_riko_level(self, args, level):
-        result = CliRunner().invoke(manager, [*args, "hello"])
+        result = CliRunner().invoke(manager, [*args, "clean", "--help"])
         assert result.exit_code == 0
         assert getLogger("riko").level == level
 

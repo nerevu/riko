@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Self
@@ -39,6 +39,7 @@ from attrs import define, evolve, field
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
+from riko.base._graph import descendants
 from riko.base._guards import is_mapping, require_listlike, require_mapping
 from riko.base._iterutils import sort_stably, unique_everseen
 from riko.base._require_guards import (
@@ -70,8 +71,8 @@ from riko.types._workflow import (
     Endpoint,
     NodeId,
     OutputName,
-    Port,
     PortEdge,
+    PortKey,
     RawEdge,
     RawEndpoint,
     RawNode,
@@ -192,6 +193,11 @@ def nodes_converter(value: RikoNodes | RikoNodeCollection) -> FrozenNodes:
             raise InvalidPipelineError("Workflow 'nodes' must not repeat a node id")
 
     return freeze(result)
+
+
+def _move_endpoint(free_ids: Mapping[NodeId, NodeId], endpoint: Endpoint) -> Endpoint:
+    """Gets ``endpoint`` repointed at its node's free id."""
+    return Endpoint(free_ids[endpoint.node_id], endpoint.port)
 
 
 @define(frozen=True, slots=True, repr=False)
@@ -339,7 +345,7 @@ class Workflow:
 
         Raises:
 
-            InvalidPipelineError: If any of these hold:
+            InvalidPipelineError: If
 
                 - ``document`` is neither valid JSON nor a mapping.
                 - Its shape cannot be detected, or it does not hold the shape it is
@@ -364,9 +370,10 @@ class Workflow:
             Workflow(sw-1 -> sw-2; outputs: default)
 
         """
-        doc_shape = (
-            None if shape is None else require_enum(DocumentShape, shape, "shape")
-        )
+        if shape is None:
+            doc_shape = None
+        else:
+            doc_shape = require_enum(DocumentShape, shape, "shape")
 
         if not isinstance(document, Workflow):
             raw = parse_document(document, shape=doc_shape)
@@ -475,9 +482,7 @@ class Workflow:
     def __repr__(self) -> str:
         return f"{type(self).__name__}({self.summary})"
 
-    def get_family_sources(
-        self, family: EdgeFamily = "stream"
-    ) -> Counter[tuple[NodeId, Port]]:
+    def get_family_sources(self, family: EdgeFamily = "stream") -> Counter[PortKey]:
         """
         Gets how many ``family`` edges each ``(node, port)`` source feeds.
 
@@ -486,9 +491,7 @@ class Workflow:
         edges = get_family_edges(self.edges, family)
         return Counter(edge.source.port_key for edge in edges)
 
-    def get_family_ports(
-        self, family: EdgeFamily = "stream"
-    ) -> Counter[tuple[NodeId, Port]]:
+    def get_family_ports(self, family: EdgeFamily = "stream") -> Counter[PortKey]:
         """
         Gets how many ``family`` edges each ``(node, port)`` target receives.
 
@@ -500,10 +503,10 @@ class Workflow:
     def _gen_edge_target_mismatches(self) -> Iterator[str]:
         """Detects a publish/subscribe mismatch between an edge and its target node."""
         for edge in self.edges:
-            node = self.nodes.get(edge.target.node)
+            node = self.nodes.get(edge.target.node_id)
 
             if (edge.family == "publish") != isinstance(node, SubscribeNode):
-                yield edge.target.node
+                yield edge.target.node_id
 
     def _gen_misdirected_ports(self) -> Iterator[str]:
         """Describes each endpoint whose port faces the wrong way for its role."""
@@ -524,7 +527,9 @@ class Workflow:
     def graph_edges(self) -> FrozenWorkflowEdges:
         """Flattens each edge into the node-and-port record the graph index reads."""
         return tuple(
-            WorkflowEdge(e.source.node, e.target.node, e.source.port, e.target.port)
+            WorkflowEdge(
+                e.source.node_id, e.target.node_id, e.source.port, e.target.port
+            )
             for e in self.edges
         )
 
@@ -620,8 +625,7 @@ class Workflow:
         if (default := self.outputs.get(DEFAULT_OUTPUT)) is None and self.nodes:
             msg = f"{what} has nodes but no default output. Build it with "
             msg += "Workflow().with_nodes(node), or declare "
-            msg += "outputs={'default': Endpoint(id, 'out')}"
-            raise InvalidPipelineError(msg)
+            raise InvalidPipelineError(msg + "outputs={'default': Endpoint(id, 'out')}")
 
         return default
 
@@ -681,16 +685,56 @@ class Workflow:
             resources=unique_everseen(resources),
         )
 
-    def _get_free_ids(self, other: Workflow) -> dict[NodeId, NodeId]:
-        """Gets an id for each of ``other``'s nodes that no node here uses yet."""
+    def _get_shared_ids(self, other: Workflow) -> frozenset[NodeId]:
+        """
+        Gets ``other``'s split and upstream node ids.
+
+        Shares a split node along with every upstream node only when each of them is
+        already here, unchanged, and fed by the same edges.
+        """
+        index, incoming = other.index, self.index.incoming
+        candidates = {
+            node_id
+            for node_id, node in other.nodes.items()
+            if self.nodes.get(node_id) == node
+            and set(incoming.get(node_id, ())) == set(index.incoming.get(node_id, ()))
+        }
+        splits = (k for k, node in other.module_nodes.items() if node.name == "split")
+        closures = (descendants(index.upstream, k) | {k} for k in splits)
+        shared = filter(candidates.issuperset, closures)
+        return frozenset(chain.from_iterable(shared))
+
+    def _validate_endpoints(self) -> None:
+        """Validates that each edge and output references a node in this workflow."""
+        endpoints = {endpoint.node_id for endpoint in self.endpoints}
+
+        if missing := sorted(endpoints.difference(self.nodes)):
+            raise InvalidPipelineError(f"references to missing node(s): {missing}")
+
+    def _get_free_ids(
+        self, other: Workflow, *, use_shared: bool = False
+    ) -> dict[NodeId, NodeId]:
+        """
+        Gets the id for each of ``other``'s nodes that no node here uses yet.
+
+        A ``shared`` node keeps its own id since it is the node already here.
+
+        Raises:
+
+            InvalidPipelineError: If any of ``other``'s edges or output references a
+                node it doesn't have.
+
+        """
+        other._validate_endpoints()
         taken = set(self.nodes)
         free_ids: dict[NodeId, NodeId] = {}
+        shared = self._get_shared_ids(other) if use_shared else frozenset()
 
         for node_id in other.nodes:
             base, _, occurrence = node_id.rpartition("-")
             name = base if base and occurrence.isdigit() else node_id
 
-            if node_id in taken:
+            if node_id in taken and node_id not in shared:
                 free_ids[node_id] = f"{name}-{get_free_occurrence(name, taken)}"
             else:
                 free_ids[node_id] = node_id
@@ -699,14 +743,21 @@ class Workflow:
 
         return free_ids
 
+    def _validate_shared_schemas(self, other: Workflow) -> None:
+        """Validates that ``other`` gives each input it shares the same schema."""
+        schemas = other.input_schemas.items()
+
+        if clashing := [k for k, v in schemas if self.input_schemas.get(k, v) != v]:
+            msg = f"workflows give input(s) different schemas: {sorted(clashing)}"
+            raise InvalidPipelineError(msg)
+
     def with_workflow(self, other: Workflow) -> Self:
         """
-        Builds a workflow with ``other`` appended to its end.
+        Builds a workflow that runs ``other`` after this workflow.
 
-        The previous default output streams into ``other``'s open default input port.
-        ``other``'s workflow outputs replace existing ones of the same name. In case of
-        duplicate node ids, ``other``'s nodes are renamed to the next free
-        ``<name>-<occurrence>``.
+        Feeds this workflow's items into ``other``. ``other``'s workflow outputs replace
+        existing ones of the same name. To run workflows side by side and merge their
+        items instead, use ``with_union``.
 
         Args:
 
@@ -718,30 +769,30 @@ class Workflow:
 
         Raises:
 
-            InvalidPipelineError: If any of these hold:
+            InvalidPipelineError: If
 
                 - Either workflow has nodes but no default output.
                 - ``other`` doesn't have exactly one node with an open default input
                   port.
-                - Both define the same non-default workflow output.
-                - Both give the same input different schemas.
+                - Both workflows define the same non-default workflow output.
+                - Both workflows give the same input different schemas.
 
         Examples:
 
             >>> from riko.ext import ModuleNode
             >>>
-            >>> node = ModuleNode(id="fetch-1", name="fetch")
-            >>> fetch = Workflow().with_nodes(node)
-            >>> sort = Workflow().with_nodes(ModuleNode(id="sort-1", name="sort"))
-            >>> fetch.with_workflow(sort.with_nodes(node)).summary
-            'fetch-1 -> sort-1 -> fetch-2; outputs: default'
+            >>> flow_a = Workflow().with_nodes(ModuleNode(id="fetch-1", name="fetch"))
+            >>> flow_b = Workflow().with_nodes(ModuleNode(id="sort-1", name="sort"))
+            >>> flow = flow_a.with_workflow(flow_b)
+            >>> for edge in flow.edges:
+            ...     print(edge)
+            StreamEdge(Endpoint('fetch-1', 'out'), Endpoint('sort-1', 'in'))
+            >>> flow.outputs["default"]
+            Endpoint(node_id='sort-1', port='out')
 
         """
         free_ids = self._get_free_ids(other)
-
-        def move(endpoint: Endpoint) -> Endpoint:
-            return Endpoint(free_ids[endpoint.node], endpoint.port)
-
+        move = partial(_move_endpoint, free_ids)
         outputs = map_values(move, other.outputs)
         index = other.index
         heads = [free_ids[node_id] for node_id in index.order if index.is_open(node_id)]
@@ -751,20 +802,16 @@ class Workflow:
 
         if tail is not None and other.nodes and len(heads) != 1:
             msg = "an appended workflow needs exactly one node with an open input, "
-            msg += f"not {len(heads)}: {heads}"
-            raise InvalidPipelineError(msg)
+            raise InvalidPipelineError(msg + f"not {len(heads)}: {heads}")
         elif named := (set(self.outputs).intersection(outputs)) - {DEFAULT_OUTPUT}:
             msg = f"both workflows define workflow output(s): {sorted(named)}"
-            raise InvalidPipelineError(msg)
-        elif clashing := [
-            k for k, v in schemas.items() if self.input_schemas.get(k, v) != v
-        ]:
-            msg = f"both workflows give input(s) different schemas: {sorted(clashing)}"
             raise InvalidPipelineError(msg)
         elif tail is None or not other.nodes:
             wiring = []
         else:
             wiring = [StreamEdge(tail, Endpoint(heads[0], "in"))]
+
+        self._validate_shared_schemas(other)
 
         nodes = [evolve(node, id=free_ids[node.id]) for node in other.nodes.values()]
         edges = [
@@ -780,6 +827,110 @@ class Workflow:
             edges=[*self.edges, *wiring, *edges],
             resources=unique_everseen(chain(self.resources, other.resources)),
         )
+
+    def _require_union_tail(self, what: str) -> Endpoint:
+        """Requires a non-empty workflow: one that has a default output."""
+        if (tail := self._require_default_output(what)) is None:
+            raise InvalidPipelineError(f"{what} has no nodes to merge")
+
+        return tail
+
+    def _merge(self, other: Workflow, free_ids: Mapping[NodeId, NodeId]) -> Self:
+        """Builds a workflow holding ``other``'s nodes under their ``free_ids``."""
+        move = partial(_move_endpoint, free_ids)
+        outputs = map_values(move, other.outputs)
+        named = {k for k, v in outputs.items() if self.outputs.get(k, v) != v}
+
+        if clashing := named - {DEFAULT_OUTPUT}:
+            msg = f"both workflows define workflow output(s): {sorted(clashing)}"
+            raise InvalidPipelineError(msg)
+
+        self._validate_shared_schemas(other)
+        nodes = [
+            evolve(node, id=free_ids[node.id])
+            for node in other.nodes.values()
+            if free_ids[node.id] not in self.nodes
+        ]
+        edges = (
+            evolve(edge, source=move(edge.source), target=move(edge.target))
+            for edge in other.edges
+        )
+        return evolve(
+            self,
+            nodes=[*self.nodes.values(), *nodes],
+            outputs={**outputs, **self.outputs},
+            input_schemas={**self.input_schemas, **other.input_schemas},
+            edges=unique_everseen(chain(self.edges, edges)),
+            resources=unique_everseen(chain(self.resources, other.resources)),
+        )
+
+    def with_union(self, *others: Workflow) -> Self:
+        """
+        Builds a workflow that runs ``others`` beside this one and merges their items.
+
+        Unlike ``with_workflow``, which feeds one workflow's items into the next, each
+        workflow here produces its own items. Reads the source branches of identical
+        ``split`` modules with identical upstream modules once. This holds even for
+        ``split`` modules built by separate calls. With no ``others``, returns the
+        workflow as is.
+
+        Args:
+
+            others: The workflows to merge.
+
+        Returns:
+
+            A new workflow whose default output is the ``union`` node's output.
+
+        Raises:
+
+            InvalidPipelineError: If
+
+                - Any workflow has no nodes, or has nodes but no default output.
+                - Two workflows define the same non-default workflow output differently.
+                - Two workflows give the same input different schemas.
+
+        Examples:
+
+            >>> from riko.ext import ModuleNode
+            >>>
+            >>> flow_a = Workflow().with_nodes(ModuleNode(id="fetch-1", name="fetch"))
+            >>> flow_b = Workflow().with_nodes(ModuleNode(id="fetch-2", name="fetch"))
+            >>> flow = flow_a.with_union(flow_b)
+            >>> for edge in flow.edges:
+            ...     print(edge)
+            StreamEdge(Endpoint('fetch-1', 'out'), Endpoint('union-1', 'in'))
+            StreamEdge(Endpoint('fetch-2', 'out'), Endpoint('union-1', 'in:1'))
+            >>> flow.outputs["default"]
+            Endpoint(node_id='union-1', port='out')
+
+        """
+        if others:
+            tail = self._require_union_tail("this workflow")
+            what = "a workflow passed to union"
+            other_tails = [other._require_union_tail(what) for other in others]
+            merged, tails = self, [tail]
+
+            for other, other_tail in zip(others, other_tails, strict=True):
+                free_ids = merged._get_free_ids(other, use_shared=True)
+                tails.append(_move_endpoint(free_ids, other_tail))
+                merged = merged._merge(other, free_ids)
+
+            union_id = merged.get_node_id("union")
+            ports = chain(["in"], (f"in:{k}" for k in range(1, len(tails))))
+            tail_ports = zip(tails, ports, strict=True)
+            _edges = (
+                StreamEdge(tail, Endpoint(union_id, port)) for tail, port in tail_ports
+            )
+
+            nodes = [*merged.nodes.values(), ModuleNode(id=union_id, name="union")]
+            edges = [*merged.edges, *_edges]
+            outputs = {**merged.outputs, DEFAULT_OUTPUT: Endpoint(union_id, OUT)}
+            result = evolve(merged, nodes=nodes, edges=edges, outputs=outputs)
+        else:
+            result = self
+
+        return result
 
     def validate_input_schemas(self) -> None:
         """
@@ -842,7 +993,7 @@ class Workflow:
 
         Raises:
 
-            InvalidPipelineError: If the graph has any of these:
+            InvalidPipelineError: If the graph has:
 
                 - An unsupported version or an empty node set.
                 - A dangling edge or output reference.
@@ -885,17 +1036,16 @@ class Workflow:
 
         """
         self.validate_input_schemas()
-        endpoints = {endpoint.node for endpoint in self.endpoints}
 
         if self.version != WORKFLOW_VERSION:
             msg = f"unsupported workflow version: {self.version!r}"
             raise InvalidPipelineError(msg)
         elif not self.nodes:
             raise InvalidPipelineError("workflow has no nodes")
-        elif missing := endpoints.difference(self.nodes):
-            msg = f"references to missing node(s): {sorted(missing)}"
-            raise InvalidPipelineError(msg)
-        elif misdirected := list(self._gen_misdirected_ports()):
+
+        self._validate_endpoints()
+
+        if misdirected := list(self._gen_misdirected_ports()):
             msg = f"port direction does not match its role: {misdirected}"
             raise InvalidPipelineError(msg)
         elif fan_in := [p for p, count in self.get_family_ports().items() if count > 1]:

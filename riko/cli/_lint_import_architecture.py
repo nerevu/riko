@@ -1,320 +1,262 @@
-"""Generates and validates Riko's static package dependency architecture."""
+"""
+Checks Riko's package layer DAG with import-linter.
+
+The ``[tool.importlinter]`` contracts in ``pyproject.toml`` own the layers, the
+same-layer rule among them. ``ImportLayers`` reads the layers contract for the checks
+that need each module's layer. Without import-linter installed, ``SameLayerContract``
+is not defined.
+"""
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from dataclasses import dataclass
-from functools import partial
-from itertools import chain
+from functools import cache, cached_property
+from itertools import chain, filterfalse
+from pathlib import Path
 from typing import TYPE_CHECKING
 
-from riko.base._config import EXACT_LAYERS as _EXACT_LAYERS
-from riko.base._config import LAYER_DEPENDENCIES as _RAW_LAYER_DEPENDENCIES
-from riko.base._config import PREFIX_LAYERS as _PREFIX_LAYERS
-from riko.base._graph import (
-    AnyGraph,
-    FrozenGraph,
-    SetGraph,
-    cyclic_nodes,
-    descendants,
-    gen_redundant_edges,
-)
-from riko.base._iterutils import gen_non_null, sort_stably
-from riko.types._frozendict import freeze
+from attrs import define
 
-from ._import_graph import (
-    InvalidArchitectureError,
-    ModuleInfo,
-    collect_imports,
-    gen_import_targets,
-    load_modules,
-)
+from riko.base._guards import require_listlike, require_mapping
+from riko.base._paths import PYPROJECT
+
+from ._gen_blocks import load_pyproject
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping
-    from pathlib import Path
+    from collections.abc import Callable, Iterator, Mapping
 
-_FORBIDDEN_LAYER = "imports forbidden layer"
-_PUBLIC_SAME_LAYER = "imports public same-layer module"
-_LAYER_DEPENDENCIES: FrozenGraph[str] = freeze(
-    _RAW_LAYER_DEPENDENCIES, mapping_value_func=frozenset
-)
+    from grimp import ImportGraph
 
+type _Layer = tuple[str, ...]
 
-@dataclass(frozen=True, slots=True)
-class ArchitectureViolation:
-    path: Path
-    line: int
-    source_name: str
-    target_name: str
-    source_label: str
-    target_label: str
-    reason: str
+try:
+    from importlinter.application import output
+    from importlinter.application.use_cases import lint_imports
+    from importlinter.configuration import configure
+    from importlinter.domain.contract import Contract, ContractCheck
+except ImportError:
+    configure = lint_imports = None
+else:
 
-    @property
-    def detail(self) -> str:
-        return (
-            f"{self.path}:{self.line}: IAR001 ResourceViolation: "
-            f"{self.source_name} ({self.source_label}) {self.reason} "
-            f"'{self.target_name}' ({self.target_label})"
-        )
+    class SameLayerContract(Contract):
+        """
+        Keeps a module from importing a public module of its own layer.
 
+        A package ``__init__`` is exempt, since re-exporting its own layer is its job.
 
-@dataclass(frozen=True, slots=True)
-class UnclassifiedModule:
-    module: str
-    path: Path
+        Examples:
 
-    @property
-    def detail(self) -> str:
-        return f"IAR002 unclassified Riko module: {self.module}"
+            >>> from grimp import ImportGraph
+            >>>
+            >>> graph = ImportGraph()
+            >>> line = "from riko.io.b import x"
+            >>> graph.add_import(
+            ...     importer="riko.io.a",
+            ...     imported="riko.io.b",
+            ...     line_number=3,
+            ...     line_contents=line,
+            ... )
+            >>> check = SameLayerContract("same layer", {}, {}).check(graph, False)
+            >>> check.kept
+            False
+            >>> check.metadata["issues"][0].partition(" (")[0]
+            'riko/io/a.py:3: IAR001 riko.io.a'
 
+        """
 
-@dataclass(frozen=True, slots=True)
-class ArchitectureReport:
-    declared: FrozenGraph[str]
-    observed: FrozenGraph[str]
-    type_only: FrozenGraph[str]
-    local_only: FrozenGraph[str]
-    unclassified: tuple[UnclassifiedModule, ...]
-    violations: tuple[ArchitectureViolation, ...]
+        def _check(
+            self, graph: ImportGraph, get_layer: Callable[[str], str | None]
+        ) -> Iterator[str]:
+            imported_by = graph.find_modules_directly_imported_by
+            get_details = graph.get_import_details
+            msg = "{0}:{line_number}: IAR001 {1} ({2}) imports public same-layer module"
 
+            for importer in filterfalse(graph.find_children, sorted(graph.modules)):
+                if (layer := get_layer(importer)) is not None:
+                    names = Path(*importer.split(".")).with_suffix(".py")
+                    args = (names, importer, layer)
 
-def _layer_for(module: str) -> str | None:
-    layer = _EXACT_LAYERS.get(module)
+                    for target in sorted(imported_by(importer)):
+                        private = (part[0] == "_" for part in target.split(".")[1:])
 
-    if layer is None:
-        matches = [
-            (prefix, candidate)
-            for prefix, candidate in _PREFIX_LAYERS.items()
-            if module == prefix or module.startswith(f"{prefix}.")
-        ]
-        layer = max(matches, key=lambda item: len(item[0]))[1] if matches else None
+                        if get_layer(target) == layer and not any(private):
+                            details = get_details(importer=importer, imported=target)
 
-    return layer
+                            for detail in details:
+                                yield msg.format(*args, **detail) + f" '{target}'"
 
+        def check(self, graph: ImportGraph, verbose: bool) -> ContractCheck:
+            """
+            Checks the same-layer rule over ``graph``.
 
-def _is_private_module(module: str) -> bool:
-    return any(part.startswith("_") for part in module.split(".")[1:])
+            Args:
 
+                graph: The import graph the contracts share.
+                verbose: Whether import-linter prints progress.
 
-def _is_init_module(module: ModuleInfo) -> bool:
-    return module.path.name.endswith("__init__.py")
+            Returns:
 
+                The check, carrying one ``path:line: IAR001`` message per offending
+                import.
 
-def _issue_sort_key(issue: ArchitectureViolation) -> tuple[str, int, str, str, str]:
-    return (
-        str(issue.path),
-        issue.line,
-        issue.source_name,
-        issue.target_name,
-        issue.reason,
-    )
+            """
+            get_layer = load_import_layers().get_layer
+            issues = list(self._check(graph, get_layer))
+            return ContractCheck(kept=not issues, metadata={"issues": issues})
 
+        def render_broken_contract(self, check: ContractCheck) -> None:
+            """
+            Prints each offending import a broken check found.
 
-def _module_sort_key(module: UnclassifiedModule) -> tuple[str, str]:
-    return (str(module.path), module.module)
+            Args:
 
+                check: The broken check.
 
-def _graph_sort_key(layer: str) -> int:
-    return len(descendants(_LAYER_DEPENDENCIES, layer))
+            """
+            for issue in check.metadata["issues"]:
+                output.print_error(issue, bold=False)
 
 
-def _gen_remaining(
-    source: str, target: set[str], graph: AnyGraph[str]
-) -> Iterator[str]:
-    remaining = target - {source}
-    yield from remaining - descendants(graph, source)
+def _get_layer_name(layer: _Layer) -> str:
+    return layer[0].rpartition(".")[2]
 
-    if counts := Counter({edge: len(descendants(graph, edge)) for edge in remaining}):
-        max_freq = counts.most_common(1)[0][1]
 
-        for layer, freq in counts.items():
-            if freq == max_freq:
-                remaining -= descendants(graph, layer)
-
-        yield from remaining
-    else:
-        yield "<no layers>"
-
-
-def _format_group(nodes: Iterable[str]) -> str | None:
-    if len(ordered := sorted(nodes)) > 1:
-        formatted = f"{{{' | '.join(ordered)}}}"
-    else:
-        formatted = next(iter(ordered), None)
-
-    return formatted
-
-
-def _render_from(
-    start: frozenset[str], layers: Mapping[frozenset[str], set[str]]
-) -> Iterator[str]:
-    visited: set[frozenset[str]] = set()
-    parts = [_format_group(start)]
-    current = start
-
-    while current in layers and current not in visited:
-        visited.add(current)
-        current = frozenset(layers[frozenset(current)])
-        parts.append(_format_group(current))
-
-    return gen_non_null(parts)
-
-
-def _validate_graph(name: str, graph: AnyGraph[str]) -> None:
-    declared = set(graph)
-    referenced = set(chain.from_iterable(graph.values()))
-
-    if dangling := referenced - declared:
-        names = ", ".join(sorted(dangling))
-        raise InvalidArchitectureError(f"undeclared layers: {names}")
-
-    if cyclic := cyclic_nodes(graph):
-        msg = f"cyclic layer graph '{name}' through: {', '.join(sorted(cyclic))}"
-        raise InvalidArchitectureError(msg)
-
-    if redundant := next(gen_redundant_edges(graph), None):
-        source, target = redundant
-        raise InvalidArchitectureError(f"redundant dependency: {source} -> {target}")
-
-
-def _gen_layers(name: str, graph: AnyGraph[str], verbose: bool = True) -> Iterator[str]:
-    """Render the dependency DAG as compact chained expressions."""
-    _validate_graph(name, graph)
-    layers: dict[frozenset[str], set[str]] = defaultdict(set)
-
-    for target, dependencies in graph.items():
-        layers[frozenset(dependencies)].add(target)
-
-    if verbose:
-        # A layer starts a line unless its LHS is exactly the RHS of another layer,
-        # in which case it can be chained onto that layer.
-        chained_groups = map(frozenset, layers.values())
-        starts = set(layers).difference(chained_groups)
-
-        for start in sorted(starts, key=sort_stably):
-            parts = _render_from(start, layers)
-            yield " < ".join(parts)
-    else:
-        parts = map(_format_group, layers.values())
-        yield " < ".join(gen_non_null(parts))
-
-
-def load_architecture_report(
-    root: Path, dependencies: FrozenGraph[str] | None = None
-) -> ArchitectureReport:
-
-    if dependencies is None:
-        dependencies, name = _LAYER_DEPENDENCIES, "_LAYER_DEPENDENCIES"
-    else:
-        name = "custom"
-
-    _validate_graph(name, dependencies)
-    modules = load_modules(root)
-    module_names = {module.name for module in modules}
-    unclassified = tuple(
-        UnclassifiedModule(module.name, module.path)
-        for module in modules
-        if _layer_for(module.name) is None
-    )
-    observed: SetGraph[str] = {k: set() for k in dependencies}
-    type_only: SetGraph[str] = {k: set() for k in dependencies}
-    local_only: SetGraph[str] = {k: set() for k in dependencies}
-    issues: list[ArchitectureViolation] = []
-
-    layered = ((module, _layer_for(module.name)) for module in modules)
-
-    for module, source_layer in ((m, lyr) for m, lyr in layered if lyr is not None):
-        is_init_source = _is_init_module(module)
-
-        for ref in collect_imports(module):
-            for target in gen_import_targets(ref, module_names):
-                if (target_layer := _layer_for(target)) is None:
-                    continue
-
-                violation = partial(
-                    ArchitectureViolation,
-                    path=ref.path,
-                    line=ref.line,
-                    source_name=ref.importer,
-                    source_label=source_layer,
-                    target_name=ref.imported,
-                    target_label=target_layer,
-                )
-
-                if target_layer == source_layer:
-                    is_private_target = _is_private_module(target)
-
-                    if ref.kind != "type" and not (is_private_target or is_init_source):
-                        issues.append(violation(reason=_PUBLIC_SAME_LAYER))
-                elif ref.kind == "type":
-                    type_only[source_layer].add(target_layer)
-                    nodes = type_only[source_layer]
-                    remaining = _gen_remaining(source_layer, nodes, dependencies)
-                    type_only[source_layer] = set(remaining)
-                else:
-                    graph = local_only if ref.kind == "local" else observed
-                    graph[source_layer].add(target_layer)
-                    nodes = graph[source_layer]
-                    remaining = _gen_remaining(source_layer, nodes, dependencies)
-                    graph[source_layer] = set(remaining)
-                    reachable = descendants(dependencies, source_layer)
-
-                    if target_layer not in reachable:
-                        issues.append(violation(reason=_FORBIDDEN_LAYER))
-
-    return ArchitectureReport(
-        declared=dependencies,
-        observed=freeze(observed, key=_graph_sort_key),
-        type_only=freeze(type_only, key=_graph_sort_key),
-        local_only=freeze(local_only, key=_graph_sort_key),
-        unclassified=sort_stably(unclassified, key=_module_sort_key),
-        violations=sort_stably(issues, key=_issue_sort_key),
-    )
-
-
-def lint_architecture(report: ArchitectureReport) -> int:
-    _validate_graph("declared", report.declared)
-    _validate_graph("observed", report.observed)
-    return 1 if report.violations or report.unclassified else 0
-
-
-def _gen_dependency_lines(msg: str, **nodes: frozenset[str]) -> Iterator[str]:
-    yield ""
-    yield msg
-
-    for source, _remaining in nodes.items():
-        remaining = f"{{{', '.join(_remaining)}}}" if _remaining else "NONE"
-        yield f"  {source} > {remaining}"
-
-
-def render_architecture(report: ArchitectureReport) -> str:
-    layers = _gen_layers("declared", report.declared)
-    lines = [f"layers: {'\n        '.join(layers)}"]
-
-    lines.extend(
-        _gen_dependency_lines("observed dependency frontier:", **report.observed)
-    )
-    lines.extend(_gen_dependency_lines("typing-only dependencies:", **report.type_only))
-    lines.extend(_gen_dependency_lines("local-only dependencies:", **report.local_only))
-
-    if report.unclassified:
-        lines.extend(["", "unclassified modules:"])
-        lines.extend(f"  {module}" for module in report.unclassified)
-
-    if issues := report.violations:
-        lines.extend(["", "architecture violations:"])
-
-        for issue in issues:
-            line = f"  {issue.source_name} ({issue.source_label}) -> "
-            line += f"{issue.target_name} ({issue.target_label})"
-            lines.append(line)
-
-    if report.unclassified or report.violations:
-        lines.append("\nviolation details:")
-        lines.extend(f"  {module.detail}" for module in report.unclassified)
-        lines.extend(f"  {issue.detail}" for issue in report.violations)
-
-    lines.append("")
-    return "\n".join(lines)
+def _gen_levels(contracts: object) -> Iterator[tuple[_Layer, ...]]:
+    for contract in require_listlike(contracts, "contracts", error=ValueError):
+        table: Mapping[str, object] = require_mapping(contract, "a contract")
+
+        if table.get("type") == "layers" and "containers" not in table:
+            _layers = table.get("layers")
+
+            for level in require_listlike(_layers, "layers", error=ValueError):
+                layers = str(level).split("|")
+                yield tuple(tuple(p.strip() for p in x.split(":")) for x in layers)
+
+            break
+
+
+@define(frozen=True, slots=True)
+class ImportLayers:
+    """
+    Describes the package layers the import-linter layers contract declares.
+
+    A layer is named for the last part of its first module and may import the layers
+    of every lower level.
+
+    Attributes:
+
+        levels: Each level's independent layers (grouped modules), top first.
+
+    Examples:
+
+        >>> layers = ImportLayers(((("pkg.cli",),), (("pkg.base", "pkg.util"),)))
+        >>> layers.get_layer("pkg.util.text")
+        'base'
+        >>> sorted(layers.reachable["cli"])
+        ['base', 'cli']
+
+    """
+
+    levels: tuple[tuple[_Layer, ...], ...]
+
+    @classmethod
+    def from_pyproject(cls, pyproject: Path) -> ImportLayers:
+        """
+        Builds the layers from the layers contract without ``containers``.
+
+        Args:
+
+            pyproject: The ``pyproject.toml`` that declares the contracts.
+
+        Returns:
+
+            The declared layers.
+
+        """
+        config = load_pyproject(pyproject)
+        tool = require_mapping(config["tool"], "tool", error=ValueError)
+        linter = require_mapping(tool["importlinter"], "importlinter", error=ValueError)
+        return cls(tuple(_gen_levels(linter["contracts"])))
+
+    @cached_property
+    def layers(self) -> dict[str, str]:
+        """Each layered module mapped to its layer's name."""
+        layers = chain.from_iterable(self.levels)
+        return {module: _get_layer_name(layer) for layer in layers for module in layer}
+
+    @cached_property
+    def reachable(self) -> dict[str, frozenset[str]]:
+        """
+        Each layer mapped to the layers it may import, itself included.
+
+        The reach goes by level alone: the forbidden contracts narrow it further.
+        """
+        names = [[_get_layer_name(layer) for layer in level] for level in self.levels]
+
+        return {
+            name: frozenset({name}.union(*names[pos + 1 :]))
+            for pos, level in enumerate(names)
+            for name in level
+        }
+
+    def get_layer(self, module: str) -> str | None:
+        """
+        Gets the layer of ``module``, from its longest layered prefix.
+
+        Args:
+
+            module: The dotted module name.
+
+        Returns:
+
+            The layer's name, or ``None`` for a module outside every layer.
+
+        Examples:
+
+            >>> ImportLayers(((("pkg.base",),),)).get_layer("other")
+
+        """
+        prefixes = [p for p in self.layers if module == p or module.startswith(f"{p}.")]
+        prefix = max(prefixes, key=len, default=None)
+        return None if prefix is None else self.layers[prefix]
+
+
+@cache
+def load_import_layers() -> ImportLayers:
+    """
+    Loads the package layers ``pyproject.toml`` declares.
+
+    Returns:
+
+        The layers the import-linter layers contract declares.
+
+    Examples:
+
+        >>> load_import_layers().get_layer("riko.ext")
+        'modules'
+
+    """
+    return ImportLayers.from_pyproject(PYPROJECT)
+
+
+def lint_architecture(_root: Path) -> int:
+    """
+    Checks the import-linter contracts, the same-layer rule among them.
+
+    Args:
+
+        _root: Unused: the contracts always check the installed package.
+
+    Returns:
+
+        The exit code: ``0`` when every contract is kept.
+
+    Raises:
+
+        RuntimeError: If import-linter is not installed.
+
+    """
+    if configure is None or lint_imports is None:
+        raise RuntimeError("import-linter not found")
+
+    configure()
+    return 0 if lint_imports(str(PYPROJECT), cache_dir=None) else 1

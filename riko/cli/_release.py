@@ -97,11 +97,11 @@ def _gen_pypi_tags() -> Iterator[str]:
     """Emit versions already published to PyPI as release tags."""
     url = f"https://pypi.org/pypi/{_PYPI_PROJECT}/json"
     response = requests.get(url, timeout=15)
+    response.raise_for_status()
 
-    if response.ok:
-        for tag in response.json()["releases"]:
-            if _RELEASE_VERSION_RE.fullmatch(tag):
-                yield f"v{tag}"
+    for tag in response.json()["releases"]:
+        if _RELEASE_VERSION_RE.fullmatch(tag):
+            yield f"v{tag}"
 
 
 def _gen_missing_versions(published: Iterable[str]) -> Iterator[str]:

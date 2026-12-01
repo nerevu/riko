@@ -93,8 +93,7 @@ class Context:
         if isinstance(definition, ReusableResource):
             if lazy or credential is not None:
                 msg = "'credential'/'lazy' apply to a LifecycleFactory, not a "
-                msg += f"{type(definition)}."
-                raise TypeError(msg)
+                raise TypeError(msg + f"{type(definition)}.")
 
             resource: ReusableResource[T] = definition
         elif is_lifecycle_factory(definition):
@@ -102,12 +101,11 @@ class Context:
                 definition, credential=credential, lazy=lazy
             )
         else:
-            msg = f"Invalid resource factory: {type(definition)}. Interpreted as "
-            msg += "one-shot and cannot be stored in reusable Context. If you know this"
-            msg += " callable is a resource lifecycle factory, use "
-            msg += "Resource.from_factory(...). If this callable's lifecycle is "
-            msg += "externally managed, use Resource.from_external(...)."
-            raise TypeError(msg)
+            msg = f"Invalid resource factory: {type(definition)}. Interpreted as one-"
+            msg += "shot and cannot be stored in reusable Context. If you know this "
+            msg += "callable is a resource lifecycle factory, use Resource.from_factory"
+            msg += "(…). If this callable's lifecycle is externally managed, use "
+            raise TypeError(msg + "Resource.from_external(…).")
 
         return resource
 
@@ -117,9 +115,8 @@ class Context:
         """
         Derives a fresh Context snapshot with the given fields overridden.
 
-        A shared Context is safe to reuse because derivation never mutates the
-        original. To modify ``resources``, use ``with_resource`` instead of passing
-        a ``resources`` argument.
+        To modify ``resources``, use ``with_resource`` instead of passing a
+        ``resources`` argument.
 
         Kwargs:
 

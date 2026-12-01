@@ -27,7 +27,7 @@ Implementation ordering is owned by `implementation-sequence.md`.
 
 ### P12: Stable errors and events
 
-**Goal:** give every runtime failure a stable error type and every out-of-band
+Give every runtime failure a stable error type and every out-of-band
 observation one execution-owned event channel.
 
 **P12.transport: Error tree and event transport.** The `RikoError` tree

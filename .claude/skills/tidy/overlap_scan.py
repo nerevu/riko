@@ -364,11 +364,6 @@ def get_shape(func: ast.FunctionDef | ast.AsyncFunctionDef, *blank_names: str) -
     return prefix + "\n".join(get_dumps(func, *blank_names))
 
 
-def get_tier(path: Path) -> str | None:
-    parts = path.parts
-    return next((part for part in parts if part in TIERS), None)
-
-
 def load_test_files(root: Path) -> list[TestFile]:
     files = []
 
@@ -1025,8 +1020,7 @@ def gen_shapes(files: list[TestFile]):
             yield "(small) " + "\n      ".join(group), [path]
 
     for file in files:
-        for text in gen_row_candidates(file):
-            yield text, [file.rel]
+        yield from ((text, [file.rel]) for text in gen_row_candidates(file))
 
 
 def gen_same_names(units: list[Unit]):
@@ -1326,13 +1320,11 @@ def _camel(name: str) -> str:
 
 
 def gen_cross_subject(files: list[TestFile]):
-    owner = {}
-
-    for file in files:
-        for cls in gen_classes(file):
-            subject = cls.name.removeprefix("Test").removeprefix("Async")
-            owner[file.tier, subject] = file.rel
-
+    owner = {
+        (file.tier, cls.name.removeprefix("Test").removeprefix("Async")): file.rel
+        for file in files
+        for cls in gen_classes(file)
+    }
     spread = defaultdict(Counter)
 
     for file in files:
@@ -1475,6 +1467,20 @@ def get_reached(node: ast.AST, reach: dict[str, frozenset[str]]) -> frozenset[st
     return names.union(*(reach[name] for name in names & set(reach)))
 
 
+def resolve_twin_anchor(
+    classes: list[ast.ClassDef], user: ast.ClassDef
+) -> ast.ClassDef:
+    """Resolves the sync twin just above an async user class, else the user itself."""
+    index = classes.index(user)
+    twin = user.name.replace("TestAsync", "Test", 1)
+    previous = classes[index - 1] if index else None
+
+    if previous is not None and previous.name == twin:
+        user = previous
+
+    return user
+
+
 def get_misplaced(file: TestFile) -> list[tuple[str, str, int, str]]:
     classes = list(gen_classes(file))
     reach = get_helper_reach(file)
@@ -1518,12 +1524,7 @@ def get_misplaced(file: TestFile) -> list[tuple[str, str, int, str]]:
                     )
                     misplaced.append((name, "", stmt.lineno, lead))
                 continue
-            user = users[0]
-            index = classes.index(user)
-            twin = user.name.replace("TestAsync", "Test", 1)
-            previous = classes[index - 1] if index else None
-            if previous is not None and previous.name == twin:
-                user = previous
+            user = resolve_twin_anchor(classes, users[0])
             needs = set(gen_names(stmt)) - set(get_defined(stmt))
             later = [n for n in needs if defined_at.get(n, 0) > user.lineno]
             if later and not isinstance(stmt, FUNCTION_NODES):
@@ -2297,31 +2298,35 @@ def main() -> int:
     root = Path(__file__).resolve().parents[3]
 
     if args.where:
-        return where(root, *args.where)
-    focus = {Path(f).resolve().relative_to(root).as_posix() for f in args.files}
-
-    def keep(paths) -> bool:
-        return not focus or bool(focus & set(paths))
-
-    os.chdir(root)
-    report = {section: [] for section in SECTIONS}
-    sections = build_sections(Path("."), args.min_shared, doctests=not args.no_doctests)
-
-    for section, found in sections.items():
-        limit = args.limit if section in LIMITED else None
-        for text, paths in found:
-            if keep(paths) and (limit is None or len(report[section]) < limit):
-                report[section].append(text)
-
-    if args.json:
-        print(json.dumps(report, indent=2))
+        status = where(root, *args.where)
     else:
-        for section, lines in report.items():
-            print(f"== {section} ({len(lines)})")
-            for line in lines:
-                print(f"  - {line}")
+        focus = {Path(f).resolve().relative_to(root).as_posix() for f in args.files}
 
-    return 0
+        def keep(paths) -> bool:
+            return not focus or bool(focus & set(paths))
+
+        os.chdir(root)
+        report = {section: [] for section in SECTIONS}
+        sections = build_sections(
+            Path("."), args.min_shared, doctests=not args.no_doctests
+        )
+
+        for section, found in sections.items():
+            limit = args.limit if section in LIMITED else None
+            for text, paths in found:
+                if keep(paths) and (limit is None or len(report[section]) < limit):
+                    report[section].append(text)
+
+        if args.json:
+            print(json.dumps(report, indent=2))
+        else:
+            for section, lines in report.items():
+                print(f"== {section} ({len(lines)})")
+                for line in lines:
+                    print(f"  - {line}")
+        status = 0
+
+    return status
 
 
 if __name__ == "__main__":

@@ -23,7 +23,7 @@ from riko.parsing.documents import LinkParser
 from riko.types._enums import FeedType
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Iterable
     from logging import Logger
 
     from riko.io._filelike import StringFileLike
@@ -89,7 +89,27 @@ class RSSLinkParser(LinkParser):
         super().__init__(link_type=normalized, base_url=base_url, strict=strict)
 
 
-def file2entries(f: StringFileLike | Iterator[str], parser: RSSLinkParser) -> Stream:
+def file2entries(f: StringFileLike | Iterable[str], parser: RSSLinkParser) -> Stream:
+    """
+    Feeds page lines to ``parser`` to identify feed links.
+
+    Args:
+
+        f: The page, as an open text file or an iterator of its lines.
+        parser: The parser that collects the feed links.
+
+    Yields:
+
+        Found feed items. Resolves each link against the parser's ``base_url``.
+
+    Examples:
+
+        >>> parser = RSSLinkParser(base_url="https://example.com/")
+        >>> lines = ["<head>", '<link type="application/rss+xml" href="/rss.xml">']
+        >>> next(file2entries(lines, parser))["link"]
+        'https://example.com/rss.xml'
+
+    """
     # No parser.close(): a LINK tag is handled as soon as the line completing it is
     # fed, so nothing is pending at EOF. Only buffered text needs the flush that
     # get_text does.
@@ -108,6 +128,45 @@ async def aload_rss_links(
     user_agent: UserAgentLike | None = None,
     strict: bool = True,
 ) -> Stream:
+    """
+    Asynchronously loads the feed links a page advertises in its ``LINK`` tags.
+
+    Args:
+
+        url: The URL or path of the page to search.
+
+    Kwargs:
+
+        link_type: The accepted link types, in preference order (default:
+            ``FEED_LINK_TYPES``).
+
+        auto_sort: Whether to sort the links by ``link_type`` preference rather than
+            page order (default: False).
+
+        user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
+            member selects an agent of that kind (default: "riko/<version>").
+
+        strict: Whether only the ``type`` attribute decides a match. When False, an
+            ``href`` ending in an accepted type also matches (default: True).
+
+    Returns:
+
+        A stream of items of each feed found. Resolves each link against ``url``.
+
+    Raises:
+
+        ValueError: If ``link_type`` names no link type, or names one twice.
+        TypeError: If ``link_type`` is not a string or iterable of strings.
+
+    Examples:
+
+        >>> from riko import get_path, run
+        >>>
+        >>> url = get_path("bbc.html")
+        >>> next(run(aload_rss_links, url))["link"]
+        'file://riko/data/bbci.co.uk.xml'
+
+    """
     types = _normalize_link_types(link_type)
 
     try:
@@ -133,6 +192,45 @@ def load_rss_links(
     user_agent: UserAgentLike | None = None,
     strict: bool = True,
 ) -> Stream:
+    """
+    Loads the feed links a page advertises in its ``LINK`` tags.
+
+    Args:
+
+        url: The URL or path of the page to search.
+
+    Kwargs:
+
+        link_type: The accepted link types, in preference order (default:
+            ``FEED_LINK_TYPES``).
+
+        auto_sort: Whether to sort the links by ``link_type`` preference rather than
+            page order (default: False).
+
+        user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
+            member selects an agent of that kind (default: "riko/<version>").
+
+        strict: Whether only the ``type`` attribute decides a match. When False, an
+            ``href`` ending in an accepted type also matches (default: True).
+
+    Returns:
+
+        A stream of items of each feed found. Resolves each link against ``url``.
+
+    Raises:
+
+        ValueError: If ``link_type`` names no link type, or names one twice.
+        TypeError: If ``link_type`` is not a string or iterable of strings.
+
+    Examples:
+
+        >>> from riko import get_path
+        >>>
+        >>> url = get_path("bbc.html")
+        >>> next(load_rss_links(url))["link"]
+        'file://riko/data/bbci.co.uk.xml'
+
+    """
     types = _normalize_link_types(link_type)
 
     try:

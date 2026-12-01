@@ -22,7 +22,7 @@ Examples:
         >>> list(flow.nodes)
         ['sw-1', 'sw-2']
         >>> flow.outputs["default"]
-        Endpoint(node='sw-2', port='out')
+        Endpoint(node_id='sw-2', port='out')
 
     CLI composition::
 

@@ -24,16 +24,16 @@ module contract or the only delegation form, never a copy to reuse.
 
 Matches: an expression helper matches any expression; a statement helper matches any
 contiguous run of statements in a block. A match is skipped inside the helper's own
-body, where the import layers bar the site's package from the helper's
-(``riko/base/_config.py``), where a ``tests/`` helper meets a site outside ``tests/``
-and ``examples/``, and on a span carrying ``# reuse-ok`` or
-``# reuse-ok: name[, name]``. A private ``_helper`` matched from another file is
+body, where the import layers bar the site's package from the helper's (the
+``[tool.importlinter]`` layers in ``pyproject.toml``), where a ``tests/`` helper
+meets a site outside ``tests/`` and ``examples/``, and on a span carrying ``# reuse-ok``
+or ``# reuse-ok: name[, name]``. A private ``_helper`` matched from another file is
 tagged ``private: promote?``; a site that is another helper's whole body (the same
 statement or expression nodes) is tagged ``duplicate helper``, or ``color twin`` when
-exactly one of the two is an ``async def`` (a sync/async pair to keep in step). A
-helper with no parameters whose pattern holds no names only restates a literal; its
-matches are tagged ``shared literal: name a constant``, since the fix is a module-level
-constant both the helper and the site use, not a call.
+exactly one of the two is an ``async def`` (a sync/async pair to keep in step). A helper
+with no parameters whose pattern holds no names only restates a literal; its matches are
+tagged ``shared literal: name a constant``, since the fix is a module-level constant
+both the helper and the site use, not a call.
 
 Scopes (sites x helpers):
 
@@ -142,6 +142,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from riko.base._graph import gen_components
+from riko.cli._lint_import_architecture import load_import_layers
 
 sys.path.insert(0, str(Path(__file__).parent))
 
@@ -159,7 +160,6 @@ type Shaped = ast.Dict | ast.Call | ast.List | ast.Tuple | ast.Set
 _SKIP_FIELDS = frozenset({"ctx", "type_comment", "kind"})
 _OK = re.compile(r"#\s*reuse-ok\b(?::\s*([\w, ]+))?")
 _PLAIN = re.compile(r"[\w.:/-]{1,24}")
-CONFIG = ROOT / "riko" / "base" / "_config.py"
 MAX_STATEMENTS = 4
 MIN_SIZE = 5
 MIN_COUNT = 3
@@ -329,49 +329,18 @@ def gen_paths(*roots: str) -> Iterator[Path]:
 
 
 @cache
-def load_layers() -> tuple[dict[str, set[str]], dict[str, str], dict[str, str]]:
-    values = {
-        target.id: ast.literal_eval(stmt.value)
-        for stmt in ast.parse(CONFIG.read_text()).body
-        if isinstance(stmt, (ast.Assign, ast.AnnAssign)) and stmt.value is not None
-        for target in (stmt.targets if isinstance(stmt, ast.Assign) else [stmt.target])
-        if isinstance(target, ast.Name)
-        and target.id in {"LAYER_DEPENDENCIES", "EXACT_LAYERS", "PREFIX_LAYERS"}
-    }
-    graph = values["LAYER_DEPENDENCIES"]
-
-    @cache
-    def reach(layer: str) -> frozenset[str]:
-        return frozenset({layer}).union(*(reach(dep) for dep in graph[layer]))
-
-    reachable = {layer: set(reach(layer)) for layer in graph}
-    return reachable, values["EXACT_LAYERS"], values["PREFIX_LAYERS"]
-
-
-@cache
 def get_layer(module: str) -> str | None:
-    _, exact, prefixes = load_layers()
-    layer = exact.get(module)
-
-    if layer is None:
-        matches = [
-            (prefix, candidate)
-            for prefix, candidate in prefixes.items()
-            if module == prefix or module.startswith(f"{prefix}.")
-        ]
-        layer = max(matches)[1] if matches else None
-
-    return layer
+    return load_import_layers().get_layer(module)
 
 
 def can_import(site: Source, helper: Helper) -> bool:
-    reachable, _, _ = load_layers()
+    reachable = load_import_layers().reachable
     site_layer = get_layer(site.module)
     helper_layer = get_layer(helper.source.module)
     return (
         site_layer is None
         or helper_layer is None
-        or helper_layer in reachable.get(site_layer, set())
+        or helper_layer in reachable.get(site_layer, frozenset())
     )
 
 

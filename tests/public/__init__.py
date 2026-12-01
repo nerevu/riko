@@ -8,11 +8,11 @@ Index (file, then the subjects it owns, in file order):
     test_callable_nodes.py        PipelineMap
     test_modules.py               Input, FetchModules, Fetchdata, Feedautodiscovery,
                                   Fetchtext, Fetchtable, Xpathfetchpage, Filter,
-                                  Datebuilder, Rename, Regex, Subelement, Hash, Slugify,
-                                  Join, Sort, Count, Receive, Send, AsyncAggregate, Udf,
-                                  RequiredOperands, ListModules, ModuleMetadata,
-                                  Processor, AsyncOperator, EnumMemberName,
-                                  GenerateModuleNames
+                                  Datebuilder, Rename, Regex, Subelement, Tokenizer,
+                                  Hash, Slugify, Join, Sort, Count, Sum, Receive, Send,
+                                  AsyncAggregate, Udf, RequiredOperands, ListModules,
+                                  ModuleMetadata, Processor, AsyncOperator,
+                                  EnumMemberName, GenerateModuleNames
     test_pipeline.py              PipelineConstruction, PipelineChaining,
                                   ModuleNameEnum, PipelineIteration, OutputParity,
                                   PipelineReiteration, Close, AsyncSourceAdapter, Alist,

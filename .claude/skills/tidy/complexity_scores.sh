@@ -1,6 +1,6 @@
 #!/bin/bash
 # Purpose: print the McCabe complexity of every function in the given files, so an
-#   inline or refactor can be checked against the C90 limit (10) before it lands.
+#   inline or refactor can be checked against the C90 limit (9) before it lands.
 # Inputs: Python file paths (e.g. `$(git ls-files 'riko/*.py')`).
 # Outputs: one `path:line name N` line per function on stdout.
 # Origin: 2026-11-22, written by the helper-chain implementers (single-use helper

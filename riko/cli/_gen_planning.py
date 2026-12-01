@@ -404,9 +404,8 @@ def build_plan_url(snapshot: Snapshot, section: Section) -> str:
     """
     Builds a Markdown home's absolute link at the snapshot's commit.
 
-    A heading links to its rendered anchor. A lead-in or exit bullet has no anchor of
-    its own, so it links to its line in the file's source view; the commit pins the
-    line.
+    A heading links to its rendered anchor. A lead-in has no anchor of its own, so it
+    links to its line in the file's source view; the commit pins the line.
 
     Args:
 

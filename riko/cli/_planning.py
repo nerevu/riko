@@ -15,7 +15,7 @@ import re
 import tomllib
 from collections import Counter
 from datetime import date, datetime
-from functools import cached_property
+from functools import cache, cached_property
 from itertools import chain, pairwise
 from os.path import relpath
 from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
@@ -34,18 +34,27 @@ from riko.base._require_guards import (
 )
 from riko.types._frozendict import FrozenDict
 
-from ._lint_rst import get_anchor
+from ._lint_rst import gen_anchors
+
+try:
+    import wenmode.ast
+    import wenmode.nodes
+    import wenmode.presets
+except ImportError:
+    wenmode = None
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Mapping
     from pathlib import Path
+
+    from wenmode.nodes import Root
 
 type Status = Literal["planned", "in_design", "in_progress", "complete", "deferred"]
 type DecisionStatus = Literal["open", "settled"]
 type EdgeKind = Literal["blocked_by", "scheduled_after"]
 type NodeKind = Literal["phase", "milestone"]
 type Estimate = Literal["S", "M", "L"]
-type SectionKind = Literal["heading", "lead_in", "exit"]
+type SectionKind = Literal["heading", "lead_in"]
 type Container = Node | Lane | PlanFile
 type ProblemKind = Literal[
     "ids", "graph", "progress", "date", "markdown", "missing_home"
@@ -55,13 +64,9 @@ type _HomeKind = Literal["home", "area", "reason", "problem"]
 _ID = re.compile(r"[A-Za-z0-9-]+")
 _TRACK = re.compile(r"[A-Za-z]*")
 _DIGITS = re.compile(r"(\d+)")
-_FENCE = re.compile(r"^(```|~~~).*?^\1", re.MULTILINE | re.DOTALL)
-_HEADING = re.compile(r"(?P<hashes>#{1,6}) (?P<text>.+)")
 _NODE_HEADING = re.compile(r"(?P<id>[A-Za-z0-9-]+): (?P<title>.+)")
-_LEAD_IN = re.compile(r"\*\*(?P<id>[A-Za-z0-9.-]+): (?P<bold>.+?)\*\*(?P<rest>.*)")
-_EXIT = re.compile(r"- \*\*(?P<word>ADD|MIGRATE|DELETE):\*\*(?P<rest>.*)")
-_GOAL = re.compile(r"\*\*Goal:\*\*\s*(?P<goal>.+?\.)(?=\s|$)", re.DOTALL)
-_BLOCK_START = re.compile(r"\s*(?:[-*+]|\d+[.)]|\||(?P<heading>#{1,6}))\s")
+_LEAD_IN = re.compile(r"(?P<id>[A-Za-z0-9.-]+): (?P<bold>.+)")
+_SENTENCE = re.compile(r".+?\.(?=\s|$)")
 _FLIP = re.compile(r"tests/\w+/test_\w+\.py::\w+(?:::\w+)?")
 _EDGE_KEYS: tuple[EdgeKind, ...] = ("blocked_by", "scheduled_after")
 _TIMING_KEYS = frozenset({"elapsed_days", "active_days", "session_hours"})
@@ -162,12 +167,10 @@ class Problem(NamedTuple):
 
 
 class _Heading(NamedTuple):
-    line: int
-    end: int
     level: int
     text: str
     anchor: str
-    node: str | None
+    node_id: str | None
 
 
 class _Homes(NamedTuple):
@@ -308,68 +311,43 @@ def _combine(*progresses: Progress) -> Progress:
     return result
 
 
-def gen_paragraphs(lines: Sequence[str]) -> Iterator[tuple[int, Sequence[str]]]:
+@cache
+def parse_markdown(text: str) -> Root:
     """
-    Generates each Markdown paragraph, list item, table row, and heading.
-
-    A block ends at a blank line or before a line that opens a list item, table row,
-    or heading. A heading is always a block of its own.
+    Parses GitHub-flavored Markdown, once per text, into nodes with source offsets.
 
     Args:
 
-        lines: The Markdown's lines.
+        text: The Markdown.
 
-    Yields:
+    Returns:
 
-        Each block's first line index and its lines.
+        The document's root node.
+
+    Raises:
+
+        RuntimeError: If wenmode is not installed.
 
     Examples:
 
-        >>> list(gen_paragraphs(["# Title", "Intro", "1) item", "", "Last"]))
-        [(0, ['# Title']), (1, ['Intro']), (2, ['1) item']), (4, ['Last'])]
+        >>> [node.type for node in parse_markdown("# Title\\n\\nText\\n").children]
+        ['heading', 'paragraph']
 
     """
-    start: int | None = None
-    heading = False
+    if wenmode is None:
+        raise RuntimeError("wenmode not found: install the test or lint group")
 
-    for index, line in enumerate(chain(lines, [""])):
-        blank = not line.strip()
-        match = _BLOCK_START.match(line)
-
-        if start is not None and (blank or heading or match):
-            yield start, lines[start:index]
-            start = None
-
-        if not blank and start is None:
-            start, heading = index, match is not None and match["heading"] is not None
-
-
-def _gen_headings(lines: Sequence[str]) -> Iterator[_Heading]:
-    """Generates every heading, its section end, and its unique GitHub anchor."""
-    found = [
-        (index, len(match["hashes"]), match["text"].strip())
-        for index, line in enumerate(lines)
-        if (match := _HEADING.match(line))
-    ]
-    counts: Counter[str] = Counter()
-
-    for position, (index, level, text) in enumerate(found):
-        later = (i for i, lv, _ in found[position + 1 :] if lv <= level)
-        base = get_anchor(text)
-        anchor = base if counts[base] == 0 else f"{base}-{counts[base]}"
-        counts[base] += 1
-        node = _NODE_HEADING.fullmatch(text) if 2 <= level <= 4 else None
-        node_id = None if node is None else node["id"]
-        yield _Heading(index, next(later, len(lines)), level, text, anchor, node_id)
+    return wenmode.Wenmode(rules=wenmode.presets.github(), positions=True).parse(text)
 
 
 def gen_sections(doc: str, text: str) -> Iterator[Section]:
     """
-    Generates the planning headings, lead-ins, and exit bullets of a Markdown file.
+    Generates the planning headings and lead-ins of a Markdown file.
 
-    Fenced code blocks are skipped. A heading section runs to the next heading of the
-    same or higher level, and a paragraph belongs to the innermost planning heading
-    whose section holds it.
+    Only top-level headings and paragraphs count, so code, comments, and lists are
+    skipped. A heading's summary is the first sentence of the paragraph right after
+    it unless that paragraph is a lead-in. A lead-in is a paragraph opening with
+    bold ``<id>: <title>``, and it belongs to the innermost planning heading above it.
 
     Args:
 
@@ -378,80 +356,91 @@ def gen_sections(doc: str, text: str) -> Iterator[Section]:
 
     Yields:
 
-        Each heading shaped ``<id>: <title>``, then each lead-in paragraph and exit
-        bullet in file order.
+        Each heading shaped ``<id>: <title>`` and each lead-in, in file order.
+
+    Raises:
+
+        RuntimeError: On first read, if wenmode is not installed.
 
     Examples:
 
-        >>> text = "### X1: Some title\\n\\n**Goal:** Ship it. Then rest.\\n"
+        >>> text = "### X1: Some title\\n\\nShip it. Then rest.\\n"
         >>> heading = next(gen_sections("plan.md", text))
         >>> heading.id, heading.anchor, heading.line, heading.detail
         ('X1', 'x1-some-title', 1, 'Ship it.')
 
     """
-    unfenced = _FENCE.sub(lambda match: "\n" * match[0].count("\n"), text)
-    lines = unfenced.splitlines()
-    headings = list(_gen_headings(lines))
+    if wenmode is None:
+        raise RuntimeError("wenmode not found: install the test or lint group")
 
-    for heading in headings:
-        if heading.node is not None:
-            body = "\n".join(lines[heading.line + 1 : heading.end])
-            goal = _GOAL.search(body)
-            title = _NODE_HEADING.fullmatch(heading.text)
-            yield Section(
-                kind="heading",
-                id=heading.node,
-                doc=doc,
-                anchor=heading.anchor,
-                title=None if title is None else title["title"].strip(),
-                detail=None if goal is None else " ".join(goal["goal"].split()),
-                line=heading.line + 1,
-                heading=heading.text,
+    kinds = (wenmode.nodes.Heading, wenmode.nodes.Paragraph)
+    blocks = [
+        (at, node)
+        for node in parse_markdown(text).children
+        if isinstance(node, kinds) and (at := node.position) is not None
+    ]
+    headings = (n for _, n in blocks if isinstance(n, wenmode.nodes.Heading))
+    anchors = gen_anchors(*map(wenmode.ast.plain_text, headings))
+    enclosing: tuple[_Heading, ...] = ()
+
+    for index, (at, node) in enumerate(blocks):
+        line = text.count("\n", 0, at.start) + 1
+
+        if isinstance(node, wenmode.nodes.Heading):
+            spans = [c.position for c in node.children if c.position is not None]
+            heading = text[spans[0].start : spans[-1].end] if spans else ""
+            anchor = next(anchors)
+            match = _NODE_HEADING.fullmatch(heading) if 2 <= node.depth <= 4 else None
+            node_id = None if match is None else match["id"]
+            outer = (h for h in enclosing if h.level < node.depth)
+            enclosing = (*outer, _Heading(node.depth, heading, anchor, node_id))
+            paragraphs = (
+                " ".join(text[a.start : a.end].split())
+                for a, n in blocks[index + 1 : index + 2]
+                if isinstance(n, wenmode.nodes.Paragraph)
             )
-
-    paragraphs = (
-        pair for pair in gen_paragraphs(lines) if not _HEADING.match(pair[1][0])
-    )
-
-    for start, block_lines in paragraphs:
-        block = " ".join(line.strip() for line in block_lines)
-        enclosing = [h for h in headings if h.line < start < h.end]
-        owners = [h.node for h in enclosing if h.node is not None]
-        owner = owners[-1] if owners else None
-        anchor = enclosing[-1].anchor if enclosing else ""
-        heading_text = enclosing[-1].text if enclosing else None
-        in_areas = any(h.level == 2 and h.text == _AREAS_HEADING for h in enclosing)
-        exit_item = _EXIT.fullmatch(block)
-        lead_in = _LEAD_IN.fullmatch(block)
-
-        if exit_item is not None and owner is not None:
-            exit_id = f"{owner}.{exit_item['word'].lower()}"
-            detail = exit_item["rest"].strip()
-            yield Section(
-                kind="exit",
-                id=exit_id,
-                doc=doc,
-                anchor=anchor,
-                detail=detail,
-                owner=owner,
-                line=start + 1,
-                heading=heading_text,
+            sentences = (
+                _SENTENCE.match(paragraph)
+                for paragraph in paragraphs
+                if not (paragraph.startswith("**") and _LEAD_IN.match(paragraph[2:]))
             )
-        elif lead_in is not None:
-            bold = lead_in["bold"].strip()
-            yield Section(
-                kind="lead_in",
-                id=lead_in["id"],
-                doc=doc,
-                anchor=anchor,
-                title=bold.removesuffix(".").strip(),
-                detail=" ".join(lead_in["rest"].split()),
-                owner=owner,
-                in_areas=in_areas,
-                closed=bold.endswith("."),
-                line=start + 1,
-                heading=heading_text,
-            )
+            summary = next(gen_non_null(sentences), None)
+
+            if match is not None:
+                yield Section(
+                    kind="heading",
+                    id=match["id"],
+                    doc=doc,
+                    anchor=anchor,
+                    title=match["title"].strip(),
+                    detail=None if summary is None else summary[0],
+                    line=line,
+                    heading=heading,
+                )
+        else:
+            first = node.children[0]
+            bold = first.position if isinstance(first, wenmode.nodes.Strong) else None
+            source = "" if bold is None else text[bold.start + 2 : bold.end - 2]
+            lead_in = _LEAD_IN.fullmatch(" ".join(source.split()))
+            owners = [h.node_id for h in enclosing if h.node_id is not None]
+
+            if lead_in is not None and bold is not None:
+                title = lead_in["bold"].strip()
+                yield Section(
+                    kind="lead_in",
+                    id=lead_in["id"],
+                    doc=doc,
+                    anchor=enclosing[-1].anchor if enclosing else "",
+                    title=title.removesuffix(".").strip(),
+                    detail=" ".join(text[bold.end : at.end].split()),
+                    owner=owners[-1] if owners else None,
+                    in_areas=any(
+                        h.level == 2 and h.text == _AREAS_HEADING for h in enclosing
+                    ),
+                    closed=title.endswith("."),
+                    line=line,
+                    heading=enclosing[-1].text if enclosing else None,
+                )
 
 
 @define(frozen=True, slots=True)
@@ -459,19 +448,18 @@ class Section:
     """
     A titled piece of planning prose in a Markdown file.
 
-    A heading is a planning phase or milestone's home, a lead-in paragraph is a slice,
-    decision, area, lane, or edge reason's home, and an exit bullet is an exit slice's
-    home.
+    A heading is a planning phase or milestone's home, and a lead-in paragraph is a
+    slice, decision, area, lane, or edge reason's home.
 
     Attributes:
 
-        kind: Whether it is a heading, a lead-in paragraph, or an exit bullet.
-        id: The id it names (an exit bullet's is its slice's full ref).
+        kind: Whether it is a heading or a lead-in paragraph.
+        id: The id it names.
         doc: Its file's path relative to the plans directory.
         anchor: The GitHub anchor of its heading, or of the heading it sits under.
         title: Its title, a lead-in's being its bold text minus the final period; for
-            an edge reason, the short reason. An exit bullet has none.
-        detail: A heading's goal sentence, or the prose after a lead-in's bold text.
+            an edge reason, the short reason.
+        detail: A heading's summary sentence, or the prose after a lead-in's bold text.
         owner: The id of the planning heading whose section holds it.
         in_areas: Whether it sits under the areas heading.
         closed: Whether a lead-in's bold text ends with a period.
@@ -1270,8 +1258,6 @@ class PlanningData:
                     pass
                 case "heading":
                     yield "problem", f"{where} names no planning id", section
-                case "exit" if ref in self.slices:
-                    yield "home", ref, section
                 case "lead_in" if owner is not None and ref.startswith(f"{owner}."):
                     if ref in self.slices or ref in self.decisions:
                         yield "home", ref, section

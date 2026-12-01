@@ -197,6 +197,7 @@ def map_values[K, V, R](
     Kwargs:
 
         non_null: Whether to drop the ``None`` values instead of transforming them.
+        kwargs: Keyword arguments passed to ``func``.
 
     Returns:
 
@@ -240,11 +241,11 @@ def call_if_distinct[T, R, **P](
         func: Called with ``value`` and the remaining arguments.
         value: The first argument to ``func``.
         other: The object ``value`` must not be.
-        *args: Positional arguments passed to ``func``.
+        args: Positional arguments passed to ``func``.
 
     Kwargs:
 
-        **kwargs: Keyword arguments passed to ``func``.
+        kwargs: Keyword arguments passed to ``func``.
 
     Returns:
 

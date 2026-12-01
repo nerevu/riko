@@ -59,13 +59,13 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
     Args:
 
         stream: The sync or async input stream. Note: this shares the `tuples`
-            iterator, so consuming it will consume `tuples` as well.
+            iterator, so consuming it consumes `tuples` as well.
 
         objconf: The module configuration: `splits` and `isolate`.
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
 
@@ -73,8 +73,8 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 
@@ -108,13 +108,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         objconf: The module configuration: `splits` and `isolate`.
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
 
@@ -167,8 +167,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 
@@ -215,8 +215,8 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
 
     Raises:
 
-        PipelineError: When a returned branch falls more than ``RIKO_BRANCH_BUFFER``
-            items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than
+            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
 

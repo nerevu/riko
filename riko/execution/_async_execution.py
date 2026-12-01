@@ -291,8 +291,7 @@ class _RunStream[T]:
     def _output(self) -> AsyncStreamOf[T]:
         """The endpoint's stream that the run reads."""
         if not isinstance(output := self.output, AsyncIterator):
-            msg = "the run's output must be an async iterator"
-            raise TypeError(msg)
+            raise TypeError("the run's output must be an async iterator")
 
         return output
 

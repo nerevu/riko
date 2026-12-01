@@ -1647,8 +1647,8 @@ class ExecutionPlan:
         embeds = map_values(resolve, self.embeds)
         return evolve(self, modules=modules, embeds=embeds, _inputs=inputs)
 
-    def _is_reserved_input(self, target: tuple[NodeId, Port]) -> bool:
-        node_id, port = target
+    def _is_reserved_input(self, port_key: PortKey) -> bool:
+        node_id, port = port_key
         module = self.modules.get(node_id)
         is_processor = module is not None and module.is_processor
         reserved = _PROCESSOR_RESERVED_INPUTS if is_processor else _RESERVED_INPUTS

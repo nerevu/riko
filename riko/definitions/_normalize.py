@@ -291,16 +291,16 @@ def resolve_port(port: RawPort | None, default: RawPort) -> RawPort:
 
 
 def _normalize_endpoint(default_port: PortDirection, raw: EndpointLike) -> Endpoint:
-    """Normalizes an authored endpoint into a canonical ``node``/``port`` reference."""
+    """Normalizes an authored endpoint into a canonical node id and port reference."""
     if isinstance(raw, Endpoint):
         result = raw
     else:
         endpoint = require_raw_endpoint(require_mapping(raw, "endpoint"))
-        node = require_str(endpoint.get("node"), "edge endpoint 'node'")
+        node_id = require_str(endpoint.get("node_id"), "edge endpoint 'node_id'")
         raw_port = resolve_port(endpoint.get("port"), default_port)
         port = _normalize_port(raw_port, default_port)
         _validate_port(port)
-        result = Endpoint(node, port)
+        result = Endpoint(node_id, port)
 
     return result
 
@@ -310,7 +310,7 @@ def _resolve_edge_family(
 ) -> bool:
     """Resolves whether an edge publishes."""
     if family is None:
-        publish = isinstance(nodes.get(target.node), SubscribeNode)
+        publish = isinstance(nodes.get(target.node_id), SubscribeNode)
     elif family in get_args(EdgeFamily.__value__):
         publish = family == "publish"
     else:
@@ -344,11 +344,12 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
 
     Examples:
 
-        >>> edge = normalize_edge({"source": {"node": "a"}, "target": {"node": "b"}})
+        >>> source, target = {"node_id": "a"}, {"node_id": "b"}
+        >>> edge = normalize_edge({"source": source, "target": target})
         >>> edge.source
-        Endpoint(node='a', port='out')
+        Endpoint(node_id='a', port='out')
         >>> edge.target
-        Endpoint(node='b', port='in')
+        Endpoint(node_id='b', port='in')
 
     """
     if isinstance(raw, PortEdge):
@@ -394,13 +395,13 @@ def normalize_outputs(
     Examples:
 
         >>> normalize_outputs(None, [], "fetch-1")
-        {'default': Endpoint(node='fetch-1', port='out')}
-        >>> normalize_outputs({"errors": {"node": "a", "port": "out:1"}}, [], "a")
-        {'errors': Endpoint(node='a', port='out:1')}
+        {'default': Endpoint(node_id='fetch-1', port='out')}
+        >>> normalize_outputs({"errors": {"node_id": "a", "port": "out:1"}}, [], "a")
+        {'errors': Endpoint(node_id='a', port='out:1')}
 
     """
     if raw is None:
-        pairs = ((e.source.node, e.target.node) for e in get_family_edges(edges))
+        pairs = ((e.source.node_id, e.target.node_id) for e in get_family_edges(edges))
         ends = leaves(edges_to_graph(pairs, *node_ids))
         result = {DEFAULT_OUTPUT: Endpoint(ends[0], OUT)} if len(ends) == 1 else {}
     else:

@@ -8,28 +8,98 @@ description: Decide the disposition of a riko defect or audit finding BEFORE fix
 
 The finding is: $ARGUMENTS
 
+When the argument is a path to a findings file (the `findings.md` an audit
+wrote for a fresh session), read the findings from it.
+
 riko's gameplans are executable policy: a defect whose correct fix is owned by
 a planned phase must NOT be fixed ahead of that phase — an early fix builds an
 interim implementation the phase will replace, and may contradict the phase's
 exit criteria outright. Triage decides which side of that line each finding is
 on. Do not write a fix until the disposition is decided.
 
+## Same session as the audit, or a fresh one
+
+Triage is the skeptical step after an audit, so a session that just argued a
+finding is real is a poor judge of it. When /triage is invoked in the session
+that ran the audit, choose before step 1:
+
+- **Small audit** (about 10 findings or fewer, context well below half full):
+  triage here. Evidence is already loaded, and the fresh search agent below
+  covers most of the anchoring.
+
+- **Large audit** (more than about 10 findings, or context past half full):
+  ask before triaging. On top of the audit, triage reads gameplans, TOMLs, and
+  memories, and a compaction partway through drops rulings already made. Use
+  one AskUserQuestion that names the finding count and how full the context
+  is, with these options:
+  - "Fresh session (Recommended)": write every finding in full (title,
+    file:line evidence, observed failure, how it was verified, likely route)
+    to `findings.md` in a fresh `mktemp -d` folder, print its absolute path,
+    and tell the user to run `/clear` and then `/triage <path>`. Stop there.
+  - "Continue here": triage in this session, accepting the anchoring and
+    compaction risk.
+
+  Ask even when the audit skill already recommended a fresh session: invoking
+  /triage here may mean the user missed that recommendation.
+
+External audits (the GPT reviews) are already independent of the triage
+session, so this choice doesn't apply to them.
+
+## Who does what
+
+The main loop does not run steps 1–2 itself: its context is several times
+larger than a fresh agent's, so every search turn there costs far more. Run
+`python ~/.claude/skills/land/require_agents.py` (on failure, stop and report
+its output), then launch one fresh `auditor` agent with `model: "opus"`. The
+agent sees none of the conversation, so its brief carries:
+
+- every finding written out in full: its title, the file:line evidence, the
+  observed failure, how it was verified, and anything the session already
+  learned about its cause. Leave out the audit's severity rating and its
+  argument for why the finding matters: the agent re-checks each finding
+  without that framing;
+- the instruction to follow steps 1–2 of `.claude/skills/triage/SKILL.md` and
+  the disposition rules of its step 3;
+- the return format, one line per finding: finding → proposed disposition →
+  the deciding gameplan line as `path:line` with a short quote (or "no owner
+  found" with the grep terms searched) → intended artifact → every caller,
+  gate, skill, or check the repair shape would affect, from searches it ran →
+  for a local repair, the introducing commit and whether it is past the merge
+  point;
+- that it is read-only: it proposes dispositions and never edits;
+- last, the self-check: "If you pass about 10 minutes or 100k tokens and the
+  remaining work is mechanical and repeated, stop at a consistent point, and
+  report what is done, what is left, and the helper script that would speed up
+  the rest. Run `date` at the start and between work items."
+
+The main loop keeps the rest: writing the disposition list as visible text,
+the AskUserQuestion round, launching the implementer agent (see "Apply the
+decided dispositions in one agent"), and the final re-run and report. Before
+presenting, it may do one targeted read to check a deciding line the agent
+cites; it does not redo the search. A finding the agent reports as undiagnosed
+goes to /diagnose.
+
 ## 1. Understand the finding
 
-Confirm the finding is real and understand its mechanism — reproduce it or
-read the code path. If the cause is not yet diagnosed, that's a /diagnose job
-first; triage consumes diagnosed findings. A CI failure that passes locally usually
-belongs to one matrix leg (no extras, or another Python): reproduce it with
-`python .claude/skills/triage/ci_legs.py [--legs 3.12-bare,3.13-extras] <targets>`,
-which runs pytest in cached venvs synced the way CI syncs each leg.
+The search agent confirms the finding is real and understands its mechanism —
+it reproduces it or reads the code path. If the cause is not yet diagnosed, it
+reports the finding as undiagnosed: that's a /diagnose job first; triage
+consumes diagnosed findings. A CI failure that passes locally usually
+belongs to one matrix leg (no extras, or another Python): reproduce it in that leg's
+tox env, `tox -e py312 -- pytest --no-cov -q TARGET...` for a bare leg or
+`tox -e py313-extras -- pytest --no-cov -q TARGET...` for an all-extras one
+(`py312`/`py313`/`py314`, each with or without `-extras`), which syncs it the way CI
+does.
 
 ## 2. Find the owner
 
-Search for the phase that owns the behavior, in authority order:
+The search agent looks for the phase that owns the behavior, in authority order:
 
 1. `_docs/gameplans/implementation-sequence.md` — the forward order and each
-   phase's goal/exit criteria (ADD/MIGRATE/DELETE). Exit criteria are binding:
-   a "DELETE: no X may coexist" line prohibits building X now, even as a fix.
+   phase's goal (the first paragraph under its heading) and exit criteria (the
+   `<phase>.add`/`.migrate`/`.delete` lead-ins). Exit criteria are binding: a
+   `.delete` lead-in saying "no X may coexist" prohibits building X now, even as a
+   fix.
 2. The topical gameplan in `_docs/gameplans/` (one semantic owner per
    concept) for the target semantics.
 3. `_docs/ROADMAP.md` for routing when the owner isn't obvious;
@@ -107,13 +177,14 @@ the transcript once the dialog closes; a paraphrase or summary sentence does
 not count. This is a hard gate: if the list is not yet on screen, write it
 before calling AskUserQuestion, even when every finding looks obvious.
 
-Before offering a repair shape, check what else consumes the thing it
-changes: every caller, gate, skill, or check that reads it. List each one
-the change affects in that option's description as a cost. An absolute claim
-such as "nothing reads X" has to come from a search you ran, not from
-memory. If you find a cost after the user has answered, stop before applying
-anything (or before continuing, if you already have), state the cost, and
-ask again. Never report it afterwards as a side note.
+Before a repair shape is offered, the search agent checks what else consumes
+the thing it changes: every caller, gate, skill, or check that reads it. The
+main loop lists each one the change affects in that option's description as a
+cost. An absolute claim such as "nothing reads X" has to come from a search
+the agent ran, not from memory. If a cost turns up after the user has
+answered, the main loop stops before applying anything (or before continuing,
+if it already has), states the cost, and asks again. Never report it
+afterwards as a side note.
 
 Then confirm through AskUserQuestion with **one question per finding**, up to
 4 per call (send further calls for more findings). The dialog hides text
@@ -145,7 +216,7 @@ decisive gameplan line need only the confirmation.
 ### Apply the decided dispositions in one agent
 
 Once every question is answered, the main loop does not apply the fixes
-itself. Run `python .claude/skills/land/require_agents.py` (on failure, stop
+itself. Run `python ~/.claude/skills/land/require_agents.py` (on failure, stop
 and report its output), then launch one fresh `implementer` agent with
 `model: "opus"` and a self-contained brief:
 
@@ -200,3 +271,11 @@ For each finding: the disposition (local / owned-by-`<phase>` / contradicts),
 the evidence line in the gameplan that decides it, and the artifact produced
 (fix + regression test, or tripwire + gameplan note). List anything left
 undecided with what's needed to decide it.
+
+When the findings came from a pre-merge review of a phase branch (one of the three
+external GPT audits: branch design, branch behavior, whole repository; or
+`/deep-repo-audit`), end with the pre-merge status: which reviews are triaged on this
+branch, from this session plus the handoff's **Pre-merge reviews** line, each with
+its date and the audited sha, and the next step. Name the GPT audits still to run or
+triage; once all three are triaged, remind the user to run `/deep-repo-audit` before
+merging; once that is triaged too, the merge is next. Triage never launches a review.

@@ -192,7 +192,7 @@ real external resources early. R12 proves the **external package API**.
 
 ### P14: Extensions outside core
 
-**Goal:** ship provider integrations as separate packages, `riko-microsoft` and
+Ship provider integrations as separate packages, `riko-microsoft` and
 `riko-ai`, that plug into riko through its entry-point seam without landing in core.
 The [Autopilot provisioning](autopilot-provisioning.md) scenario is the first
 `riko-microsoft` proof; `riko-ai`'s inference contract is owned by
@@ -257,7 +257,7 @@ inputs.
 Every edge endpoint has the full form:
 
 ```json
-{"node": "normalize-1", "port": "out"}
+{"node_id": "normalize-1", "port": "out"}
 ```
 
 Canonical edge keys are only:
@@ -273,8 +273,8 @@ Top-level outputs are explicit references:
 
 ```json
 "outputs": {
-  "default": {"node": "normalize-1", "port": "out"},
-  "errors": {"node": "route-1", "port": "out:invalid"}
+  "default": {"node_id": "normalize-1", "port": "out"},
+  "errors": {"node_id": "route-1", "port": "out:invalid"}
 }
 ```
 

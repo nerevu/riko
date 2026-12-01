@@ -14,7 +14,7 @@ Examples:
         >>> from riko import Endpoint
         >>>
         >>> Endpoint("normalize-1", "out")
-        Endpoint(node='normalize-1', port='out')
+        Endpoint(node_id='normalize-1', port='out')
 
 """
 
@@ -129,9 +129,9 @@ def is_input_ref(value: object) -> TypeIs[InputRef]:
 
 
 class RawEndpoint(TypedDict, total=False):
-    """Shorthand for an edge or output endpoint; ``node`` is required."""
+    """Shorthand for an edge or output endpoint; ``node_id`` is required."""
 
-    node: Required[NodeId]
+    node_id: Required[NodeId]
     port: RawPort
 
 
@@ -182,16 +182,16 @@ class Endpoint:
 
     Attributes:
 
-        node: Id of the node the endpoint points into.
+        node_id: Id of the node the endpoint points into.
         port: The port on that node (e.g. ``out``/``in``/``in:1``).
 
     """
 
-    node: NodeId = field(validator=validator_from_require(require_nonblank_str))
+    node_id: NodeId = field(validator=validator_from_require(require_nonblank_str))
     port: Port = field(validator=validator_from_require(require_str))
 
     def __str__(self) -> str:
-        return f"Endpoint({self.node!r}, {self.port!r})"
+        return f"Endpoint({self.node_id!r}, {self.port!r})"
 
     @property
     def port_key(self) -> PortKey:
@@ -210,7 +210,7 @@ class Endpoint:
             ('b', 'in:1')
 
         """
-        return self.node, str(parse_port(self.port))
+        return self.node_id, str(parse_port(self.port))
 
 
 _is_endpoint = validator_from_require(require_instance, Endpoint)
@@ -449,7 +449,7 @@ class WorkflowIndex:
     def required(self) -> FrozenDict[str, tuple[NodeId, ...]]:
         reach = partial(descendants, self.upstream)
         items = self.outputs.items()
-        members = {name: reach(ref.node) | {ref.node} for name, ref in items}
+        members = {name: reach(ref.node_id) | {ref.node_id} for name, ref in items}
         get_ids = lambda value: tuple(_id for _id in self.order if _id in value)
         ordered = map_values(get_ids, members)
         return FrozenDict(ordered)

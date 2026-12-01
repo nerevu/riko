@@ -226,9 +226,9 @@ slices = [
   { id = "tee", landed = 2026-11-17 },
   { id = "hand-through", landed = 2026-11-24 },
   { id = "test-split", landed = 2026-11-24 },
-  { id = "definition" },
+  { id = "definition", landed = 2026-11-28 },
   { id = "settings", lands_with = ["R7.definition", "R7.fan-in"] },
-  { id = "union", lands_with = ["R7.definition"] },
+  { id = "union", landed = 2026-11-28 },
   { id = "fan-in", scheduled_after = ["planning-data.provider-tomls"] },
   { id = "pool-hosting", lands_with = ["R7.fan-in"] },
   { id = "pubsub", scheduled_after = ["planning-data.runtime-tomls"] },
@@ -327,7 +327,7 @@ owner = "user"
 trigger = "the slice each rider lands with"
 slices = [
   { id = "D102", landed = 2026-11-22 },
-  { id = "D103", lands_with = ["R7.definition"] },
+  { id = "D103", landed = 2026-11-28 },
   { id = "D101", lands_with = ["R4E"] },
   { id = "kwargs-check", lands_with = ["R4E"] },
 ]
@@ -343,7 +343,7 @@ landed = 2026-11-24
 [lanes.skill-tooling]
 owner = "the skill being touched"
 trigger = "next /wrapup or /land touching those skills"
-slices = [{ id = "repo-fixture" }, { id = "surface-diff" }]
+slices = [{ id = "repo-fixture", landed = 2026-11-29 }, { id = "surface-diff" }]
 
 [lanes.announcement-post]
 owner = "user"
@@ -370,6 +370,7 @@ slices = [
     "planning-data.release-tomls",
   ] },
   { id = "step-2", scheduled_after = ["M1"] },
+  { id = "retire-landed", blocked_by = ["planning-data.step-3"] },
   { id = "empty-focus", flips = [
     "tests/internal/test_codegen.py::TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus",
   ] },

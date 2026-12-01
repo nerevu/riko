@@ -65,12 +65,15 @@ def _build_pytest_opts(
 @click.option("-w", "--where", help="test path (repeatable)", multiple=True)
 @click.option("-x", "--stop", help="Stop after first error", is_flag=True)
 @click.option(
-    "-f", "--failed", help="Run failed tests (overrides --debug)", is_flag=True
+    "-f",
+    "--failed",
+    help="Rerun the last failed tests (combines with --debug)",
+    is_flag=True,
 )
 @click.option(
     "-D",
     "--debug",
-    help="Drop into pdb on failure (overridden by --failed)",
+    help="Drop into pdb on failure (combines with --failed)",
     is_flag=True,
 )
 @click.option("-W", "--watch", help="Rerun tests on file changes", is_flag=True)
@@ -85,7 +88,7 @@ def _build_pytest_opts(
 @click.option(
     "-C",
     "--capture/--no-capture",
-    help="Capture stdout/sdterr (disables --watch)",
+    help="Capture stdout/stderr (--no-capture disables --watch)",
     default=True,
 )
 @click.option("-t", "--tox", help="Run tox tests", is_flag=True)

@@ -29,6 +29,7 @@ New
     ``with_execution``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
+  - merge it with other pipelines with ``pipeline.union(*others)``
   - a run that needs more than ``RIKO_NODE_THREADS`` worker threads raises
     ``InvalidPipelineError`` before it reads anything
 
@@ -269,6 +270,22 @@ Fixes
   - A ``sort`` rule without a ``type`` no longer raises ``TypeError`` when some items
     lack the field and the rest hold dates.
   - A sync ``loop`` now closes each embed's results instead of leaving them open.
+  - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` now matches items on
+    their ``""`` field. Before, they ignored the key and merged every item with every
+    ``other`` item.
+  - ``count``, ``sum``, ``tokenizer``, and ``subelement`` now honor a field named
+    ``""`` (``count_key``, ``group_key``, ``token_key``) instead of ignoring it.
+  - ``count`` and ``sum`` warn and skip items without a value for their group field
+    instead of grouping them with ``""``.
+  - ``sum`` warns and skips a missing or non-numeric value instead of raising.
+  - A ``regex`` rule whose ``field`` is ``None`` raises ``TypeError`` instead of
+    silently changing nothing.
+  - Module discovery raises ``TypeError`` for a registered module whose sync and async
+    pipes disagree about their metadata, as it does for a built-in, instead of
+    silently leaving it out.
+  - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
+    now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
+    matched before).
 
 Dev
 ~~~

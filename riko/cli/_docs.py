@@ -6,16 +6,16 @@ from __future__ import annotations
 
 import ast
 import re
-import tomllib
 from ast import Name
 from collections import Counter
 from datetime import date
-from functools import partial
+from functools import cache, partial
 from itertools import chain
 from shutil import which
 from subprocess import run
 from typing import TYPE_CHECKING
 
+from riko.base._guards import require_mapping
 from riko.base._paths import (
     API_SURFACE_PATH,
     DOCS_DIR,
@@ -28,21 +28,22 @@ from riko.base._paths import (
     TESTS_DIR,
     TRACKER_PATH,
 )
+from riko.base._require_guards import require_str
 
 from ._gen_api_surface import (
     API_SURFACE_BLOCK,
     API_SURFACE_MARKERS,
     generate_api_surface,
 )
-from ._gen_blocks import gen_block_offenders, read_doc
+from ._gen_blocks import gen_block_offenders, load_pyproject, read_doc
 from ._gen_planning import gen_planning_offenders
 from ._gen_verbs import VERB_DOCS, VERB_PATTERNS, generate_verb_tables
 from ._import_graph import FUNCTION_NODES
 from ._lint_terms import BANNED_TERMS
-from ._planning import PlanningError, gen_paragraphs, load_planning
+from ._planning import PlanningData, PlanningError, load_planning
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator
+    from collections.abc import Callable, Iterable, Iterator, Sequence
     from pathlib import Path
 
     from riko.types._wrappers import Func
@@ -85,6 +86,7 @@ _API_SURFACE_GROUPS = frozenset(
 )
 
 _GIT: str | None = which("git")
+_EXIT_SLUGS = ["add", "migrate", "delete"]
 
 _STATUS_BANNER = re.compile(
     r"^\s*>?\s*\*\*status\b\s*(?::|\*\*)", re.IGNORECASE | re.MULTILINE
@@ -105,6 +107,10 @@ _R_PHASE = re.compile(
     r"^### (?P<phase>R\d+[A-Z]?):.*?(?=^### R\d+[A-Z]?:|^## |\Z)",
     re.MULTILINE | re.DOTALL,
 )
+_PHASE_LEAD_IN = re.compile(
+    r"^\*\*(?P<phase>R\d+[A-Z]?)\.(?P<slug>[\w-]+):", re.MULTILINE
+)
+_BLOCK_START = re.compile(r"\s*(?:[-*+]|\d+[.)]|\||(?P<heading>#{1,6}))\s")
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
 
@@ -152,8 +158,9 @@ _PRIVATE_NAME_EXEMPT = re.compile(
 )
 
 
-def _tracked_docs() -> set[Path]:
-    """Lists internal Markdown documents tracked by git."""
+@cache
+def _tracked_docs() -> frozenset[Path]:
+    """Lists internal Markdown documents tracked by git, once per run."""
     if not _GIT:
         raise RuntimeError("git not found")
 
@@ -164,7 +171,7 @@ def _tracked_docs() -> set[Path]:
         text=True,
         check=False,
     )
-    return {INTERNAL_DOCS_DIR / line for line in result.stdout.splitlines()}
+    return frozenset(INTERNAL_DOCS_DIR / line for line in result.stdout.splitlines())
 
 
 def _gameplan_paths() -> list[Path]:
@@ -251,8 +258,9 @@ def _version_tuple(text: str) -> tuple[int, int, int]:
 
 def _packaged_version() -> tuple[int, int, int]:
     """Reads the packaged project version from pyproject.toml."""
-    data = tomllib.loads(read_doc(PYPROJECT)) if PYPROJECT.exists() else {}
-    raw = data.get("project", {}).get("version", "0.0.0")
+    data = load_pyproject(PYPROJECT) if PYPROJECT.exists() else {}
+    project = require_mapping(data.get("project", {}), "project", error=ValueError)
+    raw = require_str(project.get("version", "0.0.0"), "version", error=ValueError)
     return _version_tuple(raw)
 
 
@@ -277,30 +285,60 @@ def _authority_namespace_offenders() -> list[str]:
 
 def _phase_closure_offenders() -> list[str]:
     """
-    Finds R-phases whose exit omits ordered ADD/MIGRATE/DELETE closure.
+    Finds R-phases whose last lead-ins are not their ordered ADD/MIGRATE/DELETE exit.
 
     A sequence with no phase heading is itself an offender, so a heading-format change
     cannot leave the check passing while it inspects nothing.
     """
-    markers = ("- **ADD:**", "- **MIGRATE:**", "- **DELETE:**")
     offenders: list[str] = []
     matches = list(_R_PHASE.finditer(read_doc(SEQUENCE_PATH)))
 
     for match in matches:
         phase = match.group("phase")
-        body = match.group(0)
-        exit_at = body.rfind("**Exit:**")
-        closure = body[exit_at:] if exit_at >= 0 else ""
-        positions = [closure.find(marker) for marker in markers]
+        leads = _PHASE_LEAD_IN.finditer(match.group(0))
+        slugs = [lead.group("slug") for lead in leads if lead.group("phase") == phase]
 
-        if (
-            exit_at < 0
-            or any(position < 0 for position in positions)
-            or positions != sorted(positions)
-        ):
+        if slugs[-3:] != _EXIT_SLUGS:
             offenders.append(phase)
 
     return offenders if matches else ["no phase heading found"]
+
+
+def gen_paragraphs(lines: Sequence[str]) -> Iterator[tuple[int, Sequence[str]]]:
+    """
+    Generates each Markdown paragraph, list item, table row, and heading.
+
+    A block ends at a blank line, a blank quoted line (``>`` alone), or before a line
+    that opens a list item, table row, or heading. A heading is always a block of its
+    own.
+
+    Args:
+
+        lines: The Markdown's lines.
+
+    Yields:
+
+        Each block's first line index and its lines.
+
+    Examples:
+
+        >>> list(gen_paragraphs(["# Title", "Intro", "1) item", "", "> A", ">", "> B"]))
+        [(0, ['# Title']), (1, ['Intro']), (2, ['1) item']), (4, ['> A']), (6, ['> B'])]
+
+    """
+    start: int | None = None
+    heading = False
+
+    for index, line in enumerate(chain(lines, [""])):
+        blank = not line.strip(" \t>")
+        match = _BLOCK_START.match(line)
+
+        if start is not None and (blank or heading or match):
+            yield start, lines[start:index]
+            start = None
+
+        if not blank and start is None:
+            start, heading = index, match is not None and match["heading"] is not None
 
 
 def _gen_current_citations(
@@ -427,6 +465,12 @@ def gen_stale_test_symbol_citations(
             yield (lineno, match[0].lstrip("`"))
 
 
+@cache
+def _parse_python(path: Path) -> ast.Module:
+    """Parses a Python file once per run."""
+    return ast.parse(read_doc(path))
+
+
 def gen_test_symbols(*paths: Path) -> Iterator[str]:
     """
     Walks test files for the citable symbols ``gen_stale_test_symbol_citations`` reads.
@@ -447,7 +491,7 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
         rel = get_posix_root(path)
         yield rel
         yield path.stem
-        tree = ast.parse(read_doc(path))
+        tree = _parse_python(path)
 
         for node in tree.body:
             if isinstance(node, ast.ClassDef) and node.name.startswith("Test"):
@@ -597,7 +641,7 @@ def gen_source_symbols(*paths: Path) -> Iterator[str]:
         rel = get_posix_root(path)
         yield rel
 
-        for name, node in _gen_bound_names(*ast.parse(read_doc(path)).body):
+        for name, node in _gen_bound_names(*_parse_python(path).body):
             yield f"{rel}::{name}"
 
             if isinstance(node, ast.ClassDef):
@@ -663,7 +707,7 @@ def gen_private_names(*paths: Path) -> Iterator[str]:
     for path in paths:
         yield from get_posix_root(path).removesuffix(".py").split("/")
 
-        for node in ast.walk(ast.parse(read_doc(path))):
+        for node in ast.walk(_parse_python(path)):
             match node:
                 case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
                     yield node.name
@@ -837,26 +881,19 @@ def _gen_verb_table_offenders() -> Iterator[str]:
         yield from gen_block_offenders(path, pattern, blocks, regenerate, "--verbs")
 
 
-def _gen_planning_problems() -> Iterator[str]:
+def _gen_planning_problems(data: PlanningData | PlanningError) -> Iterator[str]:
     """Finds planning-data problems, or the one error that stops it loading."""
-    try:
-        problems = [
-            str(problem) for problem in load_planning().gen_problems(date.today())
-        ]
-    except PlanningError as error:
-        problems = [f"planning data does not load: {error}"]
+    if isinstance(data, PlanningError):
+        problems = [f"planning data does not load: {data}"]
+    else:
+        problems = [str(problem) for problem in data.gen_problems(date.today())]
 
     yield from problems
 
 
-def _gen_planning_block_offenders() -> Iterator[str]:
+def _gen_planning_block_offenders(data: PlanningData | PlanningError) -> Iterator[str]:
     """Finds planning blocks that are unknown, missing, or stale."""
-    try:
-        data = load_planning()
-    except PlanningError:
-        data = None
-
-    yield from () if data is None else gen_planning_offenders(data)
+    yield from () if isinstance(data, PlanningError) else gen_planning_offenders(data)
 
 
 def _version_claim_offenders(current: tuple[int, int, int]) -> list[str]:
@@ -879,7 +916,15 @@ def _legacy_inspiration_offenders() -> list[str]:
 
 def lint_docs() -> int:
     """Validates static internal-document consistency and authority rules."""
+    _tracked_docs.cache_clear()
+    _parse_python.cache_clear()
     roadmap = read_doc(_ROADMAP)
+
+    try:
+        planning: PlanningData | PlanningError = load_planning()
+    except PlanningError as error:
+        planning = error
+
     roadmap_items = _ROADMAP_CHECKS.items()
     roadmap_checks = {
         f"{_ROADMAP}: {rule}": partial(check, roadmap) for rule, check in roadmap_items
@@ -904,8 +949,8 @@ def lint_docs() -> int:
         ),
         "API-surface blocks drift": _gen_api_surface_offenders,
         "verb tables drift": _gen_verb_table_offenders,
-        "planning data problems": _gen_planning_problems,
-        "planning blocks drift": _gen_planning_block_offenders,
+        "planning data problems": partial(_gen_planning_problems, planning),
+        "planning blocks drift": partial(_gen_planning_block_offenders, planning),
         "cited test files no longer exist": _gen_stale_test_citation_offenders,
         "cited tests no longer exist": _gen_stale_test_symbol_offenders,
         "cited source files no longer exist": _gen_stale_path_citation_offenders,

@@ -4,19 +4,16 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from functools import cache
 from itertools import chain
 from tokenize import open as open_python
 from typing import TYPE_CHECKING, Final, Literal
 
 from riko.base._exceptions import RikoError
-from riko.base._iterutils import gen_non_null
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-    from collections.abc import Set as AbstractSet
     from pathlib import Path
 
-type _ImportKind = Literal["module", "local", "type"]
 type FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 
 FUNCTION_NODES: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -26,9 +23,6 @@ class ImportLintError(RikoError): ...
 
 
 class ImportAnalysisError(ImportLintError): ...
-
-
-class InvalidArchitectureError(ImportLintError): ...
 
 
 def _bound_names(node: ast.AST) -> tuple[str, ...]:
@@ -83,10 +77,7 @@ class ModuleInfo:
 
         for node in self.tree.body:
             if isinstance(node, ast.ImportFrom):
-                imported = node.module or ""
-
-                if node.level:
-                    imported = resolve_from_module(self, node.module, node.level)
+                imported = resolve_from_module(self, node.module, node.level)
 
                 for alias in (a for a in node.names if a.name != "*"):
                     bound = alias.asname or alias.name
@@ -110,16 +101,15 @@ class ModuleInfo:
 
 @dataclass(frozen=True, slots=True)
 class _ImportRef:
-    importer: str
     imported: str
     names: tuple[tuple[str, str | None], ...]
     path: Path
     line: int
-    kind: _ImportKind
     form: Literal["import", "from"]
     level: int
 
 
+@cache
 def load_modules(root: Path) -> tuple[ModuleInfo, ...]:
     """Loads and parses every Python module under ``root`` without importing it."""
     modules: list[ModuleInfo] = []
@@ -180,83 +170,15 @@ class _ImportVisitor(ast.NodeVisitor):
     def __init__(self, module: ModuleInfo) -> None:
         self.module = module
         self.refs: list[_ImportRef] = []
-        self._local_depth = 0
-        self._type_depth = 0
-
-    @property
-    def _kind(self) -> _ImportKind:
-        if self._type_depth:
-            kind: _ImportKind = "type"
-        elif self._local_depth:
-            kind = "local"
-        else:
-            kind = "module"
-
-        return kind
-
-    def _visit_typing_only(self, children: list[ast.stmt]) -> None:
-        self._type_depth += 1
-
-        for child in children:
-            self.visit(child)
-
-        self._type_depth -= 1
-
-    def visit_If(self, node: ast.If) -> None:
-        if is_type_checking(node.test):
-            self.visit(node.test)
-            self._visit_typing_only(node.body)
-
-            for child in node.orelse:
-                self.visit(child)
-        elif is_not_type_checking(node.test):
-            self.visit(node.test)
-
-            for child in node.body:
-                self.visit(child)
-
-            self._visit_typing_only(node.orelse)
-        else:
-            self.generic_visit(node)
-
-    def _visit_function(self, node: FunctionNode) -> None:
-        for decorator in node.decorator_list:
-            self.visit(decorator)
-
-        for default in node.args.defaults:
-            self.visit(default)
-
-        for default in gen_non_null(node.args.kw_defaults):
-            self.visit(default)
-
-        self._local_depth += 1
-
-        for child in node.body:
-            self.visit(child)
-
-        self._local_depth -= 1
-
-    def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
-        self._visit_function(node)
-
-    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> None:
-        self._visit_function(node)
-
-    def visit_Lambda(self, node: ast.Lambda) -> None:
-        self._local_depth += 1
-        self.visit(node.body)
-        self._local_depth -= 1
 
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             self.refs.append(
                 _ImportRef(
-                    importer=self.module.name,
                     imported=alias.name,
                     names=((alias.name.rsplit(".", 1)[-1], alias.asname),),
                     path=self.module.path,
                     line=node.lineno,
-                    kind=self._kind,
                     form="import",
                     level=0,
                 )
@@ -266,40 +188,18 @@ class _ImportVisitor(ast.NodeVisitor):
         imported = resolve_from_module(self.module, node.module, node.level)
         self.refs.append(
             _ImportRef(
-                importer=self.module.name,
                 imported=imported,
                 names=tuple((alias.name, alias.asname) for alias in node.names),
                 path=self.module.path,
                 line=node.lineno,
-                kind=self._kind,
                 form="from",
                 level=node.level,
             )
         )
 
 
+@cache
 def collect_imports(module: ModuleInfo) -> tuple[_ImportRef, ...]:
     visitor = _ImportVisitor(module)
     visitor.visit(module.tree)
     return tuple(visitor.refs)
-
-
-def gen_import_targets(
-    ref: _ImportRef, module_names: AbstractSet[str]
-) -> Iterator[str]:
-    if ref.form == "import":
-        if ref.imported:
-            yield ref.imported
-    else:
-        seen: set[str] = set()
-
-        for name, _ in ref.names:
-            if name == "*":
-                target = ref.imported
-            else:
-                candidate = f"{ref.imported}.{name}" if ref.imported else name
-                target = candidate if candidate in module_names else ref.imported
-
-            if target and target not in seen:
-                seen.add(target)
-                yield target

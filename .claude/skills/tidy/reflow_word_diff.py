@@ -6,7 +6,8 @@ buries the real edits in a diff. This compares each changed Markdown file's word
 against a base ref, after dropping markup tokens (table pipes, list markers, heading
 hashes, emphasis), and prints only the wording that changed.
 
-Inputs: BASE (a git ref, default HEAD) and optional path prefixes to skip.
+Inputs: BASE (a git ref, default HEAD) and optional path prefixes to skip. A deleted
+file has no wording left to compare, so it is skipped.
 
 Outputs: one `== path (N changes)` block per file with word-level changes, each change
 as `[tag] ...context | -old +new`; nothing for a file whose words are unchanged.
@@ -32,7 +33,7 @@ def _words(text: str) -> list[str]:
 def main() -> int:
     base = sys.argv[1] if len(sys.argv) > 1 else "HEAD"
     skip = tuple(sys.argv[2:])
-    args = [GIT, "diff", "--name-only", base, "--", "*.md"]
+    args = [GIT, "diff", "--name-only", "--diff-filter=d", base, "--", "*.md"]
     files = subprocess.check_output(args, text=True).split()
 
     for path in files:

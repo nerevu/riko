@@ -141,7 +141,3 @@ def main() -> int:
         path.write_text(generate_verb_tables(path.read_text(), fmt))
 
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

@@ -98,6 +98,10 @@ def gen_items(content: RikoValue, key: str, yield_if_none: bool = ...) -> Stream
 def gen_items(
     content: RikoValue, key: None = ..., yield_if_none: bool = ...
 ) -> ValueStream: ...
+@overload
+def gen_items(
+    content: RikoValue, key: str | None, yield_if_none: bool = ...
+) -> StreamOrValueStream: ...
 def gen_items(
     content: RikoValue | BasicDict | StringyDict,
     key: str | None = None,
@@ -130,12 +134,12 @@ def gen_items(
 
     """
     if isinstance(content, struct_time) or is_mapping(content):
-        yield {key: content} if key else content
+        yield content if key is None else {key: content}
     elif is_known_sequence(content):
         for value in content:
             yield from gen_items(value, key)
     elif content is not None or yield_if_none:
-        yield {key: content} if key else content
+        yield content if key is None else {key: content}
 
 
 def truncate_content(content: object, length: int = 20) -> object:

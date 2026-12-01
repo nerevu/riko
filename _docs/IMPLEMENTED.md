@@ -265,10 +265,12 @@ Both executions stream: sync iteration pulls lazily; async iteration streams ite
 the plan yields them. The old `parallel`/`workers`/`threads`/`pool` arguments are
 replaced by `Pipeline.with_execution(executor=, concurrency=, ordered=)` (since
 2026-10-03; see the private execution runtime section below), which consumes the pool
-mechanics in `riko/execution/_pools.py`. `Pipeline.map(func)` replaces
-`SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native, so `udf`'s
-callable `func` cannot ride on them). The `subscribe`/`publish` and `split` conveniences
-have no replacement yet.
+mechanics in `riko/execution/_pools.py`. `with_execution(strict=, overrides=)` records
+splitter strictness and per-run setting overrides (only `branch_buffer`, merged into the
+current ones) on `ExecutionSettings`; neither is honored yet. `Pipeline.map(func)`
+replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native,
+so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
+conveniences have no replacement yet.
 
 A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, one
 `_finished` flag) behaves like an exhausted Python generator (2026-10-26): another `for`
@@ -324,6 +326,16 @@ primary
 → other 1
 → other 2
 ```
+
+`Pipeline.union(*others)` (`PipelineDefinition.union`,
+`riko/definitions/_pipeline_definition.py`) merges pipelines through
+`Workflow.with_union` (`riko/definitions/_workflow_definition.py`): one new `union` node
+reads each default output in turn, other nodes are renamed `<name>-<occurrence>` as `|`
+does, and a `split` with its upstream nodes, present unchanged in both, is kept once so
+the branches of one split read their source once. The merged pipeline keeps the
+receiver's execution settings; an operand with other settings, inputs, or a test flag is
+refused. Since union reads in turn, later split branches buffer up to
+`RIKO_BRANCH_BUFFER` items and a longer stream raises `PipelineError`.
 
 The internal `async_merge` primitive (`riko/bado/itertools.py`) also ships — bounded,
 arrival-order — but has no production caller since the collection classes were deleted.

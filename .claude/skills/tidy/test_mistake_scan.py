@@ -29,6 +29,27 @@ RULE_CASES = [
         id="bool-value",
     ),
     pytest.param(
+        "def f(objconf):\n    if objconf.join_key or objconf.other_join_key:\n"
+        "        pass\n",
+        "RM102",
+        id="if-either-key",
+    ),
+    pytest.param(
+        "def f(objconf):\n    if objconf.group_key:\n        pass\n",
+        "RM102",
+        id="if-attribute",
+    ),
+    pytest.param(
+        "def f(objconf):\n    return objconf.token_key or TOKEN_KEY\n",
+        "RM101",
+        id="attribute-or-default",
+    ),
+    pytest.param(
+        "def f(key, content):\n    yield {key: content} if key else content\n",
+        "RM102",
+        id="ternary-key",
+    ),
+    pytest.param(
         "SWITCH = {'contains': lambda x, y: x and y.lower() in x.lower()}\n",
         "RM101",
         id="lambda-and-guard",
@@ -86,11 +107,6 @@ RULE_CASES = [
         id="twin-colors",
     ),
     pytest.param(
-        "def f(x):\n    if x is None:\n        return 0\n    return x\n",
-        "RM901",
-        id="early-return",
-    ),
-    pytest.param(
         "def call(wrapper, conf, options, item=None, context=None, **extra):\n"
         "    pass\n\n"
         "def build(wrapper, conf, options):\n"
@@ -138,10 +154,6 @@ CLEAN_CASES = [
     ),
     pytest.param(
         "def f(limit):\n    return limit or 10  # mistake-ok: RM101\n", id="suppressed"
-    ),
-    pytest.param(
-        "def f(x):\n    def g():\n        return 1\n\n    return g\n",
-        id="nested-return",
     ),
     pytest.param(
         "class Tee:\n    def close(self):\n        pass\n\n"

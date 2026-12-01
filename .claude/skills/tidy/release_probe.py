@@ -7,9 +7,10 @@ to, without touching the repo's environment. Creates a venv for the version in a
 probe from that folder so the repo's ``riko`` never shadows it.
 
 Inputs: ``VERSION`` (e.g. ``0.77.3``), ``PROBE`` (a Python file), ``--python`` (default
-3.12; pre-2026 releases need 3.8), ``--build-pin`` (repeatable, e.g. ``setuptools<58``,
-``cython<3``, which old feedparser/pyyaml sdists need), ``--root`` (default: the system
-temp dir; pass the session scratchpad).
+3.12; pre-2026 releases need 3.8, on Apple silicon ``cpython-3.8-macos-x86_64``),
+``--build-pin`` (repeatable, e.g. ``setuptools<58``, ``cython<3``, which old
+feedparser/pyyaml sdists need), ``--root`` (default: the system temp dir; pass the
+session scratchpad).
 
 Outputs: the probe's stdout/stderr and exit code, plus the venv path on stderr so later
 probes can run its ``bin/python`` directly.

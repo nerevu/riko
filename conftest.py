@@ -35,6 +35,9 @@ _EXAMPLE_DIRS = (PACKAGE_DIR / "modules", PACKAGE_DIR / "rss")
 _FINALIZER_HOOK = "_asyncgen_finalizer_hook"
 _FIRSTITER_HOOK = "_asyncgen_firstiter_hook"
 _LEAK_MSG = "was finalized by the event loop instead of being closed"
+_SKIP_ASYNC = pytest.mark.skip(reason="async support not available")
+_SKIP_DOCUTILS = pytest.mark.skip(reason="docutils not installed")
+_SKIP_LXML = pytest.mark.skip(reason="lxml not installed")
 # usage examples may drop a started stream; the test tiers keep leaks strict
 QUIET_LEAKS = pytest.mark.filterwarnings("ignore::ResourceWarning")
 WORKFLOW_DIR = TESTS_DIR / "workflows"
@@ -173,6 +176,22 @@ def _skip_coroutine_runs(item: pytest.DoctestItem) -> None:
             example.options[doctest.SKIP] = True
 
 
+def _resolve_doctest_skip(
+    name: str, docutils_missing: list[str]
+) -> pytest.MarkDecorator | None:
+    """Resolves the skip marker a doctest needs when its optional support is missing."""
+    if is_sync and any(marker in name for marker in ASYNC_DOCTEST_MARKERS):
+        skip = _SKIP_ASYNC
+    elif not IS_LXML and "xpathfetchpage" in name:
+        skip = _SKIP_LXML
+    elif docutils_missing and "_lint_rst" in name:
+        skip = _SKIP_DOCUTILS
+    else:
+        skip = None
+
+    return skip
+
+
 def pytest_runtest_teardown(item: pytest.Item) -> None:
     # collect a quieted example's cyclic garbage while its filter still applies
     if QUIET_LEAKS.mark in item.own_markers:
@@ -180,9 +199,6 @@ def pytest_runtest_teardown(item: pytest.Item) -> None:
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    skip_async = pytest.mark.skip(reason="async support not available")
-    skip_lxml = pytest.mark.skip(reason="lxml not installed")
-    skip_docutils = pytest.mark.skip(reason="docutils not installed")
     docutils_missing = _extra_missing("docutils")
 
     perf_missing = _extra_missing("lxml", "ijson", "fastfeedparser")
@@ -209,11 +225,9 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
         if any(map(item.path.is_relative_to, _EXAMPLE_DIRS)):
             item.add_marker(QUIET_LEAKS)
 
-        if is_sync and any(marker in name for marker in ASYNC_DOCTEST_MARKERS):
-            item.add_marker(skip_async)
-        elif not IS_LXML and "xpathfetchpage" in name:
-            item.add_marker(skip_lxml)
-        elif docutils_missing and "_lint_rst" in name:
-            item.add_marker(skip_docutils)
+        skip = _resolve_doctest_skip(name, docutils_missing)
+
+        if skip is not None:
+            item.add_marker(skip)
         elif is_sync:
             _skip_coroutine_runs(item)

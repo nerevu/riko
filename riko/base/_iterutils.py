@@ -19,12 +19,10 @@ from __future__ import annotations
 
 import warnings
 from collections import deque
-from contextlib import suppress
 from copy import deepcopy
 from enum import StrEnum
-from functools import partial
 from inspect import isawaitable
-from itertools import chain, count, cycle, dropwhile, islice, takewhile
+from itertools import chain, count, dropwhile, takewhile
 from math import ceil, inf
 from threading import Condition, Lock, get_ident
 from types import GeneratorType
@@ -57,7 +55,6 @@ if TYPE_CHECKING:
     )
     from logging import Logger
 
-    from riko.types._frozendict import SortKey
     from riko.types._wrappers import Func
 
 logger: Logger = get_logger(__name__)
@@ -284,7 +281,7 @@ def gen_non_null[T, R](
     cmp_attr: str | None = None,
     arg_attr: str,
 ) -> Iterator[R]: ...
-def gen_non_null(
+def gen_non_null(  # noqa: C901
     items: Iterable[object],
     func: Func[object] | None = None,
     *,
@@ -466,7 +463,7 @@ def partition[T](
 
     Args:
 
-        predicate: The test applied to each element; ``None`` tests truthiness.
+        predicate: The test applied to each element. ``None`` tests truthiness.
         values: The source iterable.
 
     Returns:
@@ -491,7 +488,7 @@ def partition[T](
     return matching, non_matching
 
 
-def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T, ...]:
+def sort_stably[T](items: Iterable[T]) -> tuple[T, ...]:
     """
     Sorts items in an order that does not depend on hash randomization.
 
@@ -501,11 +498,6 @@ def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T
     Args:
 
         items: The items to sort, such as a set.
-
-    Kwargs:
-
-        key: Optional function that produces each item's sort key. When given, items are
-            sorted by it with no ``repr`` fallback.
 
     Returns:
 
@@ -519,15 +511,12 @@ def sort_stably[T](items: Iterable[T], key: SortKey[T] | None = None) -> tuple[T
         ('a', 1)
 
     """
-    if key is None:
-        listed = list(items)
+    listed = list(items)
 
-        try:
-            result = sorted(listed)  # pyright: ignore[reportArgumentType]
-        except TypeError:
-            result = sorted(listed, key=repr)
-    else:
-        result = sorted(items, key=key)
+    try:
+        result = sorted(listed)  # pyright: ignore[reportArgumentType]
+    except TypeError:
+        result = sorted(listed, key=repr)
 
     return tuple(result)
 
@@ -560,38 +549,6 @@ def unzip[T, U](pairs: Iterable[tuple[T, U]]) -> tuple[list[T], list[U]]:
         right.append(b)
 
     return left, right
-
-
-def multiplex[T](sources: Iterable[Iterable[T]]) -> Iterator[T]:
-    """
-    Interleaves multiple iterables into a single stream, round-robin.
-
-    Args:
-
-        sources: The iterables to interleave.
-
-    Yields:
-
-        One element from each iterable in turn, skipping each iterable once it is
-        exhausted, until all are exhausted.
-
-    Examples:
-
-        >>> list(multiplex([[1, 2, 3], "ab"]))
-        [1, 'a', 2, 'b', 3]
-
-    """
-    iterators = [iter(source) for source in sources]
-    active = len(iterators)
-    nexts = cycle(partial(next, iterator) for iterator in iterators)
-
-    while active:
-        try:
-            for get_next in nexts:
-                yield get_next()
-        except StopIteration:
-            active -= 1
-            nexts = cycle(islice(nexts, active))
 
 
 def fan_out[T](func: Callable[[T], T], item: T, *keys: int) -> Iterator[tuple[int, T]]:
@@ -855,10 +812,9 @@ class auto_close[T]:  # noqa: N801
         bridge: Callable[[Awaitable[object]], object] | None = None,
     ) -> None:
         self.source: Iterator[T] = iter(source)
-        distinct = all(value is not source for value in (self.source, *closables))
-        self.closables: tuple[object, ...] = (
-            (source, *closables) if distinct else closables
-        )
+        owned = unique_everseen((source, *closables), id)
+        kept = (value for value in owned if value is not self.source)
+        self.closables: tuple[object, ...] = tuple(kept)
         self.bridge: Callable[[Awaitable[object]], object] | None = bridge
         self._open = [True]
         self._started = False
@@ -890,11 +846,17 @@ class auto_close[T]:  # noqa: N801
         if getattr(self, "_started", False) and getattr(self, "_open", None):
             values = (getattr(self, "source", None), *getattr(self, "closables", ()))
 
-            if has_open_resource(values, GeneratorType, auto_close):
-                warn_unclosed(self, "unclosed auto_close stream. Exhaust or close it")
-
-            with suppress(Exception):
-                self.close()
+            try:
+                if has_open_resource(values, GeneratorType, auto_close):
+                    msg = "unclosed auto_close stream. Exhaust or close it."
+                    warn_unclosed(self, msg)
+            except (TypeError, AttributeError):  # globals are None at exit
+                pass
+            finally:
+                try:
+                    self.close()
+                except Exception:  # noqa: BLE001, S110 (a finalizer stays silent)
+                    pass
 
     def close(self) -> None:
         """
@@ -1244,24 +1206,30 @@ class Tee[T]:
             if not isinstance(failure, Exception):
                 raise
 
+    def _read(self, key: int, *, full: bool) -> TeeRead[T]:
+        """Reads the next item for branch ``key``, or fails a lagging branch."""
+        if full:
+            read = TeeRead[T].from_lag(self._max_lag)
+        else:
+            try:
+                item = next(self._source)
+            except StopIteration:
+                read = TeeRead[T](done=True)
+            except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
+                read = TeeRead[T](error=read_error)
+            else:
+                # Reads keys atomically so closed branches get no copy.
+                others = tuple(k for k in tuple(self._buffers) if k != key)
+                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+
+        return read
+
     def _advance(self, key: int, *, full: bool) -> None:
         read = TeeRead[T]()
         interrupted: BaseException | None = None
 
         try:
-            if full:
-                read = TeeRead[T].from_lag(self._max_lag)
-            else:
-                try:
-                    item = next(self._source)
-                except StopIteration:
-                    read = TeeRead[T](done=True)
-                except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
-                    read = TeeRead[T](error=read_error)
-                else:
-                    # Reads keys atomically so closed branches get no copy.
-                    others = tuple(k for k in tuple(self._buffers) if k != key)
-                    read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+            read = self._read(key, full=full)
         except BaseException as exc:  # noqa: BLE001 (re-raised below)
             interrupted = exc
             read = TeeRead[T].from_interrupt(exc)

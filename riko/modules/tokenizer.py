@@ -81,7 +81,7 @@ def parser(
     splits = [s.strip() for s in content.split(objconf.delimiter) if s]
     deduped = dict.fromkeys(splits) if objconf.dedupe else splits
     chunks = sorted(deduped, key=str.lower) if objconf.sort else deduped
-    token_key = objconf.token_key or TOKEN_KEY
+    token_key = TOKEN_KEY if objconf.token_key is None else objconf.token_key
     return ({token_key: chunk} for chunk in chunks)
 
 

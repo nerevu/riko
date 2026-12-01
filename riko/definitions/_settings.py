@@ -16,15 +16,17 @@ Examples:
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
 from functools import cached_property
 from math import isnan
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from attrs import define, field
 
-from riko.base._config import get_worker_cnt
+from riko.base._config import Limit, get_worker_cnt, require_limit
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError
+from riko.base._iterutils import gen_non_null
 from riko.base._require_guards import (
     def_from_require,
     require_instance,
@@ -32,11 +34,18 @@ from riko.base._require_guards import (
 )
 from riko.base._typing import require_enum
 from riko.types._enums import Executor
+from riko.types._frozendict import FrozenDict, mapping_converter
 
 if TYPE_CHECKING:
     from riko.types._events import EventSink
 
 __all__ = ["DEF_EXECUTION_SETTINGS", "AsyncPolicy", "ExecutionSettings", "SyncPolicy"]
+
+_NO_OVERRIDES: FrozenDict[str, Limit] = FrozenDict()
+_OVERRIDE_GUARDS: Mapping[str, Callable[[object, str], Limit]] = {
+    "branch_buffer": require_limit
+}
+_EXPECTED_OVERRIDES = ", ".join(_OVERRIDE_GUARDS)
 
 
 class SyncPolicy(NamedTuple):
@@ -101,11 +110,32 @@ def _executor(value: Executor | str) -> Executor:
     return require_enum(Executor, value, what=what, error=ValueError)
 
 
+def _build_limit_pair(pair: tuple[str, object]) -> tuple[str, Limit]:
+    key, value = pair
+    return key, _OVERRIDE_GUARDS[key](value, f"override {key!r}")
+
+
+def _freeze_overrides(overrides: Mapping[str, object]) -> FrozenDict[str, Limit]:
+    _unknown = set(overrides).difference(_OVERRIDE_GUARDS)
+
+    if unknown := sorted(_unknown):
+        msg = "unknown override(s) {0}. Expected one of {1}"
+        raise ValueError(msg.format(unknown, _EXPECTED_OVERRIDES))
+
+    return FrozenDict(gen_non_null(overrides.items(), _build_limit_pair, cmp_pos=1))
+
+
 _concurrency = def_from_require(
     _require_concurrency, what="ExecutionSettings 'concurrency'"
 )
 _is_bool = validator_from_require(require_instance, bool, error=TypeError)
 _is_timeout = validator_from_require(_require_timeout)
+_overrides = mapping_converter(
+    _freeze_overrides,
+    Mapping[str, object],
+    what="ExecutionSettings 'overrides'",
+    error=TypeError,
+)
 
 
 @define(frozen=True, slots=True)
@@ -131,13 +161,24 @@ class ExecutionSettings:
             any still running are killed under synchronous iteration. ``math.inf`` means
             no bound. Default: 30 seconds, or ``RIKO_SHUTDOWN_TIMEOUT`` when set.
 
+        strict: Whether split nodes check their branch counts strictly. Not yet honored.
+
+        overrides: Process settings this run replaces. Must be one of:
+
+            - ``branch_buffer``: the max number of items a split branch may fall behind,
+              or ``math.inf`` for no limit.
+
+            ``None`` drops that override. Not yet honored: a run still uses
+            ``RIKO_BRANCH_BUFFER``.
+
     Raises:
 
         ValueError: If ``concurrency`` is below one, ``shutdown_timeout`` is negative or
-            NaN, or ``executor`` names no known executor.
+            NaN, ``executor`` names no known executor, ``overrides`` names an unknown
+            setting, or an override is below one.
 
-        TypeError: If ``concurrency``, ``ordered``, or ``shutdown_timeout`` has the
-            wrong type.
+        TypeError: If ``concurrency``, ``ordered``, ``shutdown_timeout``, ``strict``,
+            ``overrides``, or an override has the wrong type.
 
     Examples:
 
@@ -155,6 +196,10 @@ class ExecutionSettings:
     event_sink: EventSink | None = field(default=None, repr=False)
     shutdown_timeout: float = field(
         default=config.shutdown_timeout, validator=_is_timeout
+    )
+    strict: bool = field(default=False, validator=_is_bool)
+    overrides: FrozenDict[str, Limit] = field(
+        default=_NO_OVERRIDES, converter=_overrides
     )
 
     @cached_property

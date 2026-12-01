@@ -73,13 +73,13 @@ async def async_parser(
     Args:
 
         stream: The input stream, either sync or async. Note: this shares the
-            `tuples` iterator, so consuming it will consume `tuples` as well.
+            `tuples` iterator, so consuming it consumes `tuples` as well.
 
         objconf: the item independent configuration. Unused.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Kwargs:
 
@@ -140,13 +140,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         objconf: the item independent configuration. Unused.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Kwargs:
 
@@ -197,11 +197,11 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
             async stream receives its collected items. A non-iterable result becomes a
             single item stream. Required.
 
-        assign (str): Field each item is nested under. Ignored when ``emit`` is
-            True (default: "aggregate").
+        assign (str): Field each item is nested under. Ignored when ``emit`` is True
+            (default: "aggregate").
 
-        emit (bool): Whether to emit each item directly rather than assign it.
-            Overrides ``assign`` (default: True).
+        emit (bool): Whether to emit each item directly rather than assign it. Overrides
+            ``assign`` (default: True).
 
     Yields:
 
@@ -242,14 +242,14 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
     Kwargs:
 
-        func (callable): The function to apply to the stream. A result that is
-            not iterable becomes a single item stream. Required.
+        func (callable): The function to apply to the stream. A result that is not
+            iterable becomes a single item stream. Required.
 
-        assign (str): Field each item is nested under. Ignored when ``emit`` is
-            True (default: "aggregate").
+        assign (str): Field each item is nested under. Ignored when ``emit`` is True
+            (default: "aggregate").
 
-        emit (bool): Whether to emit each item directly rather than assign it.
-            Overrides ``assign`` (default: True).
+        emit (bool): Whether to emit each item directly rather than assign it. Overrides
+            ``assign`` (default: True).
 
     Yields:
 
