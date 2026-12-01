@@ -153,6 +153,12 @@ checks, actionlint, YAML, and every import contract, so do not rerun `--docs`,
 
 ### Tests
 
+Once the suite passes, copy its counts from `python $G summary test` onto the
+`Suite: **N passed / M xfailed**` line of `_docs/PHASE_CHECKLISTS.md` when they differ
+(the suite skips `_docs/`, so its marker stays valid), then rerun `python $G all`,
+which reruns only the gates that read `_docs/` (prettify, lint). `/wrapup` never edits
+the line.
+
 Run targeted tests for the touched area first while iterating, then the full suite
 before declaring ready — in the foreground and alone: no other pytest or `manage`
 gate may run beside it, because its thread/pool timing tests and the ~25s run
@@ -190,6 +196,9 @@ an exported surface.
   needed only for working-tree fixups.
 - Generated files (tier indexes, API-surface blocks, verb tables, planning blocks)
   go with the step whose source change regenerates them.
+- The `Suite:` line in `_docs/PHASE_CHECKLISTS.md` goes with the step whose tests
+  moved the count, else a fixup of the commit that last wrote the line (the target
+  the mapper offers).
 - The coverage-ratchet line in `pyproject.toml` goes with the step whose tests or
   code moved it: `diff_uncovered.py --baseline-ref HEAD` names each file whose
   missing count changed.
