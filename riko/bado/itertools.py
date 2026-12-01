@@ -501,9 +501,12 @@ class aauto_close[T]:  # noqa: N801
         values = (getattr(self, "source", None), *getattr(self, "closables", ()))
         ignored = (GeneratorType, AsyncGeneratorType, auto_close, aauto_close)
 
-        if started and has_open_resource(values, *ignored):
-            msg = "unclosed aauto_close stream. Exhaust or close it"
-            warn_unclosed(self, msg)
+        try:
+            if started and has_open_resource(values, *ignored):
+                msg = "unclosed aauto_close stream. Exhaust or close it."
+                warn_unclosed(self, msg)
+        except (TypeError, AttributeError):  # globals are None at exit
+            pass
 
     async def aclose(self) -> None:
         """

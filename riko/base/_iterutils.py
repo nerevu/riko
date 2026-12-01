@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import warnings
 from collections import deque
-from contextlib import suppress
 from copy import deepcopy
 from enum import StrEnum
 from functools import partial
@@ -880,11 +879,17 @@ class auto_close[T]:  # noqa: N801
         if getattr(self, "_started", False) and getattr(self, "_open", None):
             values = (getattr(self, "source", None), *getattr(self, "closables", ()))
 
-            if has_open_resource(values, GeneratorType, auto_close):
-                warn_unclosed(self, "unclosed auto_close stream. Exhaust or close it")
-
-            with suppress(Exception):
-                self.close()
+            try:
+                if has_open_resource(values, GeneratorType, auto_close):
+                    msg = "unclosed auto_close stream. Exhaust or close it."
+                    warn_unclosed(self, msg)
+            except (TypeError, AttributeError):  # globals are None at exit
+                pass
+            finally:
+                try:
+                    self.close()
+                except Exception:  # noqa: BLE001, S110 (a finalizer stays silent)
+                    pass
 
     def close(self) -> None:
         """
