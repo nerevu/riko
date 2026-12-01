@@ -891,7 +891,7 @@ class GeolocateConf(TypedDict):
 
 class JoinConf(TypedDict, total=False):
     join_key: str | None
-    other_join_key: str
+    other_join_key: str | None
     lower: bool
 
 

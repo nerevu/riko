@@ -29,6 +29,12 @@ RULE_CASES = [
         id="bool-value",
     ),
     pytest.param(
+        "def f(objconf):\n    if objconf.join_key or objconf.other_join_key:\n"
+        "        pass\n",
+        "RM102",
+        id="if-either-key",
+    ),
+    pytest.param(
         "SWITCH = {'contains': lambda x, y: x and y.lower() in x.lower()}\n",
         "RM101",
         id="lambda-and-guard",

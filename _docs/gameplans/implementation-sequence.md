@@ -1527,6 +1527,9 @@ Deliver:
   `test_dot_only_key_keeps_the_empty_key`, `test_get_does_not_read_through_a_scalar`,
   `test_numeric_string_key_reads_literally`) and
   `tests/public/test_modules.py::TestCount::test_count_key_values_containing_dots_stay_literal`;
+- DotDict key lookup casefolds, and `group_by(ignore_case=True)` with it, flipping
+  the strict xfail
+  `tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless`;
 - the compatibility mode for migrated `PipeDef`s (phase 4) only if the v1 migration
   corpus needs it, scoped to the migration boundary.
 

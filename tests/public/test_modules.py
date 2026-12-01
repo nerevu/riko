@@ -556,11 +556,14 @@ ORDERED_COMPARES = [
 
 STRING_FIELDS = [{"i": 0, "x": "web"}, {"i": 1}, {"i": 2, "x": None}]
 STRING_FIELDS += [{"i": 3, "x": ""}, {"i": 4, "x": "none of these"}]
+STRING_FIELDS += [{"i": 5, "x": "Straße"}]
 STRING_COMPARES = [
     pytest.param("contains", "non", [4], id="contains-skips-missing"),
     pytest.param("matches", "^N", [], id="matches-skips-missing"),
-    pytest.param("doesnotcontain", "web", [3, 4], id="doesnotcontain-skips-missing"),
-    pytest.param("contains", "", [0, 3, 4], id="empty-string-is-a-value"),
+    pytest.param("doesnotcontain", "web", [3, 4, 5], id="doesnotcontain-skips-missing"),
+    pytest.param("contains", "", [0, 3, 4, 5], id="empty-string-is-a-value"),
+    pytest.param("contains", "STRASSE", [5], id="caseless-contains"),
+    pytest.param("doesnotcontain", "STRASSE", [0, 3, 4], id="caseless-doesnotcontain"),
 ]
 
 
@@ -573,7 +576,7 @@ class TestFilter:
         assert get_values(filter_pipe(items, conf=conf), "x") == expected
 
     @pytest.mark.parametrize(("op", "value", "expected"), STRING_COMPARES)
-    def test_filter_string_compare_needs_a_value(self, op, value, expected):
+    def test_filter_string_compare(self, op, value, expected):
         rule = FilterConfRule(field="x", op=op, value=value)
         conf = FilterConf({"rule": rule})
         assert get_values(filter_pipe(STRING_FIELDS, conf=conf), "i") == expected
@@ -881,7 +884,54 @@ def _gen_foo_rows() -> Iterator[Item]:
         yield {"x": "foo", "i": i}
 
 
+_EMPTY_KEYED = [{"": "a", "i": 0}]
+_EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
+
+# Each row: the input, the conf, the stream joined against, and the output.
+JOIN_KEYS = [
+    pytest.param(
+        _EMPTY_KEYED,
+        JoinConf(join_key=""),
+        _EMPTY_OTHERS,
+        [{"": "a", "i": 0, "c": 1}],
+        id="empty-join-key",
+    ),
+    pytest.param(
+        _EMPTY_KEYED,
+        JoinConf(other_join_key=""),
+        _EMPTY_OTHERS,
+        [{"": "a", "i": 0, "c": 1}],
+        id="empty-other-join-key",
+    ),
+    pytest.param(
+        [{"": "a"}],
+        JoinConf(join_key=""),
+        [{"": "b"}],
+        [],
+        id="empty-join-key-mismatch",
+    ),
+    pytest.param(
+        [{"x": "a"}],
+        JoinConf(join_key="x", other_join_key=""),
+        [{"": "a", "c": 1}, {"x": "a", "c": 2}],
+        [{"x": "a", "": "a", "c": 1}],
+        id="empty-other-join-key-beside-join-key",
+    ),
+    pytest.param(
+        [{"x": "Straße", "i": 0}],
+        JoinConf(join_key="x", lower=True),
+        [{"x": "STRASSE", "c": 1}, {"x": "STRAND", "c": 2}],
+        [{"x": "STRASSE", "i": 0, "c": 1}],
+        id="lower-is-caseless",
+    ),
+]
+
+
 class TestJoin:
+    @pytest.mark.parametrize(("items", "conf", "other", "expected"), JOIN_KEYS)
+    def test_join_on_keys(self, items, conf, other, expected):
+        assert list(join_pipe(items, conf=conf, other=other)) == expected
+
     def test_keyed_join_does_not_materialize_its_primary(self):
         """``other`` is the replayed side, so an unbounded primary must still emit."""
         source = PullLog(_gen_foo_rows())

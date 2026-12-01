@@ -88,6 +88,15 @@ DotDict should handle:
 * defaults
 * ordinary mapping behavior
 
+Case-insensitive keys should casefold rather than lowercase, so `"STRASSE"` finds a
+stored `"Straße"`. `group_by(ignore_case=True)` in `riko/modules/_sortutils.py` (the
+`regex` module groups its rules by field name with it) moves to casefold in the same
+change so rule grouping keeps matching DotDict lookups. Data-value comparisons (the
+`join` module's `lower` option, `filter`'s `contains`/`doesnotcontain`) already
+casefold (2026-11-30). The strict xfail
+`tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless` flips when
+this lands.
+
 parse_conf() should handle:
 
 * typed values

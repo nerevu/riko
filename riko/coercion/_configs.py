@@ -172,7 +172,7 @@ class GeolocateObjconf(DynamicConf):
 
 class JoinObjconf(DynamicConf):
     join_key: str | None
-    other_join_key: str
+    other_join_key: str | None
     lower: bool
 
 

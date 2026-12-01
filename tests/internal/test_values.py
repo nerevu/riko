@@ -1074,6 +1074,14 @@ class TestDotDict:
     def test_numeric_string_key_reads_literally(self):
         assert DotDict({"2020": "x"}).get("2020") == "x"
 
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="caseless (casefolded) key lookup is not yet implemented",
+    )
+    def test_key_lookup_is_caseless(self):
+        assert DotDict({"Straße": 1}).get("STRASSE") == 1
+
 
 GET_SKIPS = [
     pytest.param({"field": "content"}, SKIP_ITEM, False, id="field-present"),

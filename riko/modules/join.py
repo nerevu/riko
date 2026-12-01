@@ -127,7 +127,7 @@ def parser(
             if x_value is MISSING or y_value is MISSING:
                 equal = False
             elif lower and isinstance(x_value, str) and isinstance(y_value, str):
-                equal = x_value.lower() == y_value.lower()
+                equal = x_value.casefold() == y_value.casefold()
             else:
                 equal = x_value == y_value
         else:
@@ -136,9 +136,14 @@ def parser(
 
         return equal
 
-    if objconf.join_key or objconf.other_join_key:
-        x_key = objconf.join_key or objconf.other_join_key
-        y_key = objconf.other_join_key or x_key
+    join_key, other_join_key = objconf.join_key, objconf.other_join_key
+    x_key = other_join_key if join_key is None else join_key
+
+    if x_key is None:
+        others = list(filter(is_mapping, other))
+        joined = (merge([x, y]) for x in stream for y in others)
+    else:
+        y_key = x_key if other_join_key is None else other_join_key
         others = list(other)
         joined = (
             merge([x, y])
@@ -146,9 +151,6 @@ def parser(
             for y in others
             if compare(x, y, x_key=x_key, y_key=y_key)
         )
-    else:
-        others = list(filter(is_mapping, other))
-        joined = (merge([x, y]) for x in stream for y in others)
 
     return cast("Stream", joined)
 

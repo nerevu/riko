@@ -311,7 +311,7 @@ CLASS_HISTORY = {
             "input iterables); 7ee178c7 (10-31 regex, falsy func, rename '', DotDict "
             "''); 2bdc13e6 (11-11 skip_if presence); da63a1a3 (11-14 filter missing "
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
-            "default, not a falsy test)"
+            "default, not a falsy test); a9ad2edc (11-30 join empty key)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -424,7 +424,8 @@ CLASS_HISTORY = {
             "cdbeda1a (10-31 port spellings); ededc9ce (11-03 regex field case); "
             "83630c28 (11-03 dotted/case rename fields); 9bbcf0ab (11-14 ModuleName "
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
-            "Decimal negative zero identity)"
+            "Decimal negative zero identity); a9ad2edc (11-30 join/filter caseless "
+            "values)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "
@@ -432,8 +433,9 @@ CLASS_HISTORY = {
             "one entry"
         ),
         (
-            "`.lower()` rather than `casefold` (it matches DotDict); numeric-string "
-            "DotDict keys read as indexes (pending its literal-access boundary)"
+            "field-name lookups keep `.lower()` to match DotDict; data-value "
+            "comparisons casefold; numeric-string DotDict keys read as indexes "
+            "(pending its literal-access boundary)"
         ),
     ),
     "failure-propagation": BugClass(

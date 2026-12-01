@@ -270,6 +270,12 @@ Fixes
   - A ``sort`` rule without a ``type`` no longer raises ``TypeError`` when some items
     lack the field and the rest hold dates.
   - A sync ``loop`` now closes each embed's results instead of leaving them open.
+  - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` now matches items on
+    their ``""`` field. Before, they ignored the key and merged every item with every
+    ``other`` item.
+  - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
+    now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
+    matched before).
 
 Dev
 ~~~
