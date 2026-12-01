@@ -21,9 +21,8 @@ import warnings
 from collections import deque
 from copy import deepcopy
 from enum import StrEnum
-from functools import partial
 from inspect import isawaitable
-from itertools import chain, count, cycle, dropwhile, islice, takewhile
+from itertools import chain, count, dropwhile, takewhile
 from math import ceil, inf
 from threading import Condition, Lock, get_ident
 from types import GeneratorType
@@ -550,38 +549,6 @@ def unzip[T, U](pairs: Iterable[tuple[T, U]]) -> tuple[list[T], list[U]]:
         right.append(b)
 
     return left, right
-
-
-def multiplex[T](sources: Iterable[Iterable[T]]) -> Iterator[T]:
-    """
-    Interleaves multiple iterables into a single stream, round-robin.
-
-    Args:
-
-        sources: The iterables to interleave.
-
-    Yields:
-
-        One element from each iterable in turn, skipping each iterable once it is
-        exhausted, until all are exhausted.
-
-    Examples:
-
-        >>> list(multiplex([[1, 2, 3], "ab"]))
-        [1, 'a', 2, 'b', 3]
-
-    """
-    iterators = [iter(source) for source in sources]
-    active = len(iterators)
-    nexts = cycle(partial(next, iterator) for iterator in iterators)
-
-    while active:
-        try:
-            for get_next in nexts:
-                yield get_next()
-        except StopIteration:
-            active -= 1
-            nexts = cycle(islice(nexts, active))
 
 
 def fan_out[T](func: Callable[[T], T], item: T, *keys: int) -> Iterator[tuple[int, T]]:
