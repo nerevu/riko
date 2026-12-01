@@ -3659,8 +3659,8 @@ entries in `pyproject.toml`, batched with R10's parity bugfixes.
 **inline-tables: Inline parametrize-table ceiling.** The inline parametrize-table
 ceiling reached zero; `manage lint --tests` now rejects any such table outright.
 
-**skill-tooling: Skill tooling.** Chores on the `/land` and `/wrapup` skills, done when
-those skills are next touched.
+**skill-tooling: Skill tooling.** Chores on the `/land`, `/wrapup` and `/wrapup-cost`
+skills, done when those skills are next touched.
 
 **skill-tooling.repo-fixture: Shared repo fixture.** A shared `repo` fixture in
 `~/.claude/skills/land/tests/conftest.py` (approved 2026-11-22).
@@ -3668,6 +3668,11 @@ those skills are next touched.
 **skill-tooling.surface-diff: Surface-diff fold.** Folding
 `.claude/skills/drafts/surface_signature_diff.py` into
 `.claude/skills/wrapup/surface_diff.py` (approved 2026-11-21).
+
+**skill-tooling.gate-patterns: Per-project gate patterns.** `skill_cost.py`'s `GATE_RE`
+and the riko script names in `TIMING_RULES` match only riko's gate commands, so
+`--gates` undercounts another repo's gates (meza's `tox -e …`); read the gate commands
+from the project's `.claude/land/land.toml` instead (approved 2026-12-01).
 
 **announcement-post: M2 announcement post.** The written post that announces the first
 public 0.x release; every claim in it must be true on the released wheel.

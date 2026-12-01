@@ -343,7 +343,11 @@ landed = 2026-11-24
 [lanes.skill-tooling]
 owner = "the skill being touched"
 trigger = "next /wrapup or /land touching those skills"
-slices = [{ id = "repo-fixture", landed = 2026-11-29 }, { id = "surface-diff" }]
+slices = [
+  { id = "repo-fixture", landed = 2026-11-29 },
+  { id = "surface-diff" },
+  { id = "gate-patterns" },
+]
 
 [lanes.announcement-post]
 owner = "user"
