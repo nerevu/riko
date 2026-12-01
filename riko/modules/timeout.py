@@ -6,7 +6,6 @@ The sync pipe yields items as they arrive. The async pipe collects items until t
 deadline before yielding them, so either pipe can bound an unbounded input stream.
 
 Examples:
-
     Basic usage::
 
         >>> from itertools import count
@@ -22,7 +21,6 @@ Examples:
         2
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -64,15 +62,12 @@ class AsyncTimeoutIterator[T](AsyncIterator[T]):
     iterator collects the items that arrive before the deadline.
 
     Args:
-
         elements: The sync or async stream to bound.
 
-    Kwargs:
-
+    Keyword Args:
         timeout_ms: Milliseconds to keep iterating; 0 or less never times out.
 
     Examples:
-
         >>> from riko.bado import alist, run
         >>>
         >>> run(alist, AsyncTimeoutIterator(range(3), timeout_ms=1000))
@@ -118,15 +113,12 @@ class TimeoutIterator[T](Iterator[T]):
     The deadline starts at the first item and is checked between items.
 
     Args:
-
         elements: The stream to bound.
 
-    Kwargs:
-
+    Keyword Args:
         timeout_ms: Milliseconds to keep iterating; 0 or less never times out.
 
     Examples:
-
         >>> list(TimeoutIterator(range(3), timeout_ms=1000))
         [0, 1, 2]
 
@@ -163,7 +155,6 @@ async def async_parser(
     Asynchronously collects items until the configured duration elapses.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -174,14 +165,12 @@ async def async_parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         A sync iterator over the items collected before the deadline. Awaiting
         collects items until the timeout expires or the source ends. So an
         unbounded ``Feed`` is bounded by the deadline, and every collected item
         is held in memory. A total of 0 means no timeout.
 
     Examples:
-
         >>> from itertools import count
         >>> from riko import async_sleep, run
         >>> from meza.fntools import Objectify
@@ -212,7 +201,6 @@ def parser(
     Streams items until the configured duration elapses.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -223,12 +211,10 @@ def parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         A lazy iterator that stops once the deadline passes. A total of 0 means
         no timeout.
 
     Examples:
-
         >>> from time import sleep
         >>> from meza.fntools import Objectify
         >>> from itertools import count
@@ -262,7 +248,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     sum.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration. Each key is cast to an int, so a
@@ -279,8 +264,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is True
             (default: "timeout").
 
@@ -288,12 +272,10 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from itertools import count
         >>> from riko import alist, async_sleep, run
         >>>
@@ -321,7 +303,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     together give their sum.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration. Each key is cast to an int, so a
@@ -338,8 +319,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is True
             (default: "timeout").
 
@@ -347,12 +327,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from itertools import count
         >>> from time import sleep
         >>>

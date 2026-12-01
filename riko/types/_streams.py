@@ -93,20 +93,16 @@ def require_stream[T](value: Iterable[T], name: str) -> StreamOf[T]:
     Requires ``value`` to be an iterator.
 
     Args:
-
         value: An iterable.
         name: Name of the module that returned ``value``.
 
     Returns:
-
         ``value`` typed as an iterator.
 
     Raises:
-
         TypeError: If ``value`` isn't an iterator.
 
     Examples:
-
         >>> next(require_stream(iter([1]), "count"))
         1
         >>> require_stream([1], "count")
@@ -135,20 +131,16 @@ def require_async_stream[T](value: AnyIterable[T], name: str) -> AsyncStreamOf[T
     Requires ``value`` to be an async iterator.
 
     Args:
-
         value: A sync or async iterable.
         name: Name of the module that returned ``value``.
 
     Returns:
-
         ``value`` typed as an async iterator.
 
     Raises:
-
         TypeError: If ``value`` isn't an async iterator.
 
     Examples:
-
         >>> from riko.bado.itertools import as_async
         >>>
         >>> stream = require_async_stream(as_async([1]), "count")
@@ -171,20 +163,16 @@ def require_any_stream[T](
     Requires ``value`` to be a sync or async iterator.
 
     Args:
-
         value: A sync or async iterable.
         name: Name of the module that returned ``value``.
 
     Returns:
-
         ``value`` typed as a sync or an async iterator.
 
     Raises:
-
         TypeError: If ``value`` is neither a sync nor an async iterator.
 
     Examples:
-
         >>> next(require_any_stream(iter([1]), "count"))
         1
         >>> require_any_stream([1], "count")

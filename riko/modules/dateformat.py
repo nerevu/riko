@@ -3,7 +3,6 @@
 Formats a date field as text using a ``strftime`` format string.
 
 Examples:
-
     Basic usage::
 
         >>> from datetime import date
@@ -13,7 +12,6 @@ Examples:
         '05/04/2015 00:00:00'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -51,17 +49,14 @@ def parser(
     Formats ``date`` with the configured format string.
 
     Args:
-
         date: The date to format, or None when there is none.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `format`.
 
     Returns:
-
         The formatted date, or ``""`` when there is no date to format.
 
     Examples:
-
         >>> from datetime import date
         >>> from meza.fntools import Objectify
         >>>
@@ -87,7 +82,6 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -97,8 +91,7 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to format (default: "date").
 
         assign (str): Field the text is assigned to. Ignored when ``emit`` is
@@ -108,14 +101,12 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <text>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <text>}`` when ``emit`` is False and no item given
         - ``<text>`` when ``emit`` is True
 
     Notes:
-
         ``field`` may hold a ``date``, ``datetime``, ``struct_time``, epoch ``int``,
         ``datebuilder`` date dict, or date text such as ``"5/4/2015"`` or ``"today"``.
         It is converted to a ``datetime`` before formatting.
@@ -123,7 +114,6 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
         A field that is missing or names no date yields ``""``.
 
     Examples:
-
         >>> from datetime import date
         >>> from riko import run
         >>>
@@ -144,7 +134,6 @@ def pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -154,8 +143,7 @@ def pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to format (default: "date").
 
         assign (str): Field the text is assigned to. Ignored when ``emit`` is
@@ -165,14 +153,12 @@ def pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <text>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <text>}`` when ``emit`` is False and no item given
         - ``<text>`` when ``emit`` is True
 
     Notes:
-
         ``field`` may hold a ``date``, ``datetime``, ``struct_time``, epoch ``int``,
         ``datebuilder`` date dict, or date text such as ``"5/4/2015"`` or ``"today"``.
         It is converted to a ``datetime`` before formatting.
@@ -180,7 +166,6 @@ def pipe(*args: Any, **kwargs: object) -> str:
         A field that is missing or names no date yields ``""``.
 
     Examples:
-
         >>> from datetime import date, datetime
         >>>
         >>> item = {"date": date(2015, 5, 4)}

@@ -4,7 +4,6 @@ Split one date input into long-form and year streams.
 Each branch reads the same input. One value feeds two different formats.
 
 Examples:
-
     Run it::
 
         run-pipe split

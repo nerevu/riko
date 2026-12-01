@@ -3,11 +3,12 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 from datetime import date
 from decimal import Decimal
 from functools import reduce
-from typing import TYPE_CHECKING, Self, TypeGuard, TypeVar, cast, overload
+from typing import TYPE_CHECKING, Self, TypeGuard, TypeVar, overload
 
 from requests.structures import CaseInsensitiveDict
 
@@ -67,7 +68,6 @@ def parse_item_key(key: Key | None = None) -> list[str]:
     Parses an item key into its path, reading ``""`` as the literal empty key.
 
     Examples:
-
         >>> parse_item_key("")
         ['']
         >>> parse_item_key("a.b")
@@ -82,22 +82,19 @@ def match_key(data: object, key: str) -> str | None:
     Case insensitively finds the ``data`` key named by ``key``.
 
     Args:
-
         data: The mapping to look in (non-mappings will match nothing).
         key: The key to look up.
 
     Returns:
-
         The key as ``data`` stores it, or ``None`` when no key matches.
 
     Examples:
-
         >>> match_key({"Title": 1}, "TITLE")
         'Title'
 
     """
     if isinstance(data, CaseInsensitiveDict):
-        stored = data._store.get(key.lower())
+        stored = data._store.get(key.lower())  # pyright: ignore[reportPrivateUsage]
         matched = None if stored is None else stored[0]
     elif is_mapping(data):
         if key in data:
@@ -140,9 +137,9 @@ def detach_nested[VT](data: MutableMapping[str, VT], key: str) -> VT | None:
         copied = None
 
     if copied is not None:
-        raw_set(data, key, cast("VT", copied))
+        raw_set(data, key, typing.cast("VT", copied))  # noqa: TID251
 
-    return cast("VT | None", copied)
+    return typing.cast("VT | None", copied)  # noqa: TID251
 
 
 @overload
@@ -166,7 +163,7 @@ def resolve_sentinel[D, VT](
         key = replacer(value[SentinelValue], "")
 
         if stream := kwargs.get(key):
-            stream = cast("Stream", stream)
+            stream = typing.cast("Stream", stream)  # noqa: TID251
             parsed = next(stream, default)
         else:
             parsed = default
@@ -191,7 +188,7 @@ def resolve_sentinel[D, VT](
         for k, v in value.items():
             _parsed[k] = resolve_sentinel(v, v, **kwargs) if is_mapping(v) else v
 
-        parsed = cast("dict[str, VT]", _parsed)
+        parsed = typing.cast("dict[str, VT]", _parsed)  # noqa: TID251
 
     return parsed
 
@@ -268,7 +265,6 @@ def gen_dict(
     Generates a data tuple.
 
     Examples:
-
         >>> dict(gen_dict('bar'))
         {'self': 'bar'}
         >>> dict(gen_dict('bar', default_key='value'))
@@ -327,7 +323,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
     A dictionary whose keys can be accessed using dot notation.
 
     Examples:
-
         >>> r = DotDict({'a': {'content': 'value'}})
         >>> r.get('a')
         {'content': 'value'}
@@ -453,7 +448,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Parse value helper.
 
         Examples:
-
             >>> dd = DotDict()
             >>> dd._parse_value([10, 20], 1, 'missing')
             20
@@ -506,7 +500,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         __getitem__.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r['key']
             'bar'
@@ -523,7 +516,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
             if is_mapping(value):
                 nested = value if self.is_self(value) else DotDict(value)
-                value = cast("VT", nested[key])
+                value = typing.cast("VT", nested[key])  # noqa: TID251
             else:
                 logger.warning(msg)
 
@@ -531,7 +524,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         if is_mapping(value):
             parsed = resolve_sentinel(value, default=value)
-            result = cast("VT", self.dictize(parsed))
+            result = typing.cast("VT", self.dictize(parsed))  # noqa: TID251
 
         return result
 
@@ -540,7 +533,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Checks whether a key, dotted path, or subkey mapping resolves to a value.
 
         Examples:
-
             >>> r = DotDict({'A': {'content': 'value'}})
             >>> 'a' in r
             True
@@ -574,7 +566,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         __setitem__.
 
         Examples:
-
             >>> r = DotDict({'author': 'bar'})
             >>> r
             {'author': 'bar'}
@@ -593,10 +584,10 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         def reducer(item: Self, key: str) -> Self:
             if (existing := detach_nested(item, key) if key in item else None) is None:
-                existing = cast("VT", {})
+                existing = typing.cast("VT", {})  # noqa: TID251
                 raw_set(item, key, existing)
 
-            return cast("Self", existing)
+            return typing.cast("Self", existing)  # noqa: TID251
 
         keys = parse_item_key(key)
 
@@ -617,7 +608,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Merge another mapping, widening the value type to cover both mappings.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r | {'key': 'baz'}
             {'key': 'baz'}
@@ -648,7 +638,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Retrieves a value from a DotDict.
 
         Examples:
-
             >>> r = DotDict({'key': 'bar'})
             >>> r.get('key')
             'bar'
@@ -716,7 +705,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Matching is case-insensitive at every level, including nested plain-dict values.
 
         Examples:
-
             >>> r = DotDict({'author': {'name': 'bar', 'url': 'x.com'}})
             >>> r.delete('AUTHOR.NAME')
             >>> r.asdict()
@@ -730,7 +718,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
             else:
                 value = None
 
-            return cast("Self | None", value)
+            return typing.cast("Self | None", value)  # noqa: TID251
 
         keys = parse_item_key(key)
         rest, last = keys[:-1], keys[-1]
@@ -765,7 +753,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Supports dot notation for nested keys.
 
         Examples:
-
             >>> r = DotDict({'author': 'bar'})
             >>> r
             {'author': 'bar'}
@@ -778,7 +765,7 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
         """
         if is_mapping(data):
-            data = cast("Mapping[str, VT]", data)
+            data = typing.cast("Mapping[str, VT]", data)  # noqa: TID251
 
             if self.is_self(data) and kwargs:
                 _dict = data | kwargs
@@ -813,7 +800,6 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         Formats a DotDict as a standard dictionary.
 
         Examples:
-
             >>> plain = DotDict({'a': {'value': 'bar'}})
             >>> plain
             {'a': {'value': 'bar'}}

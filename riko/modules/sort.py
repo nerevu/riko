@@ -14,7 +14,6 @@ numeric string, and as text otherwise. A ``datebuilder`` date dict orders by the
 moment it describes.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.sort import pipe
@@ -24,7 +23,6 @@ Examples:
         {'content': 'a'}
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -96,7 +94,6 @@ async def async_parser(
     Rules are applied in reverse so the first rule is the primary key.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -107,11 +104,9 @@ async def async_parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         The fully sorted stream.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from riko import run
         >>> from meza.fntools import Objectify
@@ -140,7 +135,6 @@ def parser(
     Rules are applied in reverse so the first rule is the primary key.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -151,11 +145,9 @@ def parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         The fully sorted stream.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>> from itertools import repeat
         >>>
@@ -179,7 +171,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Listing several rules sorts by the first, breaking ties with the rest.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -204,8 +195,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "sort").
 
@@ -213,12 +203,10 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> items = [{"rank": "b"}, {"rank": "a"}, {"rank": "c"}]
@@ -239,7 +227,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Listing several rules sorts by the first, breaking ties with the rest.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -264,8 +251,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "sort").
 
@@ -273,12 +259,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> items = [
         ...     {"rank": "b", "name": "adam"},
         ...     {"rank": "a", "name": "sue"},

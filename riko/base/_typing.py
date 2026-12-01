@@ -47,15 +47,12 @@ def resolve_alias(annotation: object) -> object:
     at the last resolvable alias.
 
     Args:
-
         annotation: The annotation to resolve.
 
     Returns:
-
         The annotation the alias chain ends at, or ``annotation`` itself.
 
     Examples:
-
         >>> type Count = int
         >>> type Total = Count
         >>> resolve_alias(Total), resolve_alias(str)
@@ -87,15 +84,12 @@ def gen_union_members(annotation: object) -> Iterator[object]:
     something missing at runtime (e.g., a name imported only for type checking).
 
     Args:
-
         annotation: The annotation to decompose.
 
     Yields:
-
         Each arm in declaration order.
 
     Examples:
-
         >>> from typing import Annotated
         >>>
         >>> type Number = int | float
@@ -130,20 +124,16 @@ def resolve_type_hints(
     entries win) so those forward references resolve.
 
     Args:
-
         obj: The module, class, or callable whose hints to resolve.
         namespaces: Modules or mappings whose names supplement the local namespace.
 
-    Kwargs:
-
+    Keyword Args:
         include_extras: Whether to keep ``Annotated`` metadata.
 
     Returns:
-
         The resolved ``name -> type`` mapping.
 
     Examples:
-
         >>> from collections.abc import Iterator
         >>> import collections.abc as abc
         >>>
@@ -203,26 +193,21 @@ def require_enum[E: StrEnum](
     Requires a member or member value of the given string enum.
 
     Args:
-
         cls: The string enum to read ``value`` as.
         value: A member or member value, or ``None`` when absent.
 
-    Kwargs:
-
+    Keyword Args:
         what: How error messages name the value (default: the enum's name).
         error: The exception class raised for a missing or invalid ``value``.
 
     Returns:
-
         The matching member.
 
     Raises:
-
         error: If ``value`` is missing or not one of the enum's values. The
             invalid-value message lists every accepted value.
 
     Examples:
-
         >>> from enum import StrEnum
         >>>
         >>> class Size(StrEnum):
@@ -263,27 +248,22 @@ def resolve_enum[E: StrEnum](
     Resolves a member or member value of the given string enum, or ``default``.
 
     Args:
-
         enum: The string enum to read ``value`` as.
         value: A member or member value.
         default: The member a missing ``value`` resolves to.
 
-    Kwargs:
-
+    Keyword Args:
         what: How error messages name the value (default: the enum's name).
         error: The exception class raised for an invalid ``value``.
 
     Returns:
-
         The matching member, or ``default`` when ``value`` is missing.
 
     Raises:
-
         error: If ``value`` is not one of the enum's values. The message lists every
             accepted value.
 
     Examples:
-
         >>> from enum import StrEnum
         >>>
         >>> class Size(StrEnum):
@@ -304,21 +284,17 @@ def import_or_else(target: str, *, strict: bool = False) -> ModuleType | None:
     Attempts to import ``target``.
 
     Args:
-
         target: Fully qualified module name to import.
 
-    Kwargs:
-
+    Keyword Args:
         strict: Whether a missing parent package raises instead of returning ``None``.
             When set, only ``target`` itself may be missing.
 
     Returns:
-
         The imported module, or ``None`` when ``target`` (or, unless ``strict``, one
         of its parent packages) does not exist.
 
     Raises:
-
         ModuleNotFoundError: If a module other than ``target`` is missing, and either:
 
             - it is not a parent package of ``target`` (such as a dependency ``target``
@@ -329,7 +305,6 @@ def import_or_else(target: str, *, strict: bool = False) -> ModuleType | None:
             the missing module was ``target``.
 
     Examples:
-
         >>> import_or_else("math").__name__
         'math'
         >>> import_or_else("riko.__definitely_missing__")

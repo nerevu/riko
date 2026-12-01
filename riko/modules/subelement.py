@@ -7,7 +7,6 @@ Feeding a item the path ``"stanzas.verses"`` yields each verse of each stanza
 on its own. It drops the stanza and all other first level fields.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.subelement import pipe
@@ -25,7 +24,6 @@ Examples:
         {'content': 'st1v1'}
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -33,7 +31,8 @@ Attributes:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, cast
+import typing
+from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_conf_key
@@ -64,22 +63,18 @@ def parser(
     Extracts the element ``path`` names from ``item``.
 
     Args:
-
         item: The entry to process.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `path` and `token_key`.
 
     Returns:
-
         The extracted flattened tokens. A path holding ``None`` gives one ``None``
         token. A path the item lacks gives nothing.
 
     Raises:
-
         TypeError: If ``conf`` has no ``path`` key.
 
     Examples:
-
         >>> from riko.parsing._dotdict import DotDict
         >>> from meza.fntools import Objectify
         >>>
@@ -103,7 +98,7 @@ def parser(
     raw: str | Sequence[str] = require_conf_key(objconf, "path", "subelement")
     path = raw if isinstance(raw, str) else ".".join(raw)
     element = item.get(path, MISSING, **kwargs)
-    content = None if element is MISSING else cast("RikoValue", element)
+    content = None if element is MISSING else typing.cast("RikoValue", element)  # noqa: TID251
     return gen_items(content, objconf.token_key, yield_if_none=element is not MISSING)
 
 
@@ -116,7 +111,6 @@ def async_pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -129,8 +123,7 @@ def async_pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the tokens are nested under. Ignored when ``emit``
             is True (default: "subelement").
 
@@ -138,24 +131,20 @@ def async_pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<token>`` when ``emit`` is True (default)
         - ``{<assign>: <token>}`` when ``emit`` is False and no item given
         - one merged ``{Item, <assign>: [<token>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``path`` key.
 
     Notes:
-
         Nested lists are flattened and ``None`` values inside them are dropped. So
         tokens arrive as one flat stream. A path holding ``None`` yields one ``None``
         token, but a path the item lacks yields nothing.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> sonnet = {"stanzas": [{"verses": ["verse1", "verse2"]}]}
@@ -176,7 +165,6 @@ def pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -189,8 +177,7 @@ def pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the tokens are nested under. Ignored when ``emit``
             is True (default: "subelement").
 
@@ -198,24 +185,20 @@ def pipe(*args: Any, **kwargs: RikoValue) -> StreamOrValueStream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<token>`` when ``emit`` is True (default)
         - ``{<assign>: <token>}`` when ``emit`` is False and no item given
         - one merged ``{Item, <assign>: [<token>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``path`` key.
 
     Notes:
-
         Nested lists are flattened and ``None`` values inside them are dropped. So
         tokens arrive as one flat stream. A path holding ``None`` yields one ``None``
         token, but a path the item lacks yields nothing.
 
     Examples:
-
         >>> sonnet = {
         ...     "author": "William Shakespeare",
         ...     "title": "Sonnet 21",

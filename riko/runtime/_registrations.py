@@ -3,7 +3,6 @@
 Provides a scope that auto restores module, target, and workflow-store registrations.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import describe_module
@@ -43,7 +42,6 @@ def temporary_registrations() -> Generator[None]:
     Scopes that overlap across threads restore each other's snapshots.
 
     Examples:
-
         >>> from riko import Pipeline, get_temp_path
         >>> from riko.ext import register_workflow_store
         >>>

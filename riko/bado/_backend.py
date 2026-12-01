@@ -3,7 +3,8 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Literal, Protocol, Unpack, cast
+import typing
+from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -20,6 +21,8 @@ class Run(Protocol):
         self, func: Callable[[Unpack[PosArgsT]], Awaitable[T]], *args: *PosArgsT
     ) -> T: ...
 
+
+run: Run
 
 try:
     import anyio
@@ -61,9 +64,9 @@ except ImportError:
     def _run[*PosArgsT, T](
         func: Callable[[Unpack[PosArgsT]], Awaitable[T]], *args: *PosArgsT
     ) -> T:
-        return cast("T", None)
+        return typing.cast("T", None)  # noqa: TID251
 
-    run: Run = _run
+    run = _run
 else:
     from anyio import (
         CancelScope,
@@ -90,7 +93,7 @@ else:
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
 
     backend = "anyio"
-    run: Run = anyio.run
+    run = anyio.run
 
 is_sync: bool = backend == "empty"
 is_async: bool = not is_sync

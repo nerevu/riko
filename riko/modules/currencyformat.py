@@ -6,7 +6,6 @@ The currency's own conventions decide the symbol and the number of decimal
 places, so ``100`` is ``$100.00`` in USD but ``¥100`` in JPY.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.currencyformat import pipe
@@ -15,7 +14,6 @@ Examples:
         '$100.00'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -57,17 +55,14 @@ def parser(
     Formats ``amount`` in the configured currency.
 
     Args:
-
         amount: The amount to format.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `currency`.
 
     Returns:
-
         The formatted amount, or ``""`` when there is no amount to format.
 
     Examples:
-
         >>> from decimal import Decimal
         >>> from meza.fntools import Objectify
         >>>
@@ -103,7 +98,6 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -118,8 +112,7 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to format (default: "content").
 
         assign (str): Field the text is assigned to. Ignored when ``emit`` is
@@ -129,21 +122,18 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <text>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <text>}`` when ``emit`` is False and no item given
         - ``<text>`` when ``emit`` is True
 
     Notes:
-
         A field that is missing or not numeric yields ``""``.
 
         Amounts are laid out US style whatever the currency, and an unrecognized
         ISO code is used verbatim in place of a symbol.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = async_pipe({"content": "10.33"})
@@ -163,7 +153,6 @@ def pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -178,8 +167,7 @@ def pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to format (default: "content").
 
         assign (str): Field the text is assigned to. Ignored when ``emit`` is
@@ -189,21 +177,18 @@ def pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <text>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <text>}`` when ``emit`` is False and no item given
         - ``<text>`` when ``emit`` is True
 
     Notes:
-
         A field that is missing or not numeric yields ``""``.
 
         Amounts are laid out US style whatever the currency, and an unrecognized
         ISO code is used verbatim in place of a symbol.
 
     Examples:
-
         >>> next(pipe({"content": "1000.33"}))["currencyformat"]
         '$1,000.33'
         >>> conf = {"currency": "GBP"}

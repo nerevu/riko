@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import typing
 from functools import partial
 from itertools import chain
 from multiprocessing import Pool
 from multiprocessing.dummy import Pool as ThreadPool
 from time import sleep, time
 from timeit import repeat
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.bado._backend import async_sleep, is_async
 from riko.bado._backend import run as async_run
@@ -24,7 +25,7 @@ from riko.types._workflow import OUT
 from riko.types.modules import FetchConf, RegexRawConf, RegexRawRule
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
     from riko.types._streams import Item, Items
     from riko.types._workflow import RawEdge, RawNode, RawWorkflow
@@ -108,16 +109,13 @@ def get_chunksize(length: int, workers: int) -> int:
     Computes items per worker task, targeting four batches per worker.
 
     Args:
-
         length: The number of items to spread across the pool.
         workers: The pool size.
 
     Returns:
-
         The batch size, never less than one.
 
     Examples:
-
         >>> get_chunksize(80, 4), get_chunksize(3, 4)
         (5, 1)
 
@@ -167,7 +165,8 @@ def sync_module_per_item() -> Items:
 def sync_prepared_per_item() -> Items:
     """Prepares the same module once, then calls the prepared result once per item."""
     call = regex.prepare(conf=REGEX_CONF)
-    outputs = (cast("SyncProcessorWrapperOutput", call([item])) for item in items)
+    results = (call([item]) for item in items)
+    outputs = typing.cast("Iterable[SyncProcessorWrapperOutput]", results)  # noqa: TID251
     return list(chain.from_iterable(outputs))
 
 

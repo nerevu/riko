@@ -13,7 +13,6 @@ stream to iterate with ``for`` or ``async for``. ``pipeline.open(items)`` return
 context manager for a run you may leave early, and ``first``/``afirst`` read one item.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Pipeline
@@ -60,7 +59,7 @@ from riko.definitions._pipeline_definition import PipelineDefinition
 from riko.types._streams import AsyncStreamOf, Item, T_co
 
 from ._resolver import dispatcher
-from ._run import _PipelineRun, _PipelineStream
+from ._run import _PipelineRun, _PipelineStream  # pyright: ignore[reportPrivateUsage]
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -91,7 +90,6 @@ class Pipeline(PipelineDefinition[T_co]):
     and the ``with_*`` methods return a new ``Pipeline``. Running never changes one.
 
     Attributes:
-
         workflow: The ``Workflow`` graph each run executes.
 
         context: The environment each run uses, including the resources it provides, or
@@ -100,7 +98,6 @@ class Pipeline(PipelineDefinition[T_co]):
         settings: How each run executes its per-item work.
 
     Examples:
-
         >>> items = [{"x": 1}, {"x": 2}, {"x": 3}]
         >>> pipeline = Pipeline.from_module("tail", conf={"count": 2})
         >>> for item in pipeline(items):
@@ -117,24 +114,20 @@ class Pipeline(PipelineDefinition[T_co]):
         The returned stream is a sync or async iterator. If you need to ``break`` out of
         iteration, use ``.open`` instead, which returns a context manager.
 
-        Kwargs:
-
+        Keyword Args:
             seed: Items for the pipeline's open input: one item, an item stream, an
                 async item stream, or an awaitable resolving to one of those. Omit it
                 when the pipeline is self-starting (default: None).
 
         Returns:
-
             A single-use stream of the pipeline's items.
 
         Raises:
-
             InvalidPipelineError: On first read, if the workflow cannot be planned, or
                 no ``seed`` is given and the pipeline does not start with a source
                 module.
 
         Examples:
-
             >>> pipeline = Pipeline.from_module("count")
             >>> list(pipeline([{"x": 1}, {"x": 2}]))
             [{'count': 2}]
@@ -149,11 +142,9 @@ class Pipeline(PipelineDefinition[T_co]):
         Each iteration is a fresh, unseeded run.
 
         Returns:
-
             An iterator over the pipeline's items.
 
         Raises:
-
             InvalidPipelineError: On first read, if the pipeline requires a seed.
 
         """
@@ -166,11 +157,9 @@ class Pipeline(PipelineDefinition[T_co]):
         Each iteration is a fresh, unseeded run.
 
         Returns:
-
             An async iterator over the pipeline's items.
 
         Raises:
-
             InvalidPipelineError: On first read, if the pipeline requires a seed.
 
         """
@@ -181,20 +170,16 @@ class Pipeline(PipelineDefinition[T_co]):
         Starts a fresh run fed by the items on the left of ``|``.
 
         Args:
-
             other: The item, stream, async stream, or awaitable feeding the run.
 
         Returns:
-
             A single-use stream of the pipeline's items.
 
         Raises:
-
             TypeError: If ``other`` is a string, which could be a module name or an
                 item, with a hint for each.
 
         Examples:
-
             >>> items = [{"x": 2}, {"x": 1}]
             >>> pipeline = Pipeline.from_module("sort", conf={"rule": {"field": "x"}})
             >>> list(items | pipeline)
@@ -228,18 +213,15 @@ class Pipeline(PipelineDefinition[T_co]):
         closes the run in the task that opened it. If you want a direct stream instead,
         call the pipeline.
 
-        Kwargs:
-
+        Keyword Args:
             seed: Items for the pipeline's open input: one item, an item stream, an
                 async item stream, or an awaitable resolving to one of those. Omit it
                 when the pipeline is self-starting (default: None).
 
         Returns:
-
             A run that closes when its block exits.
 
         Examples:
-
             >>> pipeline = Pipeline.from_module("sort", conf={"rule": {"field": "x"}})
             >>>
             >>> with pipeline.open([{"x": 2}, {"x": 1}]) as stream:
@@ -269,11 +251,9 @@ class Pipeline(PipelineDefinition[T_co]):
         ``functools.partial`` to pass a non-JSON-native value.
 
         Args:
-
             fn: The callable to apply to each item.
 
-        Kwargs:
-
+        Keyword Args:
             resources: The Context resources ``fn`` receives as keywords.
             version: The durable identity of ``fn``'s behavior, if declared.
 
@@ -287,11 +267,9 @@ class Pipeline(PipelineDefinition[T_co]):
             kwargs (JSONValue): The JSON-native keywords ``fn`` receives with each item.
 
         Returns:
-
             A new pipeline that yields the callable node's items.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - A resource alias is not a Python identifier.
@@ -304,7 +282,6 @@ class Pipeline(PipelineDefinition[T_co]):
                 unhashable.
 
         Examples:
-
             >>> from operator import itemgetter
             >>>
             >>> items = [{"x": 1}, {"x": 2}]
@@ -335,22 +312,18 @@ class Pipeline(PipelineDefinition[T_co]):
         module-resolution failure.
 
         Args:
-
             name: The module to append.
 
-        Kwargs:
-
+        Keyword Args:
             conf: The module's configuration, if any.
             options: The call options forwarded to the module, if any.
             embed: The configured module a loop runs per item. It is resolved when the
                 pipeline runs.
 
         Returns:
-
             A new pipeline that yields the appended module's items.
 
         Examples:
-
             >>> pipeline = Pipeline().map(str).pipe("count")
             >>> list(pipeline([1, 2]))
             [{'count': 2}]
@@ -386,16 +359,13 @@ class Pipeline(PipelineDefinition[T_co]):
         ``.pipe(name, conf=...)``.
 
         Args:
-
             other: Module name (string or a ``Sources``/``Transforms``/``Sinks`` member)
                 or a pipeline.
 
         Returns:
-
             A new pipeline that yields what ``other`` yields.
 
         Raises:
-
             TypeError: If ``other`` is a function.
 
             InvalidPipelineError: If ``other`` carries execution settings, a context
@@ -403,7 +373,6 @@ class Pipeline(PipelineDefinition[T_co]):
                 cannot be appended (see ``Workflow.with_workflow``).
 
         Examples:
-
             >>> pipeline = Pipeline().map(str) | Pipeline().map(len)
             >>> list(pipeline([10, 200]))
             [2, 3]
@@ -423,8 +392,7 @@ class Pipeline(PipelineDefinition[T_co]):
 
         The run is closed as soon as the item is read.
 
-        Kwargs:
-
+        Keyword Args:
             seed: Items for the pipeline's open input: one item, an item stream, an
                 async item stream, or an awaitable resolving to one of those. Omit it
                 when the pipeline is self-starting (default: None).
@@ -432,16 +400,13 @@ class Pipeline(PipelineDefinition[T_co]):
             default: The value returned when the pipeline produces no items.
 
         Returns:
-
             The pipeline's first item, or ``default``.
 
         Raises:
-
             EmptyPipelineError: If the pipeline produces no items and no
                 ``default`` is given.
 
         Examples:
-
             >>> pipeline = Pipeline.from_module("sort", conf={"rule": {"field": "x"}})
             >>> pipeline.first([{"x": 2}, {"x": 1}])
             {'x': 1}
@@ -471,8 +436,7 @@ class Pipeline(PipelineDefinition[T_co]):
 
         The run is closed as soon as the item is read.
 
-        Kwargs:
-
+        Keyword Args:
             seed: Items for the pipeline's open input: one item, an item stream, an
                 async item stream, or an awaitable resolving to one of those. Omit it
                 when the pipeline is self-starting (default: None).
@@ -480,16 +444,13 @@ class Pipeline(PipelineDefinition[T_co]):
             default: The value returned when the pipeline produces no items.
 
         Returns:
-
             The pipeline's first item, or ``default``.
 
         Raises:
-
             EmptyPipelineError: If the pipeline produces no items and no
                 ``default`` is given.
 
         Examples:
-
             >>> from riko import run
             >>>
             >>> pipeline = Pipeline.from_module("count")

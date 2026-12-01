@@ -164,14 +164,12 @@ class _SyncFileWriteSession(_FileWriteSession):
     logical document and publishes it once at finalize.
 
     Attributes:
-
         target: The resolved file target.
         operation: The normalized, validated write intent.
         mode: ``append`` or ``replace``.
         fmt: The resolved serialization format.
 
     Examples:
-
         >>> from riko import get_temp_path
         >>> from riko.definitions._targets import build_write
         >>>
@@ -294,11 +292,9 @@ class _SyncFileWriteSession(_FileWriteSession):
         logical stream (the native converter path).
 
         Args:
-
             value: One item, or the stream.
 
         Examples:
-
             >>> from riko import get_temp_path
             >>> from riko.definitions._targets import build_write
             >>>
@@ -341,11 +337,9 @@ class _SyncFileWriteSession(_FileWriteSession):
         returns the same cached result rather than re-committing.
 
         Returns:
-
             A result carrying the number of bytes written.
 
         Examples:
-
             >>> from riko import get_temp_path
             >>> from riko.definitions._targets import build_write
             >>>
@@ -375,7 +369,6 @@ class _SyncFileWriteSession(_FileWriteSession):
         Releases the file handle; never commits (idempotent).
 
         Examples:
-
             >>> from riko import get_temp_path
             >>> from riko.definitions._targets import build_write
             >>>
@@ -505,11 +498,9 @@ class _AsyncFileWriteSession(_FileWriteSession):
         logical stream (the native converter path).
 
         Args:
-
             value: One item, or the stream.
 
         Examples:
-
             >>> from riko import async_get_temp_path, is_sync, run
             >>> from riko.definitions._targets import build_write
             >>>
@@ -559,11 +550,9 @@ class _AsyncFileWriteSession(_FileWriteSession):
         returns the same cached result rather than re-committing.
 
         Returns:
-
             A result carrying the number of bytes written.
 
         Examples:
-
             >>> from riko import async_get_temp_path, is_sync, run
             >>> from riko.definitions._targets import build_write
             >>>
@@ -609,16 +598,13 @@ def file_write_session(prepared: PreparedWrite) -> Generator[SyncWriteSession]:
     block exits.
 
     Args:
-
         prepared: A validated write that has been checked against its target's
             capabilities.
 
     Yields:
-
         The live file write session.
 
     Examples:
-
         >>> from riko import get_temp_path
         >>> from riko.definitions._targets import build_write
         >>>
@@ -659,21 +645,17 @@ def build_write_resource(
     the execution layer opens before the write and closes after.
 
     Args:
-
         dest: A path, ``Path``, or ``SupportsWrite`` target.
 
-    Kwargs:
-
+    Keyword Args:
         mode: The write mode, as a ``WriteMode`` or its string value.
         fmt: The serialization format override, else derived from the extension.
         keys: The unified keys, interpreted per the target's capabilities.
 
     Returns:
-
         A one-shot resource wrapping the live file write session's lifecycle.
 
     Examples:
-
         >>> from riko import OneShotResource
         >>>
         >>> resource = build_write_resource("report.csv")
@@ -719,18 +701,15 @@ def write_through(
     termination/exception aborts it.
 
     Args:
-
         source: The input stream to write and pass through.
 
         prepared: A validated write that has been checked against its target's
             capabilities.
 
-    Kwargs:
-
+    Keyword Args:
         terminating: Reports whether the enclosing pipe is terminating (vs. closing).
 
     Yields:
-
         Each input item, unchanged.
 
     """
@@ -763,18 +742,15 @@ async def awrite_through(
     the execution layer and remain partial here.
 
     Args:
-
         source: The input stream to write and pass through.
 
         prepared: A validated write that has been checked against its target's
             capabilities.
 
-    Kwargs:
-
+    Keyword Args:
         terminating: Reports whether the enclosing pipe is terminating (vs. closing).
 
     Yields:
-
         Each input item, unchanged.
 
     """

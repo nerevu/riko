@@ -3,7 +3,6 @@
 Counts the number of items in a stream.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.count import pipe
@@ -13,7 +12,6 @@ Examples:
         5
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -49,7 +47,6 @@ def parser(
     Counts items, optionally grouping them by a field.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -61,12 +58,10 @@ def parser(
             as well.
 
     Returns:
-
         - ``Iterator[{<group>: <count>}]`` when ``count_key`` is set
         - ``<count>`` when ``count_key`` is unset
 
     Examples:
-
         >>> from itertools import repeat
         >>>
         >>> stream = ({"x": x} for x in range(5))
@@ -100,7 +95,6 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     Not lazy: materializes the source and cannot be used on an unbounded stream.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -111,8 +105,7 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the count is assigned to. Ignored when ``count_key`` is set
             (each group's value names its count instead) or ``emit`` is True (default:
             "count").
@@ -121,13 +114,11 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
             when ``count_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
-
         - ``{<group>: <count>}`` when ``count_key`` is set
         - ``{<assign>: <count>}`` when ``emit`` is False and ``count_key`` is unset
         - ``<count>`` when ``emit`` is True and ``count_key`` is unset
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def gen_items():
@@ -149,7 +140,6 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     Not lazy: materializes the source and cannot be used on an unbounded stream.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -160,8 +150,7 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the count is assigned to. Ignored when ``count_key`` is set
             (each group's value names its count instead) or ``emit`` is True (default:
             "count").
@@ -170,13 +159,11 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
             when ``count_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
-
         - ``{<group>: <count>}`` when ``count_key`` is set
         - ``{<assign>: <count>}`` when ``emit`` is False and ``count_key`` is unset
         - ``<count>`` when ``emit`` is True and ``count_key`` is unset
 
     Examples:
-
         >>> items = [{"x": x} for x in range(5)]
         >>> next(pipe(items, emit=True))
         5

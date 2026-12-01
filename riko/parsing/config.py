@@ -2,14 +2,12 @@
 Configuration parsing and per-item resolution helpers.
 
 Examples:
-
     >>> from riko.parsing.config import resolve_conf
     >>>
     >>> resolve_conf(conf={"type": "text", "value": "hello"})
     'hello'
 
 Attributes:
-
     SKIP_SWITCH: Text predicates used by ``get_skip`` configuration rules.
 
 """
@@ -17,10 +15,11 @@ Attributes:
 from __future__ import annotations
 
 import re
+import typing
 from collections.abc import Callable, Sequence
 from functools import partial
 from time import struct_time
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._funcutils import map_values
 from riko.base._guards import is_dataclass_inst, is_mapping
@@ -49,20 +48,16 @@ def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
     Reports whether configuration requires per-item parsing.
 
     Args:
-
         conf: Configuration value to inspect recursively.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Sentinel values used when identifying dynamic configuration.
 
     Returns:
-
         ``True`` when ``conf`` contains a subkey or sentinel that depends on an
         input item, otherwise ``False``.
 
     Examples:
-
         >>> conf_is_dynamic({'type': 'text', 'value': 'hello'})
         False
         >>> conf_is_dynamic({'type': 'text', 'subkey': 'title'})
@@ -91,19 +86,16 @@ def resolve_conf[VT](
     """
     Resolves configuration against an item by expanding subkeys and sentinels.
 
-    Kwargs:
-
+    Keyword Args:
         item: Input item used to resolve subkey references.
         conf: Configuration value to parse recursively.
         default: Value returned when ``conf`` does not produce another value.
         kwargs: Sentinel values and options forwarded while resolving config.
 
     Returns:
-
         The resolved configuration value, or ``default`` when unresolved.
 
     Examples:
-
         >>> param = {
         ...     "key": {"type": "text", "value": "q"},
         ...     "value": {"type": "text", "subkey": "title"}
@@ -144,20 +136,20 @@ def resolve_conf[VT](
     if isinstance(dd_conf, DotDict):
         if subkey := dd_conf.get("subkey"):
             dd_item = DotDict.dictize(item) if item else DotDict[RikoValue]()
-            parsed = dd_item.get(cast("str", subkey), **kwargs)
+            parsed = dd_item.get(typing.cast("str", subkey), **kwargs)  # noqa: TID251
         elif is_sentinel(dd_conf, **kwargs) or is_type_value(dd_conf):
-            parsed = cast("DotDict[VT]", dd_conf).get()
+            parsed = typing.cast("DotDict[VT]", dd_conf).get()  # noqa: TID251
         else:
             parse = partial(resolve_conf, item, **kwargs)
             _parsed = map_values(parse, dd_conf.asdict(key=None, **kwargs))
-            parsed = cast("VT", _parsed)
+            parsed = typing.cast("VT", _parsed)  # noqa: TID251
     elif isinstance(dd_conf, (str, struct_time)):
         parsed = dd_conf
     elif isinstance(dd_conf, (list, tuple, Sequence)):
         _parsed = [resolve_conf(item, c, **kwargs) for c in dd_conf]
-        parsed = cast("VT", _parsed)
+        parsed = typing.cast("VT", _parsed)  # noqa: TID251
     elif dd_conf is not None:
-        parsed = cast("VT", dd_conf)
+        parsed = typing.cast("VT", dd_conf)  # noqa: TID251
 
     return parsed
 
@@ -167,21 +159,17 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
     Determines whether or not to skip an item.
 
     Args:
-
         item: The entry to process.
 
-    Kwargs:
-
+    Keyword Args:
         skip_if: The skipping criteria. A rule with only a ``field`` skips an item
             whose field is missing or ``None``; or, with ``include``, one whose field
             is present. ``0``, ``False``, and ``""`` count as present.
 
     Returns:
-
         Whether or not to skip.
 
     Examples:
-
         >>> item = {"content": "Some content"}
         >>> get_skip(item, lambda x: x["content"] == "Some content")
         True
@@ -225,19 +213,16 @@ def get_field(
     """
     Extracts a configured field from an item.
 
-    Kwargs:
-
+    Keyword Args:
         item: Mapping, ``DotDict``, or scalar value to inspect.
         field: Field name to extract; an empty name returns ``item`` unchanged.
         kwargs: Dynamic values forwarded to ``DotDict.get``.
 
     Returns:
-
         The requested field value, ``None`` when an ordinary mapping lacks the
         field, or ``item`` itself when no field is requested.
 
     Examples:
-
         >>> get_field({"title": "hello"}, "title")
         'hello'
         >>> get_field({"title": "hello"})
@@ -246,7 +231,7 @@ def get_field(
 
     """
     if field and isinstance(item, DotDict):
-        value = item.get(field, **cast("dict[str, RikoValue]", kwargs))
+        value = item.get(field, **typing.cast("dict[str, RikoValue]", kwargs))  # noqa: TID251
     elif field and is_mapping(item):
         value = item.get(field)
     else:

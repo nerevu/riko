@@ -114,7 +114,11 @@ Open sub-decisions for the default:
   encoding is allowed (`effects.md` §12), so a union of flattened keys across records
   would force materialization when records differ in shape. The rule must pick
   first-record headers (a later new key is dropped or raises), caller-declared columns,
-  or materialization.
+  or materialization. Current behavior: writing `[{"b":1,"a":2},{"a":3,"b":4}]` to
+  `o.csv` gives header `b,a`, and a later record with a new key raises
+  `ValueError: dict contains fields not in fieldnames`, while JSON sorts keys. The
+  default order stays open: git-tracked output diffs every line if upstream key order
+  changes.
 * **Key collisions.** A literal `"a.b"` key and a nested `{"a": {"b": ...}}` flatten to
   the same column; the rule must raise or name which one wins. Current gap: meza's
   `records2csv` writes every container cell with `str()`, so CSV output holds a Python
@@ -124,6 +128,11 @@ Open sub-decisions for the default:
 Arrow is an in-memory interchange type rather than an artifact format contract here;
 Arrow frame/table conversion is specified in `tabular-interop.md`. Arrow IPC/Feather, if
 added as serialized codecs, belong in this registry like Parquet.
+
+JSON indent/pretty-print is a codec/`Format` option, not a `FileTarget` field; git
+scraping pretty-prints JSON for diff readability (`_docs/research/flat-evaluation.md`).
+`records2json` (`riko/io/_serialization.py`) already forwards `indent` through
+`serialize_items`, but the file write session passes only `skip_header`.
 
 Extension inference is convenience; explicit media type/codec wins.
 
@@ -357,6 +366,8 @@ Borrow the useful part of Euler's vision without turning Riko into Dropbox/Git:
 
 Provider-specific idempotent write mechanics remain owned by `provider-integrations.md`.
 Offline synchronization/conflict resolution is outside Riko core.
+Flat commits only when the file changed; for a git-tracked local file, git's own diff
+already gives `if_changed` (`_docs/research/flat-evaluation.md`).
 
 ## 20. Artifact metadata and provenance
 

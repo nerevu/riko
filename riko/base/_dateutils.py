@@ -3,7 +3,6 @@
 Date, timezone, and deadline helpers.
 
 Attributes:
-
     TIMEOUT: One-hour timeout expressed in seconds.
     HALF_DAY: Twelve hours expressed in seconds.
     NOW: UTC datetime captured when the module is imported.
@@ -65,11 +64,9 @@ def gen_tzinfos() -> Iterator[tuple[str, tzinfo]]:
     Generates timezone-abbreviation mappings from common IANA zones.
 
     Yields:
-
         Pairs of timezone abbreviation and corresponding ``ZoneInfo`` object.
 
     Examples:
-
         >>> dict(gen_tzinfos())["UTC"].key
         'UTC'
 
@@ -96,17 +93,14 @@ def load_local_tz(
     """
     Loads the host's local timezone, or a fallback timezone.
 
-    Kwargs:
-
+    Keyword Args:
         try_local_tz: Whether to inspect the host's local timezone.
         fallback_tzinfo: Timezone returned when local lookup is disabled or fails.
 
     Returns:
-
         The resolved local timezone, or ``fallback_tzinfo``.
 
     Examples:
-
         >>> from datetime import UTC
         >>>
         >>> load_local_tz(False) is UTC
@@ -124,15 +118,12 @@ def get_tzname(
     Extracts a timezone name from a datetime or ``struct_time`` value.
 
     Args:
-
         _date: Date-like value whose timezone name should be inspected.
 
     Returns:
-
         The timezone name when available, otherwise ``None``.
 
     Examples:
-
         >>> from datetime import UTC, datetime
         >>>
         >>> get_tzname(datetime(2020, 1, 1, tzinfo=UTC))
@@ -160,19 +151,15 @@ def resolve_tt_tzinfo(
     otherwise a fixed-offset timezone is built from ``tm_gmtoff`` when available.
 
     Args:
-
         tt: ``struct_time`` value to inspect.
 
-    Kwargs:
-
+    Keyword Args:
         def_tzinfo: Fallback timezone when ``tt`` has no timezone information.
 
     Returns:
-
         A resolved timezone, fixed-offset timezone, or ``def_tzinfo``.
 
     Examples:
-
         >>> from datetime import UTC
         >>> from time import struct_time
         >>>
@@ -202,19 +189,15 @@ def resolve_tzinfo(
     Resolves timezone information from a datetime or ``struct_time`` value.
 
     Args:
-
         _date: Date-like value to inspect.
 
-    Kwargs:
-
+    Keyword Args:
         def_tzinfo: Fallback timezone for naive datetime or ``struct_time`` values.
 
     Returns:
-
         The value's timezone, ``def_tzinfo`` when applicable, or ``None``.
 
     Examples:
-
         >>> from datetime import UTC, datetime
         >>>
         >>> resolve_tzinfo(datetime(2020, 1, 1, tzinfo=UTC)) is UTC
@@ -239,12 +222,10 @@ class Deadline:
     A point in monotonic time that a series of bounded waits shares.
 
     Attributes:
-
         at: The ``time.monotonic`` reading the waits must not pass, or ``math.inf`` for
             no bound.
 
     Examples:
-
         >>> from math import inf
         >>>
         >>> deadline = Deadline.from_timeout(60)

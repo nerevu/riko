@@ -2,13 +2,12 @@
 r"""
 Replaces text in item fields using regular expressions.
 
-Search-and-replace on steroids. Each rule reads "in *field*, replace *match*
-with *replace*", and several rules can run in sequence. Unlike most modules, this
+Search-and-replace on steroids. Each rule reads "in ``field``, replace ``match``
+with ``replace``", and several rules can run in sequence. Unlike most modules, this
 rewrites fields on the item itself rather than producing a separate value, so
 rules may target different fields in one pass.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.regex import pipe
@@ -20,7 +19,6 @@ Examples:
         'worldwide'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -28,9 +26,10 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from functools import reduce
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from riko.bado.itertools import async_reduce, coop_reduce
 from riko.base._funcutils import resolve_default
@@ -79,17 +78,14 @@ async def async_parser(
     Rules are grouped by field, so one pass can rewrite several fields.
 
     Args:
-
         item: The entry to process.
         rules: The parsed replacement rules.
         objconf: The module configuration.
 
     Returns:
-
         The item with each named field rewritten.
 
     Examples:
-
         >>> from riko import run
         >>> from riko.parsing._dotdict import DotDict
         >>> from meza.fntools import Objectify
@@ -127,7 +123,7 @@ async def async_parser(
 
         rewritten = {} if replacement is MISSING else {field: replacement}
         result = DotDict({**item, **rewritten})
-        return cast("DotDict[RikoValue]", result)
+        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
 
     return await async_reduce(areducer, _process_rules(rules), item)
 
@@ -141,17 +137,14 @@ def parser(
     Rules are grouped by field, so one pass can rewrite several fields.
 
     Args:
-
         item: The entry to process.
         rules: The parsed replacement rules.
         objconf: The module configuration.
 
     Returns:
-
         The item with each named field rewritten.
 
     Examples:
-
         >>> from riko.parsing._dotdict import DotDict
         >>> from meza.fntools import Objectify
         >>>
@@ -181,7 +174,7 @@ def parser(
 
         rewritten = {} if replacement is MISSING else {field: replacement}
         result = DotDict({**item, **rewritten})
-        return cast("DotDict[RikoValue]", result)
+        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
 
     return reduce(reducer, _process_rules(rules), item)
 
@@ -195,7 +188,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -227,8 +219,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the rewritten item is nested under. Ignored when
             ``emit`` is True (default: "regex").
 
@@ -236,22 +227,18 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
             nest it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the rewritten ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
         re.error: If a rule's ``replace`` refers to a group its ``match`` lacks.
 
     Notes:
-
         A rule naming a field the item lacks is skipped, leaving the item
         untouched.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> item = {"content": "hello world", "title": "greeting"}
@@ -276,7 +263,6 @@ def pipe(*args: Any, **kwargs: object) -> Item:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -308,8 +294,7 @@ def pipe(*args: Any, **kwargs: object) -> Item:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the rewritten item is nested under. Ignored when
             ``emit`` is True (default: "regex").
 
@@ -317,22 +302,18 @@ def pipe(*args: Any, **kwargs: object) -> Item:
             nest it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the rewritten ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
         re.error: If a rule's ``replace`` refers to a group its ``match`` lacks.
 
     Notes:
-
         A rule naming a field the item lacks is skipped, leaving the item
         untouched.
 
     Examples:
-
         >>> item = {"content": "hello world", "title": "greeting"}
         >>> match = r"(\\w+)\\s(\\w+)"
         >>> rule = {"field": "content", "match": match, "replace": "$2wide"}

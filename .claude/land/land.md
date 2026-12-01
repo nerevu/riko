@@ -12,7 +12,7 @@ with mezmorize's).
 
 `manage upgrade --daily` (not wrapped: `--daily` is its own once-a-day marker)
 re-resolves `uv.lock` to the newest allowed versions and syncs the active
-environment, so a new ruff, pyright, or runtime release breaks here instead of in
+environment, so a new ruff, basedpyright, or runtime release breaks here instead of in
 CI (CI installs the lock with `--locked` and never upgrades). A `uv.lock` diff is
 part of the change — keep it, and name upgraded packages in the report. If an
 upgrade breaks a gate, fixing the code is the default; holding a package back is a
@@ -72,7 +72,7 @@ never runs a whole-tree gate (`lint --all`, `lint --check-types`, `manage test`,
 ```bash
 uv run --active python -m riko.cli.manage prettify -w <file>  # once per touched file
 uv run --active pytest -q --no-cov -p no:cacheprovider <files>
-uv run --active pyright <files>
+uv run --active basedpyright <files>
 uv run --active ruff check <files>
 ```
 
@@ -143,14 +143,21 @@ Never hand-edit generated files.
 ### Lint
 
 `<manage> lint --all` already runs Ruff, rumdl, the RST, docs, docstring, terms,
-literals, deps, bindings, tests, basenames, escapes, helpers, and ownership checks,
-actionlint, YAML, and every import contract, so do not rerun `--docs`, `--docstrings`,
-`--terms`, `--literals`, `--deps`, `--bindings`, `--tests`, `--basenames`, `--escapes`,
-`--helpers`, or `--ownership` separately. It does **not** run the type gates. When a
-ratcheted check that prints its sites as `path:line:` (the `--tests` ceilings) trips,
-pipe that check's output to `python $G scope lint --new-sites -`.
+literals, deps, bindings, tests, basenames, qualified-any, helpers, and ownership
+checks, actionlint, YAML, and every import contract, so do not rerun `--docs`,
+`--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
+`--basenames`, `--qualified-any`, `--helpers`, or `--ownership` separately. It does
+**not** run the type gates. When a ratcheted check that prints its sites as
+`path:line:` (the `--tests` ceilings) trips, pipe that check's output to
+`python $G scope lint --new-sites -`.
 
 ### Tests
+
+Once the suite passes, copy its counts from `python $G summary test` onto the
+`Suite: **N passed / M xfailed**` line of `_docs/PHASE_CHECKLISTS.md` when they differ
+(the suite skips `_docs/`, so its marker stays valid), then rerun `python $G all`,
+which reruns only the gates that read `_docs/` (prettify, lint). `/wrapup` never edits
+the line.
 
 Run targeted tests for the touched area first while iterating, then the full suite
 before declaring ready — in the foreground and alone: no other pytest or `manage`
@@ -189,12 +196,15 @@ an exported surface.
   needed only for working-tree fixups.
 - Generated files (tier indexes, API-surface blocks, verb tables, planning blocks)
   go with the step whose source change regenerates them.
+- The `Suite:` line in `_docs/PHASE_CHECKLISTS.md` goes with the step whose tests
+  moved the count, else a fixup of the commit that last wrote the line (the target
+  the mapper offers).
 - The coverage-ratchet line in `pyproject.toml` goes with the step whose tests or
   code moved it: `diff_uncovered.py --baseline-ref HEAD` names each file whose
   missing count changed.
 - The rehearsal's build checks are ruff's undefined/unused names and
   `import riko`; `--full-checks` adds `lint --all`, `--verify-types`, and
-  full-project pyright; `--tests` runs the suite with the ratchet.
+  full-project basedpyright; `--tests` runs the suite with the ratchet.
 
 ## Report
 
@@ -216,4 +226,4 @@ an exported surface.
 - Script candidates include the tidy agent. Save drafts in `.claude/skills/drafts/`;
   a dropped or folded draft moves to `.claude/skills/disposed/`, which is
   git-ignored and cleared only by the user, never deleted by an agent. A promoted
-  draft may become a skill helper, a pyright or lint gate, or a new lint module.
+  draft may become a skill helper, a basedpyright or lint gate, or a new lint module.

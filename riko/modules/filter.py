@@ -9,7 +9,6 @@ for absence. A present value is compared as itself, so an empty string contains 
 and does not contain ``"x"``.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.filter import pipe
@@ -20,7 +19,6 @@ Examples:
         {'x': 3}
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
     ALLOW_INF: Whether to allow ``inf``/``-inf`` to compare numerically.
@@ -137,7 +135,6 @@ def evaluate_rule(rule: FilterConfRule, item: Item, **kwargs: object) -> bool:
     Evaluates a single rule against an item.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> numeric = Objectify({"field": "x", "op": "atleast", "value": 3})
@@ -209,7 +206,6 @@ def parser(
     raises before any item is read.
 
     Args:
-
         _: The source. Unused; items are read from `tuples` instead.
 
         extract: The item independent rules.
@@ -219,16 +215,13 @@ def parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Yields:
-
         Each item for which the combined rules match, or fail to match when
         ``permit`` is False.
 
     Raises:
-
         ValueError: If a rule names an unsupported ``op``.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>> from itertools import repeat
         >>>
@@ -277,7 +270,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: items are tested and yielded one at a time.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -303,8 +295,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "filter").
 
@@ -312,17 +303,14 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
         ValueError: If a rule names an unsupported ``op``.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> items = [{"title": "Good job!"}, {"title": "Website Developer"}]
@@ -343,7 +331,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: items are tested and yielded one at a time.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -369,8 +356,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "filter").
 
@@ -378,17 +364,14 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
         ValueError: If a rule names an unsupported ``op``.
 
     Examples:
-
         >>> items = [{"title": "Good job!"}, {"title": "Website Developer"}]
         >>> rule = {"field": "title", "op": "contains", "value": "web"}
         >>> next(pipe(items, conf={"rule": rule}))

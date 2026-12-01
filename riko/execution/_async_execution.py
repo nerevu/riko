@@ -9,12 +9,13 @@ number of concurrent items.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
 from contextlib import AsyncExitStack, aclosing
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self, cast
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 
 from attrs import define, field
 
@@ -58,7 +59,7 @@ from riko.types._feed import (
     AsyncPortMap,
     AsyncTrackedCall,
     ItemCall,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
 )
 from riko.types._io import resolve_closer
 from riko.types._resource import (
@@ -80,9 +81,9 @@ from ._execution import (
     SHUTDOWN_MSG,
     Acquisition,
     AsyncExecSteps,
-    _Acquired,
-    _BaseExecution,
-    _FailedAcquisition,
+    _Acquired,  # pyright: ignore[reportPrivateUsage]
+    _BaseExecution,  # pyright: ignore[reportPrivateUsage]
+    _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
 )
 from ._prepared import NO_PIPE_MSG, ExecutionExtras, PreparedNode, PreparedSplitter
 from ._provenance import (
@@ -112,7 +113,7 @@ if TYPE_CHECKING:
     from riko.types._wrappers import AsyncFunc
 
     from ._adapt import WorkerCall
-    from ._execution import _Reservation
+    from ._execution import _Reservation  # pyright: ignore[reportPrivateUsage]
     from ._prepared import ExecutionPlan
 
 _get_value = attrgetter("value")
@@ -165,7 +166,6 @@ async def _aclose_streams(primary: BaseException | None, *streams: object) -> No
     Closes every stream and notes a failed close on ``primary`` when there is one.
 
     Raises:
-
         Exception: Whatever the one failing close raises, when there is no ``primary``.
         ExceptionGroup: If several closes fail and there is no ``primary``.
 
@@ -393,11 +393,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         error replaces ``exc``. Else if one returns true, the stack suppresses ``exc``.
 
         Returns:
-
             Whether the ``exc`` was suppressed.
 
         Raises:
-
             Exception: The cleanup failure, when there is only one and ``exc`` was
                 suppressed, is ``None``, or is a ``GeneratorExit``.
 
@@ -458,11 +456,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Enters an async ``cm`` on the execution exit stack.
 
         Args:
-
             cm: An asynchronous context manager to own for the execution.
 
         Returns:
-
             The value ``cm`` yields on entry.
 
         """
@@ -483,12 +479,10 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Registers an async ``func`` to run during exit-stack unwind.
 
         Args:
-
             func: An async callable invoked with ``args`` and ``kwargs`` on shutdown.
             args: Positional arguments forwarded to ``func``.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: Keyword arguments forwarded to ``func``.
 
         """
@@ -507,11 +501,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Registers a value to close when the execution exits.
 
         Args:
-
             value: The value to close.
 
-        Kwargs:
-
+        Keyword Args:
             cleanup: The cleanup to call with ``value`` in place of its own close, or
                 ``False`` to leave it open.
 
@@ -547,7 +539,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
     async def _aacquire_entry[R](self, resource: Resource[R]) -> Acquisition[R]:
         try:
-            value = await self._aopen(resource._plan)
+            value = await self._aopen(resource._plan)  # pyright: ignore[reportPrivateUsage]
         except Exception as error:  # noqa: BLE001
             entry: Acquisition[R] = _FailedAcquisition(error)
         else:
@@ -582,11 +574,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         the resolved value, or the original failure when acquisition failed.
 
         Args:
-
             resource: The resource definition to open.
 
         Returns:
-
             The resolved resource value.
 
         """
@@ -601,7 +591,6 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Opens a seed as the async stream this execution reads.
 
         Args:
-
             seed: Items for the workflow output's open input. An awaitable is resolved
                 when the run starts. A seed that is both sync- and async-iterable is
                 read asynchronously. The seed closes once the run is done reading it or
@@ -614,7 +603,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             iterator = aiter(_input)
             stream: AsyncStreamOf[T] = aauto_close(iterator)
         else:
-            iterator = iter(cast("Iterable[T]", listize(_input)))
+            iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
             stream = to_async(maybe_async, iterator, inline=True)
 
         call_if_distinct(self.async_queue_close, _input, iterator)
@@ -781,15 +770,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         another sync-only node's output is read on the worker thread.
 
         Args:
-
             run: The run the node is built in, with its context and limiter.
             node: The sync-only node being run.
-            stream: The node's primary async input stream.
+            envelopes: The node's primary async input envelope stream.
             named: The streams wired to the node's named input ports.
             extras: Keyword arguments the execution adds to the node's call.
 
         Returns:
-
             The async envelope stream produced by the node.
 
         """
@@ -840,23 +827,19 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Closing the run closes the copies and the input readers.
 
         Args:
-
             run: The run the node is built in, with its context and limiter.
             node: The splitter being run.
             stream: The splitter's primary input stream.
             named: The splitter's named input streams, keyed by port name.
             extras: Keyword arguments the execution adds to the splitter's call.
 
-        Kwargs:
-
+        Keyword Args:
             demand: The number of readers per port.
 
         Returns:
-
             The async envelope stream for each port the run reads, keyed by port.
 
         Raises:
-
             InvalidPipelineError: If the splitter yields a different number of streams
                 than it declares.
 
@@ -935,7 +918,6 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         every reader except the first gets a deep copy of each item.
 
         Args:
-
             steps: The streams each upstream port has left to hand out.
             run: The run that closes the port's streams if their reader never does.
             key: The port's node id and canonical port.
@@ -981,19 +963,16 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         keeps its envelope. ``seed`` enters the node as new items.
 
         Args:
-
             plan: The execution plan being run.
             steps: The streams each upstream port has left to hand out.
             run: The run the node is built in, with its context and limiter.
             node_id: Id of the node to build.
 
-        Kwargs:
-
+        Keyword Args:
             demand: The number of readers per port.
             seed: The items fed to the node's open input, if any.
 
         Returns:
-
             The node's lazy async output envelope streams, keyed by output port.
 
         """
@@ -1079,11 +1058,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         run when it exits, or at once when building a node fails.
 
         Args:
-
             plan: The execution plan to run.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output to produce.
 
             seed: Items for the workflow output's open input: one item, an item stream,
@@ -1091,11 +1068,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                 when the workflow output is self-starting (default: None).
 
         Returns:
-
             The async envelope stream produced at the selected workflow output.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - ``plan`` does not expose ``output``.
@@ -1172,11 +1147,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         other executions hold them.
 
         Args:
-
             plan: The execution plan to run.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output to produce.
 
             seed: Items for the workflow output's open input: one item, an item stream,
@@ -1184,11 +1157,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                 when the workflow output is self-starting (default: None).
 
         Returns:
-
             The async output item stream.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - ``plan`` does not expose ``output``.

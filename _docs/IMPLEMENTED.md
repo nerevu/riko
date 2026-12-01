@@ -297,9 +297,9 @@ Order-preserving streaming ships through `async_map_stream` / `async_map_ordered
 true indexed reorder buffer; the sync pool keeps order with a sliding `Executor.submit`
 look-ahead window (`riko/execution/_pools.py`).
 
-`async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`) and reads
-`limit=0` as unlimited (the streaming variants take a fixed worker count of at least 1)
-and preserves legitimate `None` results through the `MISSING` sentinel; eager
+`async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
+`math.inf` for no limit, and rejects `limit=0` like the streaming variants (which take a
+fixed worker count of at least 1); it preserves legitimate `None` results. Eager
 materialization is by design, with the streaming variants above as the bounded
 alternative.
 
@@ -1792,19 +1792,20 @@ Owner:
   (`gen_result_envelopes`): `PRESERVE` keeps the parent's identity, `DERIVE` builds
   children, and an undeclared mode (`None`) derives. The mode is fixed when the plan is
   prepared, so no result is read ahead: a decorated processor infers it from its
-  parser's return kind, and a plain loopable pipe declares it as an `identity` attribute
-  beside `loopable` (`ResolvedModule.identity` in `riko/execution/_prepared.py`).
-  `build_assignment` (`riko/modules/_assignment.py`) likewise fixes the assigned shape
-  from the parser's return type and `count` alone: a stream assigns a list, `"first"` a
-  bare value, and nothing peeks. Whole-stream nodes use `NodeProvenance.from_identity`,
-  which picks one of two strategies: COMBINE nodes (`count`, `sum`) fold contributor
-  generations into `(node_id, digest, index)` (`_FoldProvenance`); other operators strip
-  envelopes into a weakref-keyed identity table and re-attach them to the same objects
-  coming out (`_TableProvenance`), first-in-first-out when one object is read more than
-  once, and a miss derives from the last input. A processor or callable node fed a
-  secondary input stream runs whole-stream too, so the table applies and its declared
-  `preserve`/`derive` mode does not (owned by feed-native-streaming.lazy-operators/R10
-  beside `join`; tripwire
+  parser's return kind (annotation, generator, or else source; a processor whose source
+  cannot be read warns once at decoration and derives), and a plain loopable pipe
+  declares it as an `identity` attribute beside `loopable` (`ResolvedModule.identity` in
+  `riko/execution/_prepared.py`). `build_assignment` (`riko/modules/_assignment.py`)
+  likewise fixes the assigned shape from the parser's return type and `count` alone: a
+  stream assigns a list, `"first"` a bare value, and nothing peeks. Whole-stream nodes
+  use `NodeProvenance.from_identity`, which picks one of two strategies: COMBINE nodes
+  (`count`, `sum`) fold contributor generations into `(node_id, digest, index)`
+  (`_FoldProvenance`); other operators strip envelopes into a weakref-keyed identity
+  table and re-attach them to the same objects coming out (`_TableProvenance`),
+  first-in-first-out when one object is read more than once, and a miss derives from the
+  last input. A processor or callable node fed a secondary input stream runs
+  whole-stream too, so the table applies and its declared `preserve`/`derive` mode does
+  not (owned by feed-native-streaming.lazy-operators/R10 beside `join`; tripwire
   `tests/internal/test_execution.py::TestBuildEnvelopeStream::test_keeps_a_fan_in_node_s_declared_identity`).
   Riko's operators declare `normalize_item` (`NormalizesItems`), applied before tracking
   so dicts and scalars keep identity; a node's mode comes from `DeclaresIdentity`

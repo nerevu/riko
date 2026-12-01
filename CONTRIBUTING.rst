@@ -10,7 +10,7 @@ rewrites or bundles of unrelated changes.
 These instructions describe the current ``features`` branch. That branch uses
 Python 3.12 or newer, `uv`_ for dependency management, ``pytest`` for tests and
 doctests, ``ruff`` (Python) and ``rumdl`` (Markdown) for formatting and linting,
-``pyright`` for type checking, and
+``basedpyright`` for type checking, and
 ``tox`` for the supported-version matrix.
 
 Types of contributions
@@ -159,9 +159,8 @@ The common development commands are:
       - ``--tests``: stale generated tier indexes, tests outside a ``Test<Subject>``
         class, a subject owned by two files, and misplaced files.
       - ``--basenames``: two package modules sharing a file name.
-      - ``--escapes``: ``typing.Any`` references or ``typing.cast`` calls above their
-        ceilings in ``pyproject.toml`` (a lower count lowers the ceiling, and a nonzero
-        one held longer than ``[tool.riko.ratchet] stale-days`` warns without failing).
+      - ``--qualified-any``: an ``Any`` in ``riko/`` reached through a module
+        attribute (``typing.Any``, ``t.Any``), which basedpyright does not report.
       - ``--helpers``: single-use helpers, private helpers called from one function
         that are themselves the only caller of another such helper, above their
         ceiling in ``pyproject.toml`` (a lower count lowers the ceiling), plus any
@@ -173,6 +172,10 @@ The common development commands are:
     - Runs all standard checks, including all import-contract ones, with ``--all``.
     - Checks type completeness, strict pylint, and distribution via
       ``--check-types``, ``--verify-types``, ``--strict``, and ``--dist``.
+    - Fails ``--check-types`` on an explicit ``Any`` not recorded in the committed
+      basedpyright baseline (``.basedpyright/baseline.json``), which shrinks on its own
+      as ``Any`` uses go. Ruff bans ``typing.cast`` in ``riko/``; a needed cast is
+      written ``typing.cast(...)  # noqa: TID251``.
     - Checks the newest release with ``--bounds``.
 
 ``manage lint imports``
@@ -289,7 +292,7 @@ the repository-wide checks:
 
 Steps 5--7 match the core test/lint/type checks used by CI. ``manage lint --all``
 intentionally does not include the type checks, strict pylint, or distribution
-checks, so keep the two pyright commands explicit.
+checks, so keep the two basedpyright commands explicit.
 
 Pre-commit hooks are optional but useful:
 
@@ -508,7 +511,7 @@ Before requesting review, confirm that:
 - the pull request has one clear purpose;
 - the description explains the problem, approach, and user-visible effect;
 - tests cover the change and pass locally;
-- ``manage lint --all`` and both pyright passes succeed;
+- ``manage lint --all`` and both basedpyright passes succeed;
 - documentation is updated for user-visible behavior;
 - all affected generated artifacts are current;
 - no secrets, local paths, build artifacts, or unrelated edits are included; and

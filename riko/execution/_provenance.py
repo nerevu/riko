@@ -38,7 +38,7 @@ from riko.types._feed import (
     EnvelopeList,
     Envelopes,
     EnvelopeStream,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
     build_generation,
 )
 from riko.types._frozendict import FrozenDict
@@ -102,12 +102,10 @@ def gen_result_envelopes[T](
     Exhausting, closing, or failing the generator closes ``results``.
 
     Args:
-
         node_id: Id of the node that produced the results.
         results: The node's per-item results for one input item.
 
-    Kwargs:
-
+    Keyword Args:
         parent: The input item's envelope. Results read from the placeholder item are
             roots, which never read ahead.
 
@@ -123,11 +121,9 @@ def gen_result_envelopes[T](
             The mode alone decides. No result is read before it is yielded.
 
     Yields:
-
         One envelope per result.
 
     Examples:
-
         >>> from riko import IdentityMode
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -162,12 +158,10 @@ async def agen_result_envelopes[T](
     Exhausting, closing, or failing the generator closes ``results``.
 
     Args:
-
         node_id: Id of the node that produced the results.
         results: The node's per-item results for one input item.
 
-    Kwargs:
-
+    Keyword Args:
         parent: The input item's envelope; the placeholder item makes roots.
 
         identity: The node's identity mode.
@@ -182,11 +176,9 @@ async def agen_result_envelopes[T](
             The mode alone decides. No result is read before it is yielded.
 
     Yields:
-
         One envelope per result.
 
     Examples:
-
         >>> from riko import IdentityMode, alist, as_async, run
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -223,18 +215,15 @@ def run_tracked_item[T](
     Defined at module level so that ``partial(run_tracked_item, …)`` is picklable.
 
     Args:
-
         call: The node's per-item call.
         node_id: Id of the node the call belongs to.
         identity: The node's identity mode.
         envelope: The input item's envelope.
 
     Returns:
-
         The results' envelopes.
 
     Examples:
-
         >>> from riko.types._feed import _ItemEnvelope
         >>>
         >>> parent = _ItemEnvelope(2, generation=("fetch", 0))
@@ -266,18 +255,15 @@ async def arun_tracked_item[T](
     collected or when collection fails.
 
     Args:
-
         call: The node's async per-item call.
         node_id: Id of the node the call belongs to.
         identity: The node's identity mode.
         envelope: The input item's envelope.
 
     Returns:
-
         The results' envelopes.
 
     Examples:
-
         >>> from riko import as_async, run
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -320,11 +306,9 @@ class NodeProvenance[T](ABC):
     serves one node stream of one execution.
 
     Args:
-
         node_id: Id of the node whose items this tracks.
 
     Examples:
-
         >>> from riko import IdentityMode
         >>> from riko.parsing._dotdict import DotDict
         >>> from riko.types._feed import _ItemEnvelope
@@ -349,18 +333,15 @@ class NodeProvenance[T](ABC):
         Builds the provenance that applies a node's identity mode.
 
         Args:
-
             node_id: Id of the node whose items this tracks.
             identity: The node's identity mode.
 
         Returns:
-
             Provenance that derives every result from all of the node's inputs
             (``COMBINE``), or else tracks each input so a result that passes it
             through keeps its envelope.
 
         Examples:
-
             >>> from riko import IdentityMode
             >>>
             >>> provenance = NodeProvenance.from_identity("count", IdentityMode.COMBINE)
@@ -416,20 +397,16 @@ class NodeProvenance[T](ABC):
         failing the returned stream closes ``envelopes``.
 
         Args:
-
             envelopes: The node's input envelopes.
 
-        Kwargs:
-
+        Keyword Args:
             item_normalizer: Converts each value into a type that can be tracked.
                 ``None`` returns values unchanged.
 
         Returns:
-
             Each input value.
 
         Examples:
-
             >>> from riko import IdentityMode
             >>> from riko.types._feed import _ItemEnvelope
             >>>
@@ -455,20 +432,16 @@ class NodeProvenance[T](ABC):
         failing the returned stream closes ``envelopes``.
 
         Args:
-
             envelopes: The node's sync or async input envelopes.
 
-        Kwargs:
-
+        Keyword Args:
             item_normalizer: Converts each value into a type that can be tracked.
                 ``None`` returns values unchanged.
 
         Returns:
-
             Each input value.
 
         Examples:
-
             >>> from riko import IdentityMode, alist, run
             >>> from riko.types._feed import _ItemEnvelope
             >>>
@@ -491,15 +464,12 @@ class NodeProvenance[T](ABC):
         failing the generator closes ``results`` and drops the remaining input.
 
         Args:
-
             results: The node's results.
 
         Yields:
-
             One envelope per result.
 
         Examples:
-
             >>> from riko import IdentityMode
             >>>
             >>> provenance = NodeProvenance.from_identity("count", IdentityMode.COMBINE)
@@ -526,15 +496,12 @@ class NodeProvenance[T](ABC):
         failing the generator closes ``results`` and drops the remaining input.
 
         Args:
-
             results: The node's async results.
 
         Yields:
-
             One envelope per result.
 
         Examples:
-
             >>> from riko import IdentityMode, as_async, run
             >>>
             >>> provenance = NodeProvenance.from_identity("count", IdentityMode.COMBINE)

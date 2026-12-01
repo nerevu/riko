@@ -26,12 +26,10 @@ def gen_blocks(path: Path) -> Iterator[tuple[int, str]]:
     Extracts the prose-bearing blocks of a file with the line each starts on.
 
     Args:
-
         path: A Python file (one block per string or comment) or a prose file (one
             block for the whole file).
 
     Yields:
-
         ``(lineno, block)`` pairs in file order.
 
     """
@@ -48,11 +46,9 @@ def gen_text(path: Path) -> Iterator[tuple[int, str]]:
     Extracts the prose-bearing lines of a file with their line numbers.
 
     Args:
-
         path: A Python file (strings and comments only) or a prose file (every line).
 
     Yields:
-
         ``(lineno, line)`` pairs in file order.
 
     """
@@ -66,12 +62,10 @@ def gen_files(root: Path, *excluded: str) -> Iterator[Path]:
     Expands a root into the Python and prose files to scan.
 
     Args:
-
         root: A directory to walk, or a single file.
         excluded: File names to skip wherever they appear.
 
     Yields:
-
         Each scannable file, in sorted path order.
 
     """

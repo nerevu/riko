@@ -3,7 +3,6 @@
 Registers and resolves target classes by backend.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Backends
@@ -20,7 +19,6 @@ Examples:
         'S3Target'
 
 Attributes:
-
     target_registry: Process-global target registry.
 
 """
@@ -83,19 +81,15 @@ class TargetRegistry(Registry[type[Target]]):
         Resolves a backend to its target class, honoring tier precedence.
 
         Args:
-
             backend: The backend to resolve.
 
         Returns:
-
             The target class registered or built in for ``backend``.
 
         Raises:
-
             UnsupportedTargetError: If no tier defines a target for ``backend``.
 
         Examples:
-
             >>> from riko import Backends
             >>> from riko.ext import FileTarget
             >>>
@@ -119,25 +113,20 @@ def register_target[T: Target](target: type[T], *, replace: bool = False) -> typ
     Registers a target class on the process-global registry.
 
     Args:
-
         target: The self-describing target class, keyed by its ``backend``.
 
-    Kwargs:
-
+    Keyword Args:
         replace: Whether the target may replace an existing runtime target for the same
             backend, or shadow an entry-point or built-in one.
 
     Returns:
-
         The registered class, so the function works as a class decorator.
 
     Raises:
-
         ValueError: If a target for the same backend is already registered, an
             entry-point, or built-in target; and ``replace`` is False.
 
     Examples:
-
         >>> from riko import Backends
         >>> from riko.ext import temporary_registrations
         >>>

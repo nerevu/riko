@@ -71,10 +71,8 @@ _PASSTHROUGH_NAMESPACES = ("asyncio.", "bado.", "riko.bado.")
 _HINT_NAMESPACES = (_rss_module, _scalars_module, _values_module, _streams_module)
 _ITEM_ALIASES = frozenset({Item, ItemOrValue, RikoDict})
 
-_FIX_HINT = (
-    "add an explicit return annotation, e.g. `-> Stream` for a stream "
-    "or `-> int` for a single value"
-)
+_UNREADABLE_SOURCE = "source could not be read"
+FIX_HINT = "Add an explicit return annotation, e.g. `-> Stream` or `-> int`."
 
 NonstreamExpressions: tuple[type, ...] = (
     ast.BinOp,
@@ -117,11 +115,9 @@ def _gen_members(annotation: object) -> Iterator[AnnotationMember]:
     the arm itself when it has none.
 
     Args:
-
         annotation: The return annotation to decompose.
 
     Yields:
-
         One ``AnnotationMember`` per surviving arm; nothing for an empty
         ``Awaitable``/``Coroutine`` with no type argument.
 
@@ -146,11 +142,9 @@ def _expression_path(node: ast.expr) -> str | None:
     guessing.
 
     Args:
-
         node: The call-target expression to render.
 
     Returns:
-
         The dotted path (``"itertools.chain"``, ``"map"``), or ``None`` for any
         node that is not a name or attribute chain.
 
@@ -175,12 +169,10 @@ def _infer_callable_kind(node: ast.expr) -> Inference:
     what defeated it.
 
     Args:
-
         node: The call-target expression (a call's ``func``, or a bare argument
             handed through from a passthrough call).
 
     Returns:
-
         An ``Inference`` pairing the classified kind with ``None``, or ``UNKNOWN``
         with a ``reason`` when the target is not whitelisted.
 
@@ -246,16 +238,13 @@ def _infer_expression_kind(
     the wrapper), otherwise the call target is classified directly.
 
     Args:
-
         node: The expression to classify (a function's final return value).
         seen: Names already being resolved, used to break assignment cycles.
 
-    Kwargs:
-
+    Keyword Args:
         assignments: Top-level name -> value bindings a returned name may resolve to.
 
     Returns:
-
         An ``Inference`` pairing the classified kind with ``None``, or ``UNKNOWN``
         with a ``reason`` when the expression cannot be classified.
 
@@ -297,20 +286,16 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
 
     A deliberately narrow AST fallback for doctest pipes. Generator and
     async-generator functions are handled by the caller. When the return cannot
-    be classified, the result's ``reason`` explains why and how to fix the
-    function contract.
+    be classified, the result's ``reason`` explains why.
 
     Args:
-
         pipe: The undecorated pipe function to inspect.
 
     Returns:
-
         A ``ReturnInference`` whose ``source`` is ``AST`` on success, or ``None``
         with a populated ``reason`` when the return kind cannot be classified.
 
     Examples:
-
         >>> def mapped(items):
         ...     return map(str, items)
         >>>
@@ -325,8 +310,9 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
     try:
         module = ast.parse(textwrap.dedent(getsource(unwrap(pipe))))
     except (OSError, TypeError, SyntaxError, IndexError) as e:
-        exc_type = type(e).__name__
-        reason = f"source could not be inspected or parsed: {exc_type}: {e}"
+        unreadable = isinstance(e, (OSError, TypeError))
+        detail = _UNREADABLE_SOURCE if unreadable else "source could not be parsed"
+        reason = f"{detail} ({type(e).__name__}: {e})"
     else:
         if function := next(builtins.filter(_is_function_def, module.body), None):
             if not function.body:
@@ -348,9 +334,8 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
             reason = "parsed source contains no function definition"
 
     if kind is OperatorReturnKind.UNKNOWN:
-        detail = reason or "the return expression could not be classified"
-        reason = f"{detail}; {_FIX_HINT}"
-        logger.debug(f"Could not infer return kind for {name}: {reason}")
+        reason = reason or "the return expression could not be classified"
+        logger.debug(f"Could not infer return kind for {name}: {reason}.")
         result = ReturnInference(kind, None, reason)
     else:
         result = ReturnInference(kind, InferenceSource.AST)
@@ -392,16 +377,13 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
     annotation, it falls back to ``infer_from_source``'s AST inspection.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Yields:
-
         One ``ReturnInference`` per return arm (``UNKNOWN`` for an ``Any``/``object``
         return or a return alias the runtime cannot resolve).
 
     Examples:
-
         >>> from collections.abc import Iterator
         >>>
         >>> def dual(items) -> int | Iterator[dict]:
@@ -418,14 +400,15 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
             nonstream_anno = (OperatorReturnKind.NONSTREAM, InferenceSource.ANNOTATION)
             stream_anno = (OperatorReturnKind.STREAM, InferenceSource.ANNOTATION)
             unknown = (OperatorReturnKind.UNKNOWN, None)
-            anno_reason = f"return annotation {annotation!r} is too broad to classify; "
-            anno_reason += "narrow it to a concrete stream (Iterator[…]) or value type"
 
             for member, candidate in _gen_members(annotation):
                 if member in _ITEM_ALIASES:
                     yield ReturnInference(*nonstream_anno)
                 elif member in {Any, object}:
-                    yield ReturnInference(*unknown, anno_reason)
+                    broad = "Any" if member is Any else "object"
+                    reason = f"return annotation {broad!r} is too broad to classify "
+                    reason += "(narrow it to Iterator[…] or a value type)"
+                    yield ReturnInference(*unknown, reason)
                 elif isinstance(member, TypeAliasType):
                     reason = f"return annotation alias {member!r} names a type that is "
                     yield ReturnInference(*unknown, reason + "not available at runtime")
@@ -437,6 +420,31 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
             yield infer_from_source(pipe)
 
 
+def has_unreadable_source(pipe: Func[object]) -> bool:
+    """
+    Whether a pipe's return kind is unknown because its source cannot be read.
+
+    Only a pipe that is neither a generator function nor return-annotated falls back
+    to its source. A function defined with ``exec`` or in a REPL has none to read.
+
+    Args:
+        pipe: The undecorated pipe function to check.
+
+    Returns:
+        ``True`` when the source fallback found no source to read.
+
+    Examples:
+        >>> def mapped(items):
+        ...     return map(str, items)
+        >>>
+        >>> has_unreadable_source(mapped)
+        False
+
+    """
+    inferences = gen_return_inferences(pipe)
+    return any(inf.reason.startswith(_UNREADABLE_SOURCE) for inf in inferences)
+
+
 def gen_operator_return_kinds(pipe: Func[object]) -> Iterator[OperatorReturnKind]:
     """
     Reduces the full inferences to their bare return kinds.
@@ -445,15 +453,12 @@ def gen_operator_return_kinds(pipe: Func[object]) -> Iterator[OperatorReturnKind
     unclassifiable kind matters.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Yields:
-
         The bare ``OperatorReturnKind`` of each inference.
 
     Examples:
-
         >>> def counted(items) -> int:
         ...     return sum(items)
         >>>
@@ -474,15 +479,12 @@ def infer_return_kinds(pipe: Func[object]) -> frozenset[OperatorReturnKind]:
     or source), which never changes once defined.
 
     Args:
-
         pipe: The undecorated pipe function to classify.
 
     Returns:
-
         Every ``OperatorReturnKind`` the pipe may return.
 
     Examples:
-
         >>> def counted(items) -> int:
         ...     return sum(items)
         >>>

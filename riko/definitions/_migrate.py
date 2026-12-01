@@ -11,9 +11,10 @@ warns.
 
 from __future__ import annotations
 
+import typing
 from itertools import chain, pairwise
 from math import isfinite
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._config import DEFAULT_OUTPUT, INPUT_PORT, OUTPUT_MODULE, OUTPUT_PORT
 from riko.base._exceptions import InvalidPipelineError
@@ -115,7 +116,6 @@ def _lower_keys[T](obj: T) -> T:
     Lowercases every all-uppercase string key at any depth.
 
     Raises:
-
         InvalidPipelineError: If lowercasing makes two keys of one mapping collide.
 
     """
@@ -133,7 +133,7 @@ def _lower_keys[T](obj: T) -> T:
     else:
         result = obj
 
-    return cast("T", result)
+    return typing.cast("T", result)  # noqa: TID251
 
 
 def _parse_write_mode(mode: str) -> WriteMode:
@@ -188,21 +188,17 @@ def migrate_input_conf(conf: Conf) -> tuple[str, InputSchema, InputRawConf]:
     convert, produces a string schema. The node keeps its ``type``.
 
     Args:
-
         conf: The module configuration (bare or in ``ConfArg`` form).
 
     Returns:
-
         The input name, the input's schema, and the node configuration (dict with
         ``input_key`` and ``type`` keys).
 
     Raises:
-
         InvalidPipelineError: If the input name or prompt is not a string, or the
             ``type`` is a mapping but not a ``ConfArg``.
 
     Examples:
-
         >>> _name = {"type": "text", "value": "q"}
         >>> conf = {"name": _name, "default": "5", "prompt": "Count:", "type": "int"}
         >>> name, schema, node_conf = migrate_input_conf(conf)
@@ -248,7 +244,6 @@ def _merge_input_schemas(*schemas: InputSchemas) -> InputSchemas:
     Merges the input schemas of several modules into one.
 
     Raises:
-
         InvalidPipelineError: If two modules give the same input different schemas.
 
     """
@@ -269,7 +264,6 @@ def _migrate_dag_module(index: int, module: DagModule) -> tuple[NodeId, RawNode]
     Reads the module name from ``name`` or the older ``type``.
 
     Raises:
-
         InvalidPipelineError: If neither key is present, or both are and they disagree.
 
     """
@@ -353,15 +347,12 @@ def parse_pipedef(_pipe_def: PipeDefLike) -> RawWorkflow:
     The node keeps ``input_key`` and ``type``.
 
     Args:
-
         pipe_def: A ``PipeDef`` with ``modules`` and ``src``/``tgt`` ``wires``.
 
     Returns:
-
         The ``RawWorkflow`` for the normalization boundary.
 
     Raises:
-
         InvalidPipelineError: If a module or wire is malformed, a key has no
             ``Workflow`` equivalent, two configuration keys differ only in case, or two
             ``input`` modules give one input different schemas.
@@ -444,15 +435,12 @@ def parse_pipedag(_dag: PipeDagLike) -> RawWorkflow:
     When ``wires`` is omitted or empty the modules are chained in listing order.
 
     Args:
-
         dag: A ``PipeDag`` with ``modules`` and optional ``wires``.
 
     Returns:
-
         The ``RawWorkflow`` for the normalization boundary.
 
     Raises:
-
         InvalidPipelineError: If the input or a module carries a key its workflow
             doesn't accept, or a wire has the wrong number of entries.
 

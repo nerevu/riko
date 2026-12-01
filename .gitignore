@@ -74,6 +74,7 @@ build/*
 .claude/skills/drafts/
 .claude/skills/disposed/
 !.claude/land/
+!.claude/hints.md
 .serena/memories
 .vscode
 callgraph.svg

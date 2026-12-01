@@ -168,8 +168,11 @@ Changes
 
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
+  - ``riko.async_map``'s ``limit`` is keyword-only
   - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
     take ``inf``, not ``0``, for no limit/timeout.
+  - ``async_map_stream`` raises ``TypeError`` for a boolean, fractional, or infinite
+    ``limit`` or ``buffer`` instead of failing later or running a single worker.
 
 - Module authoring:
 
@@ -181,6 +184,8 @@ Changes
   - ``get_module_metadata(…)`` returns ``None`` for an unknown module instead of raising
   - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
   - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
+  - A processor with no return annotation whose source cannot be read, e.g., one defined
+    with ``exec``, warns that each result gets a new identity.
   - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async
     iterator (``async def`` generator), as must each branch a splitter returns. A run
     raises ``TypeError`` otherwise.
@@ -262,6 +267,7 @@ Fixes
 
 - Modules:
 
+  - A pipe with no module is now named after its function instead of crashing.
   - ``DotDict`` now reads and sets an empty-string key.
   - ``rename`` now renames instead of copying (or, with an omitted ``newval``, deletes),
     a field named by a dotted path.
@@ -281,8 +287,10 @@ Fixes
   - A ``regex`` rule whose ``field`` is ``None`` raises ``TypeError`` instead of
     silently changing nothing.
   - Module discovery raises ``TypeError`` for a registered module whose sync and async
-    pipes disagree about their metadata, as it does for a built-in, instead of
-    silently leaving it out.
+    pipes disagree about their metadata, as it does for a built-in, instead of silently
+    leaving it out.
+  - ``strtransform`` now warns and keeps the value instead of raising when a string
+    transform follows ``count`` or ``find``.
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
     now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
     matched before).
@@ -442,7 +450,7 @@ New
 
 - ``compile-pipe`` now reads the ``PipeDef`` (pipe definition) from stdin when the path
   is ``-`` or omitted. It also composes with ``convert-dag`` in a shell pipeline. An
-  unreadable or malformed ``PipeDef`` now logs a warning and exits non-zero.
+  unreadable or malformed ``PipeDef`` now warns and exits non-zero.
 
 - Added ``-v``/``--verbose`` to ``compile-pipe`` to report the modules used and bytes
   written to stderr.

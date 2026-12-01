@@ -3,7 +3,6 @@
 Sort-key construction and grouping helpers used by built-in modules.
 
 Attributes:
-
     SORT_FILLER: Orderable stand-in (``-inf``) for a sort value that cannot be cast.
     DATELIKE_TYPES: Cast types reduced to epoch timestamps for sorting.
     INVALID_TYPES: Cast types with no usable sort value or typed default.
@@ -53,13 +52,11 @@ def _resolve_uncastable(
     rather than raising, so a heterogeneous stream still sorts.
 
     Args:
-
         value: The value that failed casting.
         msg: The warning prefix describing the failed cast.
         default: The orderable filler used for non-scalar values.
 
     Returns:
-
         The original value when it is already orderable, else ``default``.
 
     """
@@ -93,12 +90,10 @@ def _resolve_default(
     fall back to the empty string, as does a cast type with no usable typed default.
 
     Args:
-
         cast_type: The cast type, or ``None`` for no casting.
         default: The caller-supplied default, if any.
 
     Returns:
-
         An orderable default suitable as a sort-key filler.
 
     """
@@ -143,22 +138,18 @@ def def_itemgetter(
     Like operator.itemgetter but fills in missing fields with a typed default.
 
     Args:
-
         attr: The field read from each item.
 
-    Kwargs:
-
+    Keyword Args:
         default: The value used when the field is missing or uncastable.
         type_: Optional cast type applied to the value.
         fallback_tzinfo: Timezone assigned to naive datetimes before they are
             reduced to sortable timestamps.
 
     Returns:
-
         A key function mapping an item to a sortable value.
 
     Examples:
-
         >>> keyfunc = def_itemgetter("n", type_="int")
         >>> keyfunc({"n": 5})
         5
@@ -223,21 +214,17 @@ def build_sort_key(
     ``def_itemgetter`` supplies.
 
     Args:
-
         attr: The field read from each item.
 
-    Kwargs:
-
+    Keyword Args:
         default: The value an item lacking ``attr`` sorts by, if any.
         type_: Optional cast type applied to the value.
         fallback_tzinfo: Fallback timezone assigned to naive datetimes
 
     Returns:
-
         A key function mapping an item to a ``(present, value)`` pair.
 
     Examples:
-
         >>> keyfunc = build_sort_key("n", type_="int")
         >>> keyfunc({"n": "-5"}), keyfunc({}), keyfunc({"n": "abc"})
         ((True, -5), (False, 0), (True, 0))
@@ -272,17 +259,14 @@ def keep_keyed[T: Mapping[str, object]](
     value. One warning reports how many items were skipped.
 
     Args:
-
         content: The items to filter.
         attr: The field each item must hold.
         name: The module the warning names.
 
     Returns:
-
         The items whose ``attr`` is present and not ``None``, in order.
 
     Examples:
-
         >>> keep_keyed([{"k": ""}, {}, {"k": None}, {"k": 0}], "k", "count")
         [{'k': ''}, {'k': 0}]
 
@@ -307,22 +291,18 @@ def group_by[T: Mapping[str, object] | PrimitiveValue](
     Groups items by the stringified value of a field.
 
     Args:
-
         content: The items to group.
         attr: The field read from each item.
 
-    Kwargs:
-
+    Keyword Args:
         default: The value used when an item lacks ``attr``.
         ignore_case: Whether grouping should be case insensitive.
 
     Returns:
-
         A view of ``(group value, items)`` pairs, one per distinct value, in first-seen
         order.
 
     Examples:
-
         >>> items = [{"k": "a"}, {"k": "b"}, {"k": "A"}]
         >>> sorted((k, len(v)) for k, v in group_by(items, "k"))
         [('A', 1), ('a', 1), ('b', 1)]

@@ -13,12 +13,37 @@ from riko.types.modules import (
     OperatorReturnKind,
 )
 
-from ._inference import gen_return_inferences
+from ._inference import FIX_HINT, gen_return_inferences
 
 if TYPE_CHECKING:
-    from riko.types._wrappers import ModuleParser
+    from riko.types._wrappers import Func, ModuleParser
 
 SEQUENTIAL_READERS = frozenset({"join", "union"})
+
+
+def get_qualified_name(func: Func[object]) -> str:
+    """
+    Gets a function's fully qualified name.
+
+    Args:
+        func: The function to name.
+
+    Returns:
+        ``module.qualname``, or the qualified name alone when the module is ``None``.
+
+    Examples:
+        >>> def double(item):
+        ...     return item
+        >>> get_qualified_name(double)
+        'riko.modules._derive.double'
+        >>> double.__module__ = None
+        >>> get_qualified_name(double)
+        'double'
+
+    """
+    name = getattr(func, "__qualname__", type(func).__name__)
+    module = getattr(func, "__module__", None)
+    return name if module is None else f"{module}.{name}"
 
 
 # Keep this module independent of riko.ext. It is imported while riko.modules is still
@@ -46,14 +71,12 @@ def _get_operator_subtypes(pipe: ModuleParser) -> tuple[ModuleSubtype, ModuleSub
             break
 
     if subtype is None:
-        name = getattr(pipe, "__name__", type(pipe).__name__)
-        qualified_name = f"{pipe.__module__}.{name}"
-        msg = f"{qualified_name} no supported subtypes found"
+        msg = f"No supported subtypes found for {get_qualified_name(pipe)}"
 
         if reasons:
             msg += f": {'; '.join(reasons)}"
 
-        raise TypeError(msg)
+        raise TypeError(f"{msg}. {FIX_HINT}")
 
     return subtype, frozenset(subtypes)
 

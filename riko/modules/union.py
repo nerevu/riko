@@ -5,7 +5,6 @@ Merges separate sources into a single stream of items.
 Lazy: the source and every ``others`` stream are chained, not materialized.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.union import pipe
@@ -17,7 +16,6 @@ Examples:
         15
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -54,7 +52,6 @@ def parser(
     Chains the source and every ``others`` stream into one stream.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -67,11 +64,9 @@ def parser(
         others: Streams to append after the source. Defaults to no streams.
 
     Returns:
-
         A lazy chain of the source followed by each stream in ``others``.
 
     Examples:
-
         >>> from itertools import repeat
         >>>
         >>> stream = ({"x": x} for x in range(5))
@@ -95,13 +90,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: streams are chained, not materialized.
 
     Args:
-
         items (Feed): The input stream.
         conf (dict): The module configuration. Unused.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         others (list[Items]): Streams appended after ``items`` (default: none).
 
         assign (str): Field each item is nested under. Ignored when ``emit`` is
@@ -111,12 +104,10 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from riko import alist, run
         >>>
         >>> items = ({"x": x} for x in range(5))
@@ -138,13 +129,11 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: streams are chained, not materialized.
 
     Args:
-
         items (Items): The input stream.
         conf (dict): The module configuration. Unused.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         others (list[Items]): Streams appended after ``items`` (default: none).
 
         assign (str): Field each item is nested under. Ignored when ``emit`` is
@@ -154,12 +143,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> items = ({"x": x} for x in range(5))
         >>> other1 = ({"x": x + 5} for x in range(5))
         >>> other2 = ({"x": x + 10} for x in range(5))

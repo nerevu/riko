@@ -78,6 +78,7 @@ test = [
 ]
 
 lint = [
+    "basedpyright>=1.40.2",
     "deptry>=0.25.1",
     "docutils>=0.21",
     "fake-useragent>=2.2.0",
@@ -85,7 +86,6 @@ lint = [
     "packaging>=26.3",
     "pygments>=2.20.0",
     "pylint>=4.0.5,<5.0.0",
-    "pyright>=1.1.414",
     "ruff>=0.17.6,<0.18.0",
     "rumdl>=0.3.2,<0.4.0",
     "types-lxml>=2026.2.16",
@@ -165,6 +165,7 @@ extend-select = [
     "S",    # flake8-bandit
     "T20",  # flake8-print
     "TC",   # flake8-typing-imports
+    "TID251",  # banned-api: typing.cast (see banned-api below)
     "TID252",  # relative-imports: no parent-relative imports
     "UP",   # pyupgrade
     "W",    # pycodestyle warnings
@@ -189,7 +190,6 @@ ignore = [
 
     # stylistic
     "D301",  # escape-sequence-in-docstring
-    "D412",  # blank-lines-between-header-and-content
     "E731",  # do not assign a lambda expression, use a def
 
     # security
@@ -212,6 +212,10 @@ max-complexity = 9
 [tool.ruff.lint.pylint]
 max-returns = 1
 
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"typing.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
+"typing_extensions.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
+
 [tool.ruff.lint.isort]
 known-first-party = ["riko"]
 split-on-trailing-comma = false
@@ -224,6 +228,7 @@ split-on-trailing-comma = false
     "S101",   # Use of `assert` detected
     "S102",   # Use of `exec` detected
     "RUF029",  # unused-async
+    "TID251",  # typing.cast is banned in riko/ only
 ]
 
 "riko/**/*" = [
@@ -234,6 +239,7 @@ split-on-trailing-comma = false
     "D101",   # undocumented-public-class (the docs standard covers riko/ only)
     "D102",   # undocumented-public-method
     "D103",   # undocumented-public-function
+    "TID251",  # typing.cast is banned in riko/ only
 ]
 
 "conftest.py" = [
@@ -283,10 +289,24 @@ headings = false
 extend_exclude = ["conftest\\.py", "\\.claude"]
 
 [tool.deptry.package_module_name_map]
-# The tox lint env installs only the lint group, so deptry can't read these
-# distributions' import names from installed metadata.
+# The tox lint env installs only the lint group, so deptry can't read the other
+# distributions' import names from installed metadata and warns about each guess.
+anyio = "anyio"
+asyncer = "asyncer"
+coverage = "coverage"
+csv2ofx = "csv2ofx"
+fastfeedparser = "fastfeedparser"
+httpx = "httpx"
+ipython = "IPython"
+lxml = "lxml"
+pre-commit = "pre_commit"
+pytest = "pytest"
+pytest-cov = "pytest_cov"
+pytest-timeout = "pytest_timeout"
+pytest-xdist = "xdist"
 python-dateutil = "dateutil"
 python-slugify = "slugify"
+twine = "twine"
 
 [tool.deptry.per_rule_ignores]
 # Imports only the lint/codegen/planning/CLI tooling needs them
@@ -299,6 +319,11 @@ DEP002 = ["tzdata"]
 [tool.pyright]
 venv = "riko"
 pythonPlatform = "Linux"
+typeCheckingMode = "standard"
+reportExplicitAny = "error"
+reportPrivateUsage = "error"
+reportUnusedClass = "error"
+reportUnusedFunction = "error"
 reportUnnecessaryCast = "error"
 reportUnnecessaryTypeIgnoreComment = "error"
 reportMissingTypeArgument = "error"
@@ -317,8 +342,8 @@ exclude = [
     "dist/*",
 ]
 executionEnvironments = [
-    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none" },
-    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none" },
+    { root = "tests", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none", reportPrivateUsage = "none" },
+    { root = "examples", extraPaths = ["."], reportMissingTypeArgument = "none", reportUnknownParameterType = "none", reportMissingParameterType = "none", reportExplicitAny = "none", reportPrivateUsage = "none" },
     { root = "." },
 ]
 
@@ -380,13 +405,6 @@ omit = [
 # `manage test --ratchet` ceiling
 uncovered = 290
 uncovered-lowered = 2026-11-30
-
-[tool.riko.typing]
-# `manage lint --escapes` ceilings
-any = 122
-any-lowered = 2026-11-21
-cast = 73
-cast-lowered = 2026-11-25
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling

@@ -3,7 +3,6 @@
 Provides the text substitution, extraction, and naming helpers behind pipe modules.
 
 Attributes:
-
     PARAMS: Match selectors for ``first`` and ``last``.
     OPS: Handlers for each find ``location``.
 
@@ -147,20 +146,16 @@ def substitute_pass(previous: Substitution, rules: Sequence[RegexRule]) -> Subst
     replacement made so far.
 
     Args:
-
         previous: The text to rewrite and the replacements already made.
         rules: The compiled regex rules of one pass (see ``gen_rule_passes``).
 
     Returns:
-
         The rewritten text and the running replacement count.
 
     Raises:
-
         re.error: If a rule's ``replace`` refers to a group its ``match`` lacks.
 
     Examples:
-
         >>> from riko.coercion._dataclass import build_regex_conf_rule, build_regex_rule
         >>>
         >>> conf_rules = [
@@ -193,15 +188,12 @@ def gen_rule_passes(rules: Iterable[RegexRule]) -> Iterator[Sequence[RegexRule]]
     pass, which ``substitute_pass`` applies in a single scan of the text.
 
     Args:
-
         rules: The compiled regex rules.
 
     Yields:
-
         Each pass of rules.
 
     Examples:
-
         >>> from riko.coercion._dataclass import build_regex_conf_rule, build_regex_rule
         >>>
         >>> conf_rules = [
@@ -229,21 +221,17 @@ def reduce_find(word: str, rule: FindConfRule, literal: bool = False) -> str:
     Reassembling it from the pattern would corrupt any non-literal ``find``.
 
     Args:
-
         word: The string to search.
         rule: The find criteria: ``find``, ``location`` and ``param``.
 
-    Kwargs:
-
+    Keyword Args:
         literal: Whether to treat ``find`` as a literal rather than a regex.
 
     Returns:
-
         The stripped extracted text. Nothing matching gives ``""``, except
         ``location="after"`` which gives the whole word.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> rule = Objectify({"find": "[aiou]", "location": "before"})

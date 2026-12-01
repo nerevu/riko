@@ -63,20 +63,16 @@ def load_file(name: str, location: str) -> ModuleType | None:
     Loads the Python file at ``location`` as a module named ``name``.
 
     Args:
-
         name: The name to give the loaded module.
         location: The path to the Python file.
 
     Returns:
-
         The loaded module, or ``None`` when ``location`` is not a Python source file.
 
     Raises:
-
         FileNotFoundError: If no file exists at a ``.py`` ``location``.
 
     Examples:
-
         >>> path = get_example_dirs()[-1] / "simple1.py"
         >>> module = load_file("simple1", str(path))
         >>> module.pipe(test=True)
@@ -104,16 +100,13 @@ def build_pipe_kwargs(pipe: ModuleWrapper, test: bool) -> dict[str, object]:
     ``pipe(test=False)``) or an undecorated pipe takes it directly.
 
     Args:
-
         pipe: The target's ``pipe`` or ``async_pipe``.
         test: Whether to use default inputs instead of prompting.
 
     Returns:
-
         The keyword arguments to call ``pipe`` with.
 
     Examples:
-
         >>> def pipe(test=False): ...
         >>> build_pipe_kwargs(pipe, True)
         {'test': True}
@@ -131,11 +124,9 @@ async def _runner(
     Runs an async pipe to completion and hands its result to ``cb``.
 
     Args:
-
         async_pipe: The target's ``async_pipe``.
 
-    Kwargs:
-
+    Keyword Args:
         test: Whether to use default inputs instead of prompting.
         cb: The callback that receives the async pipe result.
 
@@ -150,7 +141,6 @@ async def aemit_result(pipeline: Pipeline) -> None:
     Runs a pipeline asynchronously and prints the items it produces.
 
     Args:
-
         pipeline: The pipeline to iterate with ``async for``.
 
     """
@@ -162,11 +152,9 @@ def run_document(path: PathLike, is_async: bool = False, test: bool = False) -> 
     Runs the ``WorkflowDocument`` at ``path`` and prints what it produces.
 
     Args:
-
         path: The path to the ``WorkflowDocument``.
 
-    Kwargs:
-
+    Keyword Args:
         is_async: Whether to iterate the pipeline asynchronously.
         test: Whether to use default inputs instead of prompting.
 
@@ -188,7 +176,6 @@ def get_example_dirs() -> list[Path]:
     riko checkout. When both are the same directory, it is listed once.
 
     Examples:
-
         >>> str(get_example_dirs()[0])
         'examples'
 
@@ -205,11 +192,9 @@ def resolve_example(pipeid: str) -> Path | ModuleType | None:
     ``workflows/<pipeid>.json`` files.
 
     Args:
-
         pipeid: The id of an example pipe script or workflow document.
 
     Returns:
-
         The loaded pipe script, or the path to the ``WorkflowDocument`` of that name.
 
     """
@@ -240,13 +225,11 @@ def resolve_target(
     or nothing, plus a ``context``; and a ``WorkflowDocument`` is a serialized
     ``Workflow``.
 
-    Kwargs:
-
+    Keyword Args:
         path: The path to a pipe script, ``WorkflowModule``, or ``WorkflowDocument``.
         pipeid: The id of a pipe script/``WorkflowDocument`` in the example directory.
 
     Returns:
-
         The imported pipe script or ``WorkflowModule``, or the path to a
         ``WorkflowDocument``.
 
@@ -273,12 +256,10 @@ def run_target(
     Runs a resolved pipe script, ``WorkflowModule``, or ``WorkflowDocument``.
 
     Args:
-
         target: The loaded pipe script or ``WorkflowModule``, or path to a
             ``WorkflowDocument``.
 
-    Kwargs:
-
+    Keyword Args:
         is_async: Whether to run the async pipe when the target has one.
         test: Whether to use default inputs instead of prompting.
 

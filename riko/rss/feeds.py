@@ -3,7 +3,6 @@
 RSS and Atom feed parsing and entry normalization.
 
 Examples:
-
     >>> from riko.rss.feeds import parse_rss
     >>>
     >>> content = (
@@ -66,8 +65,7 @@ def parse_rss(
     """
     Fetches or reads an RSS/Atom feed and returns its parsed entries.
 
-    Kwargs:
-
+    Keyword Args:
         url: URL, path, or source string used when ``content`` is not supplied.
         content: Feed content to parse directly instead of fetching ``url``.
 
@@ -77,11 +75,9 @@ def parse_rss(
         kwargs: Additional options forwarded to ``Fetch`` when reading ``url``.
 
     Returns:
-
         Parsed RSS/Atom entries in source order.
 
     Examples:
-
         >>> content = (
         ...     "<rss version='2.0'><channel><title>Example</title>"
         ...     "<item><title>First</title></item></channel></rss>"
@@ -168,16 +164,13 @@ def resolve_date(entry: ParserRSSEntry, *keys: str) -> struct_time | None:
     next key is tried.
 
     Args:
-
         entry: The parsed feed entry.
         keys: The entry keys to try, in order of preference.
 
     Returns:
-
         The resolved date, or ``None`` when no key carries a usable one.
 
     Examples:
-
         >>> entry = {"published_parsed": None, "published": "2020-06-15"}
         >>> resolve_date(entry, "published_parsed", "published")[:3]
         (2020, 6, 15)
@@ -211,16 +204,13 @@ def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
     ``updated_parsed`` falls back to the published date.
 
     Args:
-
         entries: Feed parser entries.
 
     Yields:
-
         Each entry merged with its ``y:*``, ``author.*``, ``dc:creator``, and
         ``pubDate`` fields.
 
     Examples:
-
         >>> raw = {"title": "First", "summary": "Hi", "published": "2020-06-15"}
         >>> entry = next(augment_entries([raw]))
         >>> entry["y:title"], entry["description"], entry["pubDate"][:3]

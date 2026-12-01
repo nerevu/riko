@@ -2,7 +2,6 @@
 Module defaults, decoration options, call options, and dispatch typing contracts.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.types import CallOptions
@@ -187,7 +186,6 @@ class CallOptions:
     Call options forwarded to a module callable alongside its configuration.
 
     Attributes:
-
         emit: Whether to yield the result as a new item rather than assign it.
 
         assign: The item field the result is assigned to (as a list unless ``count``
@@ -199,7 +197,6 @@ class CallOptions:
             to assign a single value instead of a list.
 
     Examples:
-
         >>> options = CallOptions.from_raw({"field": "title", "emit": True})
         >>> options
         CallOptions(emit=True, field='title')
@@ -222,17 +219,14 @@ class CallOptions:
         """
         Builds call options from keyword-argument form.
 
-        Kwargs:
-
+        Keyword Args:
             raw: The options to convert or return as is. ``None`` means no options.
             what: The name used in error messages (default: "call options").
 
         Returns:
-
             The call options.
 
         Raises:
-
             InvalidPipelineError: If ``raw`` has a key that is not a call option, or
                 an option value of the wrong type.
 

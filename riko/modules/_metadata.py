@@ -114,21 +114,17 @@ def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
     A registered module shadows a built-in of the same name.
 
     Args:
-
         name: Module name.
 
     Returns:
-
         The module's metadata, or ``None`` when the name is not a module or the module
         declares no metadata.
 
     Raises:
-
         TypeError: When the module's pipe lacks module metadata, or its sync and
             async pipes disagree about their metadata.
 
     Examples:
-
         >>> get_module_metadata("count").type
         'operator'
         >>> get_module_metadata("does-not-exist")
@@ -174,7 +170,6 @@ def gen_registry_catalog() -> Iterator[ModuleMetadata]:
     whose callables lack module metadata, such as bare lambdas.
 
     Raises:
-
         TypeError: If a definition's sync and async pipe metadata disagree.
 
     """
@@ -211,8 +206,7 @@ def list_module_metadata(
     Built-in modules are listed alongside registered and entry-point modules; a
     registered module shadows a built-in of the same name.
 
-    Kwargs:
-
+    Keyword Args:
         type: Only list modules of this module type (e.g., ``"operator"``).
         subtype: Only list modules that support this subtype (e.g., ``"aggregator"``).
         category: Only list modules in this discovery category (e.g., ``"source"``).
@@ -221,16 +215,13 @@ def list_module_metadata(
         loopable: List modules with matching loopability (or all modules when ``None``).
 
     Returns:
-
         The matching modules' metadata, sorted by name.
 
     Raises:
-
         ValueError: When ``type`` and ``subtype`` are both given, or ``primary`` is set
             and ``subtype`` is not.
 
     Examples:
-
         >>> aggregators = list_module_metadata(subtype="aggregator", primary=True)
         >>> [(metadata.name, metadata.type) for metadata in aggregators]
         [('count', 'operator'), ('sum', 'operator')]
@@ -275,8 +266,7 @@ def list_modules(
 
     Takes the same filters as :func:`list_module_metadata`.
 
-    Kwargs:
-
+    Keyword Args:
         type: Only list modules of this module type (e.g., ``"operator"``).
         subtype: Only list modules that support this subtype (e.g., ``"aggregator"``).
         category: Only list modules in this discovery category (e.g., ``"source"``).
@@ -285,16 +275,13 @@ def list_modules(
         loopable: List modules with matching loopability (or all modules when ``None``).
 
     Returns:
-
         The matching module names, sorted.
 
     Raises:
-
         ValueError: When ``type`` and ``subtype`` are both given, or ``primary`` is set
             and ``subtype`` is not.
 
     Examples:
-
         >>> list_modules(subtype="aggregator", primary=True)
         ['count', 'sum']
         >>> list_modules(category="sink")
@@ -329,17 +316,14 @@ def describe_module(
     pipe callable is described from its metadata.
 
     Args:
-
         name: The module name, stored workflow's ``pipe_<id>`` name, or a pipe callable.
 
     Returns:
-
         The module definition, or None when no module or stored workflow for ``name``
         exists. Its ``input_schemas`` and ``dependencies`` report what the workflow
         reads and runs.
 
     Raises:
-
         InvalidPipelineError: If a workflow store holds a malformed
             ``WorkflowDocument`` named ``name``, or the stored workflow embeds itself
             through the workflows its nodes name.
@@ -348,7 +332,6 @@ def describe_module(
             dispatcher is registered to run it.
 
     Examples:
-
         >>> from riko import Sources
         >>> from riko.ext import register_workflow_store, temporary_registrations
         >>> from riko.modules.fetch import pipe as fetch

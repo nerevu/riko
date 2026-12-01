@@ -5,7 +5,6 @@ Runs an embedded module once per input item.
 The embedded result can replace the input item or be assigned back onto it.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.loop import pipe
@@ -29,7 +28,6 @@ Examples:
         [{'title': 'a b c', 'first': {'content': 'a'}}]
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -67,7 +65,6 @@ def parser(
     item and its results folded back before the stream reaches a consumer.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so
             consuming it consumes `tuples` as well.
 
@@ -78,7 +75,6 @@ def parser(
             will consume `stream` as well.
 
     Yields:
-
         Each input item, untouched.
 
     """
@@ -95,12 +91,10 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     the first result.
 
     Args:
-
         items (Feed): The input stream.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         embed (callable): The pipe to run once per item. Any loopable processor
             (everything except ``*input``) or a stored workflow's pipe, looked up by
             its ``pipe_<id>`` name.
@@ -120,13 +114,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             item stream).
 
     Yields:
-
         - the embedded module's results per item when ``emit`` is True (default)
         - merged ``{Item, <assign>: <result>}`` once per kept result when ``emit`` is
           False
 
     Notes:
-
         An embedded module that yields one value per item (``rename``, ``strconcat``,
         ``urlbuilder``, ``regex``) suits ``emit=True``, which replaces the item and
         makes ``count`` irrelevant. One that yields many (``tokenizer``, ``fetchdata``)
@@ -146,12 +138,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Its results replace each item or are folded back into it.
 
     Args:
-
         items (Items): The input stream.
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         embed (callable): The pipe to run once per item. Any loopable processor
             (everything except ``*input``) or a stored workflow's pipe, looked up by
             its ``pipe_<id>`` name.
@@ -171,13 +161,11 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             item stream).
 
     Yields:
-
         - the embedded module's results per item when ``emit`` is True (default)
         - merged ``{Item, <assign>: <result>}`` once per kept result when ``emit`` is
           False
 
     Notes:
-
         An embedded module that yields one value per item (``rename``, ``strconcat``,
         ``urlbuilder``, ``regex``) suits ``emit=True``, which replaces the item and
         makes ``count`` irrelevant. One that yields many (``tokenizer``, ``fetchdata``)

@@ -22,7 +22,6 @@ class EventSink(Protocol):
         Delivers an emitted execution event.
 
         Args:
-
             event: The event value produced during a run.
 
         """

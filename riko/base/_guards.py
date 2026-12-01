@@ -317,15 +317,12 @@ def is_listlike(value: object) -> bool:
     A listlike value is any iterable that is not a mapping, primitive, or ``None``.
 
     Args:
-
         value: The object to classify.
 
     Returns:
-
         True when ``value`` maps over items, False when it is one item.
 
     Examples:
-
         >>> is_listlike([1, 2])
         True
         >>> is_listlike((1, 2))
@@ -403,15 +400,12 @@ def is_streamlike(value: object) -> bool:
     ``None`` are one item.
 
     Args:
-
         value: The object to classify.
 
     Returns:
-
         True when ``value`` streams values (sync or async), False when it is one value.
 
     Examples:
-
         >>> async def agen():
         ...     yield 1
         >>>
@@ -439,15 +433,12 @@ def is_async_callable(val: object) -> bool:
     A ``functools.partial`` is judged by the callable it wraps.
 
     Args:
-
         val: The value to classify.
 
     Returns:
-
         True when calling ``val`` must be awaited, False otherwise.
 
     Examples:
-
         >>> from functools import partial
         >>>
         >>> async def fetch(url):
@@ -478,15 +469,12 @@ def is_awaitable[T](value: T | Awaitable[T]) -> TypeIs[Awaitable[T]]:
     Reports whether ``value`` is awaitable.
 
     Args:
-
         value: A value or an awaitable that resolves to one.
 
     Returns:
-
         Whether ``value`` must be awaited to get its result.
 
     Examples:
-
         >>> async def answer():
         ...     return 42
         >>>
@@ -523,20 +511,16 @@ def require_value[T](result: T | Awaitable[T], msg: str) -> T:
     unawaited.
 
     Args:
-
         result: The call's result.
         msg: The error message for an awaitable result.
 
     Returns:
-
         ``result``.
 
     Raises:
-
         InvalidPipelineError: If ``result`` is awaitable.
 
     Examples:
-
         >>> async def coro():
         ...     return 3
         >>>
@@ -590,15 +574,12 @@ def get_sync_closer(value: object) -> Func[object] | None:
     An async def ``close`` is rejected.
 
     Args:
-
         value: The value to inspect.
 
     Returns:
-
         The value's synchronous ``close``, or ``None`` when it has none.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> f = StringIO()
@@ -623,15 +604,12 @@ def get_async_closer(value: object) -> AsyncFunc[object] | None:
     ``aclose`` is preferred over an async def ``close``.
 
     Args:
-
         value: The value to inspect.
 
     Returns:
-
         The value's ``aclose`` or async ``close``, or ``None`` when it has neither.
 
     Examples:
-
         >>> class Client:
         ...     async def close(self):
         ...         pass

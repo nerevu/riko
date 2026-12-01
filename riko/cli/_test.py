@@ -35,28 +35,30 @@ def _ratchet_coverage(report: Path) -> int:
 
 def _build_pytest_opts(
     stop: bool | None, report: Path | None, /, *where: str, **flags: object
-) -> str:
-    """Builds the pytest option string for the test command's flags."""
+) -> list[str]:
+    """Builds the pytest arguments for the test command's flags."""
     if flags.get("quiet"):
-        verbosity = "q"
+        verbosity = ["q"]
     elif flags.get("verbose"):
-        verbosity = "vv --tb=long -ra"
+        verbosity = ["vv", "--tb=long", "-ra"]
     else:
-        verbosity = "v --tb=short -ra"
+        verbosity = ["v", "--tb=short", "-ra"]
 
-    opts = f"-x{verbosity}" if stop else f"-{verbosity}"
-    opts += " --cov=riko" if flags.get("cov") or flags.get("ratchet") else " --no-cov"
-    opts += "" if report is None else f" --cov-report=json:{report}"
-    opts += "" if flags.get("capture") else " -s"
-    opts += " --last-failed" if flags.get("failed") else ""
+    first, *rest = verbosity
+    opts = [f"-x{first}" if stop else f"-{first}", *rest]
+    cov = flags.get("cov") or flags.get("ratchet")
+    opts.append("--cov=riko" if cov else "--no-cov")
+    opts.extend([] if report is None else [f"--cov-report=json:{report}"])
+    opts.extend([] if flags.get("capture") else ["-s"])
+    opts.extend(["--last-failed"] if flags.get("failed") else [])
 
     if flags.get("watch") and flags.get("capture"):
-        opts += " --looponfail"
+        opts.append("--looponfail")
 
     if flags.get("debug"):
-        opts += " --pdb -s"
+        opts.extend(["--pdb", "-s"])
 
-    opts += f" {' '.join(where)}" if where else ""
+    opts.extend(where)
     return opts
 
 
@@ -129,10 +131,7 @@ def _test_command(
             elif kwargs.get("tox"):
                 raise RuntimeError("tox not found")
             elif _pytest:
-                cmd = opts
-
-                if kwargs.get("parallel"):
-                    cmd += " -n auto"
+                cmd = [*opts, "-n", "auto"] if kwargs.get("parallel") else opts
 
                 if report is None:
                     env = None
@@ -140,7 +139,7 @@ def _test_command(
                     coverage = str(report.with_name(".coverage"))
                     env = {**environ, "COVERAGE_FILE": coverage}
 
-                check_call([_pytest] + cmd.split(" "), env=env)
+                check_call([_pytest, *cmd], env=env)
 
                 if report is not None:
                     exit(_ratchet_coverage(report))

@@ -104,8 +104,8 @@ at call sites.
   document wrapper since the artifact host adds one) to `output/forward-track.html`,
   which is never committed: overview tiles, Next up, Phases, History, Scheduled work
   (area boxes stacked per column, cards on a CSS grid, elbow connectors drawn by the
-  script, then the plans shelf as one disclosure row per plan) beside Release gates,
-  and a dialog per phase. It refuses (exit 1, no file)
+  script) beside Release gates, then the full-width plans shelf (one disclosure row
+  per plan), and a dialog per phase. It refuses (exit 1, no file)
   when the view fails its checks. Claude republishes the page to the progress-view
   artifact (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the
@@ -256,8 +256,7 @@ sync when source is moved between package groups.
   or import at; without PyPI it warns and passes. `tox -e floors` (also a CI job) runs
   the suite at the floors, and `tox -e <leg> -- pytest …` reproduces a CI leg.
   `--daily` skips when `.cache/last-upgrade` holds today's date, which
-  only a successful full upgrade and sync writes. `PYRIGHT_PYTHON_FORCE_VERSION` never
-  reaches tox (not in `pass_env`) and must not be added;
+  only a successful full upgrade and sync writes.
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.
 - **Test layout lint.** Each `tests/<tier>/__init__.py` is generated whole by
   `manage codegen --tests` (`riko/cli/_gen_tier_index.py`) from the files'
@@ -280,13 +279,25 @@ sync when source is moved between package groups.
   (`__init__.py` aside) share a file name. Deliberate pairs are allowlisted in
   `DUPLICATE_BASENAMES` in `riko/base/_config.py`; an allowlisted name that is no longer
   shared also fails, so the allowlist is pruned when a pair is renamed away.
-- **Escape ratchet.** `manage lint --escapes` counts `typing.Any` references and
-  `typing.cast` calls under `riko/` by import binding (an unrelated `cast`, such as a
-  coercion function, is not counted), including quoted annotations, quoted `cast`
-  targets, and quoted subscripts. The counts ratchet against `[tool.riko.typing]`
-  `any`/`cast` in `pyproject.toml` through `riko/cli/_ratchet.py`, the same ratchet as
-  the coverage ceiling: above fails, below lowers the ceiling (keep the `pyproject.toml`
-  diff).
+- **Typing escapes.** basedpyright's `reportExplicitAny` (an error under
+  `[tool.pyright]`, off for `tests/` and `examples/`) gates explicit `Any` in `riko/`
+  against the committed `.basedpyright/baseline.json`, so a new `Any` fails
+  `manage lint --check-types`. The baseline lowers itself when an `Any` goes (keep the
+  diff); rerun `basedpyright -p pyproject.toml --writebaseline` only when the user
+  accepts a new `Any`. `reportExplicitAny` misses an `Any` reached through a module
+  attribute (`typing.Any`, `t.Any` after `import typing as t`,
+  `typing_extensions.Any`), so `manage lint --qualified-any` (`_lint_qualified_any` in
+  `riko/cli/_lint.py`, in `--all`) fails on each one under `riko/`, quoted type
+  expressions included (`upstream-fixes.md`, basedpyright). Ruff's `TID251`
+  bans `typing.cast` in `riko/` (tests and examples are exempt). The ban fires on a
+  `from typing import cast` import and on a qualified call, so a needed cast uses the
+  qualified `typing.cast(...)  # noqa: TID251` form, which lets the `noqa` sit on the
+  call's own line; Ruff's `RUF100` fails a stale one.
+  `reportPrivateUsage`, `reportUnusedFunction`, and `reportUnusedClass` are errors
+  for `riko/` too (private usage is off for `tests/` and `examples/`); a deliberate
+  cross-module private use, such as the execution and tee internals shared between
+  sibling modules, carries `# pyright: ignore[reportPrivateUsage]`, and
+  `reportUnnecessaryTypeIgnoreComment` fails one that goes stale.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never
@@ -329,13 +340,15 @@ sync when source is moved between package groups.
   Under GitHub Actions the warning, and any `pyproject.toml` change the run makes (CI
   discards it), print as `::warning::` annotations.
 - **Docstring parameter-section lint.** `manage lint --docstrings` flags a parameter
-  with a default under `Args:`, one without under `Kwargs:`, and a `**kwargs` bag
-  under `Args:` (`gen_misplaced_params`); `Args:`/`Kwargs:` entries out of signature
-  order, ignoring names that are no parameter such as bag keys
-  (`gen_unordered_params`); and a run of two or more blank lines in any docstring.
+  with a default under `Args:`, one without under `Keyword Args:`, and a `**kwargs`
+  bag under `Args:` (`gen_misplaced_params`); `Args:`/`Keyword Args:` entries out of
+  signature order, ignoring names that are no parameter such as bag keys
+  (`gen_unordered_params`); a starred `*args:`/`**kwargs:` entry under `Args:` or
+  `Keyword Args:` in any docstring, since a variadic parameter's entry is its bare name
+  (`gen_starred_entries`); and a run of two or more blank lines in any docstring.
   Built-in pipe docstrings list `item`, `conf`, and `context` under `Args:` and the
-  call options under `Kwargs:`; a pipe's signature is `*args, **kwargs`, so none of
-  those names is a parameter and the checks never see them.
+  call options under `Keyword Args:`; a pipe's signature is `*args, **kwargs`, so none
+  of those names is a parameter and the checks never see them.
 - **Docstring review-note lint.** `manage lint --docstrings` flags a docstring line
   that starts with a `TODO` marker (bare or after `#`) or carries an unquoted `???`
   outside doctest source (`gen_review_notes`); a mid-line `TODO` and a double-backtick
@@ -431,12 +444,12 @@ sync when source is moved between package groups.
   its other dependencies are tracked in
   [gameplans/upstream-fixes.md](gameplans/upstream-fixes.md).
 - **Local type stubs.** meza ships no type information, so `typings/meza/` holds
-  hand-written `.pyi` stubs that pyright reads from its default `stubPath`. They cover
-  only the meza names riko imports, so a new meza import needs its stub here first.
-  `pyright --verifytypes` does not read `stubPath`, so a meza base class of a riko
-  class that reaches the verified surface is declared instead as a `TYPE_CHECKING`
-  facade in the subclass's module, with the meza import in the `else:` branch
-  (`_Objectify` in `riko/coercion/_objectify.py`). feedparser is untyped too:
+  hand-written `.pyi` stubs that basedpyright reads from its default `stubPath`. They
+  cover only the meza names riko imports, so a new meza import needs its stub here
+  first. `basedpyright --verifytypes` does not read `stubPath`, so a meza base class of
+  a riko class that reaches the verified surface is declared instead as a
+  `TYPE_CHECKING` facade in the subclass's module, with the meza import in the `else:`
+  branch (`_Objectify` in `riko/coercion/_objectify.py`). feedparser is untyped too:
   `typings/feedparser/` stubs `parse` and `FeedParserDict`, typing `entries` (and its
   `items` alias from feedparser's `keymap`) as riko's `ParserRSSEntry`, so those entry
   TypedDicts in `riko/types/_rss.py` must keep matching what both feed parsers emit.

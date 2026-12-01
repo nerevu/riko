@@ -124,11 +124,9 @@ def get_backstop(text: str) -> Seconds | None:
     Gets the pytest ``timeout`` backstop recorded in ``pyproject.toml`` text.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
 
     Returns:
-
         The backstop in seconds, or ``None`` when none is recorded.
 
     """
@@ -147,12 +145,10 @@ def gen_global_bound_issues(text: str, pyproject: Path) -> Iterator[LayoutIssue]
     Finds the pytest ``timeout`` globals that leave the bound ladder or misnest.
 
     Args:
-
         text: The contents of ``pyproject.toml``.
         pyproject: The file ``text`` came from, named in each finding.
 
     Yields:
-
         One failing finding per global off the bound ladder, and one when
         ``faulthandler_timeout`` is not below ``timeout``.
 
@@ -193,11 +189,9 @@ def gen_module_constants(tree: ast.Module) -> Iterator[tuple[str, Seconds]]:
     Generates the module-level names bound to a number literal.
 
     Args:
-
         tree: The parsed test module.
 
     Yields:
-
         Each constant's name and the number it holds, in source order.
 
     """
@@ -215,15 +209,12 @@ def get_seconds(node: ast.expr, /, **constants: Seconds) -> Seconds | None:
     Gets the seconds a bound expression holds, or ``None`` when it is not known.
 
     Args:
-
         node: A number literal or the name of a module-level constant.
 
-    Kwargs:
-
+    Keyword Args:
         constants: The module's number constants by name.
 
     Returns:
-
         The seconds the expression holds, never a ``bool``, or ``None``.
 
     """
@@ -242,11 +233,9 @@ def get_leaf(func: ast.expr) -> str | None:
     Gets the final name of a called expression (``sleep`` in ``time.sleep``).
 
     Args:
-
         func: The expression a call invokes.
 
     Returns:
-
         The attribute or name the expression ends in, or ``None`` for any other shape.
 
     """
@@ -265,7 +254,6 @@ class Bound(NamedTuple):
     One bound a test sets, such as a ``timeout`` marker or a ``join`` timeout.
 
     Attributes:
-
         lineno: The line the bound is on.
         text: The bound as it reads in the source (``join(timeout=1)``).
         seconds: The bound in seconds.
@@ -363,7 +351,6 @@ class Scope(NamedTuple):
     A class or function whose bounds are checked together.
 
     Attributes:
-
         owner: ``Class::method``, ``Class``, or the function's name.
         function: The function node, or ``None`` for a class scope.
         markers: The scope's own ``timeout`` markers, each with whether it is plain.
@@ -423,15 +410,12 @@ def gen_scopes(tree: ast.Module, /, **constants: Seconds) -> Iterator[Scope]:
     Generates each top-level function, class, and method of a module.
 
     Args:
-
         tree: The parsed test module.
 
-    Kwargs:
-
+    Keyword Args:
         constants: The module's number constants by name.
 
     Yields:
-
         One scope per function, class, and method, with its ``timeout`` markers read.
 
     """
@@ -459,15 +443,12 @@ def gen_bounds(tree: ast.Module) -> Iterator[tuple[str, Bound, bool]]:
     ``join`` inside a function or class a test defines.
 
     Args:
-
         tree: The parsed test module.
 
     Yields:
-
         One ``(owner, bound, is_marker)`` tuple per marker and inner bound.
 
     Examples:
-
         >>> import ast
         >>>
         >>> source = "class TestA:\\n    def test_one(self):\\n        t.join(1)\\n"
@@ -737,14 +718,12 @@ def gen_layout_issues(tests_dir: Path, backstop: Seconds) -> Iterator[LayoutIssu
     must await something, and no test may read a tracked doc.
 
     Args:
-
         tests_dir: The suite's root folder (``tests``).
 
         backstop: The ``pyproject.toml`` ``timeout`` in seconds (the outer bound of a
             test that sets no ``timeout`` marker).
 
     Yields:
-
         One finding per layout departure, failing or advisory.
 
     """
@@ -793,11 +772,9 @@ def gen_inline_tables(tests_dir: Path) -> Iterator[LayoutIssue]:
     constant of one-line rows.
 
     Args:
-
         tests_dir: The suite's root folder (``tests``).
 
     Yields:
-
         One finding per ``parametrize`` call holding a multi-line inline table.
 
     """
@@ -824,11 +801,9 @@ def gen_rows_without_id(tests_dir: Path) -> Iterator[LayoutIssue]:
     Finds the ``pytest.param`` rows in module-level tables that set no ``id=``.
 
     Args:
-
         tests_dir: The suite's root folder (``tests``).
 
     Yields:
-
         One finding per row without an ``id=``.
 
     """

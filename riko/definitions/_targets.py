@@ -3,7 +3,6 @@
 Built-in file targets and write-preparation helpers.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import FileTarget
@@ -49,17 +48,14 @@ def validate_target_mode(
     idempotent mode accepts keys but does not require them.
 
     Args:
-
         target: The resolved target, named in error messages.
         mode: The resolved write mode.
         capabilities: The resolved ``(target × fmt)`` capabilities.
 
-    Kwargs:
-
+    Keyword Args:
         keys: The normalized keys.
 
     Raises:
-
         ValueError: When the mode is unsupported, keys are given for an unkeyed
             mode, or a match-keyed mode is missing keys.
 
@@ -88,20 +84,16 @@ def resolve_format(dest: PathLike | None, fmt: FmtLike | None) -> Formats:
     Anything else falls back to ``"json"``.
 
     Args:
-
         dest: The destination path, or ``None``.
         fmt: The explicit format, or ``None`` to derive one.
 
     Returns:
-
         The resolved format name.
 
     Raises:
-
         ValueError: When the resolved format is not a known Formats.
 
     Examples:
-
         >>> resolve_format("out.jsonl", None)
         <Formats.JSONL: 'jsonl'>
         >>> resolve_format("out", None)
@@ -128,14 +120,12 @@ class FileTarget:
     properties of a ``Formats`` value.
 
     Attributes:
-
         backend: The backend this target serves.
         dest: The destination path.
         fmt: The ``Formats`` converter name, or ``None`` to derive it from the
             path extension (default: "json").
 
     Examples:
-
         >>> FileTarget("out.jsonl").get_capabilities().incremental
         True
 
@@ -153,17 +143,14 @@ class FileTarget:
         incremental; a whole-document format supports ``replace`` only and is not,
         because appending would concatenate two documents into invalid output.
 
-        Kwargs:
-
+        Keyword Args:
             fmt: The serialization format override, else ``fmt``, else derived
                 from the path extension.
 
         Returns:
-
             The file's supported modes and serialization behavior.
 
         Examples:
-
             >>> from riko import WriteMode
             >>>
             >>> capabilities = FileTarget("out.jsonl").get_capabilities()
@@ -195,23 +182,18 @@ def normalize_target(dest: Destination, **kwargs: str) -> SupportsWrite:
     exists, so every string is currently treated as a file path.
 
     Args:
-
         dest: The destination location.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Extra keyword configuration for a constructed ``FileTarget``.
 
     Returns:
-
         The resolved ``SupportsWrite`` target.
 
     Raises:
-
         TypeError: When ``dest`` is neither a ``SupportsWrite`` target nor a path.
 
     Examples:
-
         >>> normalize_target("out.csv")
         FileTarget(dest='out.csv', fmt=None)
 
@@ -241,27 +223,22 @@ def build_write(
     validated, execution-ready specification.
 
     Args:
-
         dest: A path, ``Path``, or ``SupportsWrite`` target.
 
-    Kwargs:
-
+    Keyword Args:
         mode: The write mode, as a ``WriteMode`` or its string value.
         fmt: The serialization format override for a serializing target.
         keys: The unified keys, interpreted per the target's capabilities.
 
     Returns:
-
         A validated write specification that has been checked against its target's
             capabilities.
 
     Raises:
-
         TypeError: When ``keys`` is not a string or iterable of strings.
         ValueError: For an invalid ``(dest, mode, keys, fmt)`` combination.
 
     Examples:
-
         >>> prepared = build_write(FileTarget("out.csv"), "append")
         >>> prepared.operation.mode
         <WriteMode.APPEND: 'append'>

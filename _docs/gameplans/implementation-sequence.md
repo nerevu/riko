@@ -1914,12 +1914,12 @@ open typing question below owns, the decorator factory `cls()` in `Module.__new_
 `ItemDispatcher` return of `dispatch`, and the `partial` over `arun_item` passed on as
 an `AsyncItemProcessor`. The cast on `build_item_call`'s return in
 `riko/execution/_concurrency.py` narrows the same `NodeCall` output union and goes with
-it (2026-11-11 triage). `manage lint --escapes` lowers its ceilings as these go. The
-stub rewrite also gives call options one owner (2026-11-03 repo-audit triage, deferred
-here): `Module.prepare` copies `count` into `prepared.opts` where nothing reads it,
-while `_PreparedCall` answers `field`/`count` from its raw `options` and `prepared.opts`
-answers `emit`/`assign`; drop the dead copy and read every call option from one place
-then.
+it (2026-11-11 triage). The `reportExplicitAny` baseline and the `# noqa: TID251`
+casts shrink as these go. The stub rewrite also gives call options one owner
+(2026-11-03 repo-audit triage, deferred here): `Module.prepare` copies `count` into
+`prepared.opts` where nothing reads it, while `_PreparedCall` answers `field`/`count`
+from its raw `options` and `prepared.opts` answers `emit`/`assign`; drop the dead copy
+and read every call option from one place then.
 
 Redundant stream checks (2026-11-25 triage, owned here): the stub rewrite types
 `NodeCall` and the wrapper outputs as unverified (`object` or `Iterable[object]`), so
@@ -1956,8 +1956,8 @@ No tripwire (the current code is correct).
 Rides along (user, 2026-11-22): the D101 docstrings for the config `TypedDict`s and
 config-rule records in `riko/types/modules.py`, the ruling on whether the 76
 `parser`/`async_parser` `**kwargs` bags join the pipe docstring exception, whether
-`Test*` classes require docstrings, and then the `Kwargs:`-aware parameter check in
-`manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
+`Test*` classes require docstrings, and then the `Keyword Args:`-aware parameter check
+in `manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
 
 **R4E.add: Conf validated at plan build.** Registered module conf is validated at plan
 build; the strict-xfail tripwire table
@@ -2027,8 +2027,9 @@ Core gate (the `R11.read-only` slices, pulled ahead of R6):
   pagination including GraphQL body-variable pagination, credentials);
 - [provider-integrations.md](provider-integrations.md) P0–P1 (provider specs, auth
   lifecycle + Context resource bindings);
-- [azure-automation.md](azure-automation.md) AZ0, AZ2, AZ3 (Microsoft context,
-  multi-tenant credential providers, Graph REST).
+- [azure-automation.md](azure-automation.md) `microsoft-context`,
+  `credential-providers`, and `graph-adapter` (Microsoft context, multi-tenant
+  credential providers, Graph REST).
 
 Scenario gate (`riko-msp`): a SuperOps managed-asset read and a Graph users read,
 counted per client and reporting period, exported as one CSV record per client through
@@ -2080,8 +2081,9 @@ compute distinct-union licenses; emit the QA record; write Airtable with
 client's monthly dashboard is produced from live APIs into Airtable, and a second run
 for the same period creates no duplicate records.
 
-**Not in M4:** destructive plan/apply/verify (MD11, with microsoft-administration
-MA1–MA3 and provider-integrations P9) — the dashboard only detects and hands off
+**Not in M4:** destructive plan/apply/verify (MD11, with microsoft-administration's
+`change-plan`, `reconcilers`, and `approval-integration` and provider-integrations
+P9) — the dashboard only detects and hands off
 destructive candidates; the MD12 HTTP run surface and the R11 orchestration adapter;
 R5B; R8–R10 (except the parser-protocol design freeze, see R10); R11A; the CLI; and the
 1.0 gates of R12. Where `riko-msp` registers externally it doubles as a partial R12
@@ -2723,7 +2725,14 @@ Deliver:
   whole-stream node today (`PreparedSplitter.is_thread_holder`: one node thread, on
   which `list(cascade)` runs) because its branches are read in turn, so once branches
   are pulled together each concurrently pulled branch of a sync-only splitter holds a
-  node thread and the demand must count them;
+  node thread and the demand must count them. The caller-level case has no node thread
+  at all: one task holding an open stream of one `Pipeline` run while it opens another
+  run, across separate executions, waits forever when the budget is short (2026-12-01
+  deep audit), so the node runner must count per-task holdings too (strict-xfail
+  tripwire
+  `tests/internal/test_concurrency.py::TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`).
+  Two tasks that each hold a stream and open a second run deadlock at a budget of 2;
+  fail-fast cannot see that, so it needs a cross-task decision;
 - a one-call fluent fan-in, `Pipeline.union(*pipelines)` (fanout-topology §11), wiring
   each operand's default output into one `union` node's `in`, `in:1`, … — the native
   replacement for `SyncCollection(mod, srcs)`, which today needs a hand-wired `union`
@@ -3123,7 +3132,7 @@ Its tripwires:
 
 The batch also carries the ruff policy-ignore audit (user, 2026-11-22): a keep/retire
 decision per `pyproject.toml` `ignore` entry that is policy rather than a docs-standard
-conflict (`T201`/`T203`, `E731`, `D301`/`D412`, `S404`/`S602`/`S603`), with per-file
+conflict (`T201`/`T203`, `E731`, `D301`, `S404`/`S602`/`S603`), with per-file
 ignores where a tree legitimately needs one; `D203`/`D212` are pair-incompatible with
 the selected rules and stay, and `D401`/`D105`/`D107` stay ignored for good.
 
@@ -3183,7 +3192,8 @@ R10 therefore owns:
   It stays in `riko/execution/`: `async_runner` in `riko/bado/_util.py` is a generic
   dispatcher and never grows a node-aware option such as a node-thread flag, because
   `bado` sits below `execution` in the layer DAG and the execution owns worker
-  adaptation (2026-11-21 triage).
+  adaptation (2026-11-21 triage). The caller-level case, a task's nested run across
+  separate executions with no node thread involved, is tracked under R7.fan-in.
 - under a sync execution, an async-only node downstream of another async-only node read
   a portal-backed sync view of its input on the portal loop and failed (`portal.call`
   from the loop's own thread raises `RuntimeError`); it now takes the upstream async
@@ -3360,8 +3370,9 @@ Its two seams:
 
 **R11.read-only: Read-only connector slices.** The slices M3 needs: the shared
 credential-reference contract, rest-incremental R0–R4, provider-integrations P0–P1, and
-azure-automation AZ0/AZ2/AZ3. Those slices depend on the two resource seams R3 left
-unbuilt, which the resource-seams slice builds.
+azure-automation's `microsoft-context`, `credential-providers`, and `graph-adapter`.
+Those slices depend on the two resource seams R3 left unbuilt, which the
+resource-seams slice builds.
 
 **R11.remaining: Airtable and provider CRUD.** The remaining provider work beyond the
 read-only slices: the connectors and provider integrations M4 lists.
@@ -3433,6 +3444,13 @@ Operations as Code architecture without changing Core runtime contracts.
 **R11: the service seams it consumes.** This slice starts only after the relevant R11
 service seams exist.
 
+**mcp.plan-validation: the capability plans it aggregates.** `OperationPlan` aggregation
+and validation run over MCP's validated capability plans rather than a second catalog.
+
+**microsoft-administration.change-plan: the Microsoft plan it nests.** The Autopilot
+fixture nests a Microsoft `ChangePlan` inside `OperationPlan`, so that plan must exist
+first.
+
 It consumes, rather than redefines, the contracts in `operations-as-code.md`,
 `provider-integrations.md`, `mcp.md`, `orchestration.md`, `extensibility.md`, and
 `cli.md`.
@@ -3448,9 +3466,8 @@ R11A.5  apply + verify service using existing Pipeline/capability/provider contr
 R11A.6  source/deployment identity + automation-drift service
 R11A.7  common import provenance/lossiness + CompatibilityReport
 R11A.8  orchestration adapter for one-run and split plan/apply/verify flows
-R11A.9  Click command-provider stub for `riko operation ...`
-R11A.10 external operation-pack registration proof
-R11A.11 cross-package scenario fixtures
+R11A.9  external operation-pack registration proof
+R11A.10 cross-package scenario fixtures
 ```
 
 Implementation guardrails:
@@ -3461,7 +3478,8 @@ Implementation guardrails:
 - provider-specific import/export/deploy/inspect code lives with provider integrations;
 - orchestration carries exact plan identity across durable boundaries and never silently
   re-plans;
-- the CLI stays a thin service adapter;
+- R11A ships no CLI: the `riko operation` commands land after it with `cli.md`'s
+  `operations-commands` slice, as thin adapters over these services;
 - operation-pack discovery lands through extensibility after one external-pack proof;
 - common migration/compatibility logic does not embed any one RMM's API model.
 
@@ -3642,14 +3660,16 @@ concept docstring (declarative types document the concept in prose), unless the 
 decides to exempt them in the standard instead (`R4E.config-docstrings`). The parser
 `**kwargs` and `Test*`-docstring rulings ride with it.
 
-**docstring-ratchet.kwargs-check: `Kwargs:`-aware parameter check.** Pinned to R4E by
-the user (2026-11-22), beside D101, since R4E redefines the conf and parser contracts.
-ruff's D417 reads only `Args:`, so it stays ignored. Promote
-`.claude/skills/drafts/kwargs_d417.py` into `manage lint --docstrings` as a check for
-parameters with no entry and for entries that name no parameter (the gap that let
-`with_nodes` keep documenting `node` after its signature became `*nodes`). First decide
-whether the 76 `parser`/`async_parser` `**kwargs` bags join the pipe exception or get
-documented.
+**docstring-ratchet.kwargs-check: `Keyword Args:`-aware parameter check.** Pinned to R4E
+by the user (2026-11-22), beside D101, since R4E redefines the conf and parser
+contracts. ruff's D417 reads `Args:` and `Keyword Args:` entries, bare or starred
+variadic names alike, but stays silent on a function with no `Args:`/`Keyword Args:`
+section and never flags an entry that names no parameter (the gap that let `with_nodes`
+keep documenting `node` after its signature became `*nodes`), so it stays ignored.
+Promote the untracked draft `.claude/skills/drafts/kwargs_d417.py` into
+`manage lint --docstrings` as a check for parameters with no entry and for entries that
+name no parameter. First decide whether the 76 `parser`/`async_parser` `**kwargs` bags
+join the pipe exception or get documented.
 
 **policy-ignore-audit: ruff policy-ignore audit.** A review of the ruff policy `ignore`
 entries in `pyproject.toml`, batched with R10's parity bugfixes.
@@ -3657,8 +3677,8 @@ entries in `pyproject.toml`, batched with R10's parity bugfixes.
 **inline-tables: Inline parametrize-table ceiling.** The inline parametrize-table
 ceiling reached zero; `manage lint --tests` now rejects any such table outright.
 
-**skill-tooling: Skill tooling.** Chores on the `/land` and `/wrapup` skills, done when
-those skills are next touched.
+**skill-tooling: Skill tooling.** Chores on the `/land`, `/wrapup` and `/wrapup-cost`
+skills, done when those skills are next touched.
 
 **skill-tooling.repo-fixture: Shared repo fixture.** A shared `repo` fixture in
 `~/.claude/skills/land/tests/conftest.py` (approved 2026-11-22).
@@ -3666,6 +3686,11 @@ those skills are next touched.
 **skill-tooling.surface-diff: Surface-diff fold.** Folding
 `.claude/skills/drafts/surface_signature_diff.py` into
 `.claude/skills/wrapup/surface_diff.py` (approved 2026-11-21).
+
+**skill-tooling.gate-patterns: Per-project gate patterns.** `skill_cost.py`'s `GATE_RE`
+and the riko script names in `TIMING_RULES` match only riko's gate commands, so
+`--gates` undercounts another repo's gates (meza's `tox -e …`); read the gate commands
+from the project's `.claude/land/land.toml` instead (approved 2026-12-01).
 
 **announcement-post: M2 announcement post.** The written post that announces the first
 public 0.x release; every claim in it must be true on the released wheel.
@@ -3726,11 +3751,15 @@ microsoft-administration, azure-automation, autopilot-provisioning, and
 operations-as-code.
 
 **planning-data.provider-tomls: Provider and feed plans.** TOML sources for
-provider-integrations, rest-incremental, feed-monitoring, and highergov-feed.
+provider-integrations, rest-incremental, feed-monitoring, and highergov-feed. It adds
+the inbound edge from `azure-automation.operation-handles` (and through it the Microsoft
+reconcilers) to provider-integrations' `OperationHandle` and `wait_operation` slice (old
+P9).
 
 **planning-data.runtime-tomls: Runtime plans.** TOML sources for fanout-topology,
 orchestration, rdp-connect, bado-anyio-alignment, and performance; the last two list
-numbered steps rather than labelled slices.
+numbered steps rather than labelled slices. It adds the edge from
+`microsoft-administration.certificate-lifecycle` to orchestration's scheduling slice.
 
 **planning-data.data-tomls: Data and conversion plans.** TOML sources for
 artifact-conversion, tabular-interop, entity-resolution, enrichment-modules, and
@@ -3739,7 +3768,8 @@ reference-data.
 **planning-data.release-tomls: Release and site plans.** TOML sources for
 monthly-dashboard, riko-site, v1-cutover, correctness-audit, and dotdict-parsing, plus a
 decision on whether the ordered labels in extensibility, commercialization, and
-module-documentation count as slices.
+module-documentation count as slices. It also decides which plan owns the general retry
+policy (`RetryPolicy`, an open gap in execution-semantics.md that no slice covers).
 
 **planning-data.timing: Commit-derived durations.** A tool records each landed slice's
 elapsed days, active commit days, and active session hours from git and the session
@@ -3804,11 +3834,11 @@ The next coding work, in order (status: the R-track table in
 <!-- planning-next: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Slice | Phase | Status | Waiting on |
 | --- | --- | --- | --- |
-| [planning-data.microsoft-tomls · Microsoft and operations plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R4L.build · Build beside R7](#r4l-dotdict-literal-access) | [R4L · DotDict literal access](#r4l-dotdict-literal-access) | Planned |  |
 | [planning-data.provider-tomls · Provider and feed plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
+| [R7.pubsub · Object-first publish/subscribe](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.

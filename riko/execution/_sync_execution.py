@@ -8,6 +8,7 @@ blocking portal for async-only components, and the run's one worker pool.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import ExitStack
@@ -15,7 +16,7 @@ from functools import partial
 from inspect import isawaitable
 from itertools import islice
 from operator import attrgetter, itemgetter
-from typing import TYPE_CHECKING, ClassVar, Literal, Self, cast, overload
+from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 
 from attrs import define, field
 
@@ -40,7 +41,7 @@ from riko.types._feed import (
     ItemCall,
     OutputPorts,
     PortMap,
-    _ItemEnvelope,
+    _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
 )
 from riko.types._io import resolve_closer
 from riko.types._resource import (
@@ -60,11 +61,11 @@ from ._execution import (
     SHUTDOWN_MSG,
     Acquisition,
     SyncExecSteps,
-    _Acquired,
-    _BaseExecution,
-    _FailedAcquisition,
+    _Acquired,  # pyright: ignore[reportPrivateUsage]
+    _BaseExecution,  # pyright: ignore[reportPrivateUsage]
+    _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
 )
-from ._pools import _PoolLifetime, flat_map
+from ._pools import _PoolLifetime, flat_map  # pyright: ignore[reportPrivateUsage]
 from ._prepared import (
     NO_PIPE_MSG,
     AsyncInterface,
@@ -94,7 +95,7 @@ if TYPE_CHECKING:
     from riko.types._workflow import NodeId, OutputName, PortKey
     from riko.types._wrappers import Func
 
-    from ._execution import _Reservation
+    from ._execution import _Reservation  # pyright: ignore[reportPrivateUsage]
     from ._prepared import ExecutionPlan
 
 
@@ -144,7 +145,6 @@ def _close_streams(primary: BaseException | None, *streams: StreamOf[object]) ->
     Closes every stream and notes a failed close on ``primary`` when there is one.
 
     Raises:
-
         Exception: Whatever the one failing close raises, when there is no ``primary``.
         ExceptionGroup: If several closes fail and there is no ``primary``.
 
@@ -334,7 +334,6 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
     one shared thread or process pool for the run.
 
     Examples:
-
         >>> from contextlib import contextmanager
         >>>
         >>> events = []
@@ -419,11 +418,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         suppresses ``exc``.
 
         Returns:
-
             Whether the ``exc`` was suppressed.
 
         Raises:
-
             Exception: The cleanup failure, when there is only one and ``exc`` was
                 suppressed, is ``None``, or is a ``GeneratorExit``.
 
@@ -502,20 +499,17 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         Awaits the result if it is awaitable. A bare awaitable is only awaited.
 
         Args:
-
             value: A sync or async callable to invoke on the portal loop. Or an
                 awaitable to await directly.
 
             args: Positional arguments passed to a callable ``value``.
 
-        Kwargs:
-
+        Keyword Args:
             kwargs: Keyword arguments passed to a callable ``value``. With a bare
                 awaitable, ``bounded=True`` marks it as cleanup. The cleanup may run
                 while the execution closes, and is bounded by the shutdown timeout.
 
         Returns:
-
             The value the work resolves to.
 
         """
@@ -553,11 +547,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         Registers a value to close when the execution exits.
 
         Args:
-
             value: The value to close.
 
-        Kwargs:
-
+        Keyword Args:
             cleanup: The cleanup to call with ``value`` in place of its own close, or
                 ``False`` to leave it open.
 
@@ -566,7 +558,6 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 timeout.
 
         Raises:
-
             InvalidPipelineError: If ``is_async`` is unset and ``value``'s only close,
                 or its ``cleanup`` is async.
 
@@ -602,7 +593,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
     def _acquire_entry[R](self, resource: Resource[R]) -> Acquisition[R]:
         try:
-            value = self._open(resource._plan)
+            value = self._open(resource._plan)  # pyright: ignore[reportPrivateUsage]
         except Exception as error:  # noqa: BLE001
             entry: Acquisition[R] = _FailedAcquisition(error)
         else:
@@ -618,11 +609,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         the resolved value, or the original failure when acquisition failed.
 
         Args:
-
             resource: The resource definition to open.
 
         Returns:
-
             The resolved resource value.
 
         """
@@ -650,14 +639,12 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         Opens a seed as the sync stream this execution reads.
 
         Args:
-
             seed: Items for the workflow output's open input. An awaitable is resolved
                 when the run starts. A seed that is both sync- and async-iterable is
                 read synchronously. The seed closes once the run is done reading it or
                 when the execution exits, whichever is first.
 
         Raises:
-
             InvalidPipelineError: Before any item is read, if a seed read
                 synchronously only has an async close.
 
@@ -665,7 +652,8 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         _input = self.run_async(seed) if is_awaitable(seed) else seed
 
         if isinstance(_input, Iterable) or not isinstance(_input, AsyncIterable):
-            iterator, is_async = iter(cast("Iterable[T]", listize(_input))), False
+            values = listize(_input)
+            iterator, is_async = iter(typing.cast("Iterable[T]", values)), False  # noqa: TID251
             stream: StreamOf[T] = auto_close(iterator)
         else:
             iterator, is_async = self.run_async(aiter, _input), True
@@ -764,7 +752,6 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         threads. Reads an input that is another async-only node's output on the loop.
 
         Args:
-
             run: The run the node is built in, with its context and limiter.
             node: The async-only node being run.
             stream: The node's primary input stream.
@@ -772,7 +759,6 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
             extras: Keyword arguments the execution adds to the node's call.
 
         Returns:
-
             The node's envelope stream.
 
         """
@@ -818,23 +804,19 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         Closing the run closes the copies and the input readers.
 
         Args:
-
             run: The run the node is built in, with its context and limiter.
             node: The splitter being run.
             stream: The splitter's primary input stream.
             named: The splitter's named input streams, keyed by port name.
             extras: Keyword arguments the execution adds to the splitter's call.
 
-        Kwargs:
-
+        Keyword Args:
             demand: The number of readers per port.
 
         Returns:
-
             The envelope stream for each port the run reads, keyed by port.
 
         Raises:
-
             InvalidPipelineError: If the splitter yields a different number of streams
                 than it declares.
 
@@ -914,7 +896,6 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         every reader except the first gets a deep copy of each item.
 
         Raises:
-
             TypeError: If the port's stream has no close.
 
         """
@@ -954,19 +935,16 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         keeps its envelope. ``seed`` enters the node as new items.
 
         Args:
-
             plan: The execution plan being run.
             steps: The streams each upstream port has left to hand out.
             run: The run the node is built in.
             node_id: Id of the node to build.
 
-        Kwargs:
-
+        Keyword Args:
             demand: The number of readers per port.
             seed: The items fed to the node's open input, if any.
 
         Returns:
-
             The node's lazy output envelope streams, keyed by output port.
 
         """
@@ -1041,11 +1019,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         it reads anything. It returns them when it closes.
 
         Args:
-
             plan: The execution plan to run.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output to produce.
 
             seed: Items for the workflow output's open input: one item, an item stream,
@@ -1053,11 +1029,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 when the workflow output is self-starting (default: None).
 
         Returns:
-
             The envelope stream produced at the selected workflow output.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - ``plan`` does not expose ``output``.
@@ -1133,11 +1107,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         closes it.
 
         Args:
-
             plan: The execution plan to run.
 
-        Kwargs:
-
+        Keyword Args:
             output: The name of the workflow output to produce.
 
             seed: Items for the workflow output's open input: one item, an item stream,
@@ -1145,11 +1117,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 when the workflow output is self-starting (default: None).
 
         Returns:
-
             The output item stream.
 
         Raises:
-
             InvalidPipelineError: If any of these hold:
 
                 - ``plan`` does not expose ``output``.

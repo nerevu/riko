@@ -70,7 +70,6 @@ class BoundIssue(NamedTuple):
     A declared dependency bound that PyPI or the resolver contradicts.
 
     Attributes:
-
         kind: Which bound is wrong: a ``cap``, an ``unreachable-floor``, or a
             ``broken-floor``.
 
@@ -95,7 +94,6 @@ class DeclaredBounds(NamedTuple):
     The requirements and resolution settings ``pyproject.toml`` declares.
 
     Attributes:
-
         runtime: The ``[project]`` dependencies and every extra's requirements.
         groups: The string requirements of every dependency group.
         group_names: The dependency group names.
@@ -118,22 +116,18 @@ class DeclaredBounds(NamedTuple):
         Builds the declared bounds from a ``pyproject.toml``.
 
         Args:
-
             pyproject: The ``pyproject.toml`` declaring the dependencies.
 
         Returns:
-
             The declared bounds; an identical repeated requirement appears once.
 
         Raises:
-
             ValueError:
 
                 - If ``[tool.uv] exclude-newer`` is not a day or week count.
                 - If a table or list ``pyproject`` declares has the wrong shape.
 
         Examples:
-
             >>> from riko.base._paths import PYPROJECT
             >>> bounds = DeclaredBounds.from_pyproject(PYPROJECT)
             >>> bounds.python, bounds.window.days, "dev" in bounds.group_names
@@ -203,16 +197,13 @@ def is_floor_reached(floor: str, picked: str) -> bool:
     package's date-suffixed release (``3.4.2.20241115``) reaches a ``3.4.2`` floor.
 
     Args:
-
         floor: The declared floor version.
         picked: The version the lowest-direct resolution picks.
 
     Returns:
-
         Whether the floor is reachable.
 
     Examples:
-
         >>> is_floor_reached("3.4.2", "3.4.2.20241115")
         True
         >>> is_floor_reached("0.12.0", "0.13.2")
@@ -241,12 +232,10 @@ def load_newest_release(name: str, cutoff: datetime) -> Version | None:
     Loads a distribution's newest final release with an unyanked file by ``cutoff``.
 
     Args:
-
         name: The distribution name.
         cutoff: The latest upload time a release may have.
 
     Returns:
-
         The newest eligible release, or ``None`` when PyPI lists none.
 
     """
@@ -276,12 +265,10 @@ def gen_cap_issues(
     Generates an issue per upper bound that excludes the newest eligible release.
 
     Args:
-
         requirements: The declared requirements.
         cutoff: The latest upload time a release may have.
 
     Yields:
-
         One ``cap`` issue per capped requirement whose newest release it excludes.
 
     """
@@ -303,17 +290,14 @@ def load_lowest_pins(pyproject: Path, python: str, *groups: str) -> dict[str, st
     Loads the versions ``uv``'s lowest-direct resolution picks for every extra.
 
     Args:
-
         pyproject: The ``pyproject.toml`` to resolve.
         python: The Python version to resolve for.
         groups: The dependency groups to resolve along with the project.
 
     Returns:
-
         Each picked distribution's normalized name mapped to its version.
 
     Raises:
-
         RuntimeError: If ``uv`` is not installed.
         CalledProcessError: If the floors do not resolve.
 
@@ -336,12 +320,10 @@ def gen_floor_issues(
     Generates an issue per ``>=`` floor the resolver lifts.
 
     Args:
-
         requirements: The declared requirements.
         pins: The lowest-direct resolution's picks, keyed by normalized name.
 
     Yields:
-
         One ``unreachable-floor`` issue per floor the resolver picks above.
 
     """
@@ -371,16 +353,13 @@ def gen_install_issues(root: Path, bounds: DeclaredBounds) -> Iterator[BoundIssu
     with riko and every extra installed at the lowest direct versions.
 
     Args:
-
         root: The repository root holding ``pyproject.toml``.
         bounds: The declared bounds.
 
     Yields:
-
         At most one ``broken-floor`` issue, carrying the failure's headline.
 
     Raises:
-
         RuntimeError: If ``uv`` is not installed.
 
     """
@@ -404,21 +383,17 @@ def load_bound_issues(
     Loads every bound issue, or warns and loads none when PyPI does not answer.
 
     Args:
-
         pyproject: The ``pyproject.toml`` whose bounds are checked.
 
-    Kwargs:
-
+    Keyword Args:
         now: The current time the ``exclude-newer`` window counts back from (default:
             now).
 
     Returns:
-
         The ``cap`` issues, then the ``unreachable-floor`` or floor-resolution
         ``broken-floor`` issues, then any install ``broken-floor`` issue.
 
     Raises:
-
         RuntimeError: If ``uv`` is not installed.
 
     """

@@ -7,7 +7,6 @@ duplicate that falls outside the window is yielded again. The sync pipe is lazy,
 memory is bounded by ``limit``. The async pipe reads its whole source upfront.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.uniq import pipe
@@ -17,7 +16,6 @@ Examples:
         [{'x': 0, 'mod': 0}, {'x': 1, 'mod': 1}]
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -53,7 +51,6 @@ def parser(
     Filters the stream to items whose ``uniq_key`` value was not seen recently.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -64,11 +61,9 @@ def parser(
             as well.
 
     Yields:
-
         Each item whose ``uniq_key`` value is not among the last ``limit`` seen.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
         >>>
@@ -100,7 +95,6 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     source never returns. Bound one with ``timeout`` instead.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -112,8 +106,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "uniq").
 
@@ -121,12 +114,10 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> from riko import alist, run
         >>>
         >>> items = ({"x": x, "mod": x % 2} for x in range(5))
@@ -146,7 +137,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Lazy: items stream through and memory is bounded by ``limit``.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -158,8 +148,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is nested under. Ignored when ``emit`` is
             True (default: "uniq").
 
@@ -167,12 +156,10 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Examples:
-
         >>> items = [{"content": x, "mod": x % 2} for x in range(5)]
         >>> list(pipe(items, conf={"uniq_key": "mod"}))
         [{'content': 0, 'mod': 0}, {'content': 1, 'mod': 1}]

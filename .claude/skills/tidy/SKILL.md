@@ -53,10 +53,16 @@ the reflow. The `heading_drift` section (already in `--leads` when the scope tou
 Markdown) lists each heading the change adds, removes, or re-levels and exits 1 on a
 re-level or a wrapped issue number turned heading (`## 60:`), the start of a
 `rumdl fmt` cascade that demotes every later heading in the file. Restore the levels
-and escape the number (`\#60`).
+and escape the number (`\#60`). When it shows a numbered heading renumbered (`3.6` →
+`3.7`), run `python .claude/skills/tidy/section_refs.py FILE OLD NEW` for each old
+number: it prints every `§OLD` reference left in the file and every cross-doc
+`FILE) §OLD` link under `_docs`, `.claude`, and `docs`; repoint each one that meant
+the moved section.
 
 A wholesale run ("tidy the repo") takes every tracked file and fans out one read-only
-agent per top-level package, then applies fixes centrally. Every agent brief ends with
+agent per top-level package, then applies fixes centrally. Every agent brief opens with
+"Follow `.claude/skills/tidy/SKILL.md` §3 for package `<name>`", so `skill_cost.py`
+counts the run as tidy, and ends with
 the mid-run self-check: past about 10 minutes or 100k tokens with mechanical, repeated
 work left, stop at a consistent point, run the gates, and report what is done, what is
 left, and the helper script that would speed up the rest (run `date` at the start and
@@ -102,12 +108,12 @@ Open with the lints that already enforce part of this list: the `lint` section (
 in `--leads` output; it ran
 `manage lint --terms --literals --docstrings --bindings --tests --helpers`). Its output
 is findings. It owns: banned phrases and phase codes in shipped text (`--terms`),
-summary verbs matching the verb table (`--docstrings`), `pipeline`/`flow` bindings
-(`--bindings`), test file/class layout (`--tests`), single-use helper chains
-(`--helpers`). Do not re-check those by hand; the hand checks below cover what a regex
-cannot. Independent probes go in one response as parallel tool calls, or in one chained
-Bash command — never one grep per turn — and `sed -n` ranges of several files go in the
-same call.
+summary verbs matching the verb table and bare (unstarred) variadic parameter entries
+(`--docstrings`), `pipeline`/`flow` bindings (`--bindings`), test file/class layout
+(`--tests`), single-use helper chains (`--helpers`). Do not re-check those by hand; the
+hand checks below cover what a regex cannot. Independent probes go in one response as
+parallel tool calls, or in one chained Bash command — never one grep per turn — and
+`sed -n` ranges of several files go in the same call.
 
 The `mistake_scan` section (already in `--leads` output) scans the added lines for
 the defect classes past fix sessions kept repairing (closing, last-wins, truthiness,
@@ -336,8 +342,9 @@ call:
 uv run --active python -m riko.cli.manage prettify && uv run --active python -m riko.cli.manage lint --terms --literals --docstrings --docs --bindings && uv run --active python -m pytest --no-cov -q <test modules for the touched files>
 ```
 
-When `/wrapup` called it, report "tidy edits not yet through the full suite" so
-the handoff carries it to the next `/land`. Nothing to fix means nothing to
+When `/wrapup` called it, list the code and test files it edited apart from the docs:
+wrapup hands its doc-only edits over itself, while a code or test edit waits for the
+next `/land`. Nothing to fix means nothing to
 verify: go straight to the marker.
 
 ## 6. Mark and report

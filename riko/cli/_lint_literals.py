@@ -24,7 +24,6 @@ class LiteralRule(NamedTuple):
     One inline-literal form shipped text must not use, with the form that replaces it.
 
     Attributes:
-
         pattern: Matches the offending form.
         instead: The form the quoting rules call for.
 
@@ -53,7 +52,6 @@ class LiteralIssue(NamedTuple):
     One offending inline literal found in shipped text.
 
     Attributes:
-
         path: The file containing the literal.
         lineno: The line the literal is on.
         found: The text the rule matched.
@@ -124,11 +122,9 @@ def gen_literal_issues(*roots: Path) -> Iterator[LiteralIssue]:
     parameter's signature default is that string.
 
     Args:
-
         roots: Files or directories to scan.
 
     Yields:
-
         One :class:`LiteralIssue` per match, in path then line order.
 
     """

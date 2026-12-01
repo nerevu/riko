@@ -1,0 +1,36 @@
+# slices
+
+[[slices]]
+id = "intake-model"
+
+[[slices]]
+id = "autopilot-client"
+blocked_by = [
+  "azure-automation.microsoft-context",
+  "azure-automation.credential-providers",
+  "azure-automation.graph-adapter",
+]
+
+[[slices]]
+id = "change-plan"
+blocked_by = [
+  "autopilot-provisioning.intake-model",
+  "autopilot-provisioning.autopilot-client",
+  "microsoft-administration.change-plan",
+]
+
+[[slices]]
+id = "stable-operations"
+blocked_by = [
+  "autopilot-provisioning.change-plan",
+  "azure-automation.operation-handles",
+  "microsoft-administration.reconcilers",
+]
+
+[[slices]]
+id = "sync-profile"
+blocked_by = ["autopilot-provisioning.stable-operations"]
+
+[[slices]]
+id = "operator-surface"
+blocked_by = ["autopilot-provisioning.sync-profile"]

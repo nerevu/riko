@@ -29,15 +29,12 @@ def call_factory[T](plan: ValueFactoryPlan[T]) -> T | Awaitable[T]:
     Calls a value factory with fresh copies of its arguments.
 
     Args:
-
         plan: The value-factory plan.
 
     Returns:
-
         The factory's result, which an async factory leaves to be awaited.
 
     Examples:
-
         >>> from riko.types._resource import build_factory_plan
         >>>
         >>> plan = build_factory_plan(dict, cleanup=False, name="main")
@@ -63,15 +60,12 @@ def build_context_manager[T](
     Builds a lifecycle plan's context manager with fresh copies of its arguments.
 
     Args:
-
         plan: The sync or async lifecycle plan.
 
     Returns:
-
         The context manager to enter.
 
     Examples:
-
         >>> from riko.types._resource import build_lifecycle_plan
         >>>
         >>> def db(name):

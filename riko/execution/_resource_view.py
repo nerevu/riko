@@ -30,11 +30,9 @@ class ResourceView(Mapping[str, object]):
         resources["items"]
 
     Args:
-
         values: Resolved resource values keyed by their local binding names.
 
     Examples:
-
         >>> view = ResourceView({"db": object()})
         >>> view.db is view["db"]
         True

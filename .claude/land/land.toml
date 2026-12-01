@@ -1,6 +1,7 @@
 lock = "riko-gate.lock"
 source = "riko"
 base_branches = ["next", "main", "origin/next", "origin/main"]
+fold_subjects = ["[DEV] Repoint cited commit hashes"]
 default_unread = [[".claude"]]
 scope_excludes = [
     "uv.lock",
@@ -44,13 +45,13 @@ unread = []
 name = "check-types"
 command = "uv run --active python -m riko.cli.manage lint --check-types"
 suffix = ["lint", "--check-types"]
-unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings"]]
+unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "verify-types"
 command = "uv run --active python -m riko.cli.manage lint --verify-types"
 suffix = ["lint", "--verify-types"]
-unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings"]]
+unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "doctests"
@@ -74,7 +75,7 @@ tests = "python -m riko.cli.manage test --ratchet --quiet"
 
 [[rehearse.build]]
 label = "ruff"
-command = "python -m ruff check --no-cache -q --select F821,F401,F811 riko"
+command = "python -m ruff check --no-cache -q --select F821,F401,F811 ."
 
 [[rehearse.build]]
 label = "import"
@@ -94,5 +95,5 @@ label = "verify-types"
 command = "python -m riko.cli.manage lint --verify-types"
 
 [[rehearse.full]]
-label = "pyright"
-command = "pyright -p pyproject.toml"
+label = "basedpyright"
+command = "basedpyright -p pyproject.toml"

@@ -3,7 +3,6 @@
 Fetches and parses the first RSS or Atom feed advertised by a page.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_path
@@ -13,7 +12,6 @@ Examples:
         "EU sets out 'phased' Brexit strategy"
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -55,21 +53,17 @@ async def async_parser(
     Asynchronously discovers the first feed on a page and parses it.
 
     Args:
-
         _: The item. Unused.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `url` and `user_agent`.
 
     Returns:
-
         Feed entries, or nothing when the page advertises no feed.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
@@ -103,21 +97,17 @@ def parser(
     Discovers the first feed on a page and parses it.
 
     Args:
-
         _: The item. Unused.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `url` and `user_agent`.
 
     Returns:
-
         Feed entries, or nothing when the page advertises no feed.
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-
         >>> from riko import get_path
         >>> from meza.fntools import Objectify
         >>>
@@ -148,7 +138,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
     Asynchronously fetches and parses the first feed found on a page.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -161,8 +150,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each entry is nested under. Ignored when ``emit`` is
             True (default: "content").
 
@@ -170,22 +158,18 @@ async def async_pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<entry>`` when ``emit`` is True (default)
         - ``{<assign>: <entry>}`` when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<entry>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Notes:
-
         A page advertising no feed yields nothing and logs a warning.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> stream = async_pipe(conf={"url": get_path("bbc.html")})
@@ -202,7 +186,6 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
     Fetches and parses the first feed found on a page.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries. Unused.
 
         conf (dict): The module configuration.
@@ -215,8 +198,7 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each entry is nested under. Ignored when ``emit`` is
             True (default: "content").
 
@@ -224,22 +206,18 @@ def pipe(*args: Any, **kwargs: object) -> Iterator[RSSEntry]:
             Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``<entry>`` when ``emit`` is True (default)
         - ``{<assign>: <entry>}`` when ``emit`` is False, no item given
         - one merged ``{Item, <assign>: [<entry>, ...]}`` when ``emit`` is False and
           item is given
 
     Raises:
-
         TypeError: If ``conf`` has no ``url`` key.
 
     Notes:
-
         A page advertising no feed yields nothing and logs a warning.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> next(pipe(conf={"url": get_path("bbc.html")}))["title"]

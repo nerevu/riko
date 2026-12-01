@@ -35,6 +35,7 @@ from riko.cli import (
     _upgrade,
 )
 from riko.cli._docs import (
+    gen_label_stragglers,
     gen_stale_path_citations,
     gen_stale_private_names,
     gen_stale_source_symbol_citations,
@@ -60,7 +61,6 @@ from riko.cli._lint_deps import (
     gen_runtime_imports,
     get_locked_version,
 )
-from riko.cli._lint_escapes import get_escape_counts
 from riko.cli._lint_helpers import ChainReport
 from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_literals import gen_literal_issues
@@ -73,6 +73,7 @@ from riko.cli._lint_rst import (
 )
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
 from riko.cli._logging import exception_hook, resolve_log_level
+from riko.cli._planning import PlanningError
 from riko.cli._ratchet import build_ceiling_text, ratchet_ceiling
 from riko.cli._upgrade import _pin_hooks
 from riko.cli.manage import manager
@@ -86,16 +87,16 @@ if TYPE_CHECKING:
 
     from riko.types._wrappers import Func
 
-_TYPING = "[tool.riko.typing]\n"
+_HELPERS = "[tool.riko.helpers]\n"
 _TODAY = date(2026, 10, 27)
 _WINDOW = "\n[tool.riko.ratchet]\nstale-days = 7\n"
-_FRESH = f"any = 9\nany-lowered = 2026-10-25\n{_WINDOW}"
-_STALE = f"any = 9\nany-lowered = 2026-10-19\n{_WINDOW}"
-_STALE_ZERO = f"any = 0\nany-lowered = 2026-10-19\n{_WINDOW}"
-_DATED = "any = 8\nany-lowered = 2026-10-27\n"
+_FRESH = f"chains = 9\nchains-lowered = 2026-10-25\n{_WINDOW}"
+_STALE = f"chains = 9\nchains-lowered = 2026-10-19\n{_WINDOW}"
+_STALE_ZERO = f"chains = 0\nchains-lowered = 2026-10-19\n{_WINDOW}"
+_DATED = "chains = 8\nchains-lowered = 2026-10-27\n"
 _LOWERED = f"{_DATED}{_WINDOW}"
-_DATETIME = "any = 8\nany-lowered = 2026-10-01T10:00:00\n"
-_UNWINDOWED = "any = 9\nany-lowered = 2026-01-01\n"
+_DATETIME = "chains = 8\nchains-lowered = 2026-10-01T10:00:00\n"
+_UNWINDOWED = "chains = 9\nchains-lowered = 2026-01-01\n"
 _HOLDS = "9 uses hold the ceiling of 9."
 _HOLDS_ZERO = "0 uses hold the ceiling of 0."
 _HELD = "9 uses have held the ceiling of 9 since 2026-10-19, over 7 days; lower it."
@@ -118,8 +119,6 @@ _TYPE_ONLY = "class Item(Protocol): ...\nclass Stream(Item): ...\n"
 _TYPED_DOC = f"{_MODULE_EXAMPLE}{_TYPE_ONLY}"
 _SHARED = "basename is shared; rename one or allowlist the pair"
 _STALE_BASENAME = "allowlisted basename is no longer duplicated; remove it"
-_ANY = "from typing import Any\n"
-_ANY_CAST = "from typing import Any, cast\nx: Any = cast(Any, y)\n"
 _SAME_LAYER = "from layered.types.b import thing\n"
 _GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _SAME_LAYER
 
@@ -162,7 +161,7 @@ _ALL_LINTS = [
     "bindings",
     "tests",
     "basenames",
-    "escapes",
+    "qualified-any",
     "helpers",
     "ownership",
     "actions",
@@ -185,7 +184,7 @@ _PATCHED_LINTS = (
     ("_lint_yaml", "yaml"),
     ("run_import_checks", "imports"),
     ("_lint_basenames", "basenames"),
-    ("_lint_escapes", "escapes"),
+    ("_lint_qualified_any", "qualified-any"),
     ("_lint_helpers", "helpers"),
     ("_lint_ownership", "ownership"),
     ("_lint_types", "types"),
@@ -497,8 +496,14 @@ LINT_SELECTORS = [
     ),
     pytest.param(["--check-types", "--strict"], ["types", "strict"], id="types-strict"),
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
+    pytest.param(["--qualified-any"], ["qualified-any"], id="qualified-any"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
     pytest.param(["--bounds"], ["bounds"], id="bounds"),
+]
+SPACED_WHERE = [
+    pytest.param([], ("_ruff", "_rumdl"), id="ruff"),
+    pytest.param(["--check-types"], ("_basedpyright",), id="check-types"),
+    pytest.param(["--verify-types"], ("_basedpyright",), id="verify-types"),
 ]
 
 
@@ -563,6 +568,23 @@ class TestLintCommand:
 
         assert result.exit_code == 0
         assert calls == expected
+
+    @pytest.mark.parametrize(("args", "tools"), SPACED_WHERE)
+    def test_a_where_path_with_spaces_reaches_the_tool_whole(
+        self, monkeypatch: pytest.MonkeyPatch, args: list[str], tools: tuple[str, ...]
+    ) -> None:
+        calls: list[list[str]] = []
+        path = "examples/customer data.py"
+
+        for tool in tools:
+            monkeypatch.setattr(_lint, tool, tool)
+
+        monkeypatch.setattr(_lint, "call", lambda argv: calls.append(argv) or 0)
+        result = CliRunner().invoke(manager, ["lint", "--where", path, *args])
+
+        assert result.exit_code == 0
+        assert calls
+        assert all(path in argv for argv in calls)
 
 
 def _coverage_report(root: Path, uncovered: int) -> Path:
@@ -643,6 +665,18 @@ class TestCoverageRatchet:
         assert not absent or absent not in command
         assert data_file == expected
 
+    def test_command_passes_a_where_path_with_spaces_whole(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        calls: list[list[str]] = []
+        monkeypatch.setattr(_test, "_pytest", "pytest")
+        monkeypatch.setattr(_test, "check_call", lambda cmd, **_: calls.append(cmd))
+
+        result = CliRunner().invoke(manager, ["test", "-q", "--where", "a b.py"])
+
+        assert result.exit_code == 0
+        assert "a b.py" in calls[0]
+
     @pytest.mark.parametrize("args", PARTIAL_RATCHET_CASES)
     def test_ratchet_refuses_a_partial_run(
         self, monkeypatch: pytest.MonkeyPatch, args: list[str]
@@ -659,17 +693,21 @@ class TestCoverageRatchet:
 
 
 CEILING_TEXT_CASES = [
-    pytest.param("x = 1\n", "x = 1\n\n[tool.riko.typing]\nany = 4\n", id="no-table"),
-    pytest.param(f"{_TYPING}cast = 1\n", f"{_TYPING}any = 4\ncast = 1\n", id="no-key"),
-    pytest.param(f"{_TYPING}any = 9\n", f"{_TYPING}any = 4\n", id="rewrite"),
+    pytest.param("x = 1\n", f"x = 1\n\n{_HELPERS}chains = 4\n", id="no-table"),
     pytest.param(
-        f"{_TYPING}any = 9  # note\n",
-        f"{_TYPING}any = 4  # note\n",
+        f"{_HELPERS}chains-lowered = 2026-11-30\n",
+        f"{_HELPERS}chains = 4\nchains-lowered = 2026-11-30\n",
+        id="no-key",
+    ),
+    pytest.param(f"{_HELPERS}chains = 9\n", f"{_HELPERS}chains = 4\n", id="rewrite"),
+    pytest.param(
+        f"{_HELPERS}chains = 9  # note\n",
+        f"{_HELPERS}chains = 4  # note\n",
         id="inline-comment",
     ),
     pytest.param(
-        f"[tool.riko.coverage]\nany = 1\n\n{_TYPING}any = 9\n",
-        f"[tool.riko.coverage]\nany = 1\n\n{_TYPING}any = 4\n",
+        f"[tool.riko.coverage]\nchains = 1\n\n{_HELPERS}chains = 9\n",
+        f"[tool.riko.coverage]\nchains = 1\n\n{_HELPERS}chains = 4\n",
         id="other-table-kept",
     ),
 ]
@@ -682,7 +720,7 @@ STALE_CASES = [
     pytest.param(_STALE_ZERO, 0, False, _STALE_ZERO, _HOLDS_ZERO, id="stale-at-zero"),
     pytest.param(_STALE, 8, False, _LOWERED, _RECORDED, id="lowering-resets"),
     pytest.param(_STALE, 8, True, _LOWERED, _CI_DISCARDS, id="ci-discards"),
-    pytest.param("any = 8\n", 8, False, _DATED, _RECORDED, id="undated-starts-clock"),
+    pytest.param("chains = 8\n", 8, False, _DATED, _RECORDED, id="undated-sets-clock"),
     pytest.param(_DATETIME, 8, False, _DATED, _RECORDED, id="datetime-restarts-clock"),
     pytest.param(_UNWINDOWED, 9, False, _UNWINDOWED, _HOLDS, id="no-window"),
 ]
@@ -695,7 +733,7 @@ class TestCeilingRatchet:
     def test_ceiling_text_sets_only_the_named_key(
         self, text: str, expected: str
     ) -> None:
-        assert build_ceiling_text(text, "typing", "any", 4) == expected
+        assert build_ceiling_text(text, "helpers", "chains", 4) == expected
 
     @pytest.mark.parametrize(("text", "count", "ci", "expected", "report"), STALE_CASES)
     def test_ratchet_reports_ceiling_age(
@@ -710,15 +748,17 @@ class TestCeilingRatchet:
         report: str,
     ) -> None:
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(f"{_TYPING}{text}")
+        pyproject.write_text(f"{_HELPERS}{text}")
         monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
         if ci:
             monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
-        code = ratchet_ceiling(pyproject, "typing", "any", count, "uses", today=_TODAY)
+        code = ratchet_ceiling(
+            pyproject, "helpers", "chains", count, "uses", today=_TODAY
+        )
         assert code == 0
-        assert pyproject.read_text() == f"{_TYPING}{expected}"
+        assert pyproject.read_text() == f"{_HELPERS}{expected}"
         assert capsys.readouterr().out == f"{report}\n"
 
 
@@ -743,7 +783,7 @@ EXAMPLE_PROSE = [
     pytest.param(">>> a\n1\n\nWith b\nand c:\n\n>>> b", ["With b"], id="multi-line"),
     pytest.param(">>> a\n1\n\nAsync usage::\n\n>>> b", [], id="labelled-group"),
     pytest.param("Calls a.\n\n>>> a\n1", [], id="before-examples"),
-    pytest.param(">>> a\n1\n\nRaises:\n\n    TypeError: x.", [], id="section"),
+    pytest.param(">>> a\n1\n\nRaises:\n    TypeError: x.", [], id="section"),
 ]
 
 
@@ -809,7 +849,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Raises:\n\n    KeyError if missing."),
+        _function("Raises:\n    KeyError if missing."),
         ["Raises: entry does not start with 'SomeError:'"],
         id="malformed-raises",
     ),
@@ -827,7 +867,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n    b: B.\n    c: C.").replace(
+        _function("Args:\n    a: A.\n    b: B.\n    c: C.").replace(
             "f()", "f(a, b=1, *, c)"
         ),
         ["documents a parameter in the wrong section"] * 2,
@@ -835,7 +875,7 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n\nKwargs:\n\n    b: B.\n    c: C.").replace(
+        _function("Args:\n    a: A.\n\nKeyword Args:\n    b: B.\n    c: C.").replace(
             "f()", "f(a, b=1, *, c)"
         ),
         [],
@@ -843,21 +883,27 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
-        _function("Args:\n\n    a: A.\n    kwargs: K.").replace(
-            "f()", "f(a, **kwargs)"
-        ),
+        _function("Args:\n    a: A.\n    kwargs: K.").replace("f()", "f(a, **kwargs)"),
         ["documents a parameter in the wrong section"],
         id="bag-under-args",
     ),
     pytest.param(
         "mod.py",
-        _function("Kwargs:\n\n    c: C.\n    b: B.").replace("f()", "f(*, b=1, c=2)"),
+        _function("Keyword Args:\n    c: C.\n    b: B.").replace(
+            "f()", "f(*, b=1, c=2)"
+        ),
         ["lists parameters out of signature order"],
         id="unordered-params",
     ),
     pytest.param(
         "mod.py",
-        _function("More.\n\n\nArgs:\n\n    a: A.").replace("f()", "f(a)"),
+        _function("Args:\n    a: A.\n    *args: X.").replace("f()", "f(a, *args)"),
+        ["stars a variadic parameter entry (use the bare name)"],
+        id="starred-entry",
+    ),
+    pytest.param(
+        "mod.py",
+        _function("More.\n\n\nArgs:\n    a: A.").replace("f()", "f(a)"),
         ["has a run of blank lines"],
         id="blank-run",
     ),
@@ -1051,6 +1097,81 @@ class TestDocsTodos:
         )
         offenders = list(_docs._gen_todo_offenders())
         assert offenders == ["README.rst:1", "docs/FAQ.rst:3"]
+
+
+LABEL_STRAGGLERS = [
+    pytest.param("mcp | M3 (read-only)", "mcp", ["M3"], False, [], id="not-after-name"),
+    pytest.param("(`db.pushdown`, not `S3`)", "db", ["S3"], False, [], id="dotted-id"),
+    pytest.param("| C4 | [cli.md](cli.md) |", "cli", ["C4"], False, [], id="column"),
+    pytest.param(
+        "with ms-admin\nMA1–MA3 and",
+        "ms-admin",
+        ["MA1", "MA3"],
+        False,
+        [(2, "MA1"), (2, "MA3")],
+        id="wrapped-range",
+    ),
+    pytest.param(
+        "[az.md](az.md) AZ0, AZ2/AZ9",
+        "az",
+        ["AZ0", "AZ2"],
+        False,
+        [(1, "AZ0"), (1, "AZ2")],
+        id="link-list",
+    ),
+    pytest.param("C10 shipped", "cli", ["C1"], True, [], id="own-longer-label"),
+    pytest.param(
+        "Earlier notes call it C2.\n\nC2 shipped the registry.",
+        "cli",
+        ["C2"],
+        True,
+        [(3, "C2")],
+        id="own-recorded-label",
+    ),
+]
+
+
+class TestLabelStragglers:
+    """The internal-docs lint over migrated plans' old slice labels."""
+
+    @pytest.mark.parametrize(
+        ("text", "plan", "labels", "own", "expected"), LABEL_STRAGGLERS
+    )
+    def test_stragglers(
+        self,
+        text: str,
+        plan: str,
+        labels: list[str],
+        own: bool,
+        expected: list[tuple[int, str]],
+    ) -> None:
+        assert list(gen_label_stragglers(text, plan, *labels, own=own)) == expected
+
+    @pytest.mark.parametrize("parent", ["archive", "research"])
+    def test_checkout_under_an_unscanned_folder_name_is_scanned(
+        self, monkeypatch: pytest.MonkeyPatch, docs_root: Path, parent: str
+    ) -> None:
+        internal = docs_root / parent / "_docs"
+        gameplans = internal / "gameplans"
+        unscanned = internal / parent
+        gameplans.mkdir(parents=True)
+        unscanned.mkdir()
+        (gameplans / "cli.toml").write_text("", encoding="utf-8")
+        (gameplans / "cli.md").write_text(
+            "Earlier notes call it C2.\n", encoding="utf-8"
+        )
+        tracked = frozenset(
+            {gameplans / "cli.md", internal / "ROADMAP.md", unscanned / "old.md"}
+        )
+
+        for path in (internal / "ROADMAP.md", unscanned / "old.md"):
+            path.write_text("Needs cli C2 first.\n", encoding="utf-8")
+
+        monkeypatch.setattr(_docs, "INTERNAL_DOCS_DIR", internal)
+        monkeypatch.setattr(_docs, "GAMEPLANS_DIR", gameplans)
+        monkeypatch.setattr(_docs, "_tracked_docs", lambda: tracked)
+        offenders = _docs._gen_label_straggler_offenders(PlanningError("unloaded"))
+        assert list(offenders) == [f"{parent}/_docs/ROADMAP.md:1: cli C2"]
 
 
 _EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
@@ -1257,7 +1378,7 @@ class TestLiteralLint:
             "    Args:\n"
             "        a: The field (default: content).\n"
             "        b: The other field (default: content).\n"
-            "    Kwargs:\n"
+            "    Keyword Args:\n"
             "        c: A key (default: x).\n"
             "        d: A count (default: 3).\n"
             '    """\n',
@@ -1470,60 +1591,41 @@ class TestBasenameLint:
         assert line in capsys.readouterr().out
 
 
-def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
-    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
-
-
-ESCAPE_CASES = [
-    pytest.param("from typing import Any\nx: Any\n", 1, 0, id="bare-any"),
-    pytest.param("import typing as t\nx: t.Any\n", 1, 0, id="qualified-any"),
-    pytest.param("from typing import Any as A\nx: A\n", 1, 0, id="aliased-any"),
-    pytest.param("from typing import Any\nx: 'list[Any]'\n", 1, 0, id="quoted-any"),
-    pytest.param("from typing import Any\nX = A[B['Any']]\n", 1, 0, id="subscript"),
-    pytest.param("from typing import Any\ndef f() -> Any: ...\n", 1, 0, id="return"),
-    pytest.param("from typing import cast\ncast('int', x)\n", 0, 1, id="cast"),
-    pytest.param("import typing\ntyping.cast(int, x)\n", 0, 1, id="typing-cast"),
-    pytest.param("from typing import cast\ncast('list[Any]', x)\n", 0, 1, id="unbound"),
-    pytest.param("from riko import cast\ncast(x)\nAny = 1\n", 0, 0, id="foreign"),
-]
-
-ESCAPE_RATCHET_CASES = [
-    pytest.param(_ANY, 0, "any = 0\ncast = 0", id="gain-lowers"),
-    pytest.param(_ANY_CAST, 0, "any = 2\ncast = 1", id="equal-holds"),
-    pytest.param(_ANY + "x: Any\n" * 3, 1, "any = 2\ncast = 0", id="loss-fails"),
+QUALIFIED_ANY_CASES = [
+    pytest.param("import typing\nx: typing.Any\n", [2], id="typing-any"),
+    pytest.param("import typing as t\nx: t.Any\n", [2], id="aliased-module"),
+    pytest.param("import typing_extensions\nx: typing_extensions.Any\n", [2], id="ext"),
+    pytest.param("import typing\nx: 'list[\"typing.Any\"]'\n", [2], id="quoted"),
+    pytest.param("from typing import Any\nx: Any\n", [], id="bare-any"),
+    pytest.param("import foo\nx: foo.Any\n", [], id="foreign-module"),
+    pytest.param("import typing\n'''typing.Any'''\n", [], id="docstring"),
 ]
 
 
-class TestEscapeLint:
-    """The ``Any`` and ``cast`` ceiling lint check."""
+class TestQualifiedAnyLint:
+    """The lint check for ``Any`` reached through a ``typing`` module."""
 
-    @pytest.mark.parametrize(("source", "any_", "cast"), ESCAPE_CASES)
-    def test_escapes_are_counted_once_by_binding(
-        self, source: str, any_: int, cast: int
-    ) -> None:
-        assert get_escape_counts(source) == {"Any": any_, "cast": cast}
-
-    @pytest.mark.parametrize(("source", "code", "ceilings"), ESCAPE_RATCHET_CASES)
-    def test_check_ratchets_each_ceiling(
+    @pytest.mark.parametrize(("source", "linenos"), QUALIFIED_ANY_CASES)
+    def test_only_a_qualified_any_is_flagged(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
         source: str,
-        code: int,
-        ceilings: str,
+        linenos: list[int],
     ) -> None:
         package = tmp_path / "pkg"
         package.mkdir()
         (package / "mod.py").write_text(source, encoding="utf-8")
-        pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text("[tool.riko.typing]\nany = 2\ncast = 1\n")
-        monkeypatch.setattr(_lint, "PYPROJECT", pyproject)
         monkeypatch.setattr(_lint, "PACKAGE_DIR", package)
+        lines = [f"pkg/mod.py:{n}: qualified Any; use a precise type" for n in linenos]
 
-        assert _lint._lint_escapes() == code
-        typing = tomllib.loads(pyproject.read_text())["tool"]["riko"]["typing"]
-        recorded = {k: v for k, v in typing.items() if not k.endswith("-lowered")}
-        assert recorded == tomllib.loads(ceilings)
+        assert _lint._lint_qualified_any() == (1 if linenos else 0)
+        assert capsys.readouterr().out.splitlines() == lines
+
+
+def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
+    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
 
 
 HELPER_CASES = [

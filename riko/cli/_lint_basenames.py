@@ -41,15 +41,12 @@ def gen_basename_issues(
     Finds module basenames shared by more than one file under ``roots``.
 
     Args:
-
         roots: The package folders to scan.
 
-    Kwargs:
-
+    Keyword Args:
         allowed: Basenames that may be shared.
 
     Yields:
-
         One finding per shared basename not in ``allowed``, then one per ``allowed``
         entry that is no longer shared.
 

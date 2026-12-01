@@ -25,15 +25,12 @@ def is_target_class(value: object) -> TypeIs[type[Target]]:
     Reports whether ``value`` is a class that declares a target ``backend``.
 
     Args:
-
         value: The object to check, e.g. what a target entry point loads.
 
     Returns:
-
         Whether ``value`` is a class with a ``backend`` attribute.
 
     Examples:
-
         >>> class Bucket:
         ...     backend = "file"
         >>>
@@ -65,13 +62,11 @@ class SupportsWrite(Target, Protocol):
         returned capabilities merely report that decision. A native target ignores
         ``fmt``.
 
-        Kwargs:
-
+        Keyword Args:
             fmt: The serialization format, used by a serializing target to resolve
                 its capabilities; ignored by a native target.
 
         Returns:
-
             The modes and serialization behavior the target supports.
 
         """

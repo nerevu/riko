@@ -97,7 +97,6 @@ def is_binary_io_like(val: object) -> TypeIs[BinaryIOLike]:
     count. A wrapper that delegates them, such as ``urllib.response.addinfourl``, does.
 
     Examples:
-
         >>> from io import BytesIO, StringIO
         >>>
         >>> is_binary_io_like(BytesIO(b"{}")), is_binary_io_like(StringIO("{}"))

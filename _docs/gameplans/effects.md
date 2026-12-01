@@ -370,7 +370,9 @@ Current gap: the shipped file write session opens incremental (CSV/JSONL) `repla
 destinations for writing when the session is acquired, truncating the file before any
 record arrives, so an aborted replace write destroys the prior file instead of leaving
 it intact. A strict xfail in `tests/internal/test_io.py` marks it; the fix stages the
-replacement and publishes it only on `finalize`.
+replacement and publishes it only on `finalize`. A cron git-scraper that commits
+regardless of exit status would commit the truncated file; until atomic publication
+lands, commit only on exit 0 (`_docs/research/flat-evaluation.md`).
 
 Detailed codecs remain owned by `artifact-conversion.md`; concrete FILE adapter
 mechanics belong to `connectors.md`.

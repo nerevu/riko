@@ -7,7 +7,6 @@ pipes are tagged so that ``loop`` runs them without the ``conf`` and ``emit`` it
 passes other embeds. This is because a stored workflow's nodes carry their own conf.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import workflow
@@ -66,12 +65,10 @@ class SubPipes(NamedTuple):
     Pairs the sync and async pipes ``build_workflow_pipes`` builds for one workflow.
 
     Attributes:
-
         sync_pipe: The sync pipe.
         async_pipe: The async pipe.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.runtime._resolver import dispatcher
         >>>
@@ -143,12 +140,10 @@ def workflow(
     original function is left untouched.
 
     Args:
-
         args: Not accepted. Options are keyword-only, and a ``Workflow`` runs through
             ``Pipeline`` instead.
 
-    Kwargs:
-
+    Keyword Args:
         subtype: How the pipe is tagged. E.g., ``"source"`` (needs no input) or
             ``"transformer"`` (takes an item).
 
@@ -165,18 +160,15 @@ def workflow(
             ``describe_module`` reports.
 
     Returns:
-
         A decorator that returns a tagged copy of the pipe it is given.
 
     Raises:
-
         TypeError: If any positional argument is passed.
 
         InvalidPipelineError: If an input's schema is not a mapping, or a dependency
             is not a non-empty string.
 
     Examples:
-
         >>> @workflow(subtype="source", dependencies=["fetch", "count", "fetch"])
         ... def pipe(item=None, **kwargs):
         ...     return iter([])
@@ -238,29 +230,24 @@ def build_workflow_pipes(
     dependencies for ``describe_module`` to report.
 
     Args:
-
         flow: The ``Workflow`` the pipes run.
 
         dispatcher: Finds each node's pipe by name, whether a module such as
             ``fetch`` or a stored workflow's ``pipe_<id>``.
 
-    Kwargs:
-
+    Keyword Args:
         name: The stored workflow's ``pipe_<id>`` name, used in errors.
 
     Returns:
-
         The sync and async callables. Each is tagged as a stored workflow's pipe, which
         lets ``loop`` run it without the ``conf`` and ``emit`` it passes other embeds.
 
     Raises:
-
         InvalidPipelineError: If ``flow`` cannot be planned.
 
         TypeError: If a callable is passed ``mode``; a pipe only runs.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.runtime._resolver import dispatcher
         >>>

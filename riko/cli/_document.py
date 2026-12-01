@@ -45,16 +45,13 @@ def read_document(path: PathLike) -> tuple[object | None, str]:
     the caller to decide what absent input means for it.
 
     Args:
-
         path: The path to read, or ``-`` for standard input.
 
     Returns:
-
         The parsed JSON input, or ``None`` when it could not be read; and the name it
         is known by: the file stem, or ``anonymous`` for standard input.
 
     Examples:
-
         >>> from riko import get_temp_path
         >>>
         >>> with get_temp_path("flow.json") as path:
@@ -94,20 +91,16 @@ def require_workflow(document: object) -> Workflow:
     Requires parsed input to be a workflow document.
 
     Args:
-
         document: The parsed JSON input.
 
     Returns:
-
         The validated :class:`~riko.definitions._workflow_definition.Workflow`.
 
     Raises:
-
         InvalidPipelineError: If the input is not a mapping, is a ``PipeDef`` or
             ``PipeDag``, or is not a valid workflow document.
 
     Examples:
-
         >>> flow = require_workflow({"nodes": [{"name": "forever"}]})
         >>> list(flow.nodes)
         ['forever-1']

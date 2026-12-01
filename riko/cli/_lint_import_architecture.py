@@ -44,7 +44,6 @@ else:
         A package ``__init__`` is exempt, since re-exporting its own layer is its job.
 
         Examples:
-
             >>> from grimp import ImportGraph
             >>>
             >>> graph = ImportGraph()
@@ -89,12 +88,10 @@ else:
             Checks the same-layer rule over ``graph``.
 
             Args:
-
                 graph: The import graph the contracts share.
                 verbose: Whether import-linter prints progress.
 
             Returns:
-
                 The check, carrying one ``path:line: IAR001`` message per offending
                 import.
 
@@ -108,7 +105,6 @@ else:
             Prints each offending import a broken check found.
 
             Args:
-
                 check: The broken check.
 
             """
@@ -143,11 +139,9 @@ class ImportLayers:
     of every lower level.
 
     Attributes:
-
         levels: Each level's independent layers (grouped modules), top first.
 
     Examples:
-
         >>> layers = ImportLayers(((("pkg.cli",),), (("pkg.base", "pkg.util"),)))
         >>> layers.get_layer("pkg.util.text")
         'base'
@@ -164,11 +158,9 @@ class ImportLayers:
         Builds the layers from the layers contract without ``containers``.
 
         Args:
-
             pyproject: The ``pyproject.toml`` that declares the contracts.
 
         Returns:
-
             The declared layers.
 
         """
@@ -203,15 +195,12 @@ class ImportLayers:
         Gets the layer of ``module``, from its longest layered prefix.
 
         Args:
-
             module: The dotted module name.
 
         Returns:
-
             The layer's name, or ``None`` for a module outside every layer.
 
         Examples:
-
             >>> ImportLayers(((("pkg.base",),),)).get_layer("other")
 
         """
@@ -226,11 +215,9 @@ def load_import_layers() -> ImportLayers:
     Loads the package layers ``pyproject.toml`` declares.
 
     Returns:
-
         The layers the import-linter layers contract declares.
 
     Examples:
-
         >>> load_import_layers().get_layer("riko.ext")
         'modules'
 
@@ -243,15 +230,12 @@ def lint_architecture(_root: Path) -> int:
     Checks the import-linter contracts, the same-layer rule among them.
 
     Args:
-
         _root: Unused: the contracts always check the installed package.
 
     Returns:
-
         The exit code: ``0`` when every contract is kept.
 
     Raises:
-
         RuntimeError: If import-linter is not installed.
 
     """

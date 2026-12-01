@@ -10,6 +10,7 @@ pipe call's missing required argument or conf key.
 from __future__ import annotations
 
 import ast
+import typing
 from collections.abc import Callable, Collection, Iterable, Mapping
 from functools import partial
 from itertools import chain
@@ -20,7 +21,6 @@ from typing import (
     Literal,
     Protocol,
     TypeAliasType,
-    cast,
     get_args,
     get_origin,
     is_typeddict,
@@ -98,21 +98,17 @@ def narrow_from_require[R](
     ``require_instance`` takes it) also sets the advertised type.
 
     Args:
-
         require: The guard to run on each value.
         args: Arguments applied before the value, such as ``require_instance``'s class.
 
-    Kwargs:
-
+    Keyword Args:
         accepted: The input type to advertise in place of the guard's output type.
         kwargs: Keyword arguments applied to ``require``, such as ``what``.
 
     Returns:
-
         A one-argument converter that returns the guard's result.
 
     Examples:
-
         >>> narrow_from_require(require_str, what="name")("abc")
         'abc'
         >>> narrow_from_require(require_instance, int, what="count")(3)
@@ -162,19 +158,15 @@ def typed_dict_keys[T](item: TypeForm[T]) -> tuple[frozenset[str], frozenset[str
     can miss.
 
     Args:
-
         item: The TypedDict to inspect.
 
     Returns:
-
         The required keys, then the optional keys.
 
     Raises:
-
         TypeError: If ``item`` is not a TypedDict class.
 
     Examples:
-
         >>> from typing import NotRequired, TypedDict
         >>>
         >>> class Embed(TypedDict):
@@ -217,21 +209,17 @@ def require_from_keys(
     come from a TypedDict or an attrs class respectively since they derive the key sets.
 
     Args:
-
         required: The keys that must be present.
         allowed: The keys that may be present (every required key is allowed).
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages.
         error: The exception raised for an unknown or missing key.
 
     Returns:
-
         A guard that returns a copy of the mapping.
 
     Examples:
-
         >>> require_point = require_from_keys({"x"}, {"y"}, "point")
         >>> require_point({"x": 1, "y": 2})
         {'x': 1, 'y': 2}
@@ -282,26 +270,21 @@ def require_from_typed_dict[T](
     TypedDicts.
 
     Args:
-
         item: The TypedDict whose keys the mapping must fit.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages (default: the TypedDict's name).
         exclude: Keys of ``item`` the mapping must not have.
         extra: Keys outside ``item`` the mapping may also have.
         error: The exception raised for an unknown or missing key.
 
     Returns:
-
         A guard that returns the mapping as a new ``item``.
 
     Raises:
-
         TypeError: If ``item`` is not a TypedDict class.
 
     Examples:
-
         >>> from typing import TypedDict
         >>>
         >>> class Point(TypedDict):
@@ -346,11 +329,9 @@ def require_from_attrs[T: AttrsInstance](
     mapping meant to build one.
 
     Args:
-
         cls: The attrs class whose ``__init__`` arguments the mapping must fit.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages (default: the class name).
         exclude: Arguments of ``cls`` the mapping must not have.
         not_required: Required arguments of ``cls`` the mapping may leave out.
@@ -358,11 +339,9 @@ def require_from_attrs[T: AttrsInstance](
         error: The exception raised for an unknown or missing key.
 
     Returns:
-
         A guard that returns a copy of the mapping.
 
     Examples:
-
         >>> import attrs
         >>>
         >>> @attrs.define
@@ -435,22 +414,18 @@ def def_from_require[D, R](
     ``require(*args, value, **kwargs)``. ``what`` is forwarded only when given.
 
     Args:
-
         require: The guard to run on a non-``None`` value.
         args: Arguments applied before the value, such as ``require_instance``'s class.
 
-    Kwargs:
-
+    Keyword Args:
         default: The result for ``None``.
         what: The name used in the guard's error messages.
         kwargs: Other keyword arguments applied to ``require``, such as ``error``.
 
     Returns:
-
         A one-argument attrs converter.
 
     Examples:
-
         >>> from riko.base._guards import require_mapping
         >>>
         >>> optional_mapping = def_from_require(require_mapping, error=TypeError)
@@ -486,22 +461,18 @@ def def_from_typed_dict[T, D](
     TypedDict.
 
     Args:
-
         item: The TypedDict whose keys the mapping must fit.
 
-    Kwargs:
-
+    Keyword Args:
         default: The result for ``None``.
         what: The name used in error messages (default: the TypedDict's name).
         exclude: Keys of ``item`` the mapping must not have.
         extra: Keys outside ``item`` the mapping may also have.
 
     Returns:
-
         A one-argument converter.
 
     Examples:
-
         >>> from typing import TypedDict
         >>>
         >>> class Point(TypedDict):
@@ -555,21 +526,17 @@ def narrow_def_from_require[T, D, R](
     ``accepted`` only sets that static type.
 
     Args:
-
         require: The guard to run on a value that isn't ``None``.
 
-    Kwargs:
-
+    Keyword Args:
         default: The result for ``None``.
         what: The name used in the guard's error messages.
         accepted: The input type to advertise in place of the guard's output type.
 
     Returns:
-
         A one-argument attrs converter.
 
     Examples:
-
         >>> to_keys = narrow_def_from_require(normalize_strs, (), accepted=str)
         >>> to_keys(None)
         ()
@@ -596,21 +563,17 @@ def validator_from_require(
     class and field.
 
     Args:
-
         require: The guard to run on the field's value.
         args: Positional arguments passed before the value.
 
-    Kwargs:
-
+    Keyword Args:
         optional: Whether ``None`` skips the check.
         kwargs: Keyword arguments passed to ``require``.
 
     Returns:
-
         An attrs validator.
 
     Examples:
-
         >>> import attrs
         >>>
         >>> is_bool = validator_from_require(require_instance, bool, error=TypeError)
@@ -646,22 +609,18 @@ def validator_from_typed_dict[T](
     Builds an attrs validator that checks a mapping's keys against a TypedDict.
 
     Args:
-
         item: The TypedDict whose keys the mapping must fit.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages (default: the TypedDict's name).
         optional: Whether ``None`` skips the check.
         exclude: Keys of ``item`` the mapping must not have.
         extra: Keys outside ``item`` the mapping may also have.
 
     Returns:
-
         An attrs validator.
 
     Examples:
-
         >>> import attrs
         >>>
         >>> from typing import TypedDict
@@ -701,25 +660,20 @@ def require_instance[T](
     converter for one class.
 
     Args:
-
         cls: The class ``value`` must be an instance of.
         value: The value to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message.
         error: The exception raised when ``value`` isn't a ``cls``.
 
     Returns:
-
         ``value`` typed as ``cls``.
 
     Raises:
-
         error: If ``value`` isn't an instance of ``cls``.
 
     Examples:
-
         >>> require_instance(str, "a")
         'a'
         >>> require_instance(str, 1)
@@ -765,26 +719,21 @@ def require_instances[K, T](
     Narrows every value of a mapping or iterable to an instance of ``cls``.
 
     Args:
-
         cls: The class every value must be an instance of.
         value: The mapping or iterable to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages.
         error: The exception raised for a value that isn't a ``cls``.
 
     Returns:
-
         A new dict for a mapping, else a list, of the checked values.
 
     Raises:
-
         error: If any value isn't an instance of ``cls``. Names the offending key or
             position so a caller can tell which entry failed.
 
     Examples:
-
         >>> require_instances(int, {"a": 1})
         {'a': 1}
         >>> require_instances(int, {"a": 1, "b": "x"}, "count", error=TypeError)
@@ -822,24 +771,19 @@ def require_nonblank_str(
     Narrows ``value`` to a string with at least one non-whitespace character.
 
     Args:
-
         value: The value to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message.
         error: The exception raised when ``value`` isn't such a string.
 
     Returns:
-
         ``value`` typed as ``str``.
 
     Raises:
-
         error: If ``value`` isn't a string, or is empty or only whitespace.
 
     Examples:
-
         >>> require_nonblank_str(" a ", "node 'id'")
         ' a '
         >>> require_nonblank_str(" ", "node 'id'")
@@ -939,26 +883,21 @@ def require_from_form[T](
     ``require_from_typed_dict`` instead when you need ``exclude`` or ``extra``.
 
     Args:
-
         form: The type the guard narrows to.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in error messages (default: the name of ``form``).
         error: The exception raised for a value that doesn't fit.
 
     Returns:
-
         A guard that returns the value typed as ``form``.
 
     Raises:
-
         TypeError: If ``form`` contains anything other than classes, TypedDicts, and
             ``Literal`` types, or an alias whose value refers to a name that is not
             available at runtime.
 
     Examples:
-
         >>> from typing import Literal, TypedDict
         >>>
         >>> class Point(TypedDict):
@@ -1002,7 +941,7 @@ def require_from_form[T](
 
     def require(value: object, what: str | None = None, **_) -> T:
         """Narrows ``value`` to ``form``."""
-        return cast("T", check(value, resolve_default(what, default_what)))
+        return typing.cast("T", check(value, resolve_default(what, default_what)))  # noqa: TID251
 
     return require
 
@@ -1018,24 +957,19 @@ def require_strlike(
     Narrows ``value`` to a ``str`` or a tuple of strs.
 
     Args:
-
         value: The value to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message.
         error: The exception raised when ``value`` is neither.
 
     Returns:
-
         ``value`` for a ``str``, else a tuple of its items.
 
     Raises:
-
         error: If ``value`` is neither a ``str`` nor an iterable of strs.
 
     Examples:
-
         >>> require_strlike("id"), require_strlike(iter(["a", "b"]))
         ('id', ('a', 'b'))
         >>> require_strlike(["a", 1], "keys")
@@ -1072,27 +1006,22 @@ def normalize_strs(
     A bare string is wrapped and each item of an iterable must be a non-empty string.
 
     Args:
-
         value: One key, an iterable of keys, or ``None``.
 
-    Kwargs:
-
+    Keyword Args:
         what: How to name the keys in an error.
         type_error: The error raised when ``value`` is not a string or iterable.
         value_error: The error raised for an empty, non-string, or duplicate key.
 
     Returns:
-
         The keys as a tuple, empty when ``value`` is ``None``.
 
     Raises:
-
         InvalidPipelineError: When ``value`` is not a string or iterable of strings; or
             a key is empty, not a string, or a duplicate (unless ``type_error``/
             ``value_error`` name other errors).
 
     Examples:
-
         >>> normalize_strs("id")
         ('id',)
         >>> normalize_strs(["a", "b"])
@@ -1129,24 +1058,19 @@ def require_finite(
     Rejects NaN and infinity, which JSON cannot carry.
 
     Args:
-
         value: The float to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message.
         error: The exception raised for NaN or infinity.
 
     Returns:
-
         ``value``.
 
     Raises:
-
         error: If ``value`` is NaN or infinite.
 
     Examples:
-
         >>> require_finite(1.5)
         1.5
         >>> require_finite(float("inf"), "rate")
@@ -1167,24 +1091,19 @@ def require_timeout(value: float, what: str = "timeout") -> float:
     Requires ``value`` to be greater than 0, or ``inf`` for no timeout.
 
     Args:
-
         value: The timeout to check.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message (default: "timeout").
 
     Returns:
-
         ``value`` unchanged.
 
     Raises:
-
         TypeError: If ``value`` is a bool or not a number.
         ValueError: If ``value`` is 0, negative, or NaN.
 
     Examples:
-
         >>> require_timeout(2.5), require_timeout(float("inf"))
         (2.5, inf)
         >>> require_timeout(0)
@@ -1210,15 +1129,12 @@ def as_timeout(seconds: float) -> float | None:
     Gets the timeout HTTP clients take (``inf`` means no timeout).
 
     Args:
-
         seconds: A timeout that ``require_timeout`` accepts.
 
     Returns:
-
         ``seconds``, or ``None`` when it is infinite.
 
     Examples:
-
         >>> from math import inf
         >>>
         >>> as_timeout(2.5)
@@ -1238,28 +1154,23 @@ def require_arg[T](value: T | None, name: str, module: str, strict: bool = False
     error. The error names the module and the argument.
 
     Args:
-
         value: The supplied argument value, or ``None`` when omitted.
         name: The argument being validated, used in the error message.
         module: The module name, used in the error message.
 
-    Kwargs:
-
+    Keyword Args:
         strict: Whether to also reject a present but falsy value, e.g. an empty
             ``others`` list that would publish to nobody. Use it only where a
             falsy value can never be legitimate — never on an argument for
             which ``0``, ``False`` or ``""`` is a real value (default: False).
 
     Returns:
-
         The value, narrowed to ``T``.
 
     Raises:
-
         TypeError: If ``value`` is ``None``, or is falsy under ``strict``.
 
     Examples:
-
         >>> require_arg(len, "func", "udf")
         <built-in function len>
         >>> require_arg(None, "func", "udf")
@@ -1289,25 +1200,20 @@ def require_non_null[T](
     Requires ``value`` not to be ``None``.
 
     Args:
-
         value: The value to check.
         msg: The ``str.format`` error message template for a ``None`` value.
         args: Positional arguments that fill ``msg``.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Keyword arguments that fill ``msg``.
 
     Returns:
-
         The value, narrowed to ``T``.
 
     Raises:
-
         InvalidPipelineError: If ``value`` is ``None``.
 
     Examples:
-
         >>> require_non_null(0, "unused")
         0
         >>> require_non_null(None, "{!r} has no callable", "hash")
@@ -1332,29 +1238,24 @@ def require_conf_key[T](
     the module skips, not an error.
 
     Args:
-
         objconf: The parsed module configuration.
         key: The conf key that must be set.
         module: The module name, used in the error message.
 
-    Kwargs:
-
+    Keyword Args:
         strict: Whether to also reject a present but falsy value, e.g. a ``url``
             set to ``""``. Use it only where a falsy value can never be
             legitimate — never on a key for which ``0``, ``False`` or ``""`` is
             a real value (default: False).
 
     Returns:
-
         The value stored under ``key``.
 
     Raises:
-
         TypeError: If ``key`` is absent or ``None``, or is falsy under
             ``strict``.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> require_conf_key(Objectify({"url": "x"}), "url", "csv")
@@ -1378,4 +1279,4 @@ def require_conf_key[T](
     if (value is None) or (strict and not value):
         raise TypeError(f"the {module!r} module requires the {key!r} conf key")
 
-    return cast("T", value)
+    return typing.cast("T", value)  # noqa: TID251

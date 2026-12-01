@@ -58,8 +58,8 @@ agent sees none of the conversation, so its brief carries:
   learned about its cause. Leave out the audit's severity rating and its
   argument for why the finding matters: the agent re-checks each finding
   without that framing;
-- the instruction to follow steps 1–2 of `.claude/skills/triage/SKILL.md` and
-  the disposition rules of its step 3;
+- as its opening line, "Follow `.claude/skills/triage/SKILL.md`: steps 1–2
+  and the disposition rules of step 3", so `skill_cost.py` attributes the run;
 - the return format, one line per finding: finding → proposed disposition →
   the deciding gameplan line as `path:line` with a short quote (or "no owner
   found" with the grep terms searched) → intended artifact → every caller,

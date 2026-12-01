@@ -194,16 +194,13 @@ def get_module_provider(name: str) -> str:
     Gets the provider/namespace a module name belongs to.
 
     Args:
-
         name: The module name.
 
     Returns:
-
         The first dotted segment of a qualified name, or ``"riko"`` (the built-in
         provider) for an unqualified name.
 
     Examples:
-
         >>> get_module_provider("fetch")
         'riko'
         >>> get_module_provider("example.lookup")
@@ -222,7 +219,6 @@ class ModuleMetadata:
     The discovery facts a module declares: its kind, capabilities, and pipes.
 
     Attributes:
-
         name: The module's registered name.
         type: The runtime module type.
         subtype: The primary subtype the module runs as.
@@ -233,7 +229,6 @@ class ModuleMetadata:
         has_async: Whether the module has an async pipe.
 
     Examples:
-
         >>> metadata = ModuleMetadata(
         ...     name="count",
         ...     type="operator",
@@ -290,11 +285,9 @@ class ModuleMetadata:
         Reports whether the module can run as ``subtype``.
 
         Args:
-
             subtype: The subtype to check.
 
         Returns:
-
             True if ``subtype`` is one of the module's subtypes.
 
         """

@@ -8,9 +8,10 @@ results are emitted or assigned back to that same parent item.
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable
 from functools import partial
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.bado._util import maybe_aclosing, maybe_async, maybe_closing
 from riko.bado.itertools import aislice, as_async
@@ -88,7 +89,7 @@ def _run_loop(
         with maybe_closing(iter(_take(embedder(parent), count))) as stream:
             for value in stream:
                 yielded = True
-                yield value if emit else cast("Item", {**parent, assign: value})
+                yield value if emit else typing.cast("Item", {**parent, assign: value})  # noqa: TID251
 
         if not (yielded or emit):
             yield parent
@@ -116,7 +117,8 @@ async def _arun_loop(
             async with maybe_aclosing(as_async(_take(items, count))) as iterator:
                 async for value in iterator:
                     yielded = True
-                    yield value if emit else cast("Item", {**parent, assign: value})
+                    assigned = None if emit else {**parent, assign: value}
+                    yield value if assigned is None else typing.cast("Item", assigned)  # noqa: TID251
 
             if not (yielded or emit):
                 yield parent

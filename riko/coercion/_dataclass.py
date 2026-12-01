@@ -35,24 +35,19 @@ def fromdict(
     ambiguous.
 
     Args:
-
         cls: Dataclass type to construct.
 
-    Kwargs:
-
+    Keyword Args:
         data: Field values used to construct ``cls``.
 
     Returns:
-
         A new ``cls`` instance with unambiguous nested dataclasses coerced.
 
     Raises:
-
         TypeError: When ``cls`` is not a dataclass type.
         ValueError: When a ``Literal`` field receives a value outside its choices.
 
     Examples:
-
         >>> from dataclasses import dataclass
         >>>
         >>> @dataclass
@@ -69,7 +64,7 @@ def fromdict(
     # doctest or test body) resolve PEP 563 string (from __future__ import annotations)
     # annotations
     module = sys.modules[cls.__module__]
-    caller = sys._getframe(1)
+    caller = sys._getframe(1)  # pyright: ignore[reportPrivateUsage]
     callerns = ChainMap(caller.f_locals, caller.f_globals)
     namespaces = (callerns, module, enums_module, scalars_module)
     hints = resolve_type_hints(cls, *namespaces, include_extras=True)
@@ -106,24 +101,20 @@ def build_regex_conf_rule(
     Builds a parsed regex configuration rule from compact arguments.
 
     Args:
-
         f: Item field to operate on.
         m: Regular-expression pattern to match.
         r: Replacement text.
 
-    Kwargs:
-
+    Keyword Args:
         seriesmatch: Whether later rules operate on the previous rule's result.
 
         nativereplace: Whether ``r`` uses Python's ``re`` syntax rather than ``$N``
             group references.
 
     Returns:
-
         A ``RegexConfRule`` containing the supplied values and standard defaults.
 
     Examples:
-
         >>> rule = build_regex_conf_rule("title", "foo", "bar")
         >>> rule.field, rule.match, rule.replace, rule.seriesmatch
         ('title', 'foo', 'bar', True)
@@ -147,20 +138,16 @@ def build_regex_rule(rule: DynamicConf | RegexConfRule) -> RegexRule:
     in Python's ``re`` syntax.
 
     Args:
-
         rule: Parsed dynamic or dataclass regex rule.
 
     Returns:
-
         A normalized ``RegexRule`` used by regex processing modules.
 
     Raises:
-
         TypeError: If a mapping ``rule`` has a ``default`` (which belongs on the module
             configuration, keyed by field) or has no ``field``.
 
     Examples:
-
         >>> args = ("title", r"(\w+) shipping")
         >>> item = {"title": "Express shipping"}
         >>>

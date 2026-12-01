@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Awaitable, Callable, Iterator
 from functools import partial
 from itertools import islice
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, overload
 
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, is_missing_type
@@ -108,7 +109,7 @@ def bind_subpipe(
     else:
         embedder = partial(call, context=context)
 
-    return cast("SyncEmbedder | AsyncEmbedder", embedder)
+    return typing.cast("SyncEmbedder | AsyncEmbedder", embedder)  # noqa: TID251
 
 
 @overload

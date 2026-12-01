@@ -3,7 +3,6 @@
 Casts an item field into a configured type.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.typecast import pipe
@@ -13,7 +12,6 @@ Examples:
         1982
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -49,17 +47,14 @@ def parser(
     Casts ``content`` to the configured type.
 
     Args:
-
         content: The value to cast.
         extraction: The extracted conf value. Unused.
         objconf: The module configuration: `type`.
 
     Returns:
-
         The cast value, or ``content`` unchanged when ``type`` is unset.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> item = {"content": "1.0"}
@@ -81,7 +76,6 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -92,8 +86,7 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to cast. A missing field casts ``None``
             (default: "content").
 
@@ -104,14 +97,12 @@ def async_pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <value>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <value>}`` when ``emit`` is False and no item given
         - ``<value>`` when ``emit`` is True
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = async_pipe({"content": "1.0"}, conf={"type": "int"})
@@ -131,7 +122,6 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -142,8 +132,7 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to cast. A missing field casts ``None``
             (default: "content").
 
@@ -154,14 +143,12 @@ def pipe(*args: Any, **kwargs: object) -> PrimitiveValue:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <value>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <value>}`` when ``emit`` is False and no item given
         - ``<value>`` when ``emit`` is True
 
     Examples:
-
         >>> from datetime import datetime as dt
         >>>
         >>> next(pipe({"content": "1.0"}, conf={"type": "int"}))["typecast"]

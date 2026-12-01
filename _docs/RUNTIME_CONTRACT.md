@@ -130,8 +130,8 @@ Async mapping uses **bounded worker concurrency**: never one task per input item
 whole-source materialization, never unbounded result buffering. Order-preserving
 streaming ships via `async_map_stream` / `async_map_ordered_stream`
 (`riko/bado/itertools.py`). Their `limit` is a fixed worker count and must be at least
-1; only the eager `async_map` reads `limit=0` as unlimited. Legitimate `None` results
-are preserved.
+1; the eager `async_map` also rejects `limit=0` and takes `math.inf` for no limit.
+Legitimate `None` results are preserved.
 
 ## 7. Timeout
 

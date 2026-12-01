@@ -39,7 +39,6 @@ class WorkflowStore[T](Protocol):
     name.
 
     Examples:
-
         >>> class EmptyStore:
         ...     def load(self, name):
         ...         return None
@@ -53,11 +52,9 @@ class WorkflowStore[T](Protocol):
         Loads the stored workflow named ``name``.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-
             What the store holds under ``name``, or ``None`` if it holds no matching
             name.
 
@@ -77,16 +74,13 @@ class PackageStore:
     build time, so a mistyped import path fails then rather than at runtime.
 
     Args:
-
         package: The package or its import path.
 
     Raises:
-
         ModuleNotFoundError: If ``package`` is an import path that does not exist.
         ValueError: If ``package`` is a module rather than a package.
 
     Examples:
-
         >>> store = PackageStore("examples.pyworkflows")
         >>> store.load("pipe_timezone").__name__
         'examples.pyworkflows.pipe_timezone'
@@ -107,16 +101,13 @@ class PackageStore:
         Imports the package's file named ``name``.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-
             The imported ``ResolvedWorkflow``, or ``None`` if the package has no such
             file.
 
         Raises:
-
             ModuleNotFoundError: If the file exists but a module it imports doesn't.
 
         """
@@ -132,12 +123,10 @@ class MappingStore:
     ``async_pipe``) is returned as given.
 
     Args:
-
         modules: Each resolved workflow (a ``types.ModuleType``), keyed by its stored
             workflow's ``pipe_<id>`` name.
 
     Examples:
-
         >>> from types import ModuleType
         >>>
         >>> module = ModuleType("pipe_demo")
@@ -156,11 +145,9 @@ class MappingStore:
         Looks up ``name``.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-
             The ``ResolvedWorkflow``, or ``None`` if ``name`` doesn't exist.
 
         """
@@ -175,11 +162,9 @@ class CompositeStore:
     ``async_pipe``) from the first store that has the name.
 
     Args:
-
         stores: The ``ModuleStore`` objects, in priority order.
 
     Examples:
-
         >>> from types import ModuleType
         >>>
         >>> first = MappingStore({"pipe_a": ModuleType("pipe_a")})
@@ -198,11 +183,9 @@ class CompositeStore:
         Loads ``name`` from the first store that has it.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-
             The ``ResolvedWorkflow``, or ``None`` if no store has ``name``.
 
         """
@@ -224,11 +207,9 @@ class DirectoryStore:
     Instead, ``WorkflowResolver`` creates a ``ResolvedWorkflow`` from it.
 
     Args:
-
         directory: The directory holding the ``pipe_<id>.json`` files.
 
     Examples:
-
         >>> from riko import get_temp_path
         >>>
         >>> document = '{"nodes": [{"name": "forever"}]}'
@@ -252,15 +233,12 @@ class DirectoryStore:
         Reads the ``Workflow`` stored as ``<name>.json``.
 
         Args:
-
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-
             The ``Workflow``, or ``None`` if the file does not exist.
 
         Raises:
-
             InvalidPipelineError: If the file is not a valid ``WorkflowDocument``.
 
         """

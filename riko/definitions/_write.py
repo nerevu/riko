@@ -2,7 +2,6 @@
 Declarative write modes, capabilities, results, and session contracts.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import WriteCapabilities
@@ -48,7 +47,6 @@ class WriteResult:
     What a write delivery did.
 
     Attributes:
-
         created: Items inserted (keyed record targets).
         updated: Items updated (keyed record targets).
         deleted: Items removed (keyed record targets).
@@ -83,7 +81,6 @@ class WriteCapabilities:
     target serializes exactly when it resolved a format.
 
     Attributes:
-
         modes: The ``WriteMode`` values the target accepts.
         fmt: The resolved serialization format, or ``None`` for a native target.
         incremental: Whether delivery can progress before the input is complete.
@@ -140,7 +137,6 @@ class WriteOperation:
     target's capabilities.
 
     Attributes:
-
         mode: How incoming items reconcile with the destination.
         keys: The keys for a keyed mode (record-match or idempotency identity,
             per the target's capabilities); empty otherwise.
@@ -159,7 +155,6 @@ class PreparedWrite:
     A validated, target-capability-checked, ready-to-execute write.
 
     Attributes:
-
         target: The resolved ``SupportsWrite`` target.
         operation: The normalized, validated write intent.
         capabilities: The resolved ``(target × format)`` capabilities.

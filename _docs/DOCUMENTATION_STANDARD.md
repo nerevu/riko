@@ -37,7 +37,7 @@ so it carries the types as well as the names.
 The same holds for any individual option a function pulls out of an untyped
 `**kwargs: object` (e.g. an `emit` flag read via `kwargs.pop("emit", ...)`):
 the signature annotation covers the whole bag, not that key, so document it in a
-`Kwargs:` section with its type label (`emit (bool): …`). A parameter that has
+`Keyword Args:` section with its type label (`emit (bool): …`). A parameter that has
 its own real annotation stays typeless — `parser` / `async_parser`
 (`stream: Stream, objconf: WriteObjconf, tuples: PipeTuples`) carry no labels.
 
@@ -55,7 +55,7 @@ reader to call `pipe(stream, count_key="word")`, which is not the signature.
 
         context (Context): the run environment
 
-    Kwargs:
+    Keyword Args:
         assign (str): Field the count is assigned to. Ignored when ``count_key``
             is set (each group's value names its count instead) or ``emit`` is True
             (default: "count").
@@ -88,9 +88,9 @@ Omit the decoration options — `ftype`, `ptype`, `extract`, `listize`, `objecti
 of the pipeline author's surface. The full keyword-argument table lives once in
 `docs/FAQ.rst`; don't restate it per module.
 
-When converting a legacy `Kwargs:` block, preserve every name and the
-indentation that shows what nests under `conf`. Cross-check against the
-function's own doctests: if an example calls
+When converting an older pipe docstring that lists `conf` keys as flat keyword
+arguments, preserve every name and the indentation that shows what nests under
+`conf`. Cross-check against the function's own doctests: if an example calls
 `pipe(stream, conf={"count_key": "word"})`, then `count_key` belongs under
 `conf`.
 
@@ -270,8 +270,10 @@ docstrings:
   line (pydocstyle **D213**; **D212** first-line style is disabled).
 - A **blank line precedes the closing `"""`** after the last section
   (pydocstyle **D413**).
+- A section header sits directly above its first entry, with no blank line between
+  them (pydocstyle **D412**).
 - A **single-line** docstring stays on one line: `"""Return the field."""`.
-- Run `ruff check --fix` after editing docstrings; it normalizes both rules.
+- Run `ruff check --fix` after editing docstrings; it normalizes all three rules.
 - **Wrap docstring prose at 88 columns**, the same width as code.
 
 Ruff's `E501` enforces the 88 columns (`line-length` in `pyproject.toml`) on
@@ -539,25 +541,25 @@ rather than using them bare.
   `"""Formats the default user agent as name/version."""`.
 - Blank line after the summary only when more detail follows.
 - Do not repeat the signature or annotated types; document semantics, not syntax.
-- Sections, only when needed, and always in this order: `Args:` → `Kwargs:` →
+- Sections, only when needed, and always in this order: `Args:` → `Keyword Args:` →
   `Returns:`/`Yields:` → `Raises:` → `Examples:` → `Notes:`. `Examples:` is
   never first among the sections — a docstring that jumps from the summary
   straight to `Examples:`, skipping `Args:`/`Returns:`, is the single most
   common miss. Never leave an empty section.
-- `Args:` documents the positional parameters without a default; `Kwargs:`
+- `Args:` documents the positional parameters without a default; `Keyword Args:`
   documents every keyword-only parameter (anything after `*` or `*args`, required or
   not), every positional parameter with a default (`default=None`), and the entries
-  of a `**kwargs` bag. A caller passes everything under `Kwargs:` by name or may
-  omit it. A `Kwargs:` parameter with its own annotation carries no type
+  of a `**kwargs` bag. A caller passes everything under `Keyword Args:` by name or
+  may omit it. A `Keyword Args:` parameter with its own annotation carries no type
   label. Every entry of a `**kwargs` bag does, because the signature gives
   it no explicit hint: that includes an `Unpack[SomeTypedDict]` bag, so readers
   never have to look up the `TypedDict` to learn an entry's type (see the
-  exception above). When `Kwargs:` names a bag's entries, do not also list the bag;
-  otherwise the bag itself is the last `Kwargs:` entry, never an `Args:` one. A variadic
-  parameter's entry is its bare name (`args:`, `kwargs:`), never `*args:` or
-  `**kwargs:`. Both sections list their entries in signature order. Pipes are the one
-  exception: a `pipe`/`async_pipe` keeps the stream, `conf`, and `context` under
-  `Args:`, as in the example above, because every caller supplies them.
+  exception above). When `Keyword Args:` names a bag's entries, do not also list the
+  bag; otherwise the bag itself is the last `Keyword Args:` entry, never an `Args:`
+  one. A variadic parameter's entry is its bare name (`args:`, `kwargs:`), never
+  `*args:` or `**kwargs:`. Both sections list their entries in signature order. Pipes
+  are the one exception: a `pipe`/`async_pipe` keeps the stream, `conf`, and `context`
+  under `Args:`, as in the example above, because every caller supplies them.
 - Give every non-underscore function the sections its signature implies: `Args:`
   for its parameters, `Returns:`/`Yields:` for its output. Model it on the file's
   *fullest* docstring, not its thinnest — in `riko/io/_sync.py` that is
@@ -610,7 +612,10 @@ it. This applies to docstrings and `docs/*.rst` alike.
   quotes inside the literal: ``"thread"``, ``""``, ``"3 days"``.
 - A **name** — field, conf key, parameter, attribute, module, identifier — stays
   bare: ``content``, ``ftype``. The field ``content`` and the value ``"content"``
-  are different things; the quotes say which is meant.
+  are different things; the quotes say which is meant. A parameter named in prose
+  is ``func``, never `*func*`: italics are only for English emphasis.
+- An **elision** is `…` in prose and `...` inside a literal or doctest, which stays
+  typeable: "keys, flags, …" but ``async_pipe(...)``.
 - A **label** — a value's word used as ordinary English for a mode — takes no
   backticks: "the thread executor", "the inline executor".
 - The pipe-convention `(default: …)` and the FAQ option table's default column are

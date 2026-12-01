@@ -22,11 +22,9 @@ def load_uncovered_lines(report: Path) -> int:
     Loads the count of unexecuted statements from a ``coverage json`` report.
 
     Args:
-
         report: The JSON report a coverage run wrote.
 
     Returns:
-
         The report's total of missing (unexecuted) statements.
 
     """

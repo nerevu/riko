@@ -84,7 +84,6 @@ class Release(NamedTuple):
     A tagged release shown in the history.
 
     Attributes:
-
         tag: The tag name.
         day: The tag's creation date.
         title: The tag's message subject, or the tag name when it has none.
@@ -161,7 +160,6 @@ def _gen_release_events(repository: str, *history: Release) -> Iterator[_Event]:
     row dated at the last of them and linked to the release list.
 
     Examples:
-
         >>> from datetime import date
         >>>
         >>> tags = ("v1.0", "v1.1", "v2.0")
@@ -340,7 +338,6 @@ def _place(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Placement
     has another child.
 
     Examples:
-
         >>> import networkx as nx
         >>>
         >>> graph = nx.DiGraph([("a", "b"), ("a", "c")])
@@ -478,7 +475,6 @@ def _place_shelf(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Cel
     all its children.
 
     Examples:
-
         >>> import networkx as nx
         >>>
         >>> graph = nx.DiGraph([("a", "b"), ("a", "c"), ("c", "d"), ("a", "e")])
@@ -637,23 +633,19 @@ def build_forward_track(
     phase is a card in its area's grid, and the history runs newest first.
 
     Args:
-
         data: The planning data.
         snapshot: The commit the links point at, with its unreleased version.
         page: The page copy.
         history: The tagged releases, oldest first.
 
     Returns:
-
         The ``snapshot``, ``page``, ``focus``, ``phases``, ``milestones``,
         ``history``, ``areas``, ``areaEdges``, and ``plans`` of the view.
 
     Raises:
-
         ValueError: If no ready slice belongs to a main-track planning phase.
 
     Examples:
-
         >>> from datetime import date
         >>> from riko.cli._gen_planning import Snapshot
         >>> from riko.cli._planning import PlanningData
@@ -813,16 +805,13 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
     Finds the cross-reference problems a schema-valid forward-track view can still have.
 
     Args:
-
         doc: A forward-track view that already passes its schema.
 
     Yields:
-
         One message per repeated id, unresolved reference, or next-up phase other than
         the focus phase.
 
     Examples:
-
         >>> doc = {"phases": [{"id": "R90", "status": "next_up", "work": []}]}
         >>> next(gen_forward_track_problems({**doc, "focus": {"phase": "R91"}}))
         'focus phase R91 names no phase'
@@ -911,7 +900,6 @@ def load_validator() -> Callable[[object], object]:
     Loads the forward-track schema as a validator.
 
     Returns:
-
         A callable that returns a valid view and raises
         ``fastjsonschema.JsonSchemaValueException`` at the first violation.
 
@@ -930,15 +918,12 @@ def build_forward_track_page(doc: _Record) -> str:
     (``<html>``, ``<head>``, and ``<body>``), which the page's host supplies.
 
     Args:
-
         doc: A forward-track view that passes its schema and cross-reference checks.
 
     Returns:
-
         The page's HTML, starting with its ``<title>``.
 
     Examples:
-
         >>> from datetime import date
         >>> from riko.cli._gen_planning import Snapshot
         >>> from riko.cli._planning import PlanningData
@@ -1001,12 +986,10 @@ def main(html: bool = False) -> int:
     view is written as the forward-track page instead and its path printed, but only
     when it has no problems.
 
-    Kwargs:
-
+    Keyword Args:
         html: Whether to write the page rather than print the view.
 
     Returns:
-
         The exit status: 1 when the view has a problem, else 0.
 
     """

@@ -1133,6 +1133,27 @@ class TestThreadBudget:
 
     @pytest.mark.xfail(
         strict=True,
+        raises=TimeoutError,
+        reason="failing fast when a task's nested run waits for node threads its own "
+        "open stream holds is not yet implemented",
+    )
+    @async_test
+    async def test_async_run_beside_own_open_stream_of_another_execution_raises(
+        self, node_threads
+    ) -> None:
+        node_threads(1)
+        plan = _passthru_plan(1)
+
+        with fail_after(1):
+            async with AsyncExecution() as outer, AsyncExecution() as inner:
+                stream = await outer.arun(plan, seed=TWO_ITEMS)
+                await anext(stream)
+
+                with pytest.raises(InvalidPipelineError, match="RIKO_NODE_THREADS"):
+                    await inner.arun(plan, seed=TWO_ITEMS)
+
+    @pytest.mark.xfail(
+        strict=True,
         raises=AssertionError,
         reason="counting a nested stored workflow's node threads in its parent's "
         "demand is not yet implemented",

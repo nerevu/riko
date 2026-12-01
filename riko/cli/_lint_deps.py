@@ -53,7 +53,6 @@ class DependencyIssue(NamedTuple):
     A mismatch between riko's imports or hook pins and its declared dependencies.
 
     Attributes:
-
         where: The ``path:line`` of the offending import or pin, or the offending file.
         message: What is wrong and what to declare, import, or pin.
 
@@ -88,7 +87,6 @@ class RuntimeImport(NamedTuple):
     A top-level module imported at run time.
 
     Attributes:
-
         name: The imported top-level module name.
 
         lineno: The import statement's line number.
@@ -172,15 +170,12 @@ def gen_runtime_imports(source: str) -> Iterator[RuntimeImport]:
     the ``else`` runs only once the body has proven the module importable.
 
     Args:
-
         source: The Python source text.
 
     Yields:
-
         Each absolute import's top-level module, in source order.
 
     Examples:
-
         >>> source = '''
         ... import a.b
         ... if TYPE_CHECKING:
@@ -213,22 +208,18 @@ def gen_import_issues(
     assumed to share its distribution's name.
 
     Args:
-
         package_dir: The package directory whose imports are checked.
         pyproject: The ``pyproject.toml`` declaring the dependencies.
 
-    Kwargs:
-
+    Keyword Args:
         distributions: Maps each top-level module name to the providing distributions
             (default: the installed environment's mapping).
 
     Yields:
-
         One :class:`DependencyIssue` per unguarded optional import, in path then
         line order, then one per required dependency nothing imports, in name order.
 
     Raises:
-
         RuntimeError: If ``packaging`` is not installed.
         ValueError: If a table or list ``pyproject`` declares has the wrong shape.
 
@@ -286,16 +277,13 @@ def get_locked_version(lockfile: Path, name: str) -> str:
     Reads the version ``uv.lock`` resolves a distribution to.
 
     Args:
-
         lockfile: The ``uv.lock`` file.
         name: The distribution name in any accepted spelling.
 
     Returns:
-
         The locked version string.
 
     Raises:
-
         LookupError: If the lock has no package of that name.
         RuntimeError: If ``packaging`` is not installed.
 
@@ -327,16 +315,13 @@ def build_pinned_config(text: str, versions: Mapping[str, str]) -> str:
     Rewrites each ``name==<version>`` pin in hook configuration to a new version.
 
     Args:
-
         text: The pre-commit configuration text.
         versions: The version to pin each named distribution to.
 
     Returns:
-
         The configuration text with every matching pin replaced.
 
     Examples:
-
         >>> build_pinned_config("deps: [ruff==0.1.0]", {"ruff": "0.2.0"})
         'deps: [ruff==0.2.0]'
 
@@ -352,12 +337,10 @@ def gen_hook_pin_issues(config: Path, lockfile: Path) -> Iterator[DependencyIssu
     Compares the tool pins in a pre-commit configuration against ``uv.lock``.
 
     Args:
-
         config: The ``.pre-commit-config.yaml`` file.
         lockfile: The ``uv.lock`` file.
 
     Yields:
-
         One :class:`DependencyIssue` per pin that differs from the locked version,
         and one per pinned tool the configuration never pins.
 

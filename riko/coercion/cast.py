@@ -6,7 +6,6 @@ Dispatch is by cast type; ``CAST_SWITCH`` maps each type to its caster
 and default.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.coercion.cast import cast_value
@@ -17,13 +16,13 @@ Examples:
         12
 
 Attributes:
-
     CAST_SWITCH: Cast type to caster and default mapping.
 
 """
 
 from __future__ import annotations
 
+import typing
 from ast import literal_eval
 from datetime import UTC, date, timedelta
 from datetime import datetime as dt
@@ -32,7 +31,7 @@ from errno import EOVERFLOW
 from json import loads
 from operator import add, sub
 from time import gmtime, struct_time
-from typing import TYPE_CHECKING, Literal, cast, overload
+from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import quote, urlparse
 
 from riko.base._dateutils import load_local_tz
@@ -78,15 +77,12 @@ def build_street_address(_: str) -> Location:
     A fixed stub standing in for a real geocoder; the input is ignored.
 
     Args:
-
         _: Ignored; accepted for interface parity with a real geocoder.
 
     Returns:
-
         A ``Location`` with placeholder address fields.
 
     Examples:
-
         >>> build_street_address("1600 Pennsylvania Ave")["postal"]
         '61605'
 
@@ -113,15 +109,12 @@ def build_ip_address(_: str) -> IPAddress:
     A fixed stub standing in for a real geolocator; the input is ignored.
 
     Args:
-
         _: Ignored; accepted for interface parity with a real geolocator.
 
     Returns:
-
         An ``IPAddress`` location with placeholder fields.
 
     Examples:
-
         >>> build_ip_address("8.8.8.8")["country"]
         'United States'
 
@@ -146,18 +139,15 @@ def build_location(
     Parses ``"lat,lon"`` when given, otherwise uses the ``lat``/``lon``
     arguments; unparseable or missing coordinates default to ``0.0``.
 
-    Kwargs:
-
+    Keyword Args:
         latlon: A ``"lat,lon"`` string; used when it contains a comma.
         lat: The latitude used when ``latlon`` has no comma.
         lon: The longitude used when ``latlon`` has no comma.
 
     Returns:
-
         A ``Location`` with the resolved ``lat``/``lon`` and placeholder fields.
 
     Examples:
-
         >>> build_location("1.5, 2.5")["lat"]
         1.5
         >>> build_location(lat=1.0, lon=2.0)["lon"]
@@ -205,16 +195,13 @@ def cast_literal(content: BasicValue | bool) -> BasicArg:
     back to the original string when it is not a valid literal.
 
     Args:
-
         content: The value to parse.
 
     Returns:
-
         The parsed literal, or ``content`` unchanged when it is not a string or
         not a valid literal.
 
     Examples:
-
         >>> cast_literal("true")
         True
         >>> cast_literal("[1, 2]")
@@ -241,15 +228,12 @@ def url_quote(url: str | int) -> str:
     Percent-encodes a URL while leaving URL-syntax characters intact.
 
     Args:
-
         url: The URL (or numeric host) to encode.
 
     Returns:
-
         The encoded URL, with the characters in ``URL_SAFE`` left unescaped.
 
     Examples:
-
         >>> url_quote("a b/c")
         'a%20b/c'
 
@@ -265,15 +249,12 @@ def cast_url(url: str | int) -> str:
     round-trips it through ``urlparse``.
 
     Args:
-
         url: The URL (or numeric host) to normalize.
 
     Returns:
-
         The normalized, encoded URL string.
 
     Examples:
-
         >>> cast_url("example.com/a b")
         'http://example.com/a%20b'
 
@@ -294,19 +275,15 @@ def cast_location(
     its entry from ``LOCATIONS`` is merged in.
 
     Args:
-
         address: The address, coordinate, IP, or currency code to look up.
 
-    Kwargs:
-
+    Keyword Args:
         loc_type: Which kind of lookup to perform.
 
     Returns:
-
         The resolved location mapping.
 
     Examples:
-
         >>> cast_location("123 Main St")["city"]
         'city'
         >>> cast_location("USD", "currency")["name"]
@@ -317,7 +294,7 @@ def cast_location(
 
     if location := result.get("location"):
         extra = LOCATIONS.get(str(location), {})
-        result = cast("AnyLocation", {**result, **extra})
+        result = typing.cast("AnyLocation", {**result, **extra})  # noqa: TID251
 
     return result
 
@@ -366,24 +343,19 @@ def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None: 
     (a ``date``, ``"today"``, or a whole-day offset) resolves to midnight.
 
     Args:
-
         value: The date-like value or string shorthand to normalize.
 
-    Kwargs:
-
+    Keyword Args:
         try_local_tz: Whether to assume the local timezone for naive values.
 
     Returns:
-
         The normalized value, or ``None`` when it cannot be parsed.
 
     Raises:
-
         TypeError: If ``value`` is not date-like.
         ValueError: If ``value`` names a date out of the platform's range.
 
     Examples:
-
         >>> type(cast_datetime('now')).__name__
         'datetime'
         >>> cast_datetime('today').time()
@@ -431,7 +403,6 @@ def cast_date(value: DateLike) -> date | None:
     Normalizes a date-like value to a ``date``.
 
     Examples:
-
         >>> cast_date('Jan. 12, 2001')
         datetime.date(2001, 1, 12)
 
@@ -490,15 +461,12 @@ def resolve_cast_type(type_: str | CastType | None) -> CastType:
     warning and also resolves to ``CastType.PASS``.
 
     Args:
-
         type_: The cast type name or member.
 
     Returns:
-
         The matching member, or ``CastType.PASS`` when there is none.
 
     Examples:
-
         >>> resolve_cast_type("int")
         <CastType.INT: 'int'>
         >>> resolve_cast_type(None)
@@ -572,19 +540,15 @@ def cast_value[T](
     Converts content from one type to another.
 
     Args:
-
         content: The entry to convert.
 
-    Kwargs:
-
+    Keyword Args:
         type_: The type to convert to.
 
     Returns:
-
         The converted content.
 
     Examples:
-
         >>> from decimal import Decimal
         >>>
         >>> content = '12.25'
@@ -646,11 +610,9 @@ def cast_none(content: object, **_: object) -> None:
     Equivalent to ``cast_value`` with ``type_=NONE``.
 
     Args:
-
         content: The value to discard.
 
     Examples:
-
         >>> cast_none(5)
         >>> cast_none("x", field="title")
 
@@ -664,15 +626,12 @@ def cast_pass[T](content: T, **_: object) -> T:
     Equivalent to ``cast_value`` with ``type_=PASS``.
 
     Args:
-
         content: The value to pass through.
 
     Returns:
-
         ``content`` unchanged.
 
     Examples:
-
         >>> cast_pass(5)
         5
         >>> cast_pass("x")

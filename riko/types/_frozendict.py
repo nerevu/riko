@@ -105,7 +105,7 @@ def _freeze_mapping[K](
     """Freezes a mapping."""
     if json_native:
         frozen = _json_freeze_items(value, mapping_value_func)
-        result: object = FrozenJSONDict._from_frozen(frozen)
+        result: object = FrozenJSONDict._from_frozen(frozen)  # pyright: ignore[reportPrivateUsage]
     else:
         frozen = _freeze_items(value, mapping_value_func=mapping_value_func)
         result = FrozenDict.from_frozen(frozen)
@@ -165,7 +165,7 @@ def _freeze_value(  # noqa: C901
     elif json_native and is_conf_rule(value):
         data = serialize_dataclass(value, compact=False)
         frozen = _json_freeze_items(data, mapping_value_func)
-        result = FrozenJSONDict._from_frozen(frozen)
+        result = FrozenJSONDict._from_frozen(frozen)  # pyright: ignore[reportPrivateUsage]
     elif json_native:
         raise InvalidPipelineError(f"{type(value).__name__} is not JSON-native")
     elif isinstance(value, set):
@@ -217,7 +217,6 @@ class FrozenDict[K, V](Mapping[K, V]):
     its values do, and merges with ``|`` into a new ``FrozenDict``.
 
     Examples:
-
         >>> frozen = FrozenDict({"a": [1, {"b": 2}]})
         >>> frozen["a"]
         (1, FrozenDict({'b': 2}))
@@ -273,7 +272,6 @@ class FrozenJSONDict(FrozenDict[str, FrozenJSON]):
     a new ``FrozenDict``.
 
     Examples:
-
         >>> frozen = FrozenJSONDict({"a": [1, {"b": 2}]})
         >>> frozen["a"]
         (1, FrozenDict({'b': 2}))
@@ -342,20 +340,16 @@ def freeze(value: object, *, mapping_value_func: Func[object] | None = None) -> 
     caller-owned client, are kept as is.
 
     Args:
-
         value: The value to freeze.
 
-    Kwargs:
-
+    Keyword Args:
         mapping_value_func: A function applied to each top-level mapping value before
             it is frozen.
 
     Returns:
-
         The value with every built-in container frozen.
 
     Examples:
-
         >>> from collections import namedtuple
         >>>
         >>> frozen = freeze({"a": [1, {"b": {2}}], "c": object})
@@ -389,19 +383,15 @@ def json_freeze(value: object) -> FrozenJSON:
     workflow never carries a value that cannot round-trip through JSON.
 
     Args:
-
         value: The value to freeze.
 
     Returns:
-
         The frozen JSON-native value.
 
     Raises:
-
         InvalidPipelineError: When the value is not JSON-native.
 
     Examples:
-
         >>> json_freeze({"a": [1, {"b": 2}]})["a"]
         (1, FrozenDict({'b': 2}))
         >>> json_freeze({"a": {1, 2}})
@@ -425,15 +415,12 @@ def thaw(value: object) -> object:
     sets. Named tuples and any other objects are kept as is.
 
     Args:
-
         value: The value to convert.
 
     Returns:
-
         A mutable copy of the value.
 
     Examples:
-
         >>> from types import MappingProxyType
         >>>
         >>> thaw(freeze({"a": [1, {"b": 2}]}))
@@ -466,20 +453,16 @@ def instances_freezer[T](
     whose values must all share one type.
 
     Args:
-
         cls: The class every value must be an instance of.
         what: The name used in error messages.
 
-    Kwargs:
-
+    Keyword Args:
         error: The exception raised for a value that isn't a ``cls``.
 
     Returns:
-
         A freezer that returns the checked mapping as a ``FrozenDict``.
 
     Examples:
-
         >>> freezer = instances_freezer(int, "count")
         >>> freezer({"a": 1})
         FrozenDict({'a': 1})
@@ -522,21 +505,17 @@ def mapping_converter[FV](
     (pyright can't infer the type signature when using a list as an attrs converter).
 
     Args:
-
         freezer: Freezes the checked mapping, e.g. ``json_freeze``.
         accepted: The type the converter accepts, e.g. ``Conf``.
 
-    Kwargs:
-
+    Keyword Args:
         what: The name used in the error message.
         error: The exception raised for a value that isn't a mapping.
 
     Returns:
-
         A one-argument converter that returns a ``FrozenDict``.
 
     Examples:
-
         >>> converter = mapping_converter(json_freeze, what="inputs")
         >>> converter({"ids": [1]})
         FrozenDict({'ids': (1,)})
@@ -558,15 +537,12 @@ def normalize_mapping[T](item: Mapping[str, T] | None) -> dict[str, T]:
     Normalizes an optional mapping to a new ``dict`` (empty for ``None``).
 
     Args:
-
         item: The mapping to copy, or ``None``.
 
     Returns:
-
         A new ``dict`` with ``item``'s entries.
 
     Examples:
-
         >>> normalize_mapping({"a": 1}), normalize_mapping(None)
         ({'a': 1}, {})
 
@@ -607,21 +583,17 @@ def optional_mapping_converter[FV](
     list as an attrs converter).
 
     Args:
-
         freezer: Freezes the checked mapping, e.g. ``json_freeze``.
 
-    Kwargs:
-
+    Keyword Args:
         default: The mapping to freeze for ``None`` (default: an empty mapping).
         what: The name used in the error message (default: "value").
         error: The exception raised for a value that isn't a mapping or ``None``.
 
     Returns:
-
         A one-argument converter that returns a ``FrozenDict``.
 
     Examples:
-
         >>> converter = optional_mapping_converter(json_freeze)
         >>> converter(None)
         FrozenDict({})

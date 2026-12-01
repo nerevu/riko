@@ -9,8 +9,9 @@ The node's per-item results come back in envelopes that carry their identities.
 from __future__ import annotations
 
 import pickle  # noqa: S403
+import typing
 from functools import lru_cache, partial
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from riko.base._config import as_maxsize
 from riko.base._config import settings as config
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
     from riko.definitions._context import Context
     from riko.types._enums import IdentityMode
-    from riko.types._feed import EnvelopeList, ItemCall, TrackedCall, _ItemEnvelope
+    from riko.types._feed import EnvelopeList, ItemCall, TrackedCall, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
     from riko.types._workflow import NodeId, OutputName
     from riko.types._wrappers import Func
 
@@ -58,18 +59,15 @@ def run_pickled_item[T](
     Runs one item through a pickled prepared pipe and collects its resulting envelopes.
 
     Args:
-
         payload: The node's pickled per-item call.
         node_id: Id of the node the pipe belongs to.
         identity: The node's identity mode.
         envelope: The input item's envelope.
 
     Returns:
-
         Resulting envelopes the pipe produced for the item.
 
     Examples:
-
         >>> import pickle
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -79,7 +77,7 @@ def run_pickled_item[T](
         ['a', 'b']
 
     """
-    call = cast("ItemCall[T]", _load_call(payload))
+    call = typing.cast("ItemCall[T]", _load_call(payload))  # noqa: TID251
     return run_tracked_item(call, node_id, identity, envelope)
 
 
@@ -98,21 +96,17 @@ def build_item_call[T](
     read ``context``.
 
     Args:
-
         context: The run's context.
         node: The mappable node.
         interface: The node's synchronous pipe, with its call.
 
-    Kwargs:
-
+    Keyword Args:
         extra: Keyword arguments the execution adds to each call.
 
     Returns:
-
         A call that takes an item and returns its results.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.execution._prepared import ExecutionPlan
         >>> from riko.ext import ModuleNode
@@ -138,7 +132,7 @@ def build_item_call[T](
         _call = partial(item_call, context=_context, **extra)
 
     call = compose(require_stream, _call, node.module.name)
-    return cast("ItemCall[T]", call)
+    return typing.cast("ItemCall[T]", call)  # noqa: TID251
 
 
 def build_tracked_call[T](
@@ -155,21 +149,17 @@ def build_tracked_call[T](
     that keeps or derives the item's identity. The node's identity mode decides which.
 
     Args:
-
         call: The node's per-item call with bound configuration and call options.
 
-    Kwargs:
-
+    Keyword Args:
         executor: The executor whose pool runs the items.
         node_id: Id of the node the call belongs to.
         identity: The node's identity mode.
 
     Returns:
-
         A function that collects one item's resulting envelopes.
 
     Examples:
-
         >>> from riko import Executor
         >>> from riko.types._feed import _ItemEnvelope
         >>>
@@ -228,18 +218,15 @@ def require_process_safe(
     build order, so the first unsafe one is the one reported.
 
     Args:
-
         plan: The execution plan being run.
         output: The name of the workflow output being run.
         context: The run environment shipped to each worker.
 
     Raises:
-
         InvalidPipelineError: If a mapped node declares resources, embeds a
             module with no synchronous implementation, or cannot be pickled.
 
     Examples:
-
         >>> from riko import Workflow
         >>> from riko.execution._prepared import ExecutionPlan
         >>> from riko.ext import ModuleNode

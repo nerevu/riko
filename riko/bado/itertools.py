@@ -18,7 +18,6 @@ awaits an async ``func`` over every item at once and returns the list in source 
 in completion or source order, for large or unbounded sources.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import async_map, run
@@ -33,19 +32,20 @@ Examples:
 
 from __future__ import annotations
 
+import typing
 from collections import deque
 from collections.abc import AsyncIterable
 from contextlib import aclosing
 from itertools import chain, count
 from math import inf, isinf
 from types import AsyncGeneratorType, GeneratorType
-from typing import TYPE_CHECKING, Self, cast, overload
+from typing import TYPE_CHECKING, Self, overload
 
-from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
+from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_int, require_limit
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import (
     TeeRead,
-    _TeeState,
+    _TeeState,  # pyright: ignore[reportPrivateUsage]
     auto_close,
     gen_non_null,
     has_open_resource,
@@ -57,7 +57,7 @@ from riko.base._iterutils import (
     warn_unclosed,
 )
 from riko.base._logging import get_logger
-from riko.base._sentinels import MISSING, MissingType
+from riko.base._sentinels import MISSING, MissingType, is_missing_type
 from riko.types._io import resolve_closer
 
 from ._backend import (
@@ -104,27 +104,23 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
     """
     Converts a sync iterable into an async stream that closes it when it ends.
 
-    Use ``as_async`` instead when *source* may already be async. It returns such a
+    Use ``as_async`` instead when ``source`` may already be async. It returns such a
     source's iterator as it is and wraps a sync one here.
 
     Closing the stream, even before its first read, also closes the sync iterator.
     Similar to how closing :func:`as_async` of an async iterable closes that iterable.
 
     Args:
-
         source: The sync iterable to wrap.
 
-    Kwargs:
-
+    Keyword Args:
         cooperative: Yield control before each item so concurrent tasks (e.g., a
             timeout) can run (default: False).
 
     Returns:
-
-        An async stream of each item of *source* in order.
+        An async stream of each item of ``source`` in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, async_iter(range(3)))
@@ -137,26 +133,22 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
 
 def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStreamOf[T]:
     """
-    Adapts *source* to an ``AsyncIterator``.
+    Adapts ``source`` to an ``AsyncIterator``.
 
-    Use ``alist`` or ``materialize`` instead to drain *source* rather than iterate it.
+    Use ``alist`` or ``materialize`` instead to drain ``source`` rather than iterate it.
 
     Args:
-
         source: A sync or async iterable.
 
-    Kwargs:
-
-        cooperative: For a sync *source*, yield control before each item so
+    Keyword Args:
+        cooperative: For a sync ``source``, yield control before each item so
             concurrent tasks (e.g. a timeout) can run (default: False).
 
     Returns:
-
-        The async iterator of an already-async *source*, else *source* wrapped
+        The async iterator of an already-async ``source``, else ``source`` wrapped
             via :func:`async_iter`.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = as_async([1, 2])
@@ -174,26 +166,23 @@ def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStrea
 
 def amap[T, S](func: Callable[[T], S], source: AsyncIterable[T]) -> aauto_close[S]:
     """
-    Applies *func* to each item of an async *source* lazily.
+    Applies ``func`` to each item of an async ``source`` lazily.
 
-    The async twin of the ``map`` builtin for one iterable. Reads *source* as it is
+    The async twin of the ``map`` builtin for one iterable. Reads ``source`` as it is
     consumed and closes it once it is exhausted, closed (even before its first read), or
     fails.
 
-    Use ``async_map`` instead when *func* is async and every result fits in a list. Use
-    ``async_map_stream`` to run an async *func* concurrently while streaming.
+    Use ``async_map`` instead when ``func`` is async and every result fits in a list.
+    Use ``async_map_stream`` to run an async ``func`` concurrently while streaming.
 
     Args:
-
         func: A sync function applied to each item.
         source: The async items to map over.
 
     Returns:
-
         An async stream of ``func`` of each item, in source order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, amap(str, as_async([1, 2])))
@@ -230,23 +219,20 @@ async def _gen_sliced[T](stream: AsyncIterator[T], stop: int) -> AsyncGenerator[
 
 def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     """
-    Takes the first *stop* items of an async *source* lazily.
+    Takes the first ``stop`` items of an async ``source`` lazily.
 
-    The async twin of ``itertools.islice`` with only a stop. Closes *source* once
-    *stop* items are taken; or when the slice is exhausted, closed (even before its
+    The async twin of ``itertools.islice`` with only a stop. Closes ``source`` once
+    ``stop`` items are taken; or when the slice is exhausted, closed (even before its
     first read), or fails.
 
     Args:
-
         source: The async items to slice.
         stop: The most items to take.
 
     Returns:
-
         An async stream of at most ``stop`` items, in source order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, aislice(as_async(range(5)), 2))
@@ -263,22 +249,19 @@ async def async_flatten[T](
     """
     Flattens the batches an async generator produces into one ordered stream.
 
-    Closes *source* and the batch being read when the flattened stream is exhausted,
+    Closes ``source`` and the batch being read when the flattened stream is exhausted,
     closed early, or fails. A concurrent mapper's in-flight calls stop with it.
 
     Use ``async_merge`` instead to drain concurrently when each batch is itself an
     async iterable.
 
     Args:
-
         source: An async generator of batches.
 
     Yields:
-
         Each item of every batch, in batch order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pairs():
@@ -304,15 +287,12 @@ async def alist[T](source: AnyIterable[T]) -> list[T]:
     iterator rather than kept as a list.
 
     Args:
-
         source: A sync or async iterable.
 
     Returns:
-
-        The items of *source* in order.
+        The items of ``source`` in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> run(alist, as_async([1, 2]))
@@ -329,15 +309,12 @@ async def materialize[T](source: AnyIterable[T]) -> Iterator[T]:
     Use ``alist`` instead when the items are indexed, counted, or read more than once.
 
     Args:
-
         source: A sync or async iterable.
 
     Returns:
-
-        An iterator over the items of *source* in order.
+        An iterator over the items of ``source`` in order.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> next(run(materialize, as_async([1, 2])))
@@ -362,17 +339,14 @@ async def aiter_sentinel[T, R, S](
     them through an async ``func`` and stops at its sentinel.
 
     Args:
-
         func: Returns the next result from the iterator over ``source``.
         source: The items ``func`` reads.
         sentinel_type: The sentinel result type.
 
     Yields:
-
         Each ``func`` result before the sentinel.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pull(items):
@@ -387,7 +361,7 @@ async def aiter_sentinel[T, R, S](
     stream = iter(source)
 
     while not isinstance(item := await func(stream), sentinel_type):
-        yield cast("R", item)
+        yield typing.cast("R", item)  # noqa: TID251
 
 
 class aauto_close[T]:  # noqa: N801
@@ -408,23 +382,19 @@ class aauto_close[T]:  # noqa: N801
     must still be released.
 
     Args:
-
         source: The items to yield.
         closables: The values closed once iteration finishes.
 
-    Kwargs:
-
+    Keyword Args:
         inline: Whether a sync close runs on the event loop rather than a worker.
             Abandons a worker's close if the caller is cancelled. In that case, the
             worker finishes on its own.
 
     Warns:
-
         ResourceWarning: If a wrapper holding a resource (not just generators or other
             wrappers) is read from but garbage collected before it finishes or closes.
 
     Raises:
-
         Exception: Whatever a failing close raises, once every closable has been
             closed.
 
@@ -432,7 +402,6 @@ class aauto_close[T]:  # noqa: N801
             on that error instead.
 
     Examples:
-
         >>> from io import StringIO
         >>> from riko import run
         >>>
@@ -519,7 +488,6 @@ class aauto_close[T]:  # noqa: N801
         ``inline`` isn't set, a cancelled scope skips a sync close.
 
         Raises:
-
             BaseException: The cancellation that interrupted a close plus any failed
                 close noted on it.
 
@@ -552,39 +520,54 @@ class aauto_close[T]:  # noqa: N801
             raise interrupted
 
 
+def _resolve_seed(items: Iterator[object], initial: object) -> object:
+    """
+    Resolves the starting accumulator: ``initial``, or else the first ``items``.
+
+    Raises:
+        TypeError: If ``items`` is empty and no ``initial`` is given.
+
+    """
+    seed = next(items, MISSING) if is_missing_type(initial) else initial
+
+    if is_missing_type(seed):
+        raise TypeError("reduce() of empty iterable with no initial value")
+
+    return seed
+
+
 @overload
 async def coop_reduce[T, S](
     func: Callable[[T, S], T], source: Iterable[S], initial: T
 ) -> T: ...
 @overload
-async def coop_reduce[T, S](
-    func: Callable[[T | S | None, S], T], source: Iterable[S], initial: None = ...
-) -> T | S | None: ...
-async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
-    func: Callable[[T | S | None, S], T], source: Iterable[S], initial: T | None = None
-) -> T | S | None:
+async def coop_reduce[T](
+    func: Callable[[T, T], T], source: Iterable[T], initial: MissingType = ...
+) -> T: ...
+async def coop_reduce(
+    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
+) -> object:
     """
-    Reduces *source* with a sync *func* while yielding control between steps.
+    Reduces ``source`` with a sync ``func`` while yielding control between steps.
 
-    Use ``async_reduce`` instead when *func* is async. This one checkpoints after each
+    Use ``async_reduce`` instead when ``func`` is async. This one checkpoints after each
     sync step so concurrent tasks (e.g., a timeout) can run.
 
     Args:
-
         func: A two-argument reducer, e.g. ``lambda x, y: x + y``.
         source: The items to reduce.
 
-    Kwargs:
-
-        initial: Starting accumulator value. When ``None`` (default) the first item is
-            consumed as the starting value (``None`` if *source* is empty).
+    Keyword Args:
+        initial: Starting accumulator value, ``None`` included. When omitted, consumes
+            the first item as the starting value.
 
     Returns:
-
         The final accumulated value.
 
-    Examples:
+    Raises:
+        TypeError: If ``source`` is empty and no ``initial`` is given.
 
+    Examples:
         >>> from riko import run
         >>>
         >>> run(coop_reduce, lambda x, y: x + y, range(5))
@@ -592,7 +575,7 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
 
     """
     items = iter(source)
-    value: T | S | None = next(items, None) if initial is None else initial
+    value = _resolve_seed(items, initial)
 
     for item in items:
         value = func(value, item)
@@ -601,10 +584,12 @@ async def coop_reduce[T, S](  # pyright: ignore[reportInconsistentOverload]
     return value
 
 
-async def _reduce_seeded[T, S](
-    func: Callable[[T, S], T | Awaitable[T]], items: Iterator[S], value: T
-) -> T:
-    """Reduces the remaining ``items`` onto ``value``, awaiting each awaitable step."""
+async def _reduce_seeded(
+    func: Callable[..., object], items: Iterator[object], initial: object
+) -> object:
+    """Reduces ``items`` from ``initial`` or the first ``items``."""
+    value = _resolve_seed(items, initial)
+
     for item in items:
         value = await maybe_async(func, value, item)
 
@@ -617,33 +602,34 @@ def async_reduce[T, S](
 ) -> Awaitable[T]: ...
 @overload
 def async_reduce[T](
-    func: Callable[[T, T], T | Awaitable[T]], source: Iterable[T], initial: None = ...
+    func: Callable[[T, T], T | Awaitable[T]],
+    source: Iterable[T],
+    initial: MissingType = ...,
 ) -> Awaitable[T]: ...
 def async_reduce(
-    func: Callable[..., object], source: Iterable[object], initial: object = None
+    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
 ) -> Awaitable[object]:
     """
-    Reduces *source* with *func* and awaits each awaitable result.
+    Reduces ``source`` with ``func`` and awaits each awaitable result.
 
-    Use ``coop_reduce`` instead for a sync *func* over a large *source*. This one never
-    yields control between sync steps.
+    Use ``coop_reduce`` instead for a sync ``func`` over a large ``source``. This one
+    never yields control between sync steps.
 
     Args:
-
         func: A two-argument sync or async reducer.
         source: The items to reduce.
 
-    Kwargs:
-
-        initial: Starting accumulator value. When ``None`` (default) consumes the first
-            item as the starting value.
+    Keyword Args:
+        initial: Starting accumulator value, ``None`` included. When omitted, consumes
+            the first item as the starting value.
 
     Returns:
-
         The final accumulated value.
 
-    Examples:
+    Raises:
+        TypeError: When awaited, if ``source`` is empty and no ``initial`` is given.
 
+    Examples:
         >>> from riko import run
         >>>
         >>> async def add(x, y):
@@ -653,16 +639,21 @@ def async_reduce(
         10
 
     """
-    items = iter(source)
-    value = next(items) if initial is None else initial
-    return _reduce_seeded(func, items, value)
+    return _reduce_seeded(func, iter(source), initial)
 
 
-def _validate_pool_bounds(limit: int, buffer: int) -> None:
-    """Validates a worker-pool *limit* (at least 1) and *buffer* (non-negative)."""
-    if limit < 1:
+def _validate_pool_bounds(limit: object, buffer: object) -> None:
+    """
+    Validates a worker-pool ``limit`` (at least 1) and ``buffer`` (non-negative).
+
+    Raises:
+        TypeError: If either bound is a bool or not an int (``math.inf`` included).
+        ValueError: If ``limit`` is below 1 or ``buffer`` is negative.
+
+    """
+    if require_int(limit, "limit") < 1:
         raise ValueError("limit must be at least 1")
-    elif buffer < 0:
+    elif require_int(buffer, "buffer") < 0:
         raise ValueError("buffer cannot be negative")
 
 
@@ -670,12 +661,11 @@ def _cap[T, S](
     func: Callable[[T], Awaitable[S]], budget: Semaphore | None
 ) -> Callable[[T], Awaitable[S]]:
     """
-    Caps *func*'s concurrency against a shared *budget*.
+    Caps ``func``'s concurrency against a shared ``budget``.
 
     Returns:
-
-        *func* wrapped to acquire *budget* per call, or *func* unchanged when
-        *budget* is ``None``.
+        ``func`` wrapped to acquire ``budget`` per call, or ``func`` unchanged when
+        ``budget`` is ``None``.
 
     """
     wrapped: Callable[[T], Awaitable[S]]
@@ -702,41 +692,36 @@ async def async_map[T, S](
     **kwargs: object,
 ) -> list[S]:
     """
-    Maps an async *func* over *source* concurrently and collects every result.
+    Maps an async ``func`` over ``source`` concurrently and collects every result.
 
     Use ``async_map_stream`` or ``async_map_ordered_stream`` instead for a large or
-    unbounded *source*. This one reads the whole source upfront and returns the results
-    at once. Use ``amap`` for a sync *func* that needs no concurrency.
+    unbounded ``source``. This one reads the whole source upfront and returns the
+    results at once. Use ``amap`` for a sync ``func`` that needs no concurrency.
 
     Args:
-
         func: An async function applied to each item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls: an integer greater than 0, or
             ``math.inf`` for no limit (default: ``DEF_CONCURRENCY_LIMIT``, 16).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
-        kwargs: Extra keyword arguments forwarded to *func*.
+        kwargs: Extra keyword arguments forwarded to ``func``.
 
     Returns:
-
         The results, in source order.
 
     Raises:
-
         TypeError: If ``limit`` is neither an integer nor ``math.inf``.
         ValueError: If ``limit`` is 0 or negative.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def scale(x, factor=1):
@@ -781,32 +766,25 @@ async def _pool_stream[T, S](
     buffer: int,
 ) -> AsyncGenerator[S, None]:
     """
-    Runs *source* through a fixed pool of *limit* workers.
+    Runs ``source`` through a fixed pool of ``limit`` workers.
 
     Backs :func:`async_map_stream` and :func:`async_merge`. A single feeder task
-    pushes each *source* item into an unbuffered input stream, and the workers pull
-    from it. They *drain* per item with a *buffer*-sized output stream. *drain* sends
-    zero or more results per item: one for a map (``async_map_stream``), many for a
-    merge (``async_merge``).
+    pushes each ``source`` item into an unbuffered input stream, and the workers pull
+    from it. They call ``drain`` per item with a ``buffer``-sized output stream.
 
     Because the input stream is unbuffered, the source advances only as workers free up.
     This bounds in-flight memory to ``limit`` open items plus ``buffer`` queued results.
 
     Args:
-
-        drain: ``async (item, out) -> None`` — does the per-item work
-            and ``await out.send(...)`` for each result to emit.
-
+        drain: sends zero or more results per item. One for a map and many for a merge.
         source: Items to hand to the worker pool.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Number of concurrent workers (must be >= 1).
         buffer: Size of the completed-results queue (must be >= 0).
 
     Yields:
-
-        Each result *drain* sends, in arrival order.
+        Each result ``drain`` sends, in arrival order.
 
     """
     _validate_pool_bounds(limit, buffer)
@@ -852,9 +830,10 @@ def async_map_stream[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently as a bounded stream.
+    Maps an async ``func`` over ``source`` concurrently as a bounded stream.
 
-    *limit* and *buffer* bound in-flight memory. This suits large or unbounded sources.
+    ``limit`` and ``buffer`` bound in-flight memory. This suits large or unbounded
+    sources.
 
     Close the stream in the task that iterates it. You can either exhaust it or use
     ``contextlib.aclosing``. Never abandon it with a bare ``break`` or close it from
@@ -864,28 +843,28 @@ def async_map_stream[T, S](
     ``async_map`` when you want the results in a list.
 
     Args:
-
         func: An async function applied to each input item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
 
         buffer: Size of the completed-results queue (default: 0).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
     Returns:
-
         A completion-order stream of each ``func(item)`` result.
 
-    Examples:
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
 
+    Examples:
         >>> from riko import run
         >>>
         >>> async def double(x):
@@ -913,7 +892,7 @@ async def async_map_ordered_stream[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently in bounded windows.
+    Maps an async ``func`` over ``source`` concurrently in bounded windows.
 
     An order-preserving :func:`async_map_stream`. Maps the source in bounded windows.
     In-flight memory stays within ``limit + buffer`` items.
@@ -922,28 +901,28 @@ async def async_map_ordered_stream[T, S](
     as soon as any call finishes, rather than once per window.
 
     Args:
-
         func: An async function applied to each input item.
         source: The items to map over.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
 
-        buffer: Extra items per window beyond *limit* (default: 0).
+        buffer: Extra items per window beyond ``limit`` (default: 0).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
     Yields:
+        Each ``func(item)`` result, in ``source`` order.
 
-        Each ``func(item)`` result, in *source* order.
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def double(x):
@@ -981,25 +960,21 @@ def async_flat_map[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently and flattens each call's batch.
+    Maps an async ``func`` over ``source`` concurrently and flattens each call's batch.
 
     Args:
-
         func: An async function returning a batch of results for one input item.
         source: The items to map over.
 
-    Kwargs:
-
-        ordered: Whether batches keep *source* order rather than completion order.
+    Keyword Args:
+        ordered: Whether batches keep ``source`` order rather than completion order.
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
         budget: A shared cap on simultaneous calls (default: None).
 
     Returns:
-
         A flat stream of every batch's results.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def pair(x):
@@ -1026,29 +1001,29 @@ def async_merge[S](
 
     Like :func:`async_map_stream`, but each input item is itself an async iterable.
     Items interleave across iterables as they are produced, rather than one iterable at
-    a time. *limit* and *buffer* bound in-flight memory.
+    a time. ``limit`` and ``buffer`` bound in-flight memory.
 
     Close the stream in the task that iterates it. You can either exhaust it or use
     ``contextlib.aclosing``. Never abandon it with a bare ``break`` or close it from
     another task.
 
     Args:
-
         source: The async iterables to merge.
 
-    Kwargs:
-
+    Keyword Args:
         limit: Maximum number of source items drained concurrently (default:
             ``DEF_CONCURRENCY_LIMIT``).
 
         buffer: Size of the merged-items queue (default: 0).
 
     Returns:
-
         An arrival-order stream of each source item.
 
-    Examples:
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
 
+    Examples:
         >>> from riko import run
         >>>
         >>> async def gen_items(*items):
@@ -1092,16 +1067,16 @@ class AsyncTeeBranch[T]:
 
     async def __anext__(self) -> T:
         try:
-            item = await self._tee._apull(self._key)
+            item = await self._tee._apull(self._key)  # pyright: ignore[reportPrivateUsage]
         except StopAsyncIteration:
-            await self._tee._adrop(self._key)
+            await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
             raise
 
         return item
 
     async def aclose(self) -> None:
         """Drops the branch and its buffer (closing again does nothing)."""
-        await self._tee._adrop(self._key)
+        await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
 
 
 class AsyncTee[T]:
@@ -1124,16 +1099,13 @@ class AsyncTee[T]:
     another task's read ends after that read. Cancel the consumer for a prompt exit.
 
     Args:
-
         source: The items to share.
 
-    Kwargs:
-
+    Keyword Args:
         isolate: Gives every branch but the first reader a deep copy.
         max_lag: The most items a branch may have queued (default: no bound).
 
     Raises:
-
         PipelineError: If
 
             - A branch would queue more than ``max_lag`` items
@@ -1147,7 +1119,6 @@ class AsyncTee[T]:
         ValueError: If ``max_lag`` is 0 or negative.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def gen_items():
@@ -1303,11 +1274,9 @@ class AsyncTee[T]:
         Builds a new branch that yields every item the tee reads.
 
         Returns:
-
             The branch.
 
         Raises:
-
             PipelineStateError: If the tee has started reading or has closed.
 
         """
@@ -1324,7 +1293,6 @@ class AsyncTee[T]:
         to that reader.
 
         Raises:
-
             Exception: Whatever closing the source raises.
 
         """

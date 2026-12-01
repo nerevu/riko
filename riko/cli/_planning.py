@@ -100,7 +100,6 @@ class Progress(NamedTuple):
     A derived status and, once complete, its landing date.
 
     Attributes:
-
         status: The derived status.
         landed: The landing date, set only when complete.
 
@@ -115,7 +114,6 @@ class Edge(NamedTuple):
     A declared dependency between two refs.
 
     Attributes:
-
         upstream: The ref that comes first.
         downstream: The ref that declares the edge.
         kind: Whether it is a real dependency or only a chosen order.
@@ -132,7 +130,6 @@ class Unlock(NamedTuple):
     One edge out of a ref, with its Markdown reason when one exists.
 
     Attributes:
-
         ref: The downstream ref that names the upstream one.
         upstream: The ref it names: the unlocking ref or one of its slices.
         kind: Whether it is a real dependency or only a chosen order.
@@ -151,7 +148,6 @@ class Problem(NamedTuple):
     One planning problem.
 
     Attributes:
-
         message: A one-line message naming the offending id.
         kind: What sort of problem it is; ``missing_home`` marks an id or area
             whose Markdown home is not written yet.
@@ -317,19 +313,15 @@ def parse_markdown(text: str) -> Root:
     Parses GitHub-flavored Markdown, once per text, into nodes with source offsets.
 
     Args:
-
         text: The Markdown.
 
     Returns:
-
         The document's root node.
 
     Raises:
-
         RuntimeError: If wenmode is not installed.
 
     Examples:
-
         >>> [node.type for node in parse_markdown("# Title\\n\\nText\\n").children]
         ['heading', 'paragraph']
 
@@ -350,20 +342,16 @@ def gen_sections(doc: str, text: str) -> Iterator[Section]:
     bold ``<id>: <title>``, and it belongs to the innermost planning heading above it.
 
     Args:
-
         doc: The file's path relative to the plans directory.
         text: The file's Markdown.
 
     Yields:
-
         Each heading shaped ``<id>: <title>`` and each lead-in, in file order.
 
     Raises:
-
         RuntimeError: On first read, if wenmode is not installed.
 
     Examples:
-
         >>> text = "### X1: Some title\\n\\nShip it. Then rest.\\n"
         >>> heading = next(gen_sections("plan.md", text))
         >>> heading.id, heading.anchor, heading.line, heading.detail
@@ -452,7 +440,6 @@ class Section:
     slice, decision, area, lane, or edge reason's home.
 
     Attributes:
-
         kind: Whether it is a heading or a lead-in paragraph.
         id: The id it names.
         doc: Its file's path relative to the plans directory.
@@ -488,7 +475,6 @@ class Slice:
     A piece of planned work with its own status.
 
     Attributes:
-
         container: The id of the planning phase, lane, or plan that owns it.
         id: Its id within the container, or ``None`` for a container's implicit slice.
         designing: When design began.
@@ -551,7 +537,6 @@ class Slice:
         Builds a slice from its key-checked TOML table.
 
         Raises:
-
             PlanningError: If its landing keys conflict, its dates are out of order, it
                 carries timing without landing, or a value has the wrong type.
 
@@ -627,7 +612,6 @@ class Decision:
     An open question that work may wait on.
 
     Attributes:
-
         container: The id of the planning phase that owns it.
         id: Its id within the container.
         settled: When it was settled; absent while it is open.
@@ -664,7 +648,6 @@ class Node:
     A planning phase or milestone.
 
     Attributes:
-
         kind: Whether it is a planning phase or a milestone.
         id: Its id.
         doc: The file holding its heading, when not its track's default.
@@ -717,7 +700,6 @@ class Node:
         Builds a planning phase from its TOML table.
 
         Raises:
-
             PlanningError: If the table breaks the schema, or an ``R`` track planning
                 phase has no area.
 
@@ -789,7 +771,6 @@ class Lane:
     Housekeeping work beside the dependency graph.
 
     Attributes:
-
         id: Its id.
         owner: Who lands it; required when it or one of its slices self-lands.
         trigger: When it lands.
@@ -815,7 +796,6 @@ class Lane:
         Builds a lane from its TOML table.
 
         Raises:
-
             PlanningError: If the table breaks the schema, or it self-lands without an
                 owner.
 
@@ -850,7 +830,6 @@ class PlanFile:
     A file that lists top-level slices is itself a container whose id is its stem.
 
     Attributes:
-
         id: The file's stem.
         phases: The planning phases it declares.
         milestones: The milestones it declares.
@@ -882,7 +861,6 @@ class PlanFile:
         Builds a plan file from its parsed TOML.
 
         Raises:
-
             PlanningError: If the file breaks the schema; the message names the file
                 and key.
 
@@ -920,13 +898,11 @@ class PlanningData:
     Every planning file and Markdown home, joined by id, with their derived views.
 
     Attributes:
-
         plans: The planning TOML files.
         docs: The Markdown text of each home, keyed by its path relative to the plans
             directory.
 
     Examples:
-
         >>> from datetime import date
         >>>
         >>> phase = {"doc": "plan.md", "landed": date(2026, 1, 2)}
@@ -954,17 +930,14 @@ class PlanningData:
         Builds planning data from parsed TOML and Markdown text.
 
         Args:
-
             tomls: Each planning file's parsed TOML, keyed by file stem.
             docs: Each Markdown home's text, keyed by its path relative to the plans
                 directory.
 
         Returns:
-
             The joined planning data.
 
         Raises:
-
             PlanningError: If a TOML file breaks the schema.
 
         """
@@ -1116,15 +1089,12 @@ class PlanningData:
         Gets a ref's derived status.
 
         Args:
-
             ref: A planning phase, milestone, lane, plan, slice, or decision ref.
 
         Returns:
-
             The status; a decision's is ``open`` or ``settled``.
 
         Raises:
-
             KeyError: If ``ref`` is unknown.
 
         """
@@ -1197,11 +1167,9 @@ class PlanningData:
         Gets what a ref unlocks, each with its Markdown reason when one exists.
 
         Args:
-
             ref: The upstream ref: a container, slice, or decision.
 
         Returns:
-
             One entry per downstream ref whose ``blocked_by`` or ``scheduled_after``
             names ``ref`` or, for a container, one of its slices or decisions.
 
@@ -1455,11 +1423,9 @@ class PlanningData:
         Generates every planning problem as a one-line message naming its id.
 
         Args:
-
             today: Dates after this are reported as future dates.
 
         Yields:
-
             Duplicate ids, unknown refs, malformed test ids, cycles, planning phases
             that unlock nothing, landings out of step with their prerequisites, work
             started under an open decision, future dates, Markdown naming no planning
@@ -1485,16 +1451,13 @@ def load_planning(directory: Path = GAMEPLANS_DIR) -> PlanningData:
     """
     Loads every planning TOML file in a directory and the Markdown homes it names.
 
-    Kwargs:
-
+    Keyword Args:
         directory: The plans directory.
 
     Returns:
-
         The joined planning data.
 
     Raises:
-
         PlanningError: If a TOML file does not parse or breaks the schema.
 
     """

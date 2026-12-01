@@ -9,7 +9,6 @@ every reader except the first to read an item gets a deep copy of the item. Set
 ``isolate`` to false to pass the item instead of a copy.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.split import pipe
@@ -19,7 +18,6 @@ Examples:
         {'x': 0}
 
 Attributes:
-
     OPTS: Splitter decoration options.
     DEFAULTS: Default splitter configuration.
 
@@ -57,7 +55,6 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
     Asynchronously splits the source into ``splits`` streaming branches.
 
     Args:
-
         stream: The sync or async input stream. Note: this shares the `tuples`
             iterator, so consuming it consumes `tuples` as well.
 
@@ -68,16 +65,13 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         An async iterator over the branches. Each is an async stream of the input.
 
     Raises:
-
         PipelineError: On read, if a returned branch falls more than
             ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
-
         >>> from riko import run
         >>> from meza.fntools import Objectify
         >>>
@@ -106,7 +100,6 @@ def parser(
     Splits the source into ``splits`` streaming branches.
 
     Args:
-
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
@@ -117,13 +110,11 @@ def parser(
             the `stream` iterator, so consuming it consumes `stream` as well.
 
     Returns:
-
         An iterator over the branches, each a stream of every input item. Reading a
         branch raises ``PipelineError`` once it falls more than ``RIKO_BRANCH_BUFFER``
         items behind its siblings.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> objconf = Objectify({"splits": 3, "isolate": True})
@@ -147,7 +138,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
     ``RIKO_BRANCH_BUFFER`` caps that buffer, and a run exceeding it fails.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration.
@@ -162,16 +152,13 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
         context (Context): the run environment
 
     Yields:
-
         One async stream per split, each yielding every input item.
 
     Raises:
-
         PipelineError: On read, if a returned branch falls more than
             ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> async def read_first():
@@ -195,7 +182,6 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
     ``RIKO_BRANCH_BUFFER`` caps that buffer, and a run exceeding it fails.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration.
@@ -210,16 +196,13 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
         context (Context): the run environment
 
     Yields:
-
         One stream per split. Each of which yields every input item.
 
     Raises:
-
         PipelineError: On read, if a returned branch falls more than
             ``RIKO_BRANCH_BUFFER`` items behind its siblings.
 
     Examples:
-
         >>> from itertools import count
         >>>
         >>> stream1, stream2 = pipe({"x": x} for x in count())

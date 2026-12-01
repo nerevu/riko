@@ -8,7 +8,6 @@ nodes and edges, checks graph validity on request, and reads itself from, and wr
 itself to, a workflow document (``WorkflowDocument``).
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Endpoint, Workflow
@@ -210,7 +209,6 @@ class Workflow:
     it back out as a workflow document.
 
     Attributes:
-
         nodes: The graph nodes (given as an iterable and stored keyed by node id).
         module_nodes: The nodes that run a module, keyed by node id.
         callable_nodes: The nodes that run a callable, keyed by node id.
@@ -227,7 +225,6 @@ class Workflow:
         version: The workflow format version.
 
     Examples:
-
         >>> from riko import Endpoint
         >>> from riko.ext import ModuleNode
         >>>
@@ -266,22 +263,18 @@ class Workflow:
         ``parse()`` for that.
 
         Args:
-
             value: A mapping with ``nodes`` and optional ``edges``, ``outputs``,
                 ``input_schemas``, ``resources``, and ``version``.
 
         Returns:
-
             The normalized ``Workflow``.
 
         Raises:
-
             InvalidPipelineError: If ``value`` is not a mapping or its structure is
                 malformed, or a ``Workflow`` has a callable node (a Python callable has
                 no workflow document form).
 
         Examples:
-
             >>> flow = Workflow.from_raw({"nodes": [{"name": "fetch"}]})
             >>> flow
             Workflow(fetch-1; outputs: default)
@@ -316,7 +309,6 @@ class Workflow:
         from their structure. Accepts text, bytes, or a parsed mapping.
 
         Args:
-
             document: The workflow input:
 
                 - ``WorkflowDocument``: Mapping containing ``nodes`` or ``version``
@@ -333,18 +325,15 @@ class Workflow:
                 ``PipeDef`` when it has at least one module and every module has a
                 ``type``, ``id``, and ``conf``; and a ``PipeDag`` otherwise.
 
-        Kwargs:
-
+        Keyword Args:
             shape: The shape to read it as (``"dag"``, ``"v1"``, or ``"v2"``). Omit it
                 to detect the shape from the input. A ``Workflow`` reads only as
                 ``"v2"``.
 
         Returns:
-
             The validated ``Workflow``.
 
         Raises:
-
             InvalidPipelineError: If
 
                 - ``document`` is neither valid JSON nor a mapping.
@@ -359,7 +348,6 @@ class Workflow:
                 - The resulting workflow is invalid.
 
         Examples:
-
             >>> flow = Workflow.parse('{"nodes": [{"name": "fetch"}]}')
             >>> flow
             Workflow(fetch-1; outputs: default)
@@ -393,24 +381,19 @@ class Workflow:
         Loads a validated ``Workflow`` from a JSON file of any readable shape.
 
         Args:
-
             path: The file to read.
 
-        Kwargs:
-
+        Keyword Args:
             shape: The shape to read it as. Omit it to detect the shape from the file.
 
         Returns:
-
             The validated ``Workflow``.
 
         Raises:
-
             OSError: If the file cannot be read.
             InvalidPipelineError: If the file does not hold a valid workflow input.
 
         Examples:
-
             >>> from riko import get_temp_path
             >>>
             >>> flow = Workflow.parse({"nodes": [{"name": "fetch"}]})
@@ -431,17 +414,14 @@ class Workflow:
         the same workflow always yields identical bytes. Edge order follows the
         workflow. Default: the readable indented form committed files are stored in.
 
-        Kwargs:
-
+        Keyword Args:
             indent: Number of spaces to indent each nesting level by. Pass ``None`` for
                 the compact single-line form.
 
         Returns:
-
             The ``WorkflowDocument`` as UTF-8 JSON bytes.
 
         Examples:
-
             >>> flow = Workflow.parse({"nodes": [{"name": "fetch"}]})
             >>> flow.serialize().decode("utf-8").splitlines()[1]
             '    "edges": [],'
@@ -602,15 +582,12 @@ class Workflow:
         Gets a ``<name>-<occurrence>`` node id that no node in the workflow uses yet.
 
         Args:
-
             name: The node name the id is based on.
 
         Returns:
-
             The lowest-numbered free id a node would get in a normalized workflow.
 
         Examples:
-
             >>> from riko.ext import ModuleNode
             >>>
             >>> flow = Workflow([ModuleNode(id="fetch-1", name="fetch")])
@@ -637,20 +614,16 @@ class Workflow:
         the next. The workflow appends any new resources the nodes bind at the end.
 
         Args:
-
             nodes: The nodes to append.
 
         Returns:
-
             A new workflow whose default output is the last node's output.
 
         Raises:
-
             InvalidPipelineError: If the workflow has nodes but no default output to
                 append after.
 
         Examples:
-
             >>> from riko.ext import ModuleNode
             >>>
             >>> fetch = ModuleNode(id="fetch-1", name="fetch")
@@ -720,7 +693,6 @@ class Workflow:
         A ``shared`` node keeps its own id since it is the node already here.
 
         Raises:
-
             InvalidPipelineError: If any of ``other``'s edges or output references a
                 node it doesn't have.
 
@@ -760,15 +732,12 @@ class Workflow:
         items instead, use ``with_union``.
 
         Args:
-
             other: The workflow to append.
 
         Returns:
-
             A new workflow whose default output is ``other``'s default output.
 
         Raises:
-
             InvalidPipelineError: If
 
                 - Either workflow has nodes but no default output.
@@ -778,7 +747,6 @@ class Workflow:
                 - Both workflows give the same input different schemas.
 
         Examples:
-
             >>> from riko.ext import ModuleNode
             >>>
             >>> flow_a = Workflow().with_nodes(ModuleNode(id="fetch-1", name="fetch"))
@@ -875,15 +843,12 @@ class Workflow:
         workflow as is.
 
         Args:
-
             others: The workflows to merge.
 
         Returns:
-
             A new workflow whose default output is the ``union`` node's output.
 
         Raises:
-
             InvalidPipelineError: If
 
                 - Any workflow has no nodes, or has nodes but no default output.
@@ -891,7 +856,6 @@ class Workflow:
                 - Two workflows give the same input different schemas.
 
         Examples:
-
             >>> from riko.ext import ModuleNode
             >>>
             >>> flow_a = Workflow().with_nodes(ModuleNode(id="fetch-1", name="fetch"))
@@ -940,11 +904,9 @@ class Workflow:
         JSON types. ``validate`` runs this along with the graph checks.
 
         Raises:
-
             InvalidPipelineError: If an input's schema is not a valid JSON Schema.
 
         Examples:
-
             >>> integer = Workflow(input_schemas={"limit": {"type": "integer"}})
             >>> integer.validate_input_schemas()
             >>> misspelled = Workflow(input_schemas={"q": {"type": "strng"}})
@@ -964,22 +926,18 @@ class Workflow:
         schema passes through untouched.
 
         Args:
-
             given: Raw values keyed by input name, or ``None``.
 
         Returns:
-
             Inputs keyed by input name, or ``None`` when there are either no input
             schemas or no given values.
 
         Raises:
-
             InvalidPipelineError: If an input has neither a given value nor a default,
                 a value does not match its input's schema, or an input's schema is
                 malformed.
 
         Examples:
-
             >>> flow = Workflow(input_schemas={"limit": {"type": "integer"}})
             >>> dict(flow.resolve_inputs({"limit": 10}))
             {'limit': 10}
@@ -992,7 +950,6 @@ class Workflow:
         Validates workflow graph structure, references, and input schemas.
 
         Raises:
-
             InvalidPipelineError: If the graph has:
 
                 - An unsupported version or an empty node set.
@@ -1013,7 +970,6 @@ class Workflow:
         Validates that every resource and input reference resolves.
 
         Raises:
-
             InvalidPipelineError: If a node refers to an undeclared resource or to an
                 input with no schema.
 
@@ -1031,7 +987,6 @@ class Workflow:
         Validates the graph against every check ``validate`` lists.
 
         Raises:
-
             InvalidPipelineError: If the graph fails a check ``validate`` lists.
 
         """
@@ -1069,11 +1024,9 @@ class Workflow:
         Validates that every node can be written to a workflow document.
 
         Raises:
-
             InvalidPipelineError: If a node is a callable node.
 
         Examples:
-
             >>> from riko.ext import CallableNode, ModuleNode
             >>>
             >>> flow = Workflow().with_nodes(ModuleNode(id="a", name="hash"))
@@ -1096,15 +1049,12 @@ class Workflow:
         Activities such as execution support no other node family.
 
         Args:
-
             what: The activity that needs runnable nodes, e.g. ``"execution"``.
 
         Raises:
-
             InvalidPipelineError: If a node belongs to another family.
 
         Examples:
-
             >>> from riko.ext import ModuleNode
             >>>
             >>> flow = Workflow().with_nodes(ModuleNode(id="a", name="hash"))

@@ -48,7 +48,6 @@ def parse_date_string(value: str) -> dt:
     Parses a date string into a datetime object.
 
     Examples:
-
         >>> from datetime import datetime
         >>>
         >>> _parse_date_cached.cache_clear()
@@ -153,7 +152,6 @@ def datetime_to_datedict(moment: dt) -> DateDict:
     A naive datetime is read as UTC. Sub-second precision is dropped.
 
     Examples:
-
         >>> from datetime import datetime, timezone, timedelta
         >>>
         >>> moment = datetime(2014, 12, 3, 9, tzinfo=timezone(timedelta(hours=8)))
@@ -189,7 +187,6 @@ def datedict_to_datetime(value: DateDict) -> AwareDT:
     Only ``utime`` and ``utc_offset`` are read.
 
     Examples:
-
         >>> from datetime import datetime, timezone, timedelta
         >>>
         >>> moment = datetime(2020, 6, 15, 9, tzinfo=timezone(timedelta(hours=3)))
@@ -230,7 +227,6 @@ def resolve_aware_datetime(
     Resolves a timezone-aware form of a datetime, struct_time, or date string.
 
     Examples:
-
         >>> import time
         >>> from datetime import datetime
         >>>
@@ -271,7 +267,6 @@ def get_relative_date(unit: str, count: int, op: Func[date], now: dt) -> date | 
     Offsets ``now`` (or its date) by ``count`` units of time.
 
     Args:
-
         unit: What to offset by: ``seconds``, ``minutes``, or ``hours`` offset ``now``.
             ``days``, ``weeks``, ``months``, or ``years`` offset its date.
 
@@ -282,11 +277,9 @@ def get_relative_date(unit: str, count: int, op: Func[date], now: dt) -> date | 
         now: The moment to offset from.
 
     Returns:
-
         Datetime for sub-day units, and date otherwise.
 
     Examples:
-
         >>> from datetime import UTC, datetime
         >>> from operator import add, sub
         >>>

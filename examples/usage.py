@@ -6,7 +6,6 @@ Builds one item with two fields using ``itembuilder`` and hashes it.
 Broader, doctested walkthroughs of riko's APIs live in ``README.rst``.
 
 Examples:
-
     Run it::
 
         run-pipe usage

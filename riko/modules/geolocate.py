@@ -8,7 +8,6 @@ Warning:
     supplied coordinates with placeholder location metadata.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.geolocate import pipe
@@ -17,7 +16,6 @@ Examples:
         'United Kingdom'
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -53,7 +51,6 @@ def parser(
     Resolves ``address`` to a location of the configured type.
 
     Args:
-
         address: The value to resolve — a currency code, street address, ip
             address, or ``"lat,lon"`` pair.
 
@@ -61,15 +58,12 @@ def parser(
         objconf: The module configuration: `type`.
 
     Returns:
-
         The resolved location. Only ``type="currency"`` consults real data.
 
     Raises:
-
         KeyError: If ``type`` is not a supported lookup.
 
     Examples:
-
         >>> from riko import get_path
         >>> from meza.fntools import Objectify
         >>>
@@ -89,7 +83,6 @@ def async_pipe(*args: Any, **kwargs: object) -> AnyLocation:
     Asynchronously resolves an item field to a location.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -99,8 +92,7 @@ def async_pipe(*args: Any, **kwargs: object) -> AnyLocation:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the value to resolve
             (default: "content").
 
@@ -111,23 +103,19 @@ def async_pipe(*args: Any, **kwargs: object) -> AnyLocation:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <location>}`` when ``emit`` is False and
           item is given (default)
         - ``{<assign>: <location>}`` when ``emit`` is False and no item given
         - ``<location>`` when ``emit`` is True
 
     Raises:
-
         KeyError: If ``type`` is not a supported lookup.
 
     Notes:
-
         Only ``"currency"`` resolves real data; the other lookups return placeholder
         values.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> conf = {"type": "currency"}
@@ -145,7 +133,6 @@ def pipe(*args: Any, **kwargs: object) -> AnyLocation:
     Resolves an item field to a location.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -155,8 +142,7 @@ def pipe(*args: Any, **kwargs: object) -> AnyLocation:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the value to resolve
             (default: "content").
 
@@ -167,23 +153,19 @@ def pipe(*args: Any, **kwargs: object) -> AnyLocation:
             than assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <location>}`` when ``emit`` is False and
           item is given (default)
         - ``{<assign>: <location>}`` when ``emit`` is False and no item given
         - ``<location>`` when ``emit`` is True
 
     Raises:
-
         KeyError: If ``type`` is not a supported lookup.
 
     Notes:
-
         Only ``"currency"`` resolves real data; the other lookups return placeholder
         values.
 
     Examples:
-
         >>> conf = {"type": "currency"}
         >>> geolocate = next(pipe({"content": "INR"}, conf=conf))
         >>> geolocate["country"]

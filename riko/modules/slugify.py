@@ -6,7 +6,6 @@ Transliterates the field to ascii, lowercases it, and joins what is left with
 ``separator``, giving a value safe to use in a url or filename.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.slugify import pipe
@@ -15,7 +14,6 @@ Examples:
         'hello-world'
 
 Attributes:
-
     SEPARATOR: The separator used when ``conf`` supplies none.
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
@@ -60,17 +58,14 @@ def parser(
     Slugifies ``word``.
 
     Args:
-
         word: The string to slugify.
         separator: The slug separator, or None to use the default.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The slug.
 
     Examples:
-
         >>> item = {"content": "hello world"}
         >>> parser(item["content"], "-", None, stream=item)
         'hello-world'
@@ -89,7 +84,6 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         conf (dict): The module configuration.
 
@@ -97,8 +91,7 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to slugify (default: "content").
 
         assign (str): Field the slug is assigned to. Ignored when ``emit`` is
@@ -108,18 +101,15 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <slug>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <slug>}`` when ``emit`` is False and no item given
         - ``<slug>`` when ``emit`` is True
 
     Notes:
-
         A field the item lacks slugifies to ``""``.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> stream = async_pipe({"content": "hello world"})
@@ -139,7 +129,6 @@ def pipe(*args: Any, **kwargs: object) -> str:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
         conf (dict): The module configuration.
 
@@ -147,8 +136,7 @@ def pipe(*args: Any, **kwargs: object) -> str:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field to slugify (default: "content").
 
         assign (str): Field the slug is assigned to. Ignored when ``emit`` is
@@ -158,18 +146,15 @@ def pipe(*args: Any, **kwargs: object) -> str:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <slug>}`` when ``emit`` is False and item is
           given (default)
         - ``{<assign>: <slug>}`` when ``emit`` is False and no item given
         - ``<slug>`` when ``emit`` is True
 
     Notes:
-
         A field the item lacks slugifies to ``""``.
 
     Examples:
-
         >>> next(pipe({"content": "hello world"}))["slugify"]
         'hello-world'
         >>> conf = {"separator": "_"}

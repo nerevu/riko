@@ -85,20 +85,16 @@ def records2json(items: Items, *, newline: bool = False, **kwargs: object) -> St
     array, and a date as its ISO string.
 
     Args:
-
         items: The items to serialize.
 
-    Kwargs:
-
+    Keyword Args:
         newline: Whether to write one JSON object per line instead of an array.
         kwargs: Extra keyword arguments forwarded to the JSON encoder.
 
     Returns:
-
         A buffer holding the serialized items.
 
     Examples:
-
         >>> from datetime import date
         >>>
         >>> records2json([{"tags": {"b", "a"}}]).read()
@@ -154,24 +150,19 @@ def require_conversion_format(fmt: str, what: str = "conversion format") -> Form
     Requires ``fmt`` to name a format with a registered converter.
 
     Args:
-
         fmt: A format name or ``Formats`` member.
 
-    Kwargs:
-
+    Keyword Args:
         what: How error messages name the value.
 
     Returns:
-
         The matching ``Formats`` member.
 
     Raises:
-
         ValueError: If ``fmt`` names no format, or its converter needs an extra that
             is not installed.
 
     Examples:
-
         >>> require_conversion_format("csv")
         <Formats.CSV: 'csv'>
         >>> require_conversion_format("xml")
@@ -188,16 +179,13 @@ def build_empty_geojson(*, crs: object = GEOJSON_CRS, **_: object) -> StringIO:
     """
     Builds a GeoJSON feature collection with no features.
 
-    Kwargs:
-
+    Keyword Args:
         crs: The coordinate reference system name.
 
     Returns:
-
         A buffer holding the serialized, featureless collection.
 
     Examples:
-
         >>> from json import loads
         >>>
         >>> collection = loads(build_empty_geojson().read())
@@ -220,24 +208,19 @@ def serialize_items(items: Items, fmt: Formats, **kwargs: object) -> ConversionO
     with no features.
 
     Args:
-
         items: The items to serialize.
         fmt: The output format.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: Extra keyword arguments forwarded to the converter.
 
     Returns:
-
         The serialized items.
 
     Raises:
-
         ValueError: If no converter is registered for ``fmt``.
 
     Examples:
-
         >>> from json import loads
         >>> from riko import Formats
         >>>

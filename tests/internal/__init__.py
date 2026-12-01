@@ -8,12 +8,12 @@ Index (file, then the subjects it owns, in file order):
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
                               LintCommand, CoverageRatchet, CeilingRatchet,
                               ConsoleScripts, Docstyle, DocsCitations, DocsTodos,
-                              PhaseClosure, TermLint, LiteralLint, RstLint, BindingLint,
-                              BasenameLint, EscapeLint, HelperLint, OwnershipLint,
-                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
-                              CanonicalImportLint, RelativeImportLint,
-                              ImportArchitectureLint, RequireWorkflow, RunTarget,
-                              ReadDocument, ResolveLogLevel
+                              LabelStragglers, PhaseClosure, TermLint, LiteralLint,
+                              RstLint, BindingLint, BasenameLint, QualifiedAnyLint,
+                              HelperLint, OwnershipLint, DepsLint, UpgradeHookPins,
+                              BoundsLint, GenPypiTags, CanonicalImportLint,
+                              RelativeImportLint, ImportArchitectureLint,
+                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowFixtures,
@@ -49,8 +49,8 @@ Index (file, then the subjects it owns, in file order):
                               WorkflowResolver, PackageStore, DirectoryStore,
                               CompositeStore, ResolvedWorkflow, TargetRegistry
     test_resources.py         ResourceAcquisition, ResourceView
-    test_stream_helpers.py    AsyncMap, AutoClose, RequireCloser, AsyncMapStream,
-                              AsyncMerge, GatherResults, AsyncRunner
+    test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
+                              AsyncMapStream, AsyncMerge, GatherResults, AsyncRunner
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
     test_upstream.py          Meza

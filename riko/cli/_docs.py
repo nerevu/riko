@@ -148,6 +148,9 @@ _UNSCANNED_DOCS = frozenset({"archive", "research"})
 _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _CURRENT_STATE_DOCS = (*_CITING_DOCS, ROOT_DIR / "README.rst")
 _TODO = re.compile(r"^\s*TODO\b")
+_EARLIER_LABEL = re.compile(r"^Earlier notes call it (?P<label>[^.]+)\.$", re.MULTILINE)
+_OLD_LABEL = r"[A-Z]{1,3}\d+"
+_OLD_LABEL_RUN = rf"{_OLD_LABEL}(?:\s*(?:,|/|–|-|and)\s*{_OLD_LABEL})*"
 
 _TARGET = re.compile(
     r"\b(target|targeted|planned|plan|next|prerequisite|prereq|future)\b", re.IGNORECASE
@@ -172,6 +175,15 @@ def _tracked_docs() -> frozenset[Path]:
         check=False,
     )
     return frozenset(INTERNAL_DOCS_DIR / line for line in result.stdout.splitlines())
+
+
+def _scanned_docs() -> list[Path]:
+    """Lists tracked internal docs outside the archive and research folders."""
+    return sorted(
+        path
+        for path in _tracked_docs()
+        if _UNSCANNED_DOCS.isdisjoint(path.relative_to(INTERNAL_DOCS_DIR).parts)
+    )
 
 
 def _gameplan_paths() -> list[Path]:
@@ -313,15 +325,12 @@ def gen_paragraphs(lines: Sequence[str]) -> Iterator[tuple[int, Sequence[str]]]:
     own.
 
     Args:
-
         lines: The Markdown's lines.
 
     Yields:
-
         Each block's first line index and its lines.
 
     Examples:
-
         >>> list(gen_paragraphs(["# Title", "Intro", "1) item", "", "> A", ">", "> B"]))
         [(0, ['# Title']), (1, ['Intro']), (2, ['1) item']), (4, ['> A']), (6, ['> B'])]
 
@@ -381,16 +390,13 @@ def gen_stale_test_citations(
     superseded records history, so its citations are not checked.
 
     Args:
-
         text: The document text.
         known: The current test files, as ``tests/<tier>/test_<name>.py`` paths.
 
     Yields:
-
         Each stale citation's line number and the path as cited.
 
     Examples:
-
         >>> known = ("tests/public/test_pipeline.py",)
         >>> text = "See `public/test_pipeline.py` and `public/test_gone.py`."
         >>> list(gen_stale_test_citations(text, known))
@@ -425,7 +431,6 @@ def gen_stale_test_symbol_citations(
     checked.
 
     Args:
-
         text: The document text.
         known: The current symbols, each as ``tests/<tier>/test_x.py::Class``,
             ``tests/<tier>/test_x.py::Class::test``, ``Class::test``, or a bare
@@ -433,11 +438,9 @@ def gen_stale_test_symbol_citations(
             paths.
 
     Yields:
-
         Each stale citation's line number and the citation as written.
 
     Examples:
-
         >>> path = "tests/public/test_pipeline.py"
         >>> known = (path, f"{path}::TestClose", "TestClose::test_twice", "test_twice")
         >>> text = "`public/test_pipeline.py::TestClose` and `TestClose::test_once`"
@@ -476,11 +479,9 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
     Walks test files for the citable symbols ``gen_stale_test_symbol_citations`` reads.
 
     Args:
-
         paths: The test files to index.
 
     Yields:
-
         Each file's path and basename, then ``path::Class``, ``path::Class::test``,
         ``Class::test``, and the bare ``test`` name for every top-level
         ``Test<Subject>`` class and its tests, and the bare name of every top-level
@@ -518,16 +519,13 @@ def gen_stale_path_citations(
     superseded records history, so its citations are not checked.
 
     Args:
-
         text: The document text.
         known: The current source files, as ``riko/...py`` paths.
 
     Yields:
-
         Each stale citation's line number and cited path.
 
     Examples:
-
         >>> known = ("riko/runtime/_export.py",)
         >>> text = "See `riko/runtime/_export.py` and `riko/runtime/collections.py`."
         >>> list(gen_stale_path_citations(text, known))
@@ -557,17 +555,14 @@ def gen_stale_source_symbol_citations(
     superseded) is not checked.
 
     Args:
-
         text: The document text.
         known: The current source files as ``riko/...py`` paths, plus their symbols
             as ``path::name`` and ``path::Class.member``.
 
     Yields:
-
         Each stale citation's line number and the citation as ``path::name``.
 
     Examples:
-
         >>> path = "riko/runtime/_export.py"
         >>> known = (path, f"{path}::export", f"{path}::Formats.JSON")
         >>> text = f"`export(...)` (`{path}`) and `list_formats` (`{path}`)"
@@ -627,11 +622,9 @@ def gen_source_symbols(*paths: Path) -> Iterator[str]:
     Walks source files for the symbols ``gen_stale_source_symbol_citations`` reads.
 
     Args:
-
         paths: The source files to index.
 
     Yields:
-
         - Each file's path and ``path::name`` for every name a top-level module binds
           (imports included).
         - ``path::Class.member`` for every name a top-level class binds.
@@ -662,16 +655,13 @@ def gen_stale_private_names(
     paragraph carrying an ISO date).
 
     Args:
-
         text: The document text.
         known: The currently bound names, as ``gen_private_names`` yields them.
 
     Yields:
-
         Each stale citation's line number and the name.
 
     Examples:
-
         >>> known = ("_read", "_docs")
         >>> text = "`_read()` lives in `_docs`; `_gone` is cited."
         >>> next(gen_stale_private_names(text, known))
@@ -694,11 +684,9 @@ def gen_private_names(*paths: Path) -> Iterator[str]:
     Walks source files for the names ``gen_stale_private_names`` reads.
 
     Args:
-
         paths: The source files to index.
 
     Yields:
-
         Each file's module and package names, every name bound or read in any scope
         (definitions, names, attributes, parameters, imports), and every string literal
         that starts with ``_``.
@@ -724,15 +712,12 @@ def gen_todo_lines(text: str) -> Iterator[int]:
     Finds lines that start with a ``TODO`` marker.
 
     Args:
-
         text: The document text.
 
     Yields:
-
         Each marker's line number.
 
     Examples:
-
         >>> text = "Intro.\\n\\nTODO: add seeding\\nA mid-line TODO is fine"
         >>> list(gen_todo_lines(text))
         [3]
@@ -743,23 +728,70 @@ def gen_todo_lines(text: str) -> Iterator[int]:
             yield lineno
 
 
+def gen_label_stragglers(
+    text: str, plan: str, *labels: str, own: bool = False
+) -> Iterator[tuple[int, str]]:
+    """
+    Finds a migrated plan's old slice labels still cited in a document.
+
+    A plan that moved to planning TOML records each old label once, in an ``Earlier
+    notes call it <label>.`` line. Any other citation is a straggler: in the plan's own
+    file, every whole-word use of a label; elsewhere, a label (or a list or range of
+    them) directly after the plan's name, its file name, or a link to it.
+
+    Args:
+        text: The document text.
+        plan: The plan's name, its gameplan file stem.
+        labels: The plan's old labels.
+
+    Keyword Args:
+        own: Whether the document is the plan's own file.
+
+    Yields:
+        Each straggler's line number and label.
+
+    Examples:
+        >>> list(gen_label_stragglers("Needs cli C2 first.", "cli", "C2", "C3"))
+        [(1, 'C2')]
+
+    """
+    known = frozenset(labels)
+    alternation = "|".join(sorted(map(re.escape, known), key=len, reverse=True))
+    name = re.escape(plan)
+
+    if own:
+        pattern = re.compile(rf"\b(?P<run>{alternation})\b")
+    else:
+        pattern = re.compile(
+            rf"\b{name}(?:\.md)?(?:\]\([^)]*\))?\s+(?P<run>{_OLD_LABEL_RUN})\b"
+        )
+
+    recorded = [range(*match.span()) for match in _EARLIER_LABEL.finditer(text)]
+    matches = pattern.finditer(text) if known else ()
+
+    for match in matches:
+        start = match.start("run")
+
+        if not any(start in span for span in recorded):
+            lineno = text.count("\n", 0, start) + 1
+            cited = re.findall(_OLD_LABEL, match["run"])
+            yield from ((lineno, label) for label in cited if label in known)
+
+
 def gen_unruled_terms(text: str, *terms: BannedTerm) -> Iterator[str]:
     """
     Finds banned phrases the reserved-terms section gives no ruling for.
 
     Args:
-
         text: The documentation standard's Markdown text.
 
         terms: The banned terms each needing a ruling.
 
     Yields:
-
         Each banned phrase missing from the ``## Reserved terms`` section, which ends at
         the next level-two heading; a missing section rules on nothing.
 
     Example:
-
         >>> from riko.cli._lint_terms import BannedTerm
         >>> text = "## Reserved terms\\nNot `Fast Lane`.\\n## Voice\\nslow lane\\n"
         >>> terms = (BannedTerm("fast lane", "run"), BannedTerm("slow lane", "run"))
@@ -852,12 +884,7 @@ def _gen_stale_private_name_offenders() -> Iterator[str]:
     research material record history or other projects. They are not scanned.
     """
     known = gen_private_names(*PACKAGE_DIR.rglob("*.py"), *TESTS_DIR.rglob("*.py"))
-    docs = sorted(
-        path
-        for path in _tracked_docs()
-        if path.name != "MILESTONES.md"
-        and _UNSCANNED_DOCS.isdisjoint(path.relative_to(INTERNAL_DOCS_DIR).parts)
-    )
+    docs = [path for path in _scanned_docs() if path.name != "MILESTONES.md"]
     yield from _gen_citation_offenders(gen_stale_private_names, known, *docs)
 
 
@@ -879,6 +906,34 @@ def _gen_verb_table_offenders() -> Iterator[str]:
         regenerate = partial(generate_verb_tables, fmt=fmt)
         pattern = VERB_PATTERNS[fmt]
         yield from gen_block_offenders(path, pattern, blocks, regenerate, "--verbs")
+
+
+def _gen_label_straggler_offenders(data: PlanningData | PlanningError) -> Iterator[str]:
+    """
+    Finds old slice labels of migrated plans still cited in the internal docs.
+
+    In a plan's own file, a label that is also a planning ref (an ``M3`` label beside
+    milestone M3) is not checked.
+    """
+    refs = frozenset() if isinstance(data, PlanningError) else data.refs
+    docs = {
+        toml.stem: GAMEPLANS_DIR / f"{toml.stem}.md"
+        for toml in GAMEPLANS_DIR.glob("*.toml")
+    }
+    plans = {
+        plan: frozenset(_EARLIER_LABEL.findall(read_doc(doc)))
+        for plan, doc in docs.items()
+        if doc.exists()
+    }
+    for path in _scanned_docs():
+        text = read_doc(path)
+
+        for plan, labels in plans.items():
+            own = path == docs[plan]
+            scanned = labels - refs if own else labels
+
+            for lineno, label in gen_label_stragglers(text, plan, *scanned, own=own):
+                yield f"{get_posix_root(path)}:{lineno}: {plan} {label}"
 
 
 def _gen_planning_problems(data: PlanningData | PlanningError) -> Iterator[str]:
@@ -951,6 +1006,9 @@ def lint_docs() -> int:
         "verb tables drift": _gen_verb_table_offenders,
         "planning data problems": partial(_gen_planning_problems, planning),
         "planning blocks drift": partial(_gen_planning_block_offenders, planning),
+        "migrated plans' old slice labels still cited": partial(
+            _gen_label_straggler_offenders, planning
+        ),
         "cited test files no longer exist": _gen_stale_test_citation_offenders,
         "cited tests no longer exist": _gen_stale_test_symbol_offenders,
         "cited source files no longer exist": _gen_stale_path_citation_offenders,

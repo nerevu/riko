@@ -3,7 +3,6 @@
 Provides decorators for creating processor, operator, and splitter pipes.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.ext import DynamicConf, processor
@@ -20,6 +19,7 @@ Examples:
 
 from __future__ import annotations
 
+import typing
 from collections.abc import AsyncIterable, AsyncIterator, Iterator
 from functools import partial, wraps
 from itertools import chain, repeat
@@ -32,7 +32,6 @@ from typing import (
     NamedTuple,
     TypeVar,
     Unpack,
-    cast,
     overload,
 )
 
@@ -58,6 +57,7 @@ from riko.base._iterutils import auto_close
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_from_typed_dict, typed_dict_keys
 from riko.definitions._context import Context
+from riko.definitions._module_definition import get_callable_name
 from riko.definitions._wrapping import stamp_wrapper_meta, validate_call_keywords
 from riko.execution._prepared import ExecutionExtras
 from riko.parsing._dotdict import DotDict
@@ -90,8 +90,13 @@ from riko.types._wrappers import Func, PreparedCall
 from riko.types.modules import Conf, OperatorReturnKind, require_conf
 
 from ._assignment import build_assignment, gen_assignments
-from ._derive import get_module_subtypes, has_sequential_inputs, is_loopable
-from ._inference import infer_return_kinds
+from ._derive import (
+    get_module_subtypes,
+    get_qualified_name,
+    has_sequential_inputs,
+    is_loopable,
+)
+from ._inference import FIX_HINT, has_unreadable_source, infer_return_kinds
 from ._loop import loop_embed_async, loop_embed_sync
 from ._prepare import PreparedModule, resolve_and_cast
 
@@ -208,11 +213,12 @@ class _AsyncWrapperStream[T]:
     Async-iterating or ``anext``-ing it consumes the wrapped parser's stream item by
     item with no outer await (the default ``async for item in async_pipe(...)`` path).
     Awaiting it runs the parser and returns the whole stream (the advanced
-    ``await async_pipe(...)`` path). Iteration runs the parser once. Each ``await`` runs
-    it again. Once closed, iterating it yields nothing and never runs the parser.
+    ``await async_pipe(...)`` path).
+
+    Iteration runs the parser once. Each ``await`` runs it again. Once closed, iterating
+    it yields nothing and never runs the parser.
 
     Attributes:
-
         make: A thunk that invokes the wrapped parser and returns its awaitable stream.
 
     """
@@ -272,7 +278,6 @@ class Module[B: bool]:
         its called, option-free form does.
 
         Raises:
-
             TypeError: When the function to wrap is passed along with decoration
                 options.
 
@@ -283,7 +288,7 @@ class Module[B: bool]:
             msg = f"@{cls.__name__} takes either the function to wrap or decoration "
             raise TypeError(msg + "options, not both")
         elif callable(pipe):
-            wrap = cast("Callable[[Func[object]], ModuleWrapper]", cls())
+            wrap = typing.cast("Callable[[Func[object]], ModuleWrapper]", cls())  # noqa: TID251
             result = wrap(pipe)
         else:
             result = super().__new__(cls)
@@ -343,15 +348,12 @@ class Module[B: bool]:
         valid. An async parser named ``pipe`` is a contradiction and raises.
 
         Args:
-
             pipe: The undecorated parser being wrapped.
 
         Returns:
-
             True when the async wrapper should be built.
 
         Raises:
-
             TypeError: When a parser named ``pipe`` is async or ``is_async=True``.
 
         """
@@ -360,10 +362,9 @@ class Module[B: bool]:
         is_async = self.is_async or awaitable or name == "async_pipe"
 
         if name == "pipe" and is_async:
+            msg = f"{get_qualified_name(pipe)}: 'pipe' must be synchronous but is "
             reason = "an async def" if awaitable else "marked is_async=True"
-            qualified = f"{pipe.__module__}.{name}"
-            msg = f"{qualified}: 'pipe' must be synchronous but is {reason}; "
-            raise TypeError(msg + "name it 'async_pipe' instead.")
+            raise TypeError(msg + f"{reason}. Name it 'async_pipe' instead.")
 
         return is_async
 
@@ -377,7 +378,6 @@ class Module[B: bool]:
         and decoration options, and the ``prepare`` that prepares a call for reuse.
 
         Args:
-
             wrapper: The wrapper function to annotate.
             pipe: The undecorated parser it wraps.
             is_async: Whether the wrapper is an ``async_pipe``.
@@ -385,8 +385,14 @@ class Module[B: bool]:
         """
         module_type = self.module_type
         subtype, subtypes = get_module_subtypes(pipe, module_type, **self._opts)
-        name = pipe.__module__.rsplit(".", 1)[-1]
-        loopable = is_loopable(name, module_type)
+        module: str | None = getattr(pipe, "__module__", None)
+
+        if module is None:
+            name, builtin_name = get_callable_name(pipe, default="pipe"), ""
+        else:
+            name = builtin_name = module.rsplit(".", 1)[-1]
+
+        loopable = is_loopable(builtin_name, module_type)
 
         stamp_wrapper_meta(
             wrapper,
@@ -397,7 +403,7 @@ class Module[B: bool]:
             pollable=self.pollable,
             loopable=loopable,
             is_async=is_async,
-            sequential_inputs=has_sequential_inputs(name),
+            sequential_inputs=has_sequential_inputs(builtin_name),
             prepare=partial(self.prepare_call, wrapper),
         )
 
@@ -413,12 +419,10 @@ class Module[B: bool]:
         ``describe_module`` reports what a workflow reads and runs.
 
         Args:
-
             wrapper: The pipe callable being called.
             names: The keyword argument names the call supplied.
 
         Raises:
-
             TypeError: When any name is ``mode`` or a decoration option this decorator
                 reads.
 
@@ -445,7 +449,6 @@ class Module[B: bool]:
         call options never overwrite one another.
 
         Args:
-
             module_name: The module name.
 
             extras: The names of the extra inputs delivered with each item: a
@@ -453,8 +456,7 @@ class Module[B: bool]:
                 ``others``, bound resources as ``resources``, and a loop's embed as
                 ``embed``. A configuration value naming one is resolved per item.
 
-        Kwargs:
-
+        Keyword Args:
             conf: The call-time configuration, merged over the module defaults.
 
             assign (str): The field results are assigned to. Defaults to the module
@@ -470,7 +472,6 @@ class Module[B: bool]:
                 every result.
 
         Returns:
-
             The immutable ``PreparedModule`` for this call.
 
         """
@@ -530,15 +531,13 @@ class Module[B: bool]:
         secondary input streams, resources, or embed.
 
         Args:
-
             wrapper: The pipe callable this decorator built.
 
             extras: The names of the extra inputs delivered with each item: a named
                 input stream under its port name, positional streams as ``others``,
                 bound resources as ``resources``, and a loop's embed as ``embed``.
 
-        Kwargs:
-
+        Keyword Args:
             conf: The module configuration.
 
             assign (str): The field results are assigned to. Defaults to the module
@@ -554,11 +553,9 @@ class Module[B: bool]:
                 every result.
 
         Returns:
-
             A call that takes one item (or stream) at a time.
 
         Raises:
-
             TypeError: If ``options`` holds a keyword argument that is not a call
                 option: a decoration option such as ``skip_if`` or ``ftype`` (which is
                 fixed when the module is decorated); a per-item argument such as
@@ -566,7 +563,6 @@ class Module[B: bool]:
                 ``extras``; or any other unknown name.
 
         Examples:
-
             >>> from riko.modules.strtransform import pipe
             >>>
             >>> conf = {"rule": {"transform": "upper"}}
@@ -632,12 +628,10 @@ async def _materialize_terminal[T](value: object) -> object:
     which pulls it with ``next`` or ``chain``. An async iterable cannot satisfy this.
 
     Args:
-
         value: A call-time keyword value that may be an async stream, a list or tuple
             of streams, or an ordinary option.
 
     Returns:
-
         The value with any async stream drained to an iterator; other values are
         returned unchanged.
 
@@ -661,12 +655,10 @@ def _aprocess_stream[T](
     Maps a processor over an async stream lazily and flattens its results.
 
     Args:
-
         wrapper: The per-item processor call (returns per-item results).
         items: The async stream of items to process.
 
     Returns:
-
         Each result of every item, in stream order.
 
     """
@@ -681,12 +673,10 @@ async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
     ``**kwargs`` into the synchronous conf-parsing machinery. Each async stream is
     materialized once here so parsing consumes it like its synchronous counterpart.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: The passthrough keyword arguments, possibly holding async streams.
 
     Returns:
-
         A new mapping with every async secondary input stream drained.
 
     """
@@ -705,16 +695,13 @@ def _validate_opts(
     ignored, so it raises instead.
 
     Args:
-
         module_type: The decorator name used in the error message.
         supported: Options this decorator reads at decoration time.
 
-    Kwargs:
-
+    Keyword Args:
         kwargs: The decoration keyword arguments to validate.
 
     Raises:
-
         TypeError: When any unsupported option is present.
 
     """
@@ -761,17 +748,14 @@ def _build_dispatcher[T, E](
     Builds a dispatcher that resolves and casts one item's field and conf.
 
     Args:
-
         prepared: The immutable per-call state from ``prepare``.
         defaults: The module's default conf.
         field: Optional field whose value replaces each item.
 
-    Kwargs:
-
+    Keyword Args:
         module: The module name, used in error messages (default: "").
 
     Returns:
-
         A callable taking an item, its options, and extra parser keyword arguments.
 
     """
@@ -790,7 +774,7 @@ def _build_dispatcher[T, E](
             **kwargs,
         )
 
-    return cast("ItemDispatcher[T, E]", dispatch)
+    return typing.cast("ItemDispatcher[T, E]", dispatch)  # noqa: TID251
 
 
 # Declared covariant: inferred variance turns invariant on Python 3.13+, where the
@@ -804,7 +788,6 @@ class _PreparedCall(PreparedCall, Generic[M_co]):  # noqa: UP046
     A prepared module call.
 
     Attributes:
-
         module: The decorator that built the wrapper.
         wrapper: The pipe callable being called.
         prepared: The module's prepared call-time state.
@@ -874,10 +857,11 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
     ) -> SyncProcessorWrapperOutput | AsyncProcessorWrapperOutput:
         if self.wrapper.is_async:
             make = partial(self.arun_item, context, extra, item)
-            result = cast("AsyncProcessorWrapperOutput", _AsyncWrapperStream(make))
+            stream = _AsyncWrapperStream(make)
+            result = typing.cast("AsyncProcessorWrapperOutput", stream)  # noqa: TID251
         else:
             output = self.run_item(context, extra, item)
-            result = cast("SyncProcessorWrapperOutput", output)
+            result = typing.cast("SyncProcessorWrapperOutput", output)  # noqa: TID251
 
         return result
 
@@ -923,7 +907,7 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
             runs = map(self.run_item, repeat(context), repeat(extra), item)
             result = processed = chain.from_iterable(runs)
         else:
-            call = self._start(cast("ItemOrValue", item), context, **extra)
+            call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
                 casted = call.casted
@@ -948,10 +932,11 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
         processed: AsyncProcessorWrapperInternalOutput
 
         if is_streamlike(item):
-            run = cast("AsyncItemProcessor", partial(self.arun_item, context, extra))
+            processor = partial(self.arun_item, context, extra)
+            run = typing.cast("AsyncItemProcessor", processor)  # noqa: TID251
             processed = _aprocess_stream(run, as_async(item))
         else:
-            call = self._start(cast("ItemOrValue", item), context, **extra)
+            call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
                 casted = call.casted
@@ -997,11 +982,11 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
     ) -> SyncOperatorWrapperOutput | AsyncOperatorWrapperOutput:
         if self.wrapper.is_async:
             stream = self._agen(item, context, **extra)
-            result = cast("AsyncOperatorWrapperOutput", stream)
+            result = typing.cast("AsyncOperatorWrapperOutput", stream)  # noqa: TID251
         else:
-            items = cast("SyncOperatorWrapperInput", item)
+            items = typing.cast("SyncOperatorWrapperInput", item)  # noqa: TID251
             _result = self._gen(items, context, **extra)
-            result = cast("SyncOperatorWrapperOutput", _result)
+            result = typing.cast("SyncOperatorWrapperOutput", _result)  # noqa: TID251
 
         return result
 
@@ -1032,7 +1017,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
         **kwargs: object,
     ) -> SyncOperatorWrapperInternalOutput:
         _embed = kwargs.pop("embed", None)
-        embed = cast("SyncProcessorWrapper | SyncSubPipe | None", _embed)
+        embed = typing.cast("SyncProcessorWrapper | SyncSubPipe | None", _embed)  # noqa: TID251
         prepared = self.prepared
         field, count = self.field, self.count
         input_ = self.module.normalize_input(items)
@@ -1056,7 +1041,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
             result = processed = embed_stream
         else:
             parser = self.parser
-            sync_pipe = cast("SyncOperatorParser[ItemOrValue, object]", parser)
+            sync_pipe = typing.cast("SyncOperatorParser[ItemOrValue, object]", parser)  # noqa: TID251
             result = sync_pipe(orig_stream, casted.extraction, tuples, **pkwargs)
             processed = self._finish(result)
 
@@ -1086,7 +1071,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
             input_ = self.module.normalize_input(items)
 
         _embed = extra.pop("embed", None)
-        embed = cast("AsyncProcessorWrapper | AsyncSubPipe | None", _embed)
+        embed = typing.cast("AsyncProcessorWrapper | AsyncSubPipe | None", _embed)  # noqa: TID251
         kwargs = await _materialize_terminals(**extra)
         prepared = self.prepared
         field, count = self.field, self.count
@@ -1140,7 +1125,7 @@ class _PreparedSplitter(_PreparedCall["splitter[bool]"]):
 
         if self.wrapper.is_async:
             stream = _AsyncWrapperStream(partial(self._arun, item, kwargs))
-            result = cast("AsyncSplitterWrapperOutput", stream)
+            result = typing.cast("AsyncSplitterWrapperOutput", stream)  # noqa: TID251
         elif isinstance(item, AsyncIterable):
             msg = f"the sync {self.prepared.name!r} pipe cannot read an async stream"
             raise TypeError(msg)
@@ -1250,11 +1235,9 @@ class processor[B: bool](Module[B]):  # noqa: N801
         decorator.
 
         Args:
-
             defaults (dict): Default ``conf`` values (default: None).
 
-        Kwargs:
-
+        Keyword Args:
             is_async (bool): Wraps an async pipe (default: False).
 
             pollable (bool): Marks the pipe as pollable for discovery (default: False).
@@ -1288,12 +1271,10 @@ class processor[B: bool](Module[B]):  # noqa: N801
                 processing, leaving the original item unchanged (default: None).
 
         Raises:
-
             TypeError: When an option the processor does not read is passed, such as
                 the operator-only ``embed`` or the ``count`` keyword argument.
 
         Examples:
-
             >>> from riko import async_return, run
             >>>
             >>> @processor
@@ -1325,11 +1306,9 @@ class processor[B: bool](Module[B]):  # noqa: N801
         wrapped directly, and any other value is placed under ``"content"``.
 
         Args:
-
             item: The raw input item or value.
 
         Returns:
-
             The item as a ``DotDict``.
 
         """
@@ -1349,17 +1328,14 @@ class processor[B: bool](Module[B]):  # noqa: N801
         item, else parses and casts per call. Also resolves the per-item ``skip``.
 
         Args:
-
             prepared: The immutable per-call state from ``prepare``.
             input_: The parsed input item.
 
-        Kwargs:
-
+        Keyword Args:
             field: Optional field whose value replaces the whole item.
             kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
-
             The original item, the cast field/extraction/conf, and the skip flag.
 
         """
@@ -1402,19 +1378,16 @@ class processor[B: bool](Module[B]):  # noqa: N801
         result is merged into the item under ``assign``.
 
         Args:
-
             input_: The original input item to merge into.
             result: The parser's result.
             assign: The field the result is assigned to.
 
-        Kwargs:
-
+        Keyword Args:
             emit: Whether to emit the result rather than assign it.
             skip: Whether the item was skipped (passed through unchanged).
             count: Optional stream-count reduction.
 
         Returns:
-
             The resulting stream.
 
         """
@@ -1445,15 +1418,12 @@ class processor[B: bool](Module[B]):  # noqa: N801
         Creates a sync or async pipe that processes individual items.
 
         Args:
-
             pipe: Parser called with the extracted content and parsed config.
 
         Returns:
-
             A pipe callable that takes an item and pipe options.
 
         Examples:
-
             >>> from riko import run, is_sync
             >>>
             >>> opts = {
@@ -1497,7 +1467,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncProcessorWrapperOutput:
             args = (wrapper, item)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            return cast("AsyncProcessorWrapperOutput", output)
+            return typing.cast("AsyncProcessorWrapperOutput", output)  # noqa: TID251
 
         def sync_wrapper(
             item: SyncProcessorWrapperInput | None = None,
@@ -1507,11 +1477,16 @@ class processor[B: bool](Module[B]):  # noqa: N801
         ) -> SyncProcessorWrapperInternalOutput:
             args = (wrapper, item)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncProcessorWrapperInternalOutput", output)
+            yield from typing.cast("SyncProcessorWrapperInternalOutput", output)  # noqa: TID251
+
+        if has_unreadable_source(pipe):
+            msg = f"Could not infer return kind for {get_qualified_name(pipe)}: source "
+            msg += f"could not be read. Each result gets a new identity. {FIX_HINT}"
+            logger.warning(msg)
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("ProcessorWrapper", _wrapper)
+        wrapper = typing.cast("ProcessorWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper
 
@@ -1575,11 +1550,9 @@ class operator[B: bool](Module[B]):  # noqa: N801
         pipe, not the decorator.
 
         Args:
-
             defaults (dict): Default ``conf`` values (default: None).
 
-        Kwargs:
-
+        Keyword Args:
             is_async (bool): Wraps an async pipe (default: False).
 
             pollable (bool): Marks the pipe as pollable for discovery (default: False).
@@ -1609,12 +1582,10 @@ class operator[B: bool](Module[B]):  # noqa: N801
                 ``assign`` (default: derived from ``ftype``).
 
         Raises:
-
             TypeError: When an option the operator does not read is passed, such as the
                 processor-only ``skip_if`` or the ``embed`` keyword argument.
 
         Examples:
-
             >>> from riko import async_return, is_sync, run
             >>>
             >>> @operator(emit=False)
@@ -1673,12 +1644,10 @@ class operator[B: bool](Module[B]):  # noqa: N801
         the items it received. Any other mapping is wrapped. A non-mapping element is
         placed under ``"content"``, and an empty or ``None`` input yields nothing.
 
-        Kwargs:
-
+        Keyword Args:
             items: The input items, if any.
 
         Yields:
-
             Each input element as a ``DotDict``.
 
         """
@@ -1695,11 +1664,9 @@ class operator[B: bool](Module[B]):  # noqa: N801
         path, so this never receives ``None``.
 
         Args:
-
             items: The async input items.
 
         Yields:
-
             Each input element as a ``DotDict``.
 
         """
@@ -1748,17 +1715,14 @@ class operator[B: bool](Module[B]):  # noqa: N801
         precomputed static cast is reused when the config does not vary per item.
 
         Args:
-
             prepared: The immutable per-call state from ``prepare``.
             input_: The parsed sync or async input stream.
 
-        Kwargs:
-
+        Keyword Args:
             field: Optional field whose value replaces each item.
             kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
-
             The per-item tuples, the original stream, and the cast extraction/conf.
 
         """
@@ -1806,16 +1770,13 @@ class operator[B: bool](Module[B]):  # noqa: N801
         assigned under ``assign`` into a fresh empty item (never merged).
 
         Args:
-
             result: The parser's result.
             assign: The field the result is assigned to.
 
-        Kwargs:
-
+        Keyword Args:
             emit: Whether to emit the result rather than assign it.
 
         Returns:
-
             The resulting stream.
 
         """
@@ -1847,15 +1808,12 @@ class operator[B: bool](Module[B]):  # noqa: N801
         Creates a sync or async pipe that processes an entire stream.
 
         Args:
-
             pipe: Parser called with the stream, parsed config, and tuples.
 
         Returns:
-
             A pipe callable that takes a stream and pipe options.
 
         Examples:
-
             >>> from riko import run, is_sync
             >>>
             >>> opts = {
@@ -1917,7 +1875,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncOperatorWrapperInternalOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            stream = cast("AsyncOperatorWrapperInternalOutput", output)
+            stream = typing.cast("AsyncOperatorWrapperInternalOutput", output)  # noqa: TID251
 
             async with maybe_aclosing(stream):
                 async for item in stream:
@@ -1931,11 +1889,11 @@ class operator[B: bool](Module[B]):  # noqa: N801
         ) -> SyncOperatorWrapperInternalOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncOperatorWrapperInternalOutput", output)
+            yield from typing.cast("SyncOperatorWrapperInternalOutput", output)  # noqa: TID251
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("OperatorWrapper", _wrapper)
+        wrapper = typing.cast("OperatorWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper
 
@@ -2002,11 +1960,9 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         reads that same key.
 
         Args:
-
             defaults (dict): Default ``conf`` values (default: None).
 
-        Kwargs:
-
+        Keyword Args:
             is_async (bool): Wraps an async pipe (default: False).
 
             extract (str): Key whose ``conf`` value is passed to the pipe in place of
@@ -2029,13 +1985,11 @@ class splitter[B: bool](Module[B]):  # noqa: N801
             assign (str): Field the streams are assigned to (default: the module name).
 
         Raises:
-
             TypeError: When an option the splitter does not read is passed, such as the
                 processor/operator-only ``pollable``, ``emit``, or ``skip_if``, or the
                 ``count`` or ``embed`` keyword argument.
 
         Examples:
-
             >>> @splitter(objectify=False)
             ... def pipe(stream, objconf, tuples, **kwargs):
             ...     items = list(stream)
@@ -2056,12 +2010,10 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         Non-mapping elements are placed under ``"content"``. an empty or ``None`` input
         yields nothing.
 
-        Kwargs:
-
+        Keyword Args:
             items: The input items, if any.
 
         Yields:
-
             Each input element as a ``DotDict``.
 
         """
@@ -2077,11 +2029,9 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         path, so this never receives ``None``.
 
         Args:
-
             items: The async input items.
 
         Yields:
-
             Each input element as a ``DotDict``.
 
         """
@@ -2132,17 +2082,14 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         conf, so per-item conf and ``field`` are not resolved.
 
         Args:
-
             prepared: The immutable per-call state from ``prepare``.
             input_: The sync or async input stream.
 
-        Kwargs:
-
+        Keyword Args:
             field: Optional field whose value replaces each item.
             kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
-
             The per-item tuples, the original stream, and the cast extraction/conf.
 
         """
@@ -2178,16 +2125,13 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         Creates a sync or async pipe that splits a stream into copies.
 
         Args:
-
             pipe: Parser called with the stream, parsed config, and tuples;
                 returns an iterable of streams.
 
         Returns:
-
             A pipe callable that takes a stream and returns multiple streams.
 
         Examples:
-
             >>> wrapper = splitter(objectify=False)
             >>>
             >>> def pipe(stream, objconf, tuples, **kwargs):
@@ -2209,7 +2153,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         ) -> AsyncSplitterWrapperOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            return cast("AsyncSplitterWrapperOutput", output)
+            return typing.cast("AsyncSplitterWrapperOutput", output)  # noqa: TID251
 
         def sync_wrapper(
             items: SyncSplitterWrapperInput | None = None,
@@ -2219,10 +2163,10 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         ) -> SyncSplitterWrapperOutput:
             args = (wrapper, items)
             output = self._call_direct(*args, conf=conf, context=context, **kwargs)
-            yield from cast("SyncSplitterWrapperOutput", output)
+            yield from typing.cast("SyncSplitterWrapperOutput", output)  # noqa: TID251
 
         is_async = self._resolve_is_async(pipe)
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
-        wrapper = cast("SplitterWrapper", _wrapper)
+        wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
         return wrapper

@@ -1,5 +1,5 @@
 """
-Reveals pyright's inferred type for named riko symbols or expressions.
+Reveals basedpyright's inferred type for named riko symbols or expressions.
 
 Usage:
     python .claude/skills/tidy/reveal_types.py MODULE:EXPR [MODULE:EXPR ...]
@@ -7,17 +7,17 @@ Usage:
     python .claude/skills/tidy/reveal_types.py \\
         "riko.base._require_guards:require_from_keys({'x'}, {'y'})"
 
-Answers "what does pyright think X is?" without hand-writing a ``reveal_type``
-scratch file (an ``Unknown`` leak, an overload pick, a guard's narrowed type).
-EXPR starts with a name importable from MODULE; that leading name is imported
-under a private alias and the whole expression is revealed.
+Answers "what does basedpyright think X is?" without hand-writing a
+``reveal_type`` scratch file (an ``Unknown`` leak, an overload pick, a guard's
+narrowed type). EXPR starts with a name importable from MODULE; that leading name
+is imported under a private alias and the whole expression is revealed.
 
 Output is one ``MODULE:EXPR -> type`` line per argument, in argument order; an
-argument pyright revealed nothing for prints ``(not revealed)``, and one that is not
-``MODULE:EXPR`` Python syntax prints ``(syntax error)`` and is left out of the probe,
-so it cannot swallow the arguments after it. Each pyright error goes to stderr as
-``MODULE:EXPR: message``. Exits 1 on a syntax error or a pyright error and 2 when
-pyright gives no JSON report.
+argument basedpyright revealed nothing for prints ``(not revealed)``, and one that
+is not ``MODULE:EXPR`` Python syntax prints ``(syntax error)`` and is left out of
+the probe, so it cannot swallow the arguments after it. Each basedpyright error
+goes to stderr as ``MODULE:EXPR: message``. Exits 1 on a syntax error or a
+basedpyright error and 2 when basedpyright gives no JSON report.
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ from pathlib import Path
 
 _NAME_RE = re.compile(r"\w+")
 _TYPE_RE = re.compile(r'Type of ".*" is "(?P<type>.*)"')
-COMMAND = ("uv", "run", "--active", "--no-sync", "pyright", "--outputjson")
+COMMAND = ("uv", "run", "--active", "--no-sync", "basedpyright", "--outputjson")
 NOT_REVEALED = "(not revealed)"
 SYNTAX_ERROR = "(syntax error)"
 
@@ -76,7 +76,7 @@ def load_report(*valid: str) -> dict | None:
     try:
         report = json.loads(result.stdout)
     except json.JSONDecodeError:
-        print(f"pyright gave no JSON report:\n{result.stderr}", file=sys.stderr)
+        print(f"basedpyright gave no JSON report:\n{result.stderr}", file=sys.stderr)
         report = None
 
     return report

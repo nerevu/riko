@@ -8,7 +8,6 @@ via the Open Exchange Rates API. Live use needs an app id in the
 json file works without one.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_path
@@ -19,7 +18,6 @@ Examples:
         Decimal('1.275201')
 
 Attributes:
-
     EXCHANGE_API: Default rates endpoint.
     PARAMS: Query parameters carrying the ``OPEN_EXCHANGE_RATES_ID`` app id.
     OPTS: Processor decoration options.
@@ -91,13 +89,11 @@ def build_rates(*, verbose: bool = False, **rates: object) -> dict[str, _ParsedR
     """
     Builds the parsed rates of a rates response.
 
-    Kwargs:
-
+    Keyword Args:
         verbose: Whether to log a warning for each unparseable rate.
         rates (object): The raw rate of each currency, keyed by currency code.
 
     Returns:
-
         Each currency's ``Decimal`` rate (``NaN`` when unparseable) paired with
         its raw value. Excludes ``None`` rates. They read as absent.
 
@@ -110,15 +106,12 @@ def require_rates(document: object) -> Mapping[str, object]:
     Requires the ``rates`` mapping of a rates response document.
 
     Args:
-
         document: The decoded rates response.
 
     Returns:
-
         The response's non-empty ``rates`` mapping of currency to raw rate.
 
     Raises:
-
         ValueError: If the document has no ``rates`` mapping or an empty one. The
             message carries the response's own error ``description`` (or ``message``)
             when it has one.
@@ -176,7 +169,6 @@ async def async_parser(
     Asynchronously looks up the rate from ``base`` to the target currency.
 
     Args:
-
         base: The currency being exchanged from.
 
         extraction: The extracted conf value. Unused.
@@ -185,12 +177,10 @@ async def async_parser(
             `user_agent`, and `verbose`.
 
     Returns:
-
         The rate, ``1`` when both currencies match, or ``Decimal("NaN")`` when
         the target is absent from the response.
 
     Examples:
-
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
@@ -238,7 +228,6 @@ def parser(
     Looks up the rate from ``base`` to the target currency.
 
     Args:
-
         base: The currency being exchanged from.
 
         extraction: The extracted conf value. Unused.
@@ -247,12 +236,10 @@ def parser(
             `user_agent`, and `verbose`.
 
     Returns:
-
         The rate, ``1`` when both currencies match, or ``Decimal("NaN")`` when
         the target is absent from the response.
 
     Examples:
-
         >>> from riko import get_path
         >>> from meza.fntools import Objectify
         >>>
@@ -290,7 +277,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Decimal:
     Asynchronously retrieves the exchange rate for a currency pair.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -318,8 +304,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Decimal:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the ISO code of the currency being
             exchanged *from* (default: "content").
 
@@ -330,19 +315,16 @@ async def async_pipe(*args: Any, **kwargs: object) -> Decimal:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <rate>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <rate>}`` when ``emit`` is False and no item given
         - ``<rate>`` when ``emit`` is True
 
     Notes:
-
         A currency missing from the response logs a warning and yields
         ``Decimal("NaN")`` rather than raising.
 
     Examples:
-
         >>> from riko import get_path, run
         >>>
         >>> conf = {"url": get_path("quote.json")}
@@ -360,7 +342,6 @@ def pipe(*args: Any, **kwargs: object) -> Decimal:
     Retrieves the exchange rate for a currency pair.
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -388,8 +369,7 @@ def pipe(*args: Any, **kwargs: object) -> Decimal:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         field (str): Item field holding the ISO code of the currency being
             exchanged *from* (default: "content").
 
@@ -400,19 +380,16 @@ def pipe(*args: Any, **kwargs: object) -> Decimal:
             assign it. Overrides ``assign`` (default: False).
 
     Yields:
-
         - merged ``{Item, <assign>: <rate>}`` when ``emit`` is False and item
           is given (default)
         - ``{<assign>: <rate>}`` when ``emit`` is False and no item given
         - ``<rate>`` when ``emit`` is True
 
     Notes:
-
         A currency missing from the response logs a warning and yields
         ``Decimal("NaN")`` rather than raising.
 
     Examples:
-
         >>> from riko import get_path
         >>>
         >>> url = get_path("quote.json")

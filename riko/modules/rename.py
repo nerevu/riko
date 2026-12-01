@@ -7,7 +7,6 @@ field instead, or set ``copy`` to keep the original alongside the new one. Usefu
 input data is not in RSS form and you want to reshape it into RSS.
 
 Examples:
-
     Basic usage::
 
         >>> from riko.modules.rename import pipe
@@ -18,7 +17,6 @@ Examples:
         {'greeting': 'hello world'}
 
 Attributes:
-
     OPTS: Processor decoration options.
     DEFAULTS: Default processor configuration.
 
@@ -26,8 +24,9 @@ Attributes:
 
 from __future__ import annotations
 
+import typing
 from functools import reduce
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from riko.bado.itertools import coop_reduce
 from riko.base._logging import get_logger
@@ -61,7 +60,7 @@ def _reducer(item: Item, rule: RenameConfRule) -> Item:
     if rule.newval is not None and value is not MISSING:
         reduced.update({rule.newval: value})
 
-    return cast("Item", reduced)
+    return typing.cast("Item", reduced)  # noqa: TID251
 
 
 async def async_parser(
@@ -74,17 +73,14 @@ async def async_parser(
     Asynchronously applies each rename rule in turn to ``item``.
 
     Args:
-
         item: The entry to process.
         rules: The parsed rename rules.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The item with each rule applied.
 
     Examples:
-
         >>> from riko import run
         >>> from meza.fntools import Objectify
         >>>
@@ -111,17 +107,14 @@ def parser(
     Applies each rename rule in turn to ``item``.
 
     Args:
-
         item: The entry to process.
         rules: The parsed rename rules.
         objconf: The module configuration. Unused.
 
     Returns:
-
         The item with each rule applied.
 
     Examples:
-
         >>> from meza.fntools import Objectify
         >>>
         >>> item = {"content": "hello world"}
@@ -143,7 +136,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -161,8 +153,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the rewritten item is nested under. Ignored when
             ``emit`` is True (default: "rename").
 
@@ -170,21 +161,17 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
             nest it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the rewritten ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
 
     Notes:
-
         A rule naming a field the item lacks is skipped, leaving the item
         untouched.
 
     Examples:
-
         >>> from riko import run
         >>>
         >>> conf = {"rule": {"field": "content", "newval": "greeting"}}
@@ -205,7 +192,6 @@ def pipe(*args: Any, **kwargs: object) -> Item:
     processor map over items?".
 
     Args:
-
         item (Item | Items): The entry, or stream of entries, to process.
 
         conf (dict): The module configuration.
@@ -223,8 +209,7 @@ def pipe(*args: Any, **kwargs: object) -> Item:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field the rewritten item is nested under. Ignored when
             ``emit`` is True (default: "rename").
 
@@ -232,21 +217,17 @@ def pipe(*args: Any, **kwargs: object) -> Item:
             nest it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - the rewritten ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-
         TypeError: If ``conf`` has no ``rule`` key.
 
     Notes:
-
         A rule naming a field the item lacks is skipped, leaving the item
         untouched.
 
     Examples:
-
         >>> rule = {"field": "content", "newval": "greeting"}
         >>> item = {"content": "hello world"}
         >>> next(pipe(item, conf={"rule": rule}))

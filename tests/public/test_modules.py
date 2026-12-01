@@ -61,6 +61,8 @@ from riko.modules.send import async_pipe as async_send_pipe
 from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
 from riko.modules.sort import pipe as sort_pipe
+from riko.modules.strtransform import async_pipe as async_strtransform_pipe
+from riko.modules.strtransform import pipe as strtransform_pipe
 from riko.modules.subelement import pipe as subelement_pipe
 from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
@@ -95,6 +97,8 @@ from riko.types.modules import (
     RenameConfRule,
     SortConf,
     SortConfRule,
+    StrTransformConf,
+    StrTransformConfRule,
     SubelementConf,
     SumConf,
     TokenizerConf,
@@ -150,6 +154,13 @@ _FEEDS_PAGE = (
 _NESTED = {"a": {"b": 1, "c": 2}}
 _FALLBACK = {"content": "fallback"}
 _ZY = {"match": "z", "replace": "y"}
+_COUNT_THEN_UPPER = StrTransformConf(
+    rule=[
+        StrTransformConfRule(transform="count", args="l"),
+        StrTransformConfRule(transform="upper"),
+    ]
+)
+_NON_STRING_WARNING = "Cannot apply upper to the non-string 2"
 _EMPTY_KEYED = [{"": "a", "i": 0}]
 _EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
 
@@ -929,6 +940,20 @@ class TestSlugify:
     @pytest.mark.parametrize(("content", "slug"), SLUGIFY_CASES)
     def test_non_ascii_content_transliterates(self, content, slug):
         assert get_values(slugify_pipe({"content": content}), "slugify") == [slug]
+
+
+class TestStrtransform:
+    def test_a_str_rule_after_count_keeps_the_count(self, caplog):
+        stream = strtransform_pipe({"content": "hello"}, conf=_COUNT_THEN_UPPER)
+        assert get_values(stream, "strtransform") == [2]
+        assert [r.message for r in caplog.records] == [_NON_STRING_WARNING]
+
+    @async_test
+    async def test_async_a_str_rule_after_count_keeps_the_count(self, caplog):
+        stream = async_strtransform_pipe({"content": "hello"}, conf=_COUNT_THEN_UPPER)
+        items = [item async for item in stream]
+        assert get_values(items, "strtransform") == [2]
+        assert [r.message for r in caplog.records] == [_NON_STRING_WARNING]
 
 
 def _gen_foo_rows() -> Iterator[Item]:

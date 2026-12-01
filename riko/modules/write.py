@@ -6,7 +6,6 @@ Writing begins only after the complete source has been consumed, so the source
 must be finite.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import get_temp_path
@@ -20,7 +19,6 @@ Examples:
         b'[{"x": 0}, {"x": 1}]'
 
 Attributes:
-
     OPTS: Operator decoration options.
     DEFAULTS: Default operator configuration.
 
@@ -77,7 +75,6 @@ async def async_parser(
     Asynchronously serializes the stream and writes it to ``objconf.dest``.
 
     Args:
-
         stream: The input stream, either sync or async. Note: this shares the
             ``tuples`` iterator, so consuming it consumes ``tuples`` as well.
 
@@ -88,11 +85,9 @@ async def async_parser(
             iterator, so consuming it consumes ``stream`` as well.
 
     Returns:
-
         The original stream.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
         >>> from riko import async_get_temp_path, run
@@ -127,7 +122,6 @@ def parser(
     Serializes the stream and writes it to ``objconf.dest``.
 
     Args:
-
         stream: The input stream. Note: this shares the ``tuples`` iterator, so
             consuming it consumes ``tuples`` as well.
 
@@ -138,11 +132,9 @@ def parser(
             iterator, so consuming it consumes ``stream`` as well.
 
     Returns:
-
         The original stream.
 
     Examples:
-
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
         >>> from riko import get_temp_path
@@ -173,7 +165,6 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Not lazy: materializes the source and cannot be used on an unbounded stream.
 
     Args:
-
         items (Feed): The input stream.
 
         conf (dict): The module configuration. Must contain the key 'dest'.
@@ -187,8 +178,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is assigned to. Ignored when ``emit`` is
             True (default: "write").
 
@@ -196,18 +186,15 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
             it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Notes:
-
         Nothing is written and a warning is logged when ``dest`` is unset,
         ``fmt`` is ``"list"``/``"tuple"``, ``fmt`` is invalid, or the converter
         produces no content. The stream still passes through unchanged in every case.
 
     Examples:
-
         >>> from riko import async_get_temp_path, run
         >>>
         >>> async def main():
@@ -233,7 +220,6 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
     Not lazy: materializes the source and cannot be used on an unbounded stream.
 
     Args:
-
         items (Items): The input stream.
 
         conf (dict): The module configuration. Must contain the key 'dest'.
@@ -247,8 +233,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
         context (Context): the run environment
 
-    Kwargs:
-
+    Keyword Args:
         assign (str): Field each item is assigned to. Ignored when ``emit`` is
             True (default: "write").
 
@@ -256,18 +241,15 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             it. Overrides ``assign`` (default: True).
 
     Yields:
-
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Notes:
-
         Nothing is written and a warning is logged when ``dest`` is unset,
         ``fmt`` is ``"list"``/``"tuple"``, ``fmt`` is invalid, or the converter
         produces no content. The stream still passes through unchanged in every case.
 
     Examples:
-
         >>> from riko import get_temp_path
         >>>
         >>> with get_temp_path("items.csv") as path:

@@ -13,10 +13,10 @@ owner exactly once, respecting what each one is allowed to contain.
 
 Wrapup runs at the end of a session, when the context is already several
 hundred thousand tokens. Every tool round trip re-reads all of it, so the cost
-of this skill is the number of turns, not the size of the files. Budget: **seven
+of this skill is the number of turns, not the size of the files. Budget: **eight
 turns** — tidy setup, tidy launch with the first evidence batch beside it, evidence
-after tidy, plan, edits, verify, memory; the report closes the last turn. Structure
-the work so each phase is one response:
+after tidy, plan, edits, gate, handover with memory, report. Structure the work so
+each phase is one response:
 
 - **Never read a whole owner file.** IMPLEMENTED.md, CHANGES.rst,
   PHASE_CHECKLISTS.md, and the gameplans are tens of KB each. Use `grep -n`
@@ -25,11 +25,14 @@ the work so each phase is one response:
   evidence in two Bash calls (one beside the tidy launch, one after its report), all
   Edit/Write calls together, one lint run.
 - **Docs and memory only — except tidy.** Wrapup itself never edits code or
-  tests and never runs prettify, the test suite, `lint --all`, or
-  `check-types` — that is `/land` and `/go` work. The one exception is step 0:
-  the tidy subagent fixes code, docs, and tests and runs its own targeted
-  checks. Any other code change that seems necessary becomes an open item in
-  the handoff, not an edit.
+  tests and never runs the test suite or the type gates — that is `/land` and
+  `/go` work. It runs only the gates its own doc edits invalidate (step 4). The
+  one exception is step 0: the tidy subagent fixes code, docs, and tests and runs
+  its own targeted checks. Any other code change that seems necessary becomes an
+  open item in the handoff, not an edit.
+- **Routine edits never need another `/land`.** Wrapup gates and hands over its
+  own edits (steps 4 and 5), so the user commits them with the autosquash in one
+  clipboard line. Only an unanticipated follow-up (step 4's test) goes to `/land`.
 
 ## 0. Tidy (one subagent)
 
@@ -44,8 +47,12 @@ park it in `.claude/skills/drafts/` as an unapproved candidate, or drop it. A dr
 folded script moves to `.claude/skills/disposed/`, which is git-ignored and cleared only
 by the user (agents never delete it); report the verdict.
 
-First, one setup Bash call runs `python ~/.claude/skills/land/gates.py check tidy` and
-`python ~/.claude/skills/land/require_agents.py` together. When `check tidy` exits 0,
+First, one setup Bash call runs `python ~/.claude/skills/land/gates.py check tidy`,
+`python ~/.claude/skills/land/require_agents.py`, and `gates.py check` for each
+**landed gate** (`test`, `check-types`, `verify-types`: the gates no doc, `_docs/`, or
+`.claude/` edit invalidates), printing each exit code. A landed gate that fails here
+means the tree holds work `/land` never gated: wrapup's edits join it, step 4 skips
+straight to the docs lint, and step 5 hands over as before. When `check tidy` exits 0,
 tidy already ran on this exact tree (in this or another session): skip the agent and
 report "tidy current". When `require_agents.py` fails, stop and report its output.
 Otherwise, in the next response, launch one fresh `implementer` agent with
@@ -62,9 +69,9 @@ measurement tooling attributes the agent run by the `Follow` line, not the paste
 In the same response as the Agent launch, run step 1's tidy-independent evidence (one
 Bash call beside it). Only the tree-dependent evidence waits for tidy's report, so it
 sees the tidied tree. Tidy's judgment questions join step 2's single AskUserQuestion
-call; its phase-owned findings and "tidy edits not yet through the full suite" (when it
-edited anything) go in the handoff for the next `/land`. If tidy reports nothing to
-tidy, move on.
+call; its phase-owned findings go in the handoff. Tidy's code or test edits invalidate a
+landed gate, which step 4 catches; its doc-only edits are routine. If tidy reports
+nothing to tidy, move on.
 
 ## 1. Gather evidence (two Bash calls)
 
@@ -91,9 +98,6 @@ current, run both as one call in the turn after the setup call.
   `fixup! <subject>` line names its target by subject. A target may already be
   pushed, so find it in `git log --format='%h %s' HEAD`, not in that range; the
   oldest target is the base for step 5's rebase line.
-- Beside the launch: the suite count, `python ~/.claude/skills/land/gates.py summary
-  test` (the last `/land` suite pass, from any session) and `grep -n '^Suite:'
-  _docs/PHASE_CHECKLISTS.md`.
 - After tidy: for each owner you expect to touch, the relevant section only:
   `grep -n` for the slice/phase/feature names in `_docs/IMPLEMENTED.md`,
   `_docs/PHASE_CHECKLISTS.md`, the owning gameplan and the planning TOMLs
@@ -148,9 +152,8 @@ Owner semantics — each concept has one owner, update it there and nowhere else
   decision, then run `uv run --active python -m riko.cli.manage codegen --planning`.
   Never hand-edit a `<!-- planning-* -->` block; no prose narratives.
 - **`_docs/PHASE_CHECKLISTS.md`** — generated status tables plus done-phase
-  summaries. Its `Suite: **N passed / M xfailed**` line takes the counts from the
-  recorded test summary whenever they differ; when no summary is recorded,
-  leave the line and say so in the report.
+  summaries. Its `Suite:` line belongs to `/land`, which writes it after the suite
+  passes; wrapup never edits it.
 - **The owning gameplan in `_docs/gameplans/`** — update the slice's prose
   (its status comes from the TOML) and any decisions made this session that refine
   the target. If a decision
@@ -168,7 +171,9 @@ Owner semantics — each concept has one owner, update it there and nowhere else
   `python .claude/skills/wrapup/surface_diff.py`: it exits 1 and names each public
   name removed since the last release tag that neither `CHANGES.rst` nor
   `MIGRATION.rst` mentions; add each one to the release's old→new rename list or its
-  removal bullet.
+  removal bullet. To check a "before" claim against the last release, run
+  `python .claude/skills/tidy/release_probe.py VERSION PROBE.py`: it installs that
+  release in a fresh temp folder, runs the probe there, and prints the venv path.
 - **`_docs/ROADMAP.md`** — only if routing/ownership itself changed.
 - **riko skill snapshot** (`~/.claude/skills/riko/references/`) — only if the
   session changed something the references describe (API surfaces, node/edge
@@ -198,13 +203,37 @@ the skill snapshot in one response; when a TOML or lead-in changed, run
 anchors on the exact lines the evidence batch showed; if an anchor is uncertain, widen
 the grep in step 1 rather than reading the file.
 
-## 4. Verify (one Bash call)
+## 4. Gate (one Bash call)
 
-Run `uv run --active python -m riko.cli.manage lint --docs` and fix what it
-flags. The docs model is lint-guarded; a wrapup that fails docs lint is not
-done. A fix here is one extra Edit response followed by one re-run.
+After the last repo edit (tidy's fixes, `repoint_hashes.py`, step 3), one Bash call
+runs, in order: `manage codegen --planning` when step 3 changed a TOML or lead-in; the
+setup's landed-gate `check`s; then, when all of them still pass, the gates wrapup's
+edits invalidate, each through `gates.py run` and never `all` (so the suite can never
+start): `run prettify`, then `run lint`, then `run doctests`. Prettify goes first
+because rumdl reflows the Markdown wrapup just wrote. Last, after prettify so the ids
+are current, the next step's hunk list:
+`python ~/.claude/skills/land/split_hunks.py list --body 12` and
+`python ~/.claude/skills/land/fixup_map.py --blame-only`.
 
-## 5. Update memory and leave the pickup trail (one response)
+- **Routine**: every landed gate still passes and the three gates pass. Step 5 hands the
+  edits over as commits.
+- **Unanticipated follow-up**: a landed gate failed at setup or no longer passes (tidy
+  or an edit touched code, tests, or types), or a gate fails on something a doc edit
+  cannot fix. Fix only what wrapup's own docs broke; leave the rest uncommitted, name
+  what `/land` must gate in the report, and hand over as step 5's "Unanticipated
+  follow-up" paragraph says.
+  When a landed gate failed at setup, run only
+  `uv run --active python -m riko.cli.manage lint --docs` here instead.
+
+A fix here is one extra Edit response followed by one re-run. Never `record tidy` over
+wrapup's own edits: tidy never read them, and the next `/land` scopes them for free.
+
+## 5. Hand over, update memory, and leave the pickup trail (one response)
+
+The memory directory lies outside the repo, so its writes never touch a gate marker
+or the handover; the rehearsal ("The handover" below) goes in the same response. When
+the rehearsal fails, fix the plan, rerun it, and correct the handoff's pending line
+in the report turn.
 
 Write or refresh memory files and the `MEMORY.md` index together, in one
 response, for durable facts a fresh session needs: what landed and where,
@@ -245,13 +274,13 @@ item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file
 or test named).
 
 **Merge check.** On a phase branch, judge from the step-1 merge evidence whether the
-phase should merge into `next` soon. No threshold decides it; weigh: the phase's
-planned work has landed (its slices are `landed` in the planning TOMLs, or the
-`planning-next` block has moved past them); the next docket items are post-merge work
-or start a new concept; the branch's commits, days, and diff size have reached the
-recent phase merges the evidence lists. When a merge is due, the pre-merge review
-sequence becomes docket items in their place in the order (after `/land` when the
-tree is uncommitted). The user runs every review; wrapup never launches one:
+phase should merge into `next` soon. No threshold decides it; weigh: the phase's planned
+work has landed (its slices are `landed` in the planning TOMLs, or the `planning-next`
+block has moved past them); the next docket items are post-merge work or start a new
+concept; the branch's commits, days, and diff size have reached the recent phase merges
+the evidence lists. When a merge is due, the pre-merge review sequence becomes docket
+items in their place in the order (after `/land` when step 4 found an unanticipated
+follow-up). The user runs every review; wrapup never launches one:
 
 1. The three external (ChatGPT) audits of the pushed HEAD: a design audit and a
    behavior audit of `next...<branch>`, and a whole-repository audit. Push first
@@ -291,55 +320,89 @@ links to the merged slug. Never delete the old files; `mv` them into the
 `memory-archive/` folder beside the memory directory (outside it, so recall
 never reads them) and list them in the report.
 
-If step 1 found pending `fixup!` commits, issue in the same response one Bash
-call that puts the autosquash line on the clipboard with `pbcopy`:
+### The handover (same response)
+
+**Routine** (step 4): build and rehearse a commit plan for wrapup's edits with `/land`'s
+scripts, from the hunk list step 4 printed, following "Commit plan" steps 3–4 in
+`~/.claude/skills/land/SKILL.md` and `.claude/land/land.md` (house tags, 50-character
+subjects, `--out` in the scratchpad, no `--copy`). Split the hunks in two:
+
+- **Chain steps**: prose edits (IMPLEMENTED, gameplan, ROADMAP, a planning TOML with
+  the blocks it regenerates) as one `[DEV]` commit, and a `CHANGES.rst` line as a
+  `fixup` of the code commit it describes.
+- **Tip step**, a `skip` step in the plan, committed last: every hunk that only writes
+  a commit hash (`--remap`'s `CLASS_HISTORY` refs, `repoint_hashes.py`'s doc
+  citations). A citation must sit in a commit after the one it cites, and an
+  autosquash rewrites every commit past its oldest target, so these are never fixups.
+  After the autosquash, `repoint_hashes.py` points them at the final hashes, then they
+  commit as one new commit at the tip with the subject
+  `[DEV] Repoint cited commit hashes` and no body. That subject is the `fold_subjects`
+  entry in `.claude/land/land.toml`, so the next `/land` offers its hunks as folds into
+  commits newer than the ones they cite; keep the two identical.
+
+In the same Bash call as the rehearsal, once it passes, build one line from `chain.txt`
+and put it on the clipboard with `pbcopy`, joined with `&&`, omitting each part that has
+nothing to do: the chain; the autosquash (when step 1 found pending fixups or the plan
+has any); the repoint and the tip commit; and the force push (when a target is on a
+remote, `git branch -r --contains <target>` non-empty).
 
 ```bash
-git rebase -i --autosquash --autostash <oldest-target>~1
+<chain.txt> && git rebase -i --autosquash --autostash <oldest-target>~1 && python .claude/skills/wrapup/repoint_hashes.py && { git diff --quiet || git commit -q -a -F <scratchpad>/tip.msg; } && git push --force-with-lease
 ```
 
-`--autostash` lets it run while wrapup's doc edits are still uncommitted. When
-a target was already pushed (`git branch -r --contains <target>` is non-empty),
-the rebase rewrites published history: append `&& git push --force-with-lease`
-to the clipboard line and say so in the report. In
-the handoff, record the fixups as "pending autosquash" with that line, so a
+Write the clipboard line with the real chain, sha, and message path: the placeholders
+above are the template, never the handover. `--autostash` carries the tip hunks through
+the rebase. The tip commit takes every tracked change left (`-a`), so it also covers a
+citation the post-rebase repoint finds outside the tip hunks; that is safe only on the
+routine path, where the plan covers every hunk and nothing else is uncommitted.
+
+**Unanticipated follow-up**, or a tree that holds changes wrapup did not make (an unrun
+`/land` chain, another session's work), which wrapup's edits cannot be split from: no
+plan. When step 1 found pending fixups, the clipboard line is the autosquash alone
+(plus the force push when pushed), and wrapup's edits wait for `/land` beside the rest.
+When `/land` handed over a fold-only chain (`git reset --keep <tip>` with no plan steps
+after it) and the user has not run it yet, that tip already squashes the pending
+fixups: put that chain on the clipboard instead.
+
+Either way, record the clipboard line in the handoff as the pending handover, so a
 session that starts before the user runs it knows to. The next `/land` or `/wrapup`
-repoints the hashes the autosquash rewrites automatically, in docs and memory alike, so
-the handoff never lists repointing as a user step. When `/land` handed over a
-fold-only chain (`git reset --keep <tip>` with no plan steps after it) and the user has
-not run it yet, that tip already squashes the pending fixups: put that chain on the
-clipboard instead of the autosquash line, and record it as the pending handover. A
-chain that resets to a fold tip and then runs plan steps leaves the autosquash here as
-usual.
+repoints any hash a later rewrite stales, in docs and memory alike, so the handoff
+never lists repointing as a user step.
 
 ## 6. Report
 
-End with a short manifest: tidy's fixes and open findings, on a phase branch the
-**merge check** (due or not yet, with the commits/days/diff numbers and the reason;
-when due, the next pre-merge review step: the GPT audits still to run or triage, or
-`/deep-repo-audit` once all three are triaged), the
-**next three docket items** (as recorded in the handoff preamble, each with its owner),
-the **suggested command** to run after `/clear` (in a code block, ready to paste), each
-file updated and the one-line reason, anything deliberately not updated (and why), the
-number of turns used against the seven-turn budget, and confirmation the session is safe
-to clear, a reminder (when the planning TOML or a lead-in changed) to push and then ask
-Claude to regenerate (`manage codegen --progress`) and republish the
-progress view, and any **script candidates**: candidates come from the main loop as much
-as from subagents: any helper script written this session into the scratchpad or `/tmp`
-(inline heredoc scripts included), any scan, count, or cross-check run by hand three or
-more times, and any subagent whose completion notice shows a long run (roughly 10+
-minutes or 50+ tool calls) on mechanical, repeatable work or that wrote its own helper
-scripts (slicing or replaying diffs, rebuilding tables, bulk renames, rehearsing
-commits, auditing memory). Name each one's task, duration, and tool count, and the
-script it suggests (name, inputs, outputs, and home, such as beside the skill that
-launched the agent). Propose them only; build one when the user agrees. Save each
-candidate's draft (or the agent's own script) in `.claude/skills/drafts/` with a header
-docstring (purpose, inputs, outputs, origin date), and cite that path in the report and
-handoff. Then put every draft saved this session to the user with AskUserQuestion —
-promote (as a skill helper, a pyright/lint gate, or a new lint module), defer with a
-trigger, or drop (a dropped or folded draft moves to `.claude/skills/disposed/`, never
-deleted) — with measured numbers from running it, and record the ruling in the handoff;
-a saved draft is never left undecided. Judgment work (design, review, triage) is never a
-candidate. When fixups are pending, the manifest's last line is the rebase step: the
-user runs the clipboard line (shown for reference) only now, after wrapup has finished.
-`/land` deliberately leaves this step to wrapup.
+End with a short manifest: the **verdict** (routine: the handover commits everything
+wrapup changed, with its rehearsed step table and the step-4 gate results; or `/land`
+needed, naming the unanticipated follow-up and which landed gate it invalidated),
+tidy's fixes and open findings, on a phase branch the
+**merge check** (due or not yet, with the commits/days/diff numbers and the reason; when
+due, the next pre-merge review step: the GPT audits still to run or triage, or
+`/deep-repo-audit` once all three are triaged), the **next three docket items** (as
+recorded in the handoff preamble, each with its owner), the **suggested command** to run
+after `/clear` (in a code block, ready to paste), each file updated and the one-line
+reason, anything deliberately not updated (and why), the number of turns used against
+the eight-turn budget, and confirmation the session is safe to clear, a reminder (when
+the planning TOML or a lead-in changed) to push and then ask Claude to regenerate
+(`manage codegen --progress`) and republish the progress view, and any
+**script candidates**: candidates come from the main loop as much as from subagents: any
+helper script written this session into the scratchpad or `/tmp` (inline heredoc scripts
+included), any scan, count, or cross-check run by hand three or more times, and any
+subagent whose completion notice shows a long run (roughly 10+ minutes or 50+ tool
+calls) on mechanical, repeatable work or that wrote its own helper scripts (slicing or
+replaying diffs, rebuilding tables, bulk renames, rehearsing commits, auditing memory).
+Name each one's task, duration, and tool count, and the script it suggests (name,
+inputs, outputs, and home, such as beside the skill that launched the agent). Propose
+them only; build one when the user agrees. Save each candidate's draft (or the agent's
+own script) in `.claude/skills/drafts/` with a header docstring (purpose, inputs,
+outputs, origin date), and cite that path in the report and handoff. Then put every
+draft saved this session to the user with AskUserQuestion — promote (as a skill helper,
+a basedpyright/lint gate, or a new lint module), defer with a trigger, or drop (a
+dropped or folded draft moves to `.claude/skills/disposed/`, never deleted) — with
+measured numbers from running it, and record the ruling in the handoff; a saved draft is
+never left undecided. Parked drafts get the same question once they age: add the five
+oldest files that `find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and
+`touch` each one deferred so it returns 14 days later.
+Judgment work (design, review, triage) is never a candidate. When step 5 put a line on
+the clipboard, the manifest's last line is that handover: the user runs it (shown for
+reference) only now, after wrapup has finished. `/land` deliberately leaves the
+autosquash to wrapup.

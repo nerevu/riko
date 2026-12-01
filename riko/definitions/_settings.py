@@ -3,7 +3,6 @@
 Immutable execution settings a pipeline runs with.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import ExecutionSettings, Pipeline
@@ -23,7 +22,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from attrs import define, field
 
-from riko.base._config import Limit, get_worker_cnt, require_limit
+from riko.base._config import Limit, get_worker_cnt, require_int, require_limit
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._iterutils import gen_non_null
@@ -41,6 +40,7 @@ if TYPE_CHECKING:
 
 __all__ = ["DEF_EXECUTION_SETTINGS", "AsyncPolicy", "ExecutionSettings", "SyncPolicy"]
 
+_CONCURRENCY_FORMS = "an int, 'auto', or None"
 _NO_OVERRIDES: FrozenDict[str, Limit] = FrozenDict()
 _OVERRIDE_GUARDS: Mapping[str, Callable[[object, str], Limit]] = {
     "branch_buffer": require_limit
@@ -53,7 +53,6 @@ class SyncPolicy(NamedTuple):
     How a synchronous run maps a loopable node's items.
 
     Attributes:
-
         executor: The effective executor (never ``AUTO``).
         workers: The pool size, or ``None`` to run items sequentially without a pool.
 
@@ -68,7 +67,6 @@ class AsyncPolicy(NamedTuple):
     How an asynchronous run maps a loopable node's items.
 
     Attributes:
-
         limit: The limit on items in flight at once. Shared by every loopable node.
             ``None`` runs items sequentially.
 
@@ -86,12 +84,8 @@ def _require_concurrency(
 ) -> int | Literal["auto"]:
     if value == "auto":
         concurrency: int | Literal["auto"] = "auto"
-    elif isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} must be an int, 'auto', or None")
-    elif value < 1:
+    elif (concurrency := require_int(value, what, expected=_CONCURRENCY_FORMS)) < 1:
         raise ValueError(f"{what} must be at least 1, got {value}")
-    else:
-        concurrency = value
 
     return concurrency
 
@@ -144,7 +138,6 @@ class ExecutionSettings:
     How a pipeline run executes its per-item work.
 
     Attributes:
-
         executor: Where per-item work runs, as an ``Executor`` or its string value.
 
         concurrency: The limit on items in flight at once. Shared by every loopable
@@ -172,7 +165,6 @@ class ExecutionSettings:
             ``RIKO_BRANCH_BUFFER``.
 
     Raises:
-
         ValueError: If ``concurrency`` is below one, ``shutdown_timeout`` is negative or
             NaN, ``executor`` names no known executor, ``overrides`` names an unknown
             setting, or an override is below one.
@@ -181,7 +173,6 @@ class ExecutionSettings:
             ``overrides``, or an override has the wrong type.
 
     Examples:
-
         >>> settings = ExecutionSettings(executor="thread", concurrency=4)
         >>> settings.executor, settings.concurrency
         (<Executor.THREAD: 'thread'>, 4)
@@ -213,7 +204,6 @@ class ExecutionSettings:
         executor. ``concurrency="auto"`` sizes the pool from the machine's cores.
 
         Examples:
-
             >>> ExecutionSettings().sync_policy
             SyncPolicy(executor=<Executor.INLINE: 'inline'>, workers=None)
             >>> ExecutionSettings(concurrency=4).sync_policy
@@ -247,12 +237,10 @@ class ExecutionSettings:
         Validates that asynchronous execution can run with these settings.
 
         Raises:
-
             InvalidPipelineError: If the settings name the process executor, which
                 asynchronous iteration cannot use.
 
         Examples:
-
             >>> ExecutionSettings(concurrency=4).validate_async()
             >>> ExecutionSettings(executor="process").validate_async()
             Traceback (most recent call last):
@@ -275,12 +263,10 @@ class ExecutionSettings:
         limit in flight.
 
         Raises:
-
             InvalidPipelineError: If the settings name the process executor, which
                 asynchronous iteration cannot use.
 
         Examples:
-
             >>> ExecutionSettings(concurrency=4).async_policy
             AsyncPolicy(limit=4, inline=False)
             >>> ExecutionSettings(concurrency="auto").async_policy.limit > 1

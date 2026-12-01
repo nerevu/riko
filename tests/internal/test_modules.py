@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+import re
 from collections.abc import (
     AsyncGenerator,
     AsyncIterable,
@@ -19,7 +20,7 @@ from functools import wraps
 from inspect import Parameter, isawaitable, iscoroutinefunction, signature
 from json import loads
 from time import monotonic
-from types import ModuleType, SimpleNamespace
+from types import FunctionType, ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
 
 import attrs
@@ -730,14 +731,20 @@ UNKNOWN_REASONS = [
         ("not available at runtime",),
         id="runtime-unresolvable-alias",
     ),
-    pytest.param(len, ("return annotation",), id="unavailable-source"),
-    pytest.param(_ambiguous, ("build_result", "return annotation"), id="ambiguous"),
+    pytest.param(len, ("could not be read (TypeError",), id="unavailable-source"),
+    pytest.param(_ambiguous, ("build_result",), id="ambiguous"),
     pytest.param(
         lambda items: undefined(items),  # noqa: F821, PLW0108 # pyright: ignore[reportUndefinedVariable]
-        ("no function definition", "return annotation"),
+        ("no function definition",),
         id="lambda-in-expression",
     ),
 ]
+
+
+def _unannotated_parser(
+    item: object, extraction: object, objconf: DynamicConf, **kwargs: object
+):
+    return str(item)
 
 
 def _opaque_parser(
@@ -775,6 +782,19 @@ class TestReturnInference:
         prepared = processor()(_opaque_parser).prepare()
         assert isinstance(prepared, DeclaresIdentity)
         assert prepared.identity is None
+
+    def test_only_a_processor_whose_source_cannot_be_read_warns(self, caplog):
+        code = _unannotated_parser.__code__.replace(co_filename="<generated>")
+        processor()(_unannotated_parser)
+        processor()(FunctionType(code, globals()))
+        moduleless = FunctionType(code, {})
+        moduleless.__annotations__ = _unannotated_parser.__annotations__
+        processor()(moduleless)
+        message = "source could not be read. Each result"
+        warnings = [r for r in caplog.records if message in r.message]
+        assert [r.levelname for r in warnings] == ["WARNING", "WARNING"]
+        assert f"for {__name__}._unannotated_parser:" in warnings[0].message
+        assert "for _unannotated_parser:" in warnings[1].message
 
     def test_nested_decorator_with_wraps(self):
         def deco(fn):
@@ -815,14 +835,65 @@ class TestReturnInference:
         def pipe(items) -> Any:
             return items
 
-        match = r"no supported subtypes found: .*too broad"
+        match = (
+            r"^No supported subtypes found for .*'Any' is too broad.*Add an explicit"
+        )
 
         with pytest.raises(TypeError, match=match):
             operator()(pipe)  # pyright: ignore[reportArgumentType, reportCallIssue]
 
 
+def _moduleless(src: str) -> Any:
+    namespace: dict[str, Any] = {}
+    exec(src, namespace)
+    return next(v for k, v in namespace.items() if k != "__builtins__")
+
+
+MODULELESS_FLAGS = [
+    pytest.param(
+        processor, "def double(item, *a, **k) -> str: ...", "name", "double", id="name"
+    ),
+    pytest.param(
+        processor, "f = lambda item, *a, **k: ''", "name", "pipe", id="lambda"
+    ),
+    pytest.param(
+        processor, "def input(item, *a, **k) -> str: ...", "loopable", True, id="input"
+    ),
+    pytest.param(
+        operator,
+        "def union(stream, *a, **k) -> int: ...",
+        "sequential_inputs",
+        False,
+        id="union",
+    ),
+    pytest.param(
+        splitter, "def twice(stream, *a, **k): ...", "name", "twice", id="splitter"
+    ),
+]
+MODULELESS_RAISES = [
+    pytest.param(
+        operator,
+        "def pipe(stream, *a, **k): ...",
+        "No supported subtypes found for pipe:",
+        id="operator",
+    ),
+    pytest.param(
+        processor,
+        "async def pipe(item, *a, **k): ...",
+        "pipe: 'pipe' must be synchronous",
+        id="async-pipe",
+    ),
+]
+
+
 class TestModuleMetadata:
     """Derived module metadata and its classification."""
+
+    @pytest.mark.parametrize(("decorator", "src", "attr", "expected"), MODULELESS_FLAGS)
+    def test_moduleless_pipe_is_named_after_its_function(
+        self, decorator, src, attr, expected
+    ) -> None:
+        assert getattr(decorator()(_moduleless(src)), attr) == expected
 
     def test_undecorated_pipe_is_named_in_the_error(
         self, monkeypatch: pytest.MonkeyPatch
@@ -833,6 +904,13 @@ class TestModuleMetadata:
 
         with pytest.raises(TypeError, match=r"riko\.modules\.bare pipe has no module"):
             get_module_metadata("bare")
+
+    @pytest.mark.parametrize(("decorator", "src", "message"), MODULELESS_RAISES)
+    def test_moduleless_pipe_error_names_no_module(
+        self, decorator, src, message
+    ) -> None:
+        with pytest.raises(TypeError, match=f"^{re.escape(message)}"):
+            decorator()(_moduleless(src))
 
     @pytest.mark.xfail(
         strict=True,

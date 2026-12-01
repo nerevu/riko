@@ -1,0 +1,51 @@
+# slices
+
+[[slices]]
+id = "microsoft-context"
+lands_with = ["R11.read-only"]
+
+[[slices]]
+id = "powershell-runner"
+blocked_by = ["azure-automation.microsoft-context"]
+
+[[slices]]
+id = "credential-providers"
+lands_with = ["R11.read-only"]
+
+[[slices]]
+id = "graph-adapter"
+lands_with = ["R11.read-only"]
+
+[[slices]]
+id = "arm-adapter"
+blocked_by = [
+  "azure-automation.microsoft-context",
+  "azure-automation.credential-providers",
+]
+
+[[slices]]
+id = "service-adapters"
+blocked_by = ["azure-automation.powershell-runner", "azure-automation.graph-adapter"]
+
+[[slices]]
+id = "operation-handles"
+blocked_by = ["azure-automation.graph-adapter", "azure-automation.arm-adapter"]
+
+[[slices]]
+id = "capability-projection"
+blocked_by = [
+  "azure-automation.powershell-runner",
+  "azure-automation.graph-adapter",
+  "azure-automation.arm-adapter",
+  "mcp.capability-catalog",
+]
+
+[[slices]]
+id = "lifecycle-tests"
+blocked_by = [
+  "azure-automation.powershell-runner",
+  "azure-automation.graph-adapter",
+  "azure-automation.arm-adapter",
+  "azure-automation.operation-handles",
+  "azure-automation.capability-projection",
+]

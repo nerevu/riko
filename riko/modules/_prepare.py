@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import typing
 from collections.abc import Iterator
 from functools import cached_property, partial
-from typing import TYPE_CHECKING, cast, overload
+from typing import TYPE_CHECKING, overload
 
 from attrs import Factory, define, field
 
@@ -62,21 +63,17 @@ def build_conf(
     back so the caller keeps access to the full conf.
 
     Args:
-
         parsed_conf: The per-item parsed conf, or ``None``.
         defaults: The module's default conf.
         opts: The decoration options (``extract``/``listize``).
 
-    Kwargs:
-
+    Keyword Args:
         module: The module name, used in the error message.
 
     Returns:
-
         The extracted value or merged conf, paired with the merged conf.
 
     Raises:
-
         TypeError: When ``extract`` names a key absent from the merged conf.
 
     """
@@ -92,7 +89,7 @@ def build_conf(
             label = f"the {module!r} module" if module else "this module"
             raise TypeError(f"{label} requires the {extract!r} conf key")
 
-        pieces = cast("BasicReturn", merged_conf[matched])
+        pieces = typing.cast("BasicReturn", merged_conf[matched])  # noqa: TID251
 
         pieces_or_conf = listize(pieces) if opts.get("listize") else pieces
     else:
@@ -117,11 +114,9 @@ def _build_caster[T](
     (pass-through) rather than raising.
 
     Args:
-
         type_: The cast type, or ``None`` for pass-through.
 
     Returns:
-
         A caster callable taking content and optional kwargs.
 
     """
@@ -144,12 +139,10 @@ def build_casters(opts: DecorationOptions) -> CastFuncs[ItemOrValue, object]:
     ``ptype`` disables casting for both.
 
     Args:
-
         opts: The decoration options (``ftype``/``ptype``/``extract``/
             ``listize``/``objectify``).
 
     Returns:
-
         The field, extract, and conf casters.
 
     """
@@ -175,7 +168,7 @@ def build_casters(opts: DecorationOptions) -> CastFuncs[ItemOrValue, object]:
         extract_caster = value_caster
         _conf_caster = cast_pass
 
-    conf_caster = cast("SyncConfCastFunc", _conf_caster)
+    conf_caster = typing.cast("SyncConfCastFunc", _conf_caster)  # noqa: TID251
     return CastFuncs(field_caster, extract_caster, conf_caster)
 
 
@@ -189,7 +182,6 @@ class PreparedModule[T, E]:
     Immutable call-time module state that is prepared once and reused across items.
 
     Attributes:
-
         name: The module name.
         conf: The merged module configuration.
         opts: The decoration options plus the resolved call options.
@@ -210,7 +202,6 @@ class PreparedModule[T, E]:
             configuration does not vary per item.
 
     Examples:
-
         >>> prepared = PreparedModule(name="pipe", conf={"times": 2})
         >>> prepared.assign, prepared.is_dynamic, prepared.static_conf
         ('pipe', False, {'times': 2})
@@ -289,7 +280,7 @@ class PreparedModule[T, E]:
     @cached_property
     def casters(self) -> CastFuncs[ItemOrValue, E]:
         """The field, extract, and conf casters."""
-        return cast("CastFuncs[ItemOrValue, E]", build_casters(self.opts))
+        return typing.cast("CastFuncs[ItemOrValue, E]", build_casters(self.opts))  # noqa: TID251
 
     @cached_property
     def static_casted(self) -> tuple[ArgCaster[T], E, DynamicConf] | None:
@@ -301,7 +292,7 @@ class PreparedModule[T, E]:
             parsed_conf = self.parsers.conf_parser({})
             args = (parsed_conf, self.defaults, self.opts, self.name)
             casted = dispatch(build_conf(*args), casters[1], casters[2])
-            field_caster = cast("ArgCaster[T]", casters[0])
+            field_caster = typing.cast("ArgCaster[T]", casters[0])  # noqa: TID251
             static_casted = (field_caster, casted[0], casted[1])
 
         return static_casted
@@ -315,15 +306,12 @@ class PreparedModule[T, E]:
         plain flag use the flag's truthiness.
 
         Args:
-
             output: The parser's result.
 
         Returns:
-
             True when the result is emitted as is.
 
         Examples:
-
             >>> from riko.base._guards import is_mapping
             >>>
             >>> opts = {"assign": "content", "emit": is_mapping}
@@ -387,12 +375,10 @@ def resolve_and_cast[T, E](
     or value dispatch depending on whether the input is a mapping.
 
     Args:
-
         item: The input item or value.
         opts: The resolved decoration and call options.
 
-    Kwargs:
-
+    Keyword Args:
         parsers: The field and conf parsers.
         casters: The field, extract, and conf casters.
         defaults: The module's default conf.
@@ -401,7 +387,6 @@ def resolve_and_cast[T, E](
         kwargs: Extra keyword arguments forwarded to the parsers.
 
     Returns:
-
         An item or value dispatch pairing the original item with its cast pieces.
 
     """

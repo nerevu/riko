@@ -311,7 +311,7 @@ CLASS_HISTORY = {
             "input iterables); 7ee178c7 (10-31 regex, falsy func, rename '', DotDict "
             "''); 2bdc13e6 (11-11 skip_if presence); da63a1a3 (11-14 filter missing "
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
-            "default, not a falsy test); faec13da (11-30 join empty key); uncommitted "
+            "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
             "count/sum missing group read as empty)"
         ),
@@ -366,8 +366,10 @@ CLASS_HISTORY = {
             "47c409b5 (09-03 numeric strings); 9f1af91c (10-28 text-only XML root); "
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
-            "pairs); 4f642c6d (11-21 split count guard); c7fd76b3 (11-30 sum "
-            "non-numeric values, regex null field accepted)"
+            "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
+            "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
+            "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
+            "count)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -392,7 +394,8 @@ CLASS_HISTORY = {
     "stopiter": BugClass(
         (
             "654e3649 (09-30 splitter value peek); 4013ebf1 (10-04 empty source; no "
-            "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N)"
+            "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N); "
+            "ed100162 (12-01 empty reduce without an initial)"
         ),
         "feed an empty source and a zero-width match to every generator",
         _NONE_RECORDED,
@@ -448,7 +451,7 @@ CLASS_HISTORY = {
             "61aaa929 (11-21 failed close on a failed build); b2eceb31 (11-26 tee "
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
-            "shutdown finalizers); c7fd76b3 (11-30 registry twin mismatch swallowed)"
+            "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -468,7 +471,8 @@ CLASS_HISTORY = {
     "option-forwarding": BugClass(
         (
             "274265b1 (10-21 run-pipe -t); e13819c4 (10-28 export writer/converter "
-            "options); 516ee2ab (11-05 user agent over HTTP)"
+            "options); 516ee2ab (11-05 user agent over HTTP); a1a3d661 (12-01 --where "
+            "paths with spaces)"
         ),
         (
             "trace each caller-supplied option (keyword, flag, header, conf key) from "
@@ -576,15 +580,19 @@ CLASS_HISTORY = {
         ),
     ),
     "inert-knob": BugClass(
-        "466a3477 (11-22 C90 selected; mccabe table configured without its rule)",
+        (
+            "466a3477 (11-22 C90 selected; mccabe table configured without its rule); "
+            "b98763f3 (12-01 yamlfmt config never read)"
+        ),
         (
             "for each [tool.ruff.lint.<plugin>] table, confirm its rule prefix is "
             "selected; for each [tool.*] threshold, confirm the tool that reads it "
-            "runs"
+            "runs; for each tool config file, confirm the tool finds it from where it "
+            "runs (`yamlfmt -debug config`)"
         ),
         (
             "a threshold read only by an explicit heavyweight check (pylint strict, "
-            "pyright verify) that the standard lint suite leaves out"
+            "basedpyright verify) that the standard lint suite leaves out"
         ),
     ),
     "hand-parsed-format": BugClass(
@@ -607,7 +615,7 @@ CLASS_HISTORY = {
             "bffd2dc0 (10-29 self-embedding workflow); 46d7c568 (10-31 half-applied "
             "register); 263fffe7 (11-03 registry-unaware metadata); 5f351de8 (11-19 "
             "subscripted generic alias inference); ee464524 (11-20 is_async_callable "
-            "through partial)"
+            "through partial); 0e6e4c09 (12-01 moduleless pipe name)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

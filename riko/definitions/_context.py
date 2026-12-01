@@ -3,7 +3,6 @@
 The immutable environment a module runs in.
 
 Examples:
-
     Basic usage::
 
         >>> from riko import Context
@@ -59,7 +58,6 @@ class Context:
     An immutable environment a module runs in.
 
     Attributes:
-
         inputs: Read-only JSON inputs keyed by input name. They fill the workflow's
             inputs and are what an ``input`` module reads in place of its default. When
             not given, an ``input`` module whose input has no schema prompts unless
@@ -118,13 +116,11 @@ class Context:
         To modify ``resources``, use ``with_resource`` instead of passing a
         ``resources`` argument.
 
-        Kwargs:
-
+        Keyword Args:
             inputs: Replacement input overrides, or ``None`` to keep the current ones.
             test: Replacement test flag, or ``None`` to keep the current one.
 
         Returns:
-
             A new Context; the original is left unchanged.
 
         """
@@ -177,12 +173,10 @@ class Context:
         ``credential``/``lazy`` apply only to a factory.
 
         Args:
-
             name: The Context name the resource is provided under.
             definition: A ``Resource``/``LifecycleFactory`` that wraps a resource value.
 
-        Kwargs:
-
+        Keyword Args:
             credential: A credential reference for a factory. Not yet honored: a run
                 never resolves it, so the factory receives no credential.
 
@@ -190,11 +184,9 @@ class Context:
                 acquires every resource its nodes bind, whether or not it is used.
 
         Returns:
-
             A new Context; the original is left unchanged.
 
         Raises:
-
             TypeError: When ``credential``/``lazy`` accompany a ``Resource`` (they
                 belong on a ``LifecycleFactory``).
 

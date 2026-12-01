@@ -58,28 +58,23 @@ def resolve_closer[T](
     (``None``) prefers the sync one.
 
     Args:
-
         value: The value to close.
 
-    Kwargs:
-
+    Keyword Args:
         cleanup: The cleanup to call with ``value``, ``False`` to leave it open, or
             ``None`` for the value's own close.
 
         is_async: Whether the close runs on an event loop, or ``None`` for either.
 
     Returns:
-
         The closer to call, or ``None`` when ``cleanup`` is ``False`` or the value has
         no close.
 
     Raises:
-
         InvalidPipelineError: If a sync close would need an event loop to close
             ``value`` or run ``cleanup``.
 
     Examples:
-
         >>> class Client:
         ...     def close(self):
         ...         pass
@@ -130,27 +125,22 @@ def require_closer[T](
     ``cleanup`` is an error here rather than a value left open.
 
     Args:
-
         value: The resource value to close.
 
-    Kwargs:
-
+    Keyword Args:
         cleanup: The cleanup to call with ``value``, ``False`` to leave it open, or
             ``None`` for the value's own close.
         is_async: Whether the close runs on an event loop, or ``None`` for either.
 
     Returns:
-
         The closer to call, or ``None`` when ``cleanup`` is ``False``.
 
     Raises:
-
         TypeError: If the value has no close and no ``cleanup`` is given.
         InvalidPipelineError: If a sync close would need an event loop to close
             ``value`` or run ``cleanup``.
 
     Examples:
-
         >>> from io import StringIO
         >>>
         >>> require_closer(StringIO()).__name__
@@ -177,23 +167,19 @@ def resolve_user_agent(user_agent: UserAgentLike | None = None) -> str:
     """
     Resolves the HTTP ``User-Agent`` a request sends.
 
-    Kwargs:
-
+    Keyword Args:
         user_agent: The agent to send. A ``UserAgent`` member (or its value, e.g.,
             ``"random"``) picks a common browser agent of that kind.
             ``UserAgent.DEFAULT`` sends riko's own (default: "riko/<version>").
 
     Returns:
-
         The user agent string.
 
     Raises:
-
         ValueError: If ``user_agent`` is neither a ``UserAgent`` choice nor a
             non-empty string of printable ASCII without leading or trailing whitespace.
 
     Examples:
-
         >>> from riko import UserAgent
         >>> from riko.base._user_agents import MOBILE_USER_AGENTS
         >>>

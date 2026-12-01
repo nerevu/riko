@@ -73,15 +73,12 @@ def gen_plain_block_lines(text: str) -> Iterator[int]:
     ``Pending.`` sits immediately before or after it.
 
     Args:
-
         text: The RST source.
 
     Yields:
-
         int: The 1-based line number of each unmarked directive.
 
     Examples:
-
         >>> doctest = ".. code-block:: python\\n\\n    >>> 1 + 1\\n    2\\n"
         >>> list(gen_plain_block_lines(doctest))
         []
@@ -146,15 +143,12 @@ def gen_unrendered_literal_lines(doctree: document) -> Iterator[tuple[int, str]]
     comments, and raw directives are their own content and pass.
 
     Args:
-
         doctree: The parsed RST document.
 
     Yields:
-
         tuple[int, str]: The source line and text of each offending node.
 
     Examples:
-
         >>> from docutils.core import publish_doctree
         >>> quiet = {"report_level": 5}
         >>> nested = publish_doctree("**Drop ``x`` now**", settings_overrides=quiet)
@@ -190,14 +184,14 @@ def gen_anchors(*titles: str) -> Iterator[str]:
         yield anchor
 
 
-def _gen_doc_files(where: str | None) -> Iterator[str]:
+def _gen_doc_files(*where: str) -> Iterator[str]:
     """
     Resolves the RST files to check.
 
     Without ``where``, uses the tracked RST files outside the archived internal docs.
     """
     if where:
-        for location in where.split(" "):
+        for location in where:
             if isdir(location):
                 yield from glob(str(Path(location) / "*.rst"))
             elif Path(location).suffix == ".rst":
@@ -285,7 +279,7 @@ def _get_link_errors(path: str, text: str, cache: dict[str, set[str]]) -> list[s
     return errors
 
 
-def lint_rst(where: str | None = None) -> int:
+def lint_rst(*where: str) -> int:
     """Validates RST rendering, links, plain code-block markers, and nested literals."""
     if publish_doctree is None:
         raise RuntimeError("docutils not found")
@@ -293,7 +287,7 @@ def lint_rst(where: str | None = None) -> int:
     cache: dict[str, set[str]] = {}
     problems: list[str] = []
 
-    for path in _gen_doc_files(where):
+    for path in _gen_doc_files(*where):
         text, doctree = _render_rst(path)
         cache[path] = _get_doc_anchors(doctree)
         lines = gen_unrendered_literal_lines(doctree)

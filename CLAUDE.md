@@ -358,19 +358,21 @@ a `normalize`; substituting a default the caller supplies or chooses
   `riko/modules/_names.py`, `riko/types/_module_ids.py`, `riko/base/_user_agents.py`,
   the marked name blocks in `_docs/API_SURFACE.md`, the verb tables in `CLAUDE.md`
   and `CONTRIBUTING.rst`, the `<!-- planning-* -->` blocks (sourced from
-  `_docs/gameplans/*.toml`; edit the TOML, run `manage codegen --planning`), and
-  the `tests/<tier>/__init__.py` tier indexes all have canonical sources and drift
-  guards. The `workflows`/`pyworkflows` fixture trees are not generated; they are
+  `_docs/gameplans/*.toml`; edit the TOML, run `manage codegen --planning`),
+  the `tests/<tier>/__init__.py` tier indexes, and `.basedpyright/baseline.json`
+  (regenerate with `basedpyright -p pyproject.toml --writebaseline`; it lowers
+  itself as `Any`s go) all have canonical sources and drift guards. The
+  `workflows`/`pyworkflows` fixture trees are not generated; they are
   `WorkflowDocument`s plus hand-maintained typed probes.
   Details: `_docs/INTERNALS.md`.
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
   `manage lint --all` runs the whole standard suite (Ruff, rumdl, RST, `--docs`,
   `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-  `--basenames`, `--escapes`, `--helpers`, `--ownership`, actionlint, YAML, and all
-  import contracts), so none of those need a separate run. Type verification
-  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and the
-  networked dependency-bounds check (`--bounds`, also run by `manage upgrade`) remain
-  explicit heavyweight checks.
+  `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, actionlint, YAML, and
+  all import contracts), so none of those need a separate run. Type verification with
+  basedpyright (`--check-types`/`--verify-types`), pylint strict mode, distribution
+  checks, and the networked dependency-bounds check (`--bounds`, also run by
+  `manage upgrade`) remain explicit heavyweight checks.
 - **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
   bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
   suite at the declared dependency floors.

@@ -116,16 +116,13 @@ def generate_verb_tables(text: str, fmt: TableFormat) -> str:
     Generates a document's verb tables from the verb declaration.
 
     Args:
-
         text: The document with ``verbs``, ``verb-rules``, or ``verb-pairs`` blocks.
         fmt: The document's markup.
 
     Returns:
-
         The document with each marked block regenerated.
 
     Examples:
-
         >>> text = "<!-- verb-pairs -->\\n<!-- /verb-pairs -->"
         >>> print(generate_verb_tables(text, "md").splitlines()[1])
         | Mistaken pair | Test |
