@@ -578,7 +578,7 @@ CLASS_HISTORY = {
     "inert-knob": BugClass(
         (
             "466a3477 (11-22 C90 selected; mccabe table configured without its rule); "
-            "13a863f7 (12-01 yamlfmt config never read)"
+            "b98763f3 (12-01 yamlfmt config never read)"
         ),
         (
             "for each [tool.ruff.lint.<plugin>] table, confirm its rule prefix is "
