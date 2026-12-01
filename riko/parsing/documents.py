@@ -306,21 +306,20 @@ def get_namespace(tree: AnyElementTree | AnyElement) -> str | None:
 
 def get_xpath_pos(tree: AnyElementTree | AnyElement, pos: int, *tags: str) -> int:
     """
-    Adjusts *pos* when *tree* IS the element at ``tags[pos]``.
+    Adjusts ``pos`` when ``tree`` IS the element at ``tags[pos]``.
 
-    Descendant-search methods such as ``findall`` and ``getElementsByTagName``
-    do not match *self*, so the position must be incremented when the root
-    element is already the one described at that level of the path.
-    Namespace prefixes (Clark notation ``{uri}localname``) are stripped before
-    the comparison.
+    Descendant-search methods such as ``findall`` and ``getElementsByTagName`` do not
+    match the element itself. Increments the position when the root element is already
+    the one described at that level of the path. Strips namespace prefixes (Clark
+    notation ``{uri}localname``) before the comparison.
 
     Args:
         tree: The root element to inspect.
-        pos: Current position in *tags*.
+        pos: Current position in ``tags``.
         tags: Ordered tag names derived from the XPath expression.
 
     Returns:
-        ``pos + 1`` if the local tag of *tree* equals ``tags[pos]``, otherwise *pos*
+        ``pos + 1`` if the local tag of ``tree`` equals ``tags[pos]``, otherwise ``pos``
         unchanged.
 
     Examples:
@@ -360,16 +359,16 @@ def xpath(
     ns_prefix: str = "ns",
 ) -> Iterator[AnyElement]:
     """
-    Emits elements matching *path* from *tree* across multiple XML backends.
+    Emits elements matching ``path`` from ``tree`` across multiple XML backends.
 
     Three backends are tried in order:
 
     1. **lxml** — ``tree.xpath(...)`` with an optional namespace mapping.
     2. **ElementTree** — ``tree.findall(".//...")`` (stdlib fallback).
 
-    When *pos* is ``None`` (the default) the function calls
-    :func:`get_xpath_pos` to detect whether *tree* is already the element at
-    the first level of *path*, incrementing *pos* automatically so
+    When ``pos`` is ``None`` (the default) the function calls
+    :func:`get_xpath_pos` to detect whether ``tree`` is already the element at
+    the first level of ``path``, incrementing ``pos`` automatically so
     descendant searches start at the correct level.
 
     Args:
@@ -377,13 +376,13 @@ def xpath(
 
     Keyword Args:
         path: An XPath-like expression. A leading ``/`` indicates an absolute
-            path (sets initial *pos* to 1).
+            path (sets initial ``pos`` to 1).
 
         pos: Starting index into the tag list. ``None`` triggers automatic
             detection via :func:`get_xpath_pos`.
 
         namespace: Namespace URI for prefixed searches. Auto-detected from
-            *tree* when ``None``.
+            ``tree`` when ``None``.
 
         ns_prefix: Prefix token used in namespace-qualified path segments.
 

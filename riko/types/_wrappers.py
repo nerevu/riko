@@ -450,10 +450,10 @@ class AsyncWrapperStream[Y, A](Protocol):
     """
     Dual-protocol result of an async ``processor``/``splitter`` call.
 
-    Async-iterating it consumes the parser's stream item by item (``Y``) with no
-    outer await (the default ``async for item in async_pipe(...)`` path); awaiting it
-    runs the parser and returns the whole stream (``A``, the advanced
-    ``await async_pipe(...)`` path).
+    Async-iterating it consumes the parser's stream item by item (``Y``) with no outer
+    await (the default ``async for item in async_pipe(...)`` path). Awaiting it runs the
+    parser and returns the whole stream (``A``, the advanced ``await async_pipe(...)``
+    path).
     """
 
     def __await__(self) -> Generator[object, None, A]: ...

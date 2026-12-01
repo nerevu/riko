@@ -207,8 +207,10 @@ class _AsyncWrapperStream[T]:
     Async-iterating or ``anext``-ing it consumes the wrapped parser's stream item by
     item with no outer await (the default ``async for item in async_pipe(...)`` path).
     Awaiting it runs the parser and returns the whole stream (the advanced
-    ``await async_pipe(...)`` path). Iteration runs the parser once. Each ``await`` runs
-    it again. Once closed, iterating it yields nothing and never runs the parser.
+    ``await async_pipe(...)`` path).
+
+    Iteration runs the parser once. Each ``await`` runs it again. Once closed, iterating
+    it yields nothing and never runs the parser.
 
     Attributes:
         make: A thunk that invokes the wrapped parser and returns its awaitable stream.

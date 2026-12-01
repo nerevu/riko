@@ -104,7 +104,7 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
     """
     Converts a sync iterable into an async stream that closes it when it ends.
 
-    Use ``as_async`` instead when *source* may already be async. It returns such a
+    Use ``as_async`` instead when ``source`` may already be async. It returns such a
     source's iterator as it is and wraps a sync one here.
 
     Closing the stream, even before its first read, also closes the sync iterator.
@@ -118,7 +118,7 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
             timeout) can run (default: False).
 
     Returns:
-        An async stream of each item of *source* in order.
+        An async stream of each item of ``source`` in order.
 
     Examples:
         >>> from riko import run
@@ -133,19 +133,19 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
 
 def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStreamOf[T]:
     """
-    Adapts *source* to an ``AsyncIterator``.
+    Adapts ``source`` to an ``AsyncIterator``.
 
-    Use ``alist`` or ``materialize`` instead to drain *source* rather than iterate it.
+    Use ``alist`` or ``materialize`` instead to drain ``source`` rather than iterate it.
 
     Args:
         source: A sync or async iterable.
 
     Keyword Args:
-        cooperative: For a sync *source*, yield control before each item so
+        cooperative: For a sync ``source``, yield control before each item so
             concurrent tasks (e.g. a timeout) can run (default: False).
 
     Returns:
-        The async iterator of an already-async *source*, else *source* wrapped
+        The async iterator of an already-async ``source``, else ``source`` wrapped
             via :func:`async_iter`.
 
     Examples:
@@ -166,14 +166,14 @@ def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStrea
 
 def amap[T, S](func: Callable[[T], S], source: AsyncIterable[T]) -> aauto_close[S]:
     """
-    Applies *func* to each item of an async *source* lazily.
+    Applies ``func`` to each item of an async ``source`` lazily.
 
-    The async twin of the ``map`` builtin for one iterable. Reads *source* as it is
+    The async twin of the ``map`` builtin for one iterable. Reads ``source`` as it is
     consumed and closes it once it is exhausted, closed (even before its first read), or
     fails.
 
-    Use ``async_map`` instead when *func* is async and every result fits in a list. Use
-    ``async_map_stream`` to run an async *func* concurrently while streaming.
+    Use ``async_map`` instead when ``func`` is async and every result fits in a list.
+    Use ``async_map_stream`` to run an async ``func`` concurrently while streaming.
 
     Args:
         func: A sync function applied to each item.
@@ -219,10 +219,10 @@ async def _gen_sliced[T](stream: AsyncIterator[T], stop: int) -> AsyncGenerator[
 
 def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     """
-    Takes the first *stop* items of an async *source* lazily.
+    Takes the first ``stop`` items of an async ``source`` lazily.
 
-    The async twin of ``itertools.islice`` with only a stop. Closes *source* once
-    *stop* items are taken; or when the slice is exhausted, closed (even before its
+    The async twin of ``itertools.islice`` with only a stop. Closes ``source`` once
+    ``stop`` items are taken; or when the slice is exhausted, closed (even before its
     first read), or fails.
 
     Args:
@@ -249,7 +249,7 @@ async def async_flatten[T](
     """
     Flattens the batches an async generator produces into one ordered stream.
 
-    Closes *source* and the batch being read when the flattened stream is exhausted,
+    Closes ``source`` and the batch being read when the flattened stream is exhausted,
     closed early, or fails. A concurrent mapper's in-flight calls stop with it.
 
     Use ``async_merge`` instead to drain concurrently when each batch is itself an
@@ -290,7 +290,7 @@ async def alist[T](source: AnyIterable[T]) -> list[T]:
         source: A sync or async iterable.
 
     Returns:
-        The items of *source* in order.
+        The items of ``source`` in order.
 
     Examples:
         >>> from riko import run
@@ -312,7 +312,7 @@ async def materialize[T](source: AnyIterable[T]) -> Iterator[T]:
         source: A sync or async iterable.
 
     Returns:
-        An iterator over the items of *source* in order.
+        An iterator over the items of ``source`` in order.
 
     Examples:
         >>> from riko import run
@@ -548,9 +548,9 @@ async def coop_reduce(
     func: Callable[..., object], source: Iterable[object], initial: object = MISSING
 ) -> object:
     """
-    Reduces *source* with a sync *func* while yielding control between steps.
+    Reduces ``source`` with a sync ``func`` while yielding control between steps.
 
-    Use ``async_reduce`` instead when *func* is async. This one checkpoints after each
+    Use ``async_reduce`` instead when ``func`` is async. This one checkpoints after each
     sync step so concurrent tasks (e.g., a timeout) can run.
 
     Args:
@@ -610,10 +610,10 @@ def async_reduce(
     func: Callable[..., object], source: Iterable[object], initial: object = MISSING
 ) -> Awaitable[object]:
     """
-    Reduces *source* with *func* and awaits each awaitable result.
+    Reduces ``source`` with ``func`` and awaits each awaitable result.
 
-    Use ``coop_reduce`` instead for a sync *func* over a large *source*. This one never
-    yields control between sync steps.
+    Use ``coop_reduce`` instead for a sync ``func`` over a large ``source``. This one
+    never yields control between sync steps.
 
     Args:
         func: A two-argument sync or async reducer.
@@ -661,11 +661,11 @@ def _cap[T, S](
     func: Callable[[T], Awaitable[S]], budget: Semaphore | None
 ) -> Callable[[T], Awaitable[S]]:
     """
-    Caps *func*'s concurrency against a shared *budget*.
+    Caps ``func``'s concurrency against a shared ``budget``.
 
     Returns:
-        *func* wrapped to acquire *budget* per call, or *func* unchanged when
-        *budget* is ``None``.
+        ``func`` wrapped to acquire ``budget`` per call, or ``func`` unchanged when
+        ``budget`` is ``None``.
 
     """
     wrapped: Callable[[T], Awaitable[S]]
@@ -692,11 +692,11 @@ async def async_map[T, S](
     **kwargs: object,
 ) -> list[S]:
     """
-    Maps an async *func* over *source* concurrently and collects every result.
+    Maps an async ``func`` over ``source`` concurrently and collects every result.
 
     Use ``async_map_stream`` or ``async_map_ordered_stream`` instead for a large or
-    unbounded *source*. This one reads the whole source upfront and returns the results
-    at once. Use ``amap`` for a sync *func* that needs no concurrency.
+    unbounded ``source``. This one reads the whole source upfront and returns the
+    results at once. Use ``amap`` for a sync ``func`` that needs no concurrency.
 
     Args:
         func: An async function applied to each item.
@@ -707,12 +707,12 @@ async def async_map[T, S](
             ``math.inf`` for no limit (default: ``DEF_CONCURRENCY_LIMIT``, 16).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
-        kwargs: Extra keyword arguments forwarded to *func*.
+        kwargs: Extra keyword arguments forwarded to ``func``.
 
     Returns:
         The results, in source order.
@@ -766,21 +766,17 @@ async def _pool_stream[T, S](
     buffer: int,
 ) -> AsyncGenerator[S, None]:
     """
-    Runs *source* through a fixed pool of *limit* workers.
+    Runs ``source`` through a fixed pool of ``limit`` workers.
 
     Backs :func:`async_map_stream` and :func:`async_merge`. A single feeder task
-    pushes each *source* item into an unbuffered input stream, and the workers pull
-    from it. They *drain* per item with a *buffer*-sized output stream. *drain* sends
-    zero or more results per item: one for a map (``async_map_stream``), many for a
-    merge (``async_merge``).
+    pushes each ``source`` item into an unbuffered input stream, and the workers pull
+    from it. They call ``drain`` per item with a ``buffer``-sized output stream.
 
     Because the input stream is unbuffered, the source advances only as workers free up.
     This bounds in-flight memory to ``limit`` open items plus ``buffer`` queued results.
 
     Args:
-        drain: ``async (item, out) -> None`` — does the per-item work
-            and ``await out.send(...)`` for each result to emit.
-
+        drain: sends zero or more results per item. One for a map and many for a merge.
         source: Items to hand to the worker pool.
 
     Keyword Args:
@@ -788,7 +784,7 @@ async def _pool_stream[T, S](
         buffer: Size of the completed-results queue (must be >= 0).
 
     Yields:
-        Each result *drain* sends, in arrival order.
+        Each result ``drain`` sends, in arrival order.
 
     """
     _validate_pool_bounds(limit, buffer)
@@ -834,9 +830,10 @@ def async_map_stream[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently as a bounded stream.
+    Maps an async ``func`` over ``source`` concurrently as a bounded stream.
 
-    *limit* and *buffer* bound in-flight memory. This suits large or unbounded sources.
+    ``limit`` and ``buffer`` bound in-flight memory. This suits large or unbounded
+    sources.
 
     Close the stream in the task that iterates it. You can either exhaust it or use
     ``contextlib.aclosing``. Never abandon it with a bare ``break`` or close it from
@@ -855,10 +852,10 @@ def async_map_stream[T, S](
         buffer: Size of the completed-results queue (default: 0).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
     Returns:
         A completion-order stream of each ``func(item)`` result.
@@ -895,7 +892,7 @@ async def async_map_ordered_stream[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently in bounded windows.
+    Maps an async ``func`` over ``source`` concurrently in bounded windows.
 
     An order-preserving :func:`async_map_stream`. Maps the source in bounded windows.
     In-flight memory stays within ``limit + buffer`` items.
@@ -910,13 +907,13 @@ async def async_map_ordered_stream[T, S](
     Keyword Args:
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
 
-        buffer: Extra items per window beyond *limit* (default: 0).
+        buffer: Extra items per window beyond ``limit`` (default: 0).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose *func*
+            map by its own ``limit``. Never share it with an outer map whose ``func``
             starts an inner map. Once the outer calls fill every slot, the inner calls
             they await never get one and may deadlock. A call holds a slot only while
-            *func* runs (default: None).
+            ``func`` runs (default: None).
 
     Yields:
         Each ``func(item)`` result, in ``source`` order.
@@ -963,14 +960,14 @@ def async_flat_map[T, S](
     budget: Semaphore | None = None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async *func* over *source* concurrently and flattens each call's batch.
+    Maps an async ``func`` over ``source`` concurrently and flattens each call's batch.
 
     Args:
         func: An async function returning a batch of results for one input item.
         source: The items to map over.
 
     Keyword Args:
-        ordered: Whether batches keep *source* order rather than completion order.
+        ordered: Whether batches keep ``source`` order rather than completion order.
         limit: Maximum number of concurrent calls (default: ``DEF_CONCURRENCY_LIMIT``).
         budget: A shared cap on simultaneous calls (default: None).
 
@@ -1004,7 +1001,7 @@ def async_merge[S](
 
     Like :func:`async_map_stream`, but each input item is itself an async iterable.
     Items interleave across iterables as they are produced, rather than one iterable at
-    a time. *limit* and *buffer* bound in-flight memory.
+    a time. ``limit`` and ``buffer`` bound in-flight memory.
 
     Close the stream in the task that iterates it. You can either exhaust it or use
     ``contextlib.aclosing``. Never abandon it with a bare ``break`` or close it from

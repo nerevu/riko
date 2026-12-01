@@ -612,7 +612,10 @@ it. This applies to docstrings and `docs/*.rst` alike.
   quotes inside the literal: ``"thread"``, ``""``, ``"3 days"``.
 - A **name** — field, conf key, parameter, attribute, module, identifier — stays
   bare: ``content``, ``ftype``. The field ``content`` and the value ``"content"``
-  are different things; the quotes say which is meant.
+  are different things; the quotes say which is meant. A parameter named in prose
+  is ``func``, never `*func*`: italics are only for English emphasis.
+- An **elision** is `…` in prose and `...` inside a literal or doctest, which stays
+  typeable: "keys, flags, …" but ``async_pipe(...)``.
 - A **label** — a value's word used as ordinary English for a mode — takes no
   backticks: "the thread executor", "the inline executor".
 - The pipe-convention `(default: …)` and the FAQ option table's default column are

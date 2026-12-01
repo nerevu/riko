@@ -2,8 +2,8 @@
 r"""
 Replaces text in item fields using regular expressions.
 
-Search-and-replace on steroids. Each rule reads "in *field*, replace *match*
-with *replace*", and several rules can run in sequence. Unlike most modules, this
+Search-and-replace on steroids. Each rule reads "in ``field``, replace ``match``
+with ``replace``", and several rules can run in sequence. Unlike most modules, this
 rewrites fields on the item itself rather than producing a separate value, so
 rules may target different fields in one pass.
 
