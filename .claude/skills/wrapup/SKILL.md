@@ -168,7 +168,9 @@ Owner semantics — each concept has one owner, update it there and nowhere else
   `python .claude/skills/wrapup/surface_diff.py`: it exits 1 and names each public
   name removed since the last release tag that neither `CHANGES.rst` nor
   `MIGRATION.rst` mentions; add each one to the release's old→new rename list or its
-  removal bullet.
+  removal bullet. To check a "before" claim against the last release, run
+  `python .claude/skills/tidy/release_probe.py VERSION PROBE.py`: it installs that
+  release in a fresh temp folder, runs the probe there, and prints the venv path.
 - **`_docs/ROADMAP.md`** — only if routing/ownership itself changed.
 - **riko skill snapshot** (`~/.claude/skills/riko/references/`) — only if the
   session changed something the references describe (API surfaces, node/edge
@@ -315,31 +317,34 @@ usual.
 ## 6. Report
 
 End with a short manifest: tidy's fixes and open findings, on a phase branch the
-**merge check** (due or not yet, with the commits/days/diff numbers and the reason;
-when due, the next pre-merge review step: the GPT audits still to run or triage, or
-`/deep-repo-audit` once all three are triaged), the
-**next three docket items** (as recorded in the handoff preamble, each with its owner),
-the **suggested command** to run after `/clear` (in a code block, ready to paste), each
-file updated and the one-line reason, anything deliberately not updated (and why), the
-number of turns used against the seven-turn budget, and confirmation the session is safe
-to clear, a reminder (when the planning TOML or a lead-in changed) to push and then ask
-Claude to regenerate (`manage codegen --progress`) and republish the
-progress view, and any **script candidates**: candidates come from the main loop as much
-as from subagents: any helper script written this session into the scratchpad or `/tmp`
-(inline heredoc scripts included), any scan, count, or cross-check run by hand three or
-more times, and any subagent whose completion notice shows a long run (roughly 10+
-minutes or 50+ tool calls) on mechanical, repeatable work or that wrote its own helper
-scripts (slicing or replaying diffs, rebuilding tables, bulk renames, rehearsing
-commits, auditing memory). Name each one's task, duration, and tool count, and the
-script it suggests (name, inputs, outputs, and home, such as beside the skill that
-launched the agent). Propose them only; build one when the user agrees. Save each
-candidate's draft (or the agent's own script) in `.claude/skills/drafts/` with a header
-docstring (purpose, inputs, outputs, origin date), and cite that path in the report and
-handoff. Then put every draft saved this session to the user with AskUserQuestion —
-promote (as a skill helper, a pyright/lint gate, or a new lint module), defer with a
-trigger, or drop (a dropped or folded draft moves to `.claude/skills/disposed/`, never
-deleted) — with measured numbers from running it, and record the ruling in the handoff;
-a saved draft is never left undecided. Judgment work (design, review, triage) is never a
-candidate. When fixups are pending, the manifest's last line is the rebase step: the
-user runs the clipboard line (shown for reference) only now, after wrapup has finished.
-`/land` deliberately leaves this step to wrapup.
+**merge check** (due or not yet, with the commits/days/diff numbers and the reason; when
+due, the next pre-merge review step: the GPT audits still to run or triage, or
+`/deep-repo-audit` once all three are triaged), the **next three docket items** (as
+recorded in the handoff preamble, each with its owner), the **suggested command** to run
+after `/clear` (in a code block, ready to paste), each file updated and the one-line
+reason, anything deliberately not updated (and why), the number of turns used against
+the seven-turn budget, and confirmation the session is safe to clear, a reminder (when
+the planning TOML or a lead-in changed) to push and then ask Claude to regenerate
+(`manage codegen --progress`) and republish the progress view, and any
+**script candidates**: candidates come from the main loop as much as from subagents: any
+helper script written this session into the scratchpad or `/tmp` (inline heredoc scripts
+included), any scan, count, or cross-check run by hand three or more times, and any
+subagent whose completion notice shows a long run (roughly 10+ minutes or 50+ tool
+calls) on mechanical, repeatable work or that wrote its own helper scripts (slicing or
+replaying diffs, rebuilding tables, bulk renames, rehearsing commits, auditing memory).
+Name each one's task, duration, and tool count, and the script it suggests (name,
+inputs, outputs, and home, such as beside the skill that launched the agent). Propose
+them only; build one when the user agrees. Save each candidate's draft (or the agent's
+own script) in `.claude/skills/drafts/` with a header docstring (purpose, inputs,
+outputs, origin date), and cite that path in the report and handoff. Then put every
+draft saved this session to the user with AskUserQuestion — promote (as a skill helper,
+a basedpyright/lint gate, or a new lint module), defer with a trigger, or drop (a
+dropped or folded draft moves to `.claude/skills/disposed/`, never deleted) — with
+measured numbers from running it, and record the ruling in the handoff; a saved draft is
+never left undecided. Parked drafts get the same question once they age: add the five
+oldest files that `find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and
+`touch` each one deferred so it returns 14 days later.
+Judgment work (design, review, triage) is never a candidate. When fixups are pending,
+the manifest's last line is the rebase step: the user runs the clipboard line (shown for
+reference) only now, after wrapup has finished. `/land` deliberately leaves this step to
+wrapup.
