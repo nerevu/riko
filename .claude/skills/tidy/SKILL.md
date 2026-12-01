@@ -342,8 +342,9 @@ call:
 uv run --active python -m riko.cli.manage prettify && uv run --active python -m riko.cli.manage lint --terms --literals --docstrings --docs --bindings && uv run --active python -m pytest --no-cov -q <test modules for the touched files>
 ```
 
-When `/wrapup` called it, report "tidy edits not yet through the full suite" so
-the handoff carries it to the next `/land`. Nothing to fix means nothing to
+When `/wrapup` called it, list the code and test files it edited apart from the docs:
+wrapup hands its doc-only edits over itself, while a code or test edit waits for the
+next `/land`. Nothing to fix means nothing to
 verify: go straight to the marker.
 
 ## 6. Mark and report
