@@ -889,8 +889,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             chained = self.pipe(other)
         elif callable(other):
             msg = "'|' takes a module name or a pipeline, not a function. "
-            msg += "Use .map(fn) to call a function with each item."
-            raise TypeError(msg)
+            raise TypeError(msg + "Use .map(fn) to call a function with each item.")
         else:
             chained = NotImplemented
 

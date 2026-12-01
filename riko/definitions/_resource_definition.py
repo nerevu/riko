@@ -84,9 +84,8 @@ class Resource[T]:
     def _validate_constructor(cls) -> None:
         if cls is not Resource:
             msg = f"{cls.__name__} is a declaration type. Construct it through "
-            msg += "Resource(...), Resource.from_external(...), "
-            msg += "Resource.from_factory(...), or Resource.from_lifecycle(...)."
-            raise TypeError(msg)
+            msg += "Resource(…), Resource.from_external(…), Resource.from_factory(…), "
+            raise TypeError(msg + "or Resource.from_lifecycle(…).")
 
     @overload
     def __new__(
@@ -151,8 +150,7 @@ class Resource[T]:
         if cleanup is None and started:
             msg = "A generator object is not a resolved resource value. To run "
             msg += "a generator as setup and cleanup, pass the generator "
-            msg += "function to Resource.from_lifecycle(...) instead."
-            raise TypeError(msg)
+            raise TypeError(msg + "function to Resource.from_lifecycle(…) instead.")
         else:
             require_closer(value, cleanup)
 
@@ -283,7 +281,7 @@ class Resource[T]:
             warn(
                 "Resource.from_factory() received a context manager. It will be treated"
                 " as a ValueFactory and called normally; its context-manager lifecycle "
-                "will not be entered. Use Resource.from_lifecycle(...) to use "
+                "will not be entered. Use Resource.from_lifecycle(…) to use "
                 "__enter__/__exit__ semantics.",
                 ResourceInterpretationWarning,
                 stacklevel=2,

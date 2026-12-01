@@ -414,8 +414,7 @@ def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None: 
         if isinstance(err, OSError) and err.errno != EOVERFLOW:
             raise
 
-        msg = f"cast_datetime got a date out of range: {value!r}"
-        raise ValueError(msg) from err
+        raise ValueError(f"cast_datetime got a date out of range: {value!r}") from err
 
     if _date is None:
         result = None

@@ -378,8 +378,8 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 296
-uncovered-lowered = 2026-11-28
+uncovered = 293
+uncovered-lowered = 2026-11-30
 
 [tool.riko.typing]
 # `manage lint --escapes` ceilings

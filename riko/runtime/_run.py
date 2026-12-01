@@ -368,8 +368,7 @@ class _PipelineStream[T]:
 
         """
         msg = "a pipeline stream is not a context manager. "
-        msg += "Use `with pipeline.open(items)`, which returns one"
-        raise TypeError(msg)
+        raise TypeError(msg + "Use `with pipeline.open(items)`, which returns one")
 
     def __exit__(self, *exc: object) -> None:
         """Does nothing; ``__enter__`` always raises."""
@@ -383,9 +382,8 @@ class _PipelineStream[T]:
             TypeError: Always. ``pipeline.open(items)`` returns a context manager.
 
         """
-        msg = "a pipeline stream is not an async context manager. "
-        msg += "Use `async with pipeline.open(items)`, which returns one"
-        raise TypeError(msg)
+        msg = "a pipeline stream is not an async context manager. Use "
+        raise TypeError(msg + "`async with pipeline.open(items)`, which returns one")
 
     async def __aexit__(self, *exc: object) -> None:
         """Does nothing; ``__aenter__`` always raises."""

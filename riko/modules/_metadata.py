@@ -58,8 +58,7 @@ def _metadata_from_targets(
 
             if actual != expected:
                 msg = f"{label} has inconsistent sync/async metadata: "
-                msg += f"{expected!r} != {actual!r}"
-                raise TypeError(msg)
+                raise TypeError(msg + f"{expected!r} != {actual!r}")
 
     if targets:
         first = targets[0]
@@ -71,9 +70,8 @@ def _metadata_from_targets(
             expected_type = SUBTYPES[subtype]
 
             if first.type != expected_type:
-                msg = f"{label} supports subtype {subtype!r}, "
-                msg += f"which requires type {expected_type!r}, not {first.type!r}"
-                raise TypeError(msg)
+                msg = f"{label} supports subtype {subtype!r}, which requires type "
+                raise TypeError(msg + f"{expected_type!r}, not {first.type!r}")
 
         metadata = ModuleMetadata(
             name=name,

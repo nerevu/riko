@@ -167,7 +167,7 @@ def require_closer[T](
     if cleanup is not False and closer is None:
         msg = "Must provide a Closable value or cleanup function for a resource riko "
         msg += f"closes. Not a {type(value).__name__}. If this value's lifecycle is "
-        msg += "externally managed, use Resource.from_external(...) instead."
+        msg += "externally managed, use Resource.from_external(…) instead."
         raise TypeError(msg)
 
     return closer

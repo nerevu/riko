@@ -207,10 +207,9 @@ class Pipeline(PipelineDefinition[T_co]):
 
         """
         if isinstance(other, str):
-            msg = "a string before | is ambiguous: seed one item with "
-            msg += f"pipeline({other!r}), or compose "
-            msg += f"Pipeline.from_module({other!r}) | pipeline"
-            raise TypeError(msg)
+            msg = "a string before | is ambiguous: seed one item with pipeline({0!r}), "
+            msg += "or compose Pipeline.from_module({0!r}) | pipeline"
+            raise TypeError(msg.format(other))
 
         if _is_seed(other):
             stream = self(other)
