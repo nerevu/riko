@@ -245,6 +245,25 @@ def gen_malformed_raises(doc: str) -> Iterator[str]:
                 yield line
 
 
+def _gen_section_entries(doc: str, section: str) -> Iterator[re.Match[str]]:
+    """Matches each entry of a docstring section, skipping continuation lines."""
+    start: int | None = None
+    entry: int | None = None
+
+    for raw in doc.splitlines():
+        indent, line = get_indent(raw), raw.strip()
+
+        if line == f"{section}:":
+            start, entry = indent, None
+        elif start is None or not line:
+            continue
+        elif indent <= start:
+            start = None
+        elif (entry is None or indent <= entry) and (match := _ENTRY.match(line)):
+            entry = indent
+            yield match
+
+
 def gen_section_names(doc: str, section: str) -> Iterator[str]:
     """
     Finds the parameter names a docstring section documents.
@@ -262,21 +281,32 @@ def gen_section_names(doc: str, section: str) -> Iterator[str]:
         ['a', 'rest']
 
     """
-    start: int | None = None
-    entry: int | None = None
+    for match in _gen_section_entries(doc, section):
+        yield match["name"]
 
-    for raw in doc.splitlines():
-        indent, line = get_indent(raw), raw.strip()
 
-        if line == f"{section}:":
-            start, entry = indent, None
-        elif start is None or not line:
-            continue
-        elif indent <= start:
-            start = None
-        elif (entry is None or indent <= entry) and (match := _ENTRY.match(line)):
-            entry = indent
-            yield match["name"]
+def gen_starred_entries(doc: str) -> Iterator[str]:
+    """
+    Finds ``Args:`` and ``Keyword Args:`` entries that star a variadic parameter.
+
+    A variadic parameter's entry is its bare name (``args:``, ``kwargs:``).
+
+    Args:
+        doc: A cleaned docstring.
+
+    Yields:
+        Each starred entry's name as written, e.g. ``*args``.
+
+    Examples:
+        >>> doc = "Args:\\n    a: One.\\n    *rest: Two.\\n"
+        >>> list(gen_starred_entries(doc))
+        ['*rest']
+
+    """
+    for section in ("Args", "Keyword Args"):
+        for match in _gen_section_entries(doc, section):
+            if match[0].startswith("*"):
+                yield match.string[: match.end("name")]
 
 
 def gen_misplaced_params(node: FunctionDef | AsyncFunctionDef) -> Iterator[str]:
@@ -760,6 +790,10 @@ def _gen_text_issues(
         problem = "leaves a TODO or ??? review note"
         yield DocstringIssue(path, lineno, name, problem, note)
 
+    for entry in gen_starred_entries(doc):
+        problem = "stars a variadic parameter entry (use the bare name)"
+        yield DocstringIssue(path, lineno, name, problem, entry)
+
 
 def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
     """
@@ -776,8 +810,9 @@ def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
     rather than import. A module docstring imports its own names too.
 
     A parameter with a default is documented under ``Keyword Args:``, one without under
-    ``Args:``. A private module without a public API or with only a type-only public API
-    carries no module example, and one with a public runtime API carries one.
+    ``Args:``, and a variadic parameter's entry is its bare name, never starred. A
+    private module without a public API or with only a type-only public API carries no
+    module example, and one with a public runtime API carries one.
 
     Args:
         roots: Files or directories to scan.
@@ -850,6 +885,7 @@ __all__ = [
     "gen_review_notes",
     "gen_run_bindings",
     "gen_section_names",
+    "gen_starred_entries",
     "gen_unbound_names",
     "gen_unordered_params",
     "get_name_verb",

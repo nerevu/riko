@@ -102,12 +102,12 @@ Open with the lints that already enforce part of this list: the `lint` section (
 in `--leads` output; it ran
 `manage lint --terms --literals --docstrings --bindings --tests --helpers`). Its output
 is findings. It owns: banned phrases and phase codes in shipped text (`--terms`),
-summary verbs matching the verb table (`--docstrings`), `pipeline`/`flow` bindings
-(`--bindings`), test file/class layout (`--tests`), single-use helper chains
-(`--helpers`). Do not re-check those by hand; the hand checks below cover what a regex
-cannot. Independent probes go in one response as parallel tool calls, or in one chained
-Bash command — never one grep per turn — and `sed -n` ranges of several files go in the
-same call.
+summary verbs matching the verb table and bare (unstarred) variadic parameter entries
+(`--docstrings`), `pipeline`/`flow` bindings (`--bindings`), test file/class layout
+(`--tests`), single-use helper chains (`--helpers`). Do not re-check those by hand; the
+hand checks below cover what a regex cannot. Independent probes go in one response as
+parallel tool calls, or in one chained Bash command — never one grep per turn — and
+`sed -n` ranges of several files go in the same call.
 
 The `mistake_scan` section (already in `--leads` output) scans the added lines for
 the defect classes past fix sessions kept repairing (closing, last-wins, truthiness,

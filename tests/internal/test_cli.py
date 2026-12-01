@@ -857,6 +857,12 @@ EXAMPLE_RULES = [
     ),
     pytest.param(
         "mod.py",
+        _function("Args:\n    a: A.\n    *args: X.").replace("f()", "f(a, *args)"),
+        ["stars a variadic parameter entry (use the bare name)"],
+        id="starred-entry",
+    ),
+    pytest.param(
+        "mod.py",
         _function("More.\n\n\nArgs:\n    a: A.").replace("f()", "f(a)"),
         ["has a run of blank lines"],
         id="blank-run",

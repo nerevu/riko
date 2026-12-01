@@ -332,7 +332,9 @@ sync when source is moved between package groups.
   with a default under `Args:`, one without under `Keyword Args:`, and a `**kwargs`
   bag under `Args:` (`gen_misplaced_params`); `Args:`/`Keyword Args:` entries out of
   signature order, ignoring names that are no parameter such as bag keys
-  (`gen_unordered_params`); and a run of two or more blank lines in any docstring.
+  (`gen_unordered_params`); a starred `*args:`/`**kwargs:` entry under `Args:` or
+  `Keyword Args:` in any docstring, since a variadic parameter's entry is its bare name
+  (`gen_starred_entries`); and a run of two or more blank lines in any docstring.
   Built-in pipe docstrings list `item`, `conf`, and `context` under `Args:` and the
   call options under `Keyword Args:`; a pipe's signature is `*args, **kwargs`, so none
   of those names is a parameter and the checks never see them.
