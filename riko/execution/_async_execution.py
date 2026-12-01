@@ -771,7 +771,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Args:
             run: The run the node is built in, with its context and limiter.
             node: The sync-only node being run.
-            stream: The node's primary async input stream.
+            envelopes: The node's primary async input envelope stream.
             named: The streams wired to the node's named input ports.
             extras: Keyword arguments the execution adds to the node's call.
 
