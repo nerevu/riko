@@ -289,7 +289,7 @@ CLASS_HISTORY = {
             "aclose stops before later closers; cancellation mid-close); 6f4187b9 "
             "(11-25 auto_close source whose iterator is a separate object; no close "
             "call); 6f4187b9 (11-25 auto_close skipped an async-only close silently); "
-            "6f4187b9 (11-26 maybe_closing async-only); ad457d00 (11-27 auto_close "
+            "6f4187b9 (11-26 maybe_closing async-only); 7e6c124f (11-27 auto_close "
             "repeated value; scanner miss, probe only)"
         ),
         (
@@ -311,7 +311,9 @@ CLASS_HISTORY = {
             "input iterables); 7ee178c7 (10-31 regex, falsy func, rename '', DotDict "
             "''); 2bdc13e6 (11-11 skip_if presence); da63a1a3 (11-14 filter missing "
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
-            "default, not a falsy test); a9ad2edc (11-30 join empty key)"
+            "default, not a falsy test); faec13da (11-30 join empty key); uncommitted "
+            "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
+            "count/sum missing group read as empty)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -364,7 +366,8 @@ CLASS_HISTORY = {
             "47c409b5 (09-03 numeric strings); 9f1af91c (10-28 text-only XML root); "
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
-            "pairs); 4f642c6d (11-21 split count guard)"
+            "pairs); 4f642c6d (11-21 split count guard); c7fd76b3 (11-30 sum "
+            "non-numeric values, regex null field accepted)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -424,7 +427,7 @@ CLASS_HISTORY = {
             "cdbeda1a (10-31 port spellings); ededc9ce (11-03 regex field case); "
             "83630c28 (11-03 dotted/case rename fields); 9bbcf0ab (11-14 ModuleName "
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
-            "Decimal negative zero identity); a9ad2edc (11-30 join/filter caseless "
+            "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
             "values)"
         ),
         (
@@ -444,8 +447,8 @@ CLASS_HISTORY = {
             "9173167b (10-27 lone task failure); dd6867e8 (10-27 pickled errors); "
             "61aaa929 (11-21 failed close on a failed build); b2eceb31 (11-26 tee "
             "interrupted copy left the close failure off the interrupt); 53e28632 "
-            "(11-27 failed run close left the run unfinished); 98f7335b (11-30 "
-            "shutdown finalizers)"
+            "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
+            "shutdown finalizers); c7fd76b3 (11-30 registry twin mismatch swallowed)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -586,7 +589,7 @@ CLASS_HISTORY = {
     ),
     "hand-parsed-format": BugClass(
         (
-            "68d8b5df (11-29 planning parser on wenmode); 68d8b5df (11-30 link-heading "
+            "00b6133e (11-29 planning parser on wenmode); 00b6133e (11-30 link-heading "
             "anchor)"
         ),
         (

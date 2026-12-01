@@ -35,6 +35,21 @@ RULE_CASES = [
         id="if-either-key",
     ),
     pytest.param(
+        "def f(objconf):\n    if objconf.group_key:\n        pass\n",
+        "RM102",
+        id="if-attribute",
+    ),
+    pytest.param(
+        "def f(objconf):\n    return objconf.token_key or TOKEN_KEY\n",
+        "RM101",
+        id="attribute-or-default",
+    ),
+    pytest.param(
+        "def f(key, content):\n    yield {key: content} if key else content\n",
+        "RM102",
+        id="ternary-key",
+    ),
+    pytest.param(
         "SWITCH = {'contains': lambda x, y: x and y.lower() in x.lower()}\n",
         "RM101",
         id="lambda-and-guard",
