@@ -91,7 +91,7 @@ def records2json(items: Items, *, newline: bool = False, **kwargs: object) -> St
     Kwargs:
 
         newline: Whether to write one JSON object per line instead of an array.
-        **kwargs: Extra keyword arguments forwarded to the JSON encoder.
+        kwargs: Extra keyword arguments forwarded to the JSON encoder.
 
     Returns:
 
@@ -226,7 +226,7 @@ def serialize_items(items: Items, fmt: Formats, **kwargs: object) -> ConversionO
 
     Kwargs:
 
-        **kwargs: Extra keyword arguments forwarded to the converter.
+        kwargs: Extra keyword arguments forwarded to the converter.
 
     Returns:
 

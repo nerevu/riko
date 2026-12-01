@@ -40,7 +40,7 @@ def fromdict(
 
     Kwargs:
 
-        **data: Field values used to construct ``cls``.
+        data: Field values used to construct ``cls``.
 
     Returns:
 

@@ -721,7 +721,7 @@ async def async_map[T, S](
             they await never get one and may deadlock. A call holds a slot only while
             *func* runs (default: None).
 
-        **kwargs: Extra keyword arguments forwarded to *func*.
+        kwargs: Extra keyword arguments forwarded to *func*.
 
     Returns:
 

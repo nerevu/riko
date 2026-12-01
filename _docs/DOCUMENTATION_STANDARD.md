@@ -553,10 +553,11 @@ rather than using them bare.
   it no explicit hint: that includes an `Unpack[SomeTypedDict]` bag, so readers
   never have to look up the `TypedDict` to learn an entry's type (see the
   exception above). When `Kwargs:` names a bag's entries, do not also list the bag;
-  otherwise the bag itself is the last `Kwargs:` entry, never an `Args:` one. Both
-  sections list their entries in signature order. Pipes are the one exception: a
-  `pipe`/`async_pipe` keeps the stream, `conf`, and `context` under `Args:`, as in
-  the example above, because every caller supplies them.
+  otherwise the bag itself is the last `Kwargs:` entry, never an `Args:` one. A variadic
+  parameter's entry is its bare name (`args:`, `kwargs:`), never `*args:` or
+  `**kwargs:`. Both sections list their entries in signature order. Pipes are the one
+  exception: a `pipe`/`async_pipe` keeps the stream, `conf`, and `context` under
+  `Args:`, as in the example above, because every caller supplies them.
 - Give every non-underscore function the sections its signature implies: `Args:`
   for its parameters, `Returns:`/`Yields:` for its output. Model it on the file's
   *fullest* docstring, not its thinnest — in `riko/io/_sync.py` that is

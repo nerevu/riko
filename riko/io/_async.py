@@ -105,12 +105,12 @@ def chunk(
     Args:
 
         content: The source data to split.
-        *args: Extra positional arguments forwarded to meza.
+        args: Extra positional arguments forwarded to meza.
 
     Kwargs:
 
         chunksize: The number of units per chunk, or ``None`` for a single chunk.
-        **kwargs: Extra keyword arguments forwarded to meza.
+        kwargs: Extra keyword arguments forwarded to meza.
 
     Yields:
 

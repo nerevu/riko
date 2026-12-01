@@ -334,7 +334,7 @@ def get_xpath_pos(tree: AnyElementTree | AnyElement, pos: int, *tags: str) -> in
 
         tree: The root element to inspect.
         pos: Current position in *tags*.
-        *tags: Ordered tag names derived from the XPath expression.
+        tags: Ordered tag names derived from the XPath expression.
 
     Returns:
 

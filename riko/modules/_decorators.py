@@ -686,7 +686,7 @@ async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
 
     Kwargs:
 
-        **kwargs: The passthrough keyword arguments, possibly holding async streams.
+        kwargs: The passthrough keyword arguments, possibly holding async streams.
 
     Returns:
 
@@ -1360,7 +1360,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces the whole item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 
@@ -1759,7 +1759,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces each item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 
@@ -2143,7 +2143,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         Kwargs:
 
             field: Optional field whose value replaces each item.
-            **kwargs: Extra keyword arguments forwarded to parsing.
+            kwargs: Extra keyword arguments forwarded to parsing.
 
         Returns:
 

@@ -105,7 +105,7 @@ def narrow_from_require[R](
     Kwargs:
 
         accepted: The input type to advertise in place of the guard's output type.
-        **kwargs: Keyword arguments applied to ``require``, such as ``what``.
+        kwargs: Keyword arguments applied to ``require``, such as ``what``.
 
     Returns:
 
@@ -443,7 +443,7 @@ def def_from_require[D, R](
 
         default: The result for ``None``.
         what: The name used in the guard's error messages.
-        **kwargs: Other keyword arguments applied to ``require``, such as ``error``.
+        kwargs: Other keyword arguments applied to ``require``, such as ``error``.
 
     Returns:
 

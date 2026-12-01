@@ -54,7 +54,7 @@ def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
 
     Kwargs:
 
-        **kwargs: Sentinel values used when identifying dynamic configuration.
+        kwargs: Sentinel values used when identifying dynamic configuration.
 
     Returns:
 
@@ -96,7 +96,7 @@ def resolve_conf[VT](
         item: Input item used to resolve subkey references.
         conf: Configuration value to parse recursively.
         default: Value returned when ``conf`` does not produce another value.
-        **kwargs: Sentinel values and options forwarded while resolving config.
+        kwargs: Sentinel values and options forwarded while resolving config.
 
     Returns:
 
@@ -229,7 +229,7 @@ def get_field(
 
         item: Mapping, ``DotDict``, or scalar value to inspect.
         field: Field name to extract; an empty name returns ``item`` unchanged.
-        **kwargs: Dynamic values forwarded to ``DotDict.get``.
+        kwargs: Dynamic values forwarded to ``DotDict.get``.
 
     Returns:
 

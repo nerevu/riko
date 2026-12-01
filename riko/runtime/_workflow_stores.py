@@ -176,7 +176,7 @@ class CompositeStore:
 
     Args:
 
-        *stores: The ``ModuleStore`` objects, in priority order.
+        stores: The ``ModuleStore`` objects, in priority order.
 
     Examples:
 

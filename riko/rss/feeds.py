@@ -74,7 +74,7 @@ def parse_rss(
         user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
             member selects an agent of that kind (default: "riko/<version>").
 
-        **kwargs: Additional options forwarded to ``Fetch`` when reading ``url``.
+        kwargs: Additional options forwarded to ``Fetch`` when reading ``url``.
 
     Returns:
 
