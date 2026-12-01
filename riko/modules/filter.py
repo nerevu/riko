@@ -216,7 +216,7 @@ def parser(
 
         tuples: Iterable of tuples of (item, objconf): `item` is an element in the
             input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it will consume `stream` as well.
+            the `stream` iterator, so consuming it consumes `stream` as well.
 
     Yields:
 

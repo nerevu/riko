@@ -115,9 +115,8 @@ class Context:
         """
         Derives a fresh Context snapshot with the given fields overridden.
 
-        A shared Context is safe to reuse because derivation never mutates the
-        original. To modify ``resources``, use ``with_resource`` instead of passing
-        a ``resources`` argument.
+        To modify ``resources``, use ``with_resource`` instead of passing a
+        ``resources`` argument.
 
         Kwargs:
 

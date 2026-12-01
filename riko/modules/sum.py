@@ -53,13 +53,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         objconf: the item independent configuration.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Returns:
 
@@ -132,8 +132,8 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
     Kwargs:
 
         assign (str): Field the sum is assigned to. Ignored when ``group_key`` is set
-            (each group's value names its sum instead) or ``emit`` is True
-            (default: "sum").
+            (each group's value names its sum instead) or ``emit`` is True (default:
+            "sum").
 
         emit (bool): Whether to emit the sum directly rather than assign it. Ignored
             when ``group_key`` is set. Overrides ``assign`` (default: False).
@@ -182,8 +182,8 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
     Kwargs:
 
         assign (str): Field the sum is assigned to. Ignored when ``group_key`` is set
-            (each group's value names its sum instead) or ``emit`` is True
-            (default: "sum").
+            (each group's value names its sum instead) or ``emit`` is True (default:
+            "sum").
 
         emit (bool): Whether to emit the sum directly rather than assign it. Ignored
             when ``group_key`` is set. Overrides ``assign`` (default: False).

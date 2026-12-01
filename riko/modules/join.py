@@ -71,14 +71,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
-        objconf: The module configuration: `join_key`, `other_join_key`
-            and `lower`.
+        objconf: The module configuration: `join_key`, `other_join_key` and `lower`.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Kwargs:
 
@@ -172,11 +171,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
             join_key (str): Field to join ``items`` on (default: the value of
                 ``other_join_key``).
 
-            other_join_key (str): Field to join ``other`` on (default: the value
-                of ``join_key``).
+            other_join_key (str): Field to join ``other`` on (default: the value of
+                ``join_key``).
 
-            lower (bool): Whether to compare string values case-insensitively
-                (default: False).
+            lower (bool): Whether to compare string values case-insensitively (default:
+                False).
 
         context (Context): the run environment
 
@@ -184,11 +183,11 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
         other (Items): The stream to join against. Required.
 
-        assign (str): Field each item is nested under. Ignored when ``emit`` is
-            True (default: "join").
+        assign (str): Field each item is nested under. Ignored when ``emit`` is True
+            (default: "join").
 
-        emit (bool): Whether to emit each item directly rather than assign it.
-            Overrides ``assign`` (default: True).
+        emit (bool): Whether to emit each item directly rather than assign it. Overrides
+            ``assign`` (default: True).
 
     Yields:
 
@@ -235,11 +234,11 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
             join_key (str): Field to join ``items`` on (default: the value of
                 ``other_join_key``).
 
-            other_join_key (str): Field to join ``other`` on (default: the value
-                of ``join_key``).
+            other_join_key (str): Field to join ``other`` on (default: the value of
+                ``join_key``).
 
-            lower (bool): Whether to compare string values case-insensitively
-                (default: False).
+            lower (bool): Whether to compare string values case-insensitively (default:
+                False).
 
         context (Context): the run environment
 

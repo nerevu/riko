@@ -72,12 +72,12 @@ async def async_parser(
     Args:
 
         stream: The sync or async input stream. Note: this shares the `tuples`
-            iterator, so consuming it will consume `tuples` as well.
+            iterator, so consuming it consumes `tuples` as well.
 
         objconf: The module configuration: `max_wait`.
 
         tuples: Iterable of (item, objconf). Note: this shares the `stream`
-            iterator, so consuming it will consume `stream` as well.
+            iterator, so consuming it consumes `stream` as well.
 
     Kwargs:
 
@@ -125,12 +125,12 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so
-            consuming it will consume `tuples` as well.
+            consuming it consumes `tuples` as well.
 
         objconf: The module configuration. Unused on this path.
 
         tuples: Iterable of (item, objconf). Note: this shares the `stream`
-            iterator, so consuming it will consume `stream` as well.
+            iterator, so consuming it consumes `stream` as well.
 
     Kwargs:
 

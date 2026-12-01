@@ -51,13 +51,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         count_key: Field to group items before counting
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Returns:
 
@@ -112,11 +112,11 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     Kwargs:
 
         assign (str): Field the count is assigned to. Ignored when ``count_key`` is set
-            (each group's value names its count instead) or ``emit`` is True
-            (default: "count").
+            (each group's value names its count instead) or ``emit`` is True (default:
+            "count").
 
-        emit (bool): Whether to emit the count directly rather than assign it.
-            Ignored when ``count_key`` is set. Overrides ``assign`` (default: False).
+        emit (bool): Whether to emit the count directly rather than assign it. Ignored
+            when ``count_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
 
@@ -160,11 +160,11 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     Kwargs:
 
         assign (str): Field the count is assigned to. Ignored when ``count_key`` is set
-            (each group's value names its count instead) or ``emit`` is True
-            (default: "count").
+            (each group's value names its count instead) or ``emit`` is True (default:
+            "count").
 
-        emit (bool): Whether to emit the count directly rather than assign it.
-            Ignored when ``count_key`` is set. Overrides ``assign`` (default: False).
+        emit (bool): Whether to emit the count directly rather than assign it. Ignored
+            when ``count_key`` is set. Overrides ``assign`` (default: False).
 
     Yields:
 

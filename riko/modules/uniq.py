@@ -55,13 +55,13 @@ def parser(
     Args:
 
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
-            it will consume `tuples` as well.
+            it consumes `tuples` as well.
 
         objconf: The module configuration: `uniq_key` and `limit`.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
-            Note: this shares the `stream` iterator, so consuming it will consume
-            `stream` as well.
+            Note: this shares the `stream` iterator, so consuming it consumes `stream`
+            as well.
 
     Yields:
 
