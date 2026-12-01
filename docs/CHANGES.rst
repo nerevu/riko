@@ -170,6 +170,8 @@ Changes
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
   - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
     take ``inf``, not ``0``, for no limit/timeout.
+  - ``async_map_stream`` raises ``TypeError`` for a boolean, fractional, or infinite
+    ``limit`` or ``buffer`` instead of failing later or running a single worker.
 
 - Module authoring:
 

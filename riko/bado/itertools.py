@@ -41,7 +41,7 @@ from math import inf, isinf
 from types import AsyncGeneratorType, GeneratorType
 from typing import TYPE_CHECKING, Self, overload
 
-from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
+from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_int, require_limit
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import (
     TeeRead,
@@ -642,11 +642,18 @@ def async_reduce(
     return _reduce_seeded(func, iter(source), initial)
 
 
-def _validate_pool_bounds(limit: int, buffer: int) -> None:
-    """Validates a worker-pool *limit* (at least 1) and *buffer* (non-negative)."""
-    if limit < 1:
+def _validate_pool_bounds(limit: object, buffer: object) -> None:
+    """
+    Validates a worker-pool ``limit`` (at least 1) and ``buffer`` (non-negative).
+
+    Raises:
+        TypeError: If either bound is a bool or not an int (``math.inf`` included).
+        ValueError: If ``limit`` is below 1 or ``buffer`` is negative.
+
+    """
+    if require_int(limit, "limit") < 1:
         raise ValueError("limit must be at least 1")
-    elif buffer < 0:
+    elif require_int(buffer, "buffer") < 0:
         raise ValueError("buffer cannot be negative")
 
 
@@ -856,6 +863,10 @@ def async_map_stream[T, S](
     Returns:
         A completion-order stream of each ``func(item)`` result.
 
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
+
     Examples:
         >>> from riko import run
         >>>
@@ -908,7 +919,11 @@ async def async_map_ordered_stream[T, S](
             *func* runs (default: None).
 
     Yields:
-        Each ``func(item)`` result, in *source* order.
+        Each ``func(item)`` result, in ``source`` order.
+
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
 
     Examples:
         >>> from riko import run
@@ -1006,6 +1021,10 @@ def async_merge[S](
 
     Returns:
         An arrival-order stream of each source item.
+
+    Raises:
+        TypeError: On the first read if ``limit`` or ``buffer`` is a bool or not an int.
+        ValueError: On the first read if ``limit`` is below 1 or ``buffer`` is negative.
 
     Examples:
         >>> from riko import run

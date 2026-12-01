@@ -68,6 +68,40 @@ def get_worker_cnt(length: int = 0, *, threads: bool = True) -> int:
     return min(length, maximum) if length else maximum
 
 
+def require_int(
+    value: object, what: str | None = "value", *, expected: str = "an integer"
+) -> int:
+    """
+    Requires a whole number: an ``int`` that is not a ``bool``.
+
+    Args:
+        value: The candidate number.
+
+    Keyword Args:
+        what: The name the error message gives the value (default: "value").
+        expected: What the error message says the value must be (default: "an integer").
+
+    Returns:
+        The number, unchanged.
+
+    Raises:
+        TypeError: If ``value`` is a bool or not an ``int`` (``math.inf`` included).
+
+    Examples:
+        >>> require_int(4)
+        4
+        >>> require_int(True, "limit")
+        Traceback (most recent call last):
+        ...
+        TypeError: limit must be an integer, got True
+
+    """
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(f"{what} must be {expected}, got {value!r}")
+
+    return value
+
+
 def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Limit:
     """
     Requires a whole-number limit of at least ``minimum``, or ``math.inf``.
@@ -103,15 +137,15 @@ def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Li
         TypeError: limit must be an integer or math.inf, got 2.5
 
     """
-    if isinstance(value, bool) or not (
-        isinstance(value, int) or isinstance(value, float) and value == inf
-    ):
-        raise TypeError(f"{what} must be an integer or math.inf, got {value!r}")
+    if isinstance(value, float) and value == inf:
+        limit: Limit = value
+    else:
+        limit = require_int(value, what, expected="an integer or math.inf")
 
-    if isinstance(value, int) and value < minimum:
-        raise ValueError(f"{what} must be at least {minimum}, got {value}")
+    if limit < minimum:
+        raise ValueError(f"{what} must be at least {minimum}, got {limit}")
 
-    return value
+    return limit
 
 
 def as_maxsize(bound: Limit) -> int | None:

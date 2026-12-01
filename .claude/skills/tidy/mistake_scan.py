@@ -367,7 +367,8 @@ CLASS_HISTORY = {
             "682124d4 (10-28 DotDict non-str keys); 3a177544 (11-03 sort untyped "
             "values); e0f6e05b (11-03 empty CSV export); f82af774 (11-14 unindexable "
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
-            "non-numeric values, regex null field accepted)"
+            "non-numeric values, regex null field accepted); uncommitted (12-01 pool "
+            "bounds bool/fractional/inf)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "

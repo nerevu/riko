@@ -7,6 +7,7 @@ import threading
 import warnings
 from functools import partial
 from inspect import iscoroutinefunction
+from math import inf
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING
 from unittest.mock import ANY, patch
@@ -72,6 +73,7 @@ _ORDERED = partial(async_map_ordered_stream, _double, range(3))
 _MERGE = partial(async_merge, [])
 _HELPERS = ("has_open_resource", "warn_unclosed")
 _HELPER_WARNINGS = ("riko.base._iterutils.warnings",)
+_SLOTS = "must be an integer"
 
 
 def _as_async_from_sync(source: Closable) -> AsyncIterator[int]:
@@ -686,8 +688,13 @@ CROSS_TASK_CLOSES = [
 
 
 STREAM_OPTION_REJECTIONS = [
-    pytest.param({"limit": 0}, "limit must be at least 1", id="limit"),
-    pytest.param({"buffer": -1}, "buffer cannot be negative", id="buffer"),
+    pytest.param({"limit": 0}, ValueError, "limit must be at least 1", id="limit"),
+    pytest.param({"buffer": -1}, ValueError, "buffer cannot be negative", id="buffer"),
+    pytest.param({"limit": True}, TypeError, _SLOTS, id="limit-bool"),
+    pytest.param({"limit": 2.5}, TypeError, _SLOTS, id="limit-fractional"),
+    pytest.param({"limit": inf}, TypeError, _SLOTS, id="limit-infinite"),
+    pytest.param({"buffer": True}, TypeError, _SLOTS, id="buffer-bool"),
+    pytest.param({"buffer": 1.5}, TypeError, _SLOTS, id="buffer-fractional"),
 ]
 
 
@@ -816,9 +823,9 @@ class TestAsyncMapStream:
     @pytest.mark.parametrize(
         "build", [_MAP, _ORDERED, _MERGE], ids=["map", "ordered", "merge"]
     )
-    @pytest.mark.parametrize(("kwargs", "match"), STREAM_OPTION_REJECTIONS)
-    def test_rejects_bad_limit_or_buffer(self, build, kwargs, match):
-        with pytest.raises(ValueError, match=match):
+    @pytest.mark.parametrize(("kwargs", "error", "match"), STREAM_OPTION_REJECTIONS)
+    def test_rejects_bad_limit_or_buffer(self, build, kwargs, error, match):
+        with pytest.raises(error, match=match):
             run(alist, build(**kwargs))
 
     @pytest.mark.xfail(

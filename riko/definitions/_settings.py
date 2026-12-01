@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from attrs import define, field
 
-from riko.base._config import Limit, get_worker_cnt, require_limit
+from riko.base._config import Limit, get_worker_cnt, require_int, require_limit
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._iterutils import gen_non_null
@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 __all__ = ["DEF_EXECUTION_SETTINGS", "AsyncPolicy", "ExecutionSettings", "SyncPolicy"]
 
+_CONCURRENCY_FORMS = "an int, 'auto', or None"
 _NO_OVERRIDES: FrozenDict[str, Limit] = FrozenDict()
 _OVERRIDE_GUARDS: Mapping[str, Callable[[object, str], Limit]] = {
     "branch_buffer": require_limit
@@ -83,12 +84,8 @@ def _require_concurrency(
 ) -> int | Literal["auto"]:
     if value == "auto":
         concurrency: int | Literal["auto"] = "auto"
-    elif isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} must be an int, 'auto', or None")
-    elif value < 1:
+    elif (concurrency := require_int(value, what, expected=_CONCURRENCY_FORMS)) < 1:
         raise ValueError(f"{what} must be at least 1, got {value}")
-    else:
-        concurrency = value
 
     return concurrency
 

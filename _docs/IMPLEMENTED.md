@@ -297,9 +297,9 @@ Order-preserving streaming ships through `async_map_stream` / `async_map_ordered
 true indexed reorder buffer; the sync pool keeps order with a sliding `Executor.submit`
 look-ahead window (`riko/execution/_pools.py`).
 
-`async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`) and reads
-`limit=0` as unlimited (the streaming variants take a fixed worker count of at least 1)
-and preserves legitimate `None` results through the `MISSING` sentinel; eager
+`async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
+`math.inf` for no limit, and rejects `limit=0` like the streaming variants (which take a
+fixed worker count of at least 1); it preserves legitimate `None` results. Eager
 materialization is by design, with the streaming variants above as the bounded
 alternative.
 
