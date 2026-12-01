@@ -286,8 +286,7 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
 
     A deliberately narrow AST fallback for doctest pipes. Generator and
     async-generator functions are handled by the caller. When the return cannot
-    be classified, the result's ``reason`` explains why and how to fix the
-    function contract.
+    be classified, the result's ``reason`` explains why.
 
     Args:
         pipe: The undecorated pipe function to inspect.
@@ -335,9 +334,8 @@ def infer_from_source(pipe: Func[object]) -> ReturnInference:
             reason = "parsed source contains no function definition"
 
     if kind is OperatorReturnKind.UNKNOWN:
-        detail = reason or "the return expression could not be classified"
-        reason = f"{detail}. {FIX_HINT}"
-        logger.debug(f"Could not infer return kind for {name}. {reason}")
+        reason = reason or "the return expression could not be classified"
+        logger.debug(f"Could not infer return kind for {name}: {reason}.")
         result = ReturnInference(kind, None, reason)
     else:
         result = ReturnInference(kind, InferenceSource.AST)
@@ -402,14 +400,15 @@ def gen_return_inferences(pipe: Func[object]) -> Iterator[ReturnInference]:
             nonstream_anno = (OperatorReturnKind.NONSTREAM, InferenceSource.ANNOTATION)
             stream_anno = (OperatorReturnKind.STREAM, InferenceSource.ANNOTATION)
             unknown = (OperatorReturnKind.UNKNOWN, None)
-            anno_reason = f"return annotation {annotation!r} is too broad to classify; "
-            anno_reason += "narrow it to a concrete stream (Iterator[…]) or value type"
 
             for member, candidate in _gen_members(annotation):
                 if member in _ITEM_ALIASES:
                     yield ReturnInference(*nonstream_anno)
                 elif member in {Any, object}:
-                    yield ReturnInference(*unknown, anno_reason)
+                    broad = "Any" if member is Any else "object"
+                    reason = f"return annotation {broad!r} is too broad to classify "
+                    reason += "(narrow it to Iterator[…] or a value type)"
+                    yield ReturnInference(*unknown, reason)
                 elif isinstance(member, TypeAliasType):
                     reason = f"return annotation alias {member!r} names a type that is "
                     yield ReturnInference(*unknown, reason + "not available at runtime")

@@ -13,7 +13,7 @@ from riko.types.modules import (
     OperatorReturnKind,
 )
 
-from ._inference import gen_return_inferences
+from ._inference import FIX_HINT, gen_return_inferences
 
 if TYPE_CHECKING:
     from riko.types._wrappers import ModuleParser
@@ -48,12 +48,12 @@ def _get_operator_subtypes(pipe: ModuleParser) -> tuple[ModuleSubtype, ModuleSub
     if subtype is None:
         name = getattr(pipe, "__name__", type(pipe).__name__)
         qualified_name = f"{pipe.__module__}.{name}"
-        msg = f"{qualified_name} no supported subtypes found"
+        msg = f"No supported subtypes found for {qualified_name}"
 
         if reasons:
             msg += f": {'; '.join(reasons)}"
 
-        raise TypeError(msg)
+        raise TypeError(f"{msg}. {FIX_HINT}")
 
     return subtype, frozenset(subtypes)
 

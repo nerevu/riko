@@ -730,11 +730,11 @@ UNKNOWN_REASONS = [
         ("not available at runtime",),
         id="runtime-unresolvable-alias",
     ),
-    pytest.param(len, ("return annotation",), id="unavailable-source"),
-    pytest.param(_ambiguous, ("build_result", "return annotation"), id="ambiguous"),
+    pytest.param(len, ("could not be read (TypeError",), id="unavailable-source"),
+    pytest.param(_ambiguous, ("build_result",), id="ambiguous"),
     pytest.param(
         lambda items: undefined(items),  # noqa: F821, PLW0108 # pyright: ignore[reportUndefinedVariable]
-        ("no function definition", "return annotation"),
+        ("no function definition",),
         id="lambda-in-expression",
     ),
 ]
@@ -829,7 +829,9 @@ class TestReturnInference:
         def pipe(items) -> Any:
             return items
 
-        match = r"no supported subtypes found: .*too broad"
+        match = (
+            r"^No supported subtypes found for .*'Any' is too broad.*Add an explicit"
+        )
 
         with pytest.raises(TypeError, match=match):
             operator()(pipe)  # pyright: ignore[reportArgumentType, reportCallIssue]
