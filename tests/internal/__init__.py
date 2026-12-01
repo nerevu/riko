@@ -9,7 +9,7 @@ Index (file, then the subjects it owns, in file order):
                               LintCommand, CoverageRatchet, CeilingRatchet,
                               ConsoleScripts, Docstyle, DocsCitations, DocsTodos,
                               PhaseClosure, TermLint, LiteralLint, RstLint, BindingLint,
-                              BasenameLint, EscapeLint, HelperLint, OwnershipLint,
+                              BasenameLint, QualifiedAnyLint, HelperLint, OwnershipLint,
                               DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
                               CanonicalImportLint, RelativeImportLint,
                               ImportArchitectureLint, RequireWorkflow, RunTarget,

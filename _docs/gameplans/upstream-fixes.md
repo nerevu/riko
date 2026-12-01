@@ -13,7 +13,8 @@ file only tracks the dependency side.
   strict-xfail test in `tests/internal/test_upstream.py` that calls the dependency,
   never riko, and asserts the behavior riko needs. A test through riko would pass
   already, because the workaround hides the defect. When a dependency release fixes the
-  defect, the canary passes unexpectedly and fails the run.
+  defect, the canary passes unexpectedly and fails the run. A development-tool defect
+  can be exempt (see the last bullet).
 - **A new locked meza version is the trigger, and the sync is automatic.** riko resolves
   meza from PyPI releases only (`INTERNALS.md`, meza bullet). Whenever `uv.lock` moves
   meza, `/land` runs the canaries; each unexpected pass raises the `meza>=` floor to
@@ -26,7 +27,9 @@ file only tracks the dependency side.
   the same `/land` step from the meza checkout's branches and open pull requests, so a
   fix that is written but not yet released is not lost.
 - **A new workaround adds an entry and a canary in the same change.** `/triage` routes
-  dependency defects here.
+  dependency defects here. The one exception is a defect in a development tool whose
+  canary would have to run the tool as a subprocess inside the suite (basedpyright
+  entry 1): its entry says it has no canary and names the manual recheck instead.
 
 ## meza
 
@@ -141,3 +144,24 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko
 workaround.
+
+## basedpyright
+
+The type gate (`manage lint --check-types`); the version is locked in `uv.lock`.
+
+### 1. `reportExplicitAny` misses a qualified `Any`
+
+- **Defect:** as of basedpyright 1.40.2, `reportExplicitAny` reports a bare `Any`,
+  aliased or not, but not one reached through a module attribute: `typing.Any`, `t.Any`
+  after `import typing as t`, or `typing_extensions.Any`, including nested
+  (`list[typing.Any]`), quoted, and return annotations.
+- **Workaround:** `manage lint --qualified-any` (`_lint_qualified_any` in
+  `riko/cli/_lint.py`, part of `--all`) fails on each such `Any` under `riko/`.
+- **Canary:** none, deliberately. Unlike the other entries, a canary here would have to
+  run basedpyright as a subprocess inside the test suite, which costs more than the
+  check it guards. Recheck by hand on a basedpyright upgrade: a module holding
+  `import typing` and `x: typing.Any` should report `reportExplicitAny`.
+- **Delete on fix:** once basedpyright reports a qualified `Any`, delete the
+  `--qualified-any` selector, its function, its tests, and this entry.
+- **Upstream branch/PR:** none yet.
+- **Upstream issue:** none filed yet.

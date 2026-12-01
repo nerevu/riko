@@ -159,9 +159,8 @@ The common development commands are:
       - ``--tests``: stale generated tier indexes, tests outside a ``Test<Subject>``
         class, a subject owned by two files, and misplaced files.
       - ``--basenames``: two package modules sharing a file name.
-      - ``--escapes``: ``typing.Any`` references or ``typing.cast`` calls above their
-        ceilings in ``pyproject.toml`` (a lower count lowers the ceiling, and a nonzero
-        one held longer than ``[tool.riko.ratchet] stale-days`` warns without failing).
+      - ``--qualified-any``: an ``Any`` in ``riko/`` reached through a module
+        attribute (``typing.Any``, ``t.Any``), which basedpyright does not report.
       - ``--helpers``: single-use helpers, private helpers called from one function
         that are themselves the only caller of another such helper, above their
         ceiling in ``pyproject.toml`` (a lower count lowers the ceiling), plus any

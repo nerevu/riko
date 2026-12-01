@@ -279,13 +279,20 @@ sync when source is moved between package groups.
   (`__init__.py` aside) share a file name. Deliberate pairs are allowlisted in
   `DUPLICATE_BASENAMES` in `riko/base/_config.py`; an allowlisted name that is no longer
   shared also fails, so the allowlist is pruned when a pair is renamed away.
-- **Escape ratchet.** `manage lint --escapes` counts `typing.Any` references and
-  `typing.cast` calls under `riko/` by import binding (an unrelated `cast`, such as a
-  coercion function, is not counted), including quoted annotations, quoted `cast`
-  targets, and quoted subscripts. The counts ratchet against `[tool.riko.typing]`
-  `any`/`cast` in `pyproject.toml` through `riko/cli/_ratchet.py`, the same ratchet as
-  the coverage ceiling: above fails, below lowers the ceiling (keep the `pyproject.toml`
-  diff).
+- **Typing escapes.** basedpyright's `reportExplicitAny` (an error under
+  `[tool.pyright]`, off for `tests/` and `examples/`) gates explicit `Any` in `riko/`
+  against the committed `.basedpyright/baseline.json`, so a new `Any` fails
+  `manage lint --check-types`. The baseline lowers itself when an `Any` goes (keep the
+  diff); rerun `basedpyright -p pyproject.toml --writebaseline` only when the user
+  accepts a new `Any`. `reportExplicitAny` misses an `Any` reached through a module
+  attribute (`typing.Any`, `t.Any` after `import typing as t`,
+  `typing_extensions.Any`), so `manage lint --qualified-any` (`_lint_qualified_any` in
+  `riko/cli/_lint.py`, in `--all`) fails on each one under `riko/`, quoted type
+  expressions included (`upstream-fixes.md`, basedpyright). Ruff's `TID251`
+  bans `typing.cast` in `riko/` (tests and examples are exempt). The ban fires on a
+  `from typing import cast` import and on a qualified call, so a needed cast uses the
+  qualified `typing.cast(...)  # noqa: TID251` form, which lets the `noqa` sit on the
+  call's own line; Ruff's `RUF100` fails a stale one.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never

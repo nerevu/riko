@@ -389,13 +389,6 @@ omit = [
 uncovered = 290
 uncovered-lowered = 2026-11-30
 
-[tool.riko.typing]
-# `manage lint --escapes` ceilings
-any = 122
-any-lowered = 2026-11-21
-cast = 73
-cast-lowered = 2026-11-25
-
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
 chains = 6

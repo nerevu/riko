@@ -4,8 +4,9 @@
 
 from __future__ import annotations
 
+import ast
 import shutil
-from collections import Counter
+from contextlib import suppress
 from functools import partial
 from glob import glob
 from itertools import chain
@@ -16,16 +17,17 @@ from typing import TYPE_CHECKING, Protocol
 
 import click
 
+from riko.base._iterutils import gen_instances
 from riko.base._paths import PACKAGE_DIR, PYPROJECT, ROOT_DIR, TESTS_DIR
 
 from ._build import twine_check
 from ._docs import AS_BUILT_DOCS, lint_docs
 from ._docstyle import gen_docstring_issues
 from ._import_commands import IMPORT_CHECKS, IMPORTS_COMMAND, run_import_checks
+from ._import_graph import load_ast
 from ._lint_basenames import gen_basename_issues
 from ._lint_bindings import gen_binding_issues
 from ._lint_deps import gen_hook_pin_issues, gen_import_issues
-from ._lint_escapes import ESCAPES, gen_escape_counts
 from ._lint_helpers import KEPT_HELPERS, ChainReport
 from ._lint_literals import gen_literal_issues
 from ._lint_ownership import gen_ownership_issues
@@ -49,6 +51,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 _WORKFLOW_DIR = ROOT_DIR / ".github" / "workflows"
+_TYPING_MODULES = frozenset({"typing", "typing_extensions"})
 
 _TEXT_ROOTS: tuple[str, ...] = (
     "riko",
@@ -187,15 +190,45 @@ def _lint_basenames() -> int:
     return _report_text_lint(gen_basename_issues, PACKAGE_DIR)
 
 
-def _lint_escapes() -> int:
-    """Checks the package's ``Any`` and ``cast`` uses against their ceilings."""
-    totals = sum((counts for _, counts in gen_escape_counts(PACKAGE_DIR)), Counter())
-    ratchet = partial(ratchet_ceiling, PYPROJECT, "typing")
-    codes = [
-        ratchet(escape.lower(), totals[escape], f"`{escape}` uses")
-        for escape in ESCAPES
-    ]
-    return max(codes)
+def _lint_qualified_any() -> int:
+    """
+    Checks the package for ``Any`` reached through a ``typing`` module.
+
+    basedpyright's ``reportExplicitAny`` misses ``typing.Any``, ``t.Any``, and
+    ``typing_extensions.Any``, quoted or not. Any string other than a docstring
+    that parses as such an expression counts, so a quoted annotation cannot hide one.
+    """
+    found: list[tuple[Path, int]] = []
+
+    for path in sorted(PACKAGE_DIR.rglob("*.py")):
+        tree = load_ast(path)
+        imports = gen_instances(ast.walk(tree), ast.Import)
+        aliases = chain.from_iterable(node.names for node in imports)
+        modules = {a.asname or a.name for a in aliases if a.name in _TYPING_MODULES}
+        bare = {id(node.value) for node in gen_instances(ast.walk(tree), ast.Expr)}
+        relative = path.relative_to(PACKAGE_DIR.parent)
+        pending: list[tuple[ast.AST, int | None]] = [(tree, None)]
+
+        while pending:
+            root, quoted_at = pending.pop()
+            exprs = gen_instances(ast.walk(root), (ast.Attribute, ast.Constant))
+
+            for node in exprs:
+                lineno = node.lineno if quoted_at is None else quoted_at
+
+                if isinstance(node, ast.Attribute):
+                    value = node.value
+                    is_any = isinstance(value, ast.Name) and value.id in modules
+                    is_any = is_any and node.attr == "Any"
+                    found.extend([(relative, lineno)] if is_any else [])
+                elif isinstance(node.value, str) and id(node) not in bare:
+                    with suppress(SyntaxError, ValueError):
+                        pending.append((ast.parse(node.value, mode="eval"), lineno))
+
+    for relative, lineno in sorted(found):
+        print(f"{relative}:{lineno}: qualified Any; use a precise type")
+
+    return 1 if found else 0
 
 
 def _lint_helpers() -> int:
@@ -407,8 +440,8 @@ def _check_command() -> None:
     "--basenames", help="Check package modules for shared file names", is_flag=True
 )
 @click.option(
-    "--escapes",
-    help="Check Any and cast uses against their recorded ceilings",
+    "--qualified-any",
+    help="Check the package for typing.Any that basedpyright misses",
     is_flag=True,
 )
 @click.option(
@@ -445,7 +478,7 @@ def _lint_command(
     bindings: bool = False,
     tests: bool = False,
     basenames: bool = False,
-    escapes: bool = False,
+    qualified_any: bool = False,
     helpers: bool = False,
     ownership: bool = False,
     all_: bool = False,
@@ -472,7 +505,7 @@ def _lint_command(
                 bindings,
                 tests,
                 basenames,
-                escapes,
+                qualified_any,
                 helpers,
                 ownership,
                 all_,
@@ -491,7 +524,7 @@ def _lint_command(
             (bindings or all_, partial(_lint_bindings, _where)),
             (tests or all_, _lint_tests),
             (basenames or all_, _lint_basenames),
-            (escapes or all_, _lint_escapes),
+            (qualified_any or all_, _lint_qualified_any),
             (helpers or all_, _lint_helpers),
             (ownership or all_, partial(_lint_ownership, _where)),
             (actions or all_, _lint_actions),

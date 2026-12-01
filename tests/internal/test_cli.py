@@ -60,7 +60,6 @@ from riko.cli._lint_deps import (
     gen_runtime_imports,
     get_locked_version,
 )
-from riko.cli._lint_escapes import get_escape_counts
 from riko.cli._lint_helpers import ChainReport
 from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_literals import gen_literal_issues
@@ -86,16 +85,16 @@ if TYPE_CHECKING:
 
     from riko.types._wrappers import Func
 
-_TYPING = "[tool.riko.typing]\n"
+_HELPERS = "[tool.riko.helpers]\n"
 _TODAY = date(2026, 10, 27)
 _WINDOW = "\n[tool.riko.ratchet]\nstale-days = 7\n"
-_FRESH = f"any = 9\nany-lowered = 2026-10-25\n{_WINDOW}"
-_STALE = f"any = 9\nany-lowered = 2026-10-19\n{_WINDOW}"
-_STALE_ZERO = f"any = 0\nany-lowered = 2026-10-19\n{_WINDOW}"
-_DATED = "any = 8\nany-lowered = 2026-10-27\n"
+_FRESH = f"chains = 9\nchains-lowered = 2026-10-25\n{_WINDOW}"
+_STALE = f"chains = 9\nchains-lowered = 2026-10-19\n{_WINDOW}"
+_STALE_ZERO = f"chains = 0\nchains-lowered = 2026-10-19\n{_WINDOW}"
+_DATED = "chains = 8\nchains-lowered = 2026-10-27\n"
 _LOWERED = f"{_DATED}{_WINDOW}"
-_DATETIME = "any = 8\nany-lowered = 2026-10-01T10:00:00\n"
-_UNWINDOWED = "any = 9\nany-lowered = 2026-01-01\n"
+_DATETIME = "chains = 8\nchains-lowered = 2026-10-01T10:00:00\n"
+_UNWINDOWED = "chains = 9\nchains-lowered = 2026-01-01\n"
 _HOLDS = "9 uses hold the ceiling of 9."
 _HOLDS_ZERO = "0 uses hold the ceiling of 0."
 _HELD = "9 uses have held the ceiling of 9 since 2026-10-19, over 7 days; lower it."
@@ -118,8 +117,6 @@ _TYPE_ONLY = "class Item(Protocol): ...\nclass Stream(Item): ...\n"
 _TYPED_DOC = f"{_MODULE_EXAMPLE}{_TYPE_ONLY}"
 _SHARED = "basename is shared; rename one or allowlist the pair"
 _STALE_BASENAME = "allowlisted basename is no longer duplicated; remove it"
-_ANY = "from typing import Any\n"
-_ANY_CAST = "from typing import Any, cast\nx: Any = cast(Any, y)\n"
 _SAME_LAYER = "from layered.types.b import thing\n"
 _GUARDED = "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    " + _SAME_LAYER
 
@@ -162,7 +159,7 @@ _ALL_LINTS = [
     "bindings",
     "tests",
     "basenames",
-    "escapes",
+    "qualified-any",
     "helpers",
     "ownership",
     "actions",
@@ -185,7 +182,7 @@ _PATCHED_LINTS = (
     ("_lint_yaml", "yaml"),
     ("run_import_checks", "imports"),
     ("_lint_basenames", "basenames"),
-    ("_lint_escapes", "escapes"),
+    ("_lint_qualified_any", "qualified-any"),
     ("_lint_helpers", "helpers"),
     ("_lint_ownership", "ownership"),
     ("_lint_types", "types"),
@@ -497,6 +494,7 @@ LINT_SELECTORS = [
     ),
     pytest.param(["--check-types", "--strict"], ["types", "strict"], id="types-strict"),
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
+    pytest.param(["--qualified-any"], ["qualified-any"], id="qualified-any"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
     pytest.param(["--bounds"], ["bounds"], id="bounds"),
 ]
@@ -659,17 +657,21 @@ class TestCoverageRatchet:
 
 
 CEILING_TEXT_CASES = [
-    pytest.param("x = 1\n", "x = 1\n\n[tool.riko.typing]\nany = 4\n", id="no-table"),
-    pytest.param(f"{_TYPING}cast = 1\n", f"{_TYPING}any = 4\ncast = 1\n", id="no-key"),
-    pytest.param(f"{_TYPING}any = 9\n", f"{_TYPING}any = 4\n", id="rewrite"),
+    pytest.param("x = 1\n", f"x = 1\n\n{_HELPERS}chains = 4\n", id="no-table"),
     pytest.param(
-        f"{_TYPING}any = 9  # note\n",
-        f"{_TYPING}any = 4  # note\n",
+        f"{_HELPERS}chains-lowered = 2026-11-30\n",
+        f"{_HELPERS}chains = 4\nchains-lowered = 2026-11-30\n",
+        id="no-key",
+    ),
+    pytest.param(f"{_HELPERS}chains = 9\n", f"{_HELPERS}chains = 4\n", id="rewrite"),
+    pytest.param(
+        f"{_HELPERS}chains = 9  # note\n",
+        f"{_HELPERS}chains = 4  # note\n",
         id="inline-comment",
     ),
     pytest.param(
-        f"[tool.riko.coverage]\nany = 1\n\n{_TYPING}any = 9\n",
-        f"[tool.riko.coverage]\nany = 1\n\n{_TYPING}any = 4\n",
+        f"[tool.riko.coverage]\nchains = 1\n\n{_HELPERS}chains = 9\n",
+        f"[tool.riko.coverage]\nchains = 1\n\n{_HELPERS}chains = 4\n",
         id="other-table-kept",
     ),
 ]
@@ -682,7 +684,7 @@ STALE_CASES = [
     pytest.param(_STALE_ZERO, 0, False, _STALE_ZERO, _HOLDS_ZERO, id="stale-at-zero"),
     pytest.param(_STALE, 8, False, _LOWERED, _RECORDED, id="lowering-resets"),
     pytest.param(_STALE, 8, True, _LOWERED, _CI_DISCARDS, id="ci-discards"),
-    pytest.param("any = 8\n", 8, False, _DATED, _RECORDED, id="undated-starts-clock"),
+    pytest.param("chains = 8\n", 8, False, _DATED, _RECORDED, id="undated-sets-clock"),
     pytest.param(_DATETIME, 8, False, _DATED, _RECORDED, id="datetime-restarts-clock"),
     pytest.param(_UNWINDOWED, 9, False, _UNWINDOWED, _HOLDS, id="no-window"),
 ]
@@ -695,7 +697,7 @@ class TestCeilingRatchet:
     def test_ceiling_text_sets_only_the_named_key(
         self, text: str, expected: str
     ) -> None:
-        assert build_ceiling_text(text, "typing", "any", 4) == expected
+        assert build_ceiling_text(text, "helpers", "chains", 4) == expected
 
     @pytest.mark.parametrize(("text", "count", "ci", "expected", "report"), STALE_CASES)
     def test_ratchet_reports_ceiling_age(
@@ -710,15 +712,17 @@ class TestCeilingRatchet:
         report: str,
     ) -> None:
         pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text(f"{_TYPING}{text}")
+        pyproject.write_text(f"{_HELPERS}{text}")
         monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
 
         if ci:
             monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
-        code = ratchet_ceiling(pyproject, "typing", "any", count, "uses", today=_TODAY)
+        code = ratchet_ceiling(
+            pyproject, "helpers", "chains", count, "uses", today=_TODAY
+        )
         assert code == 0
-        assert pyproject.read_text() == f"{_TYPING}{expected}"
+        assert pyproject.read_text() == f"{_HELPERS}{expected}"
         assert capsys.readouterr().out == f"{report}\n"
 
 
@@ -1476,60 +1480,41 @@ class TestBasenameLint:
         assert line in capsys.readouterr().out
 
 
-def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
-    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
-
-
-ESCAPE_CASES = [
-    pytest.param("from typing import Any\nx: Any\n", 1, 0, id="bare-any"),
-    pytest.param("import typing as t\nx: t.Any\n", 1, 0, id="qualified-any"),
-    pytest.param("from typing import Any as A\nx: A\n", 1, 0, id="aliased-any"),
-    pytest.param("from typing import Any\nx: 'list[Any]'\n", 1, 0, id="quoted-any"),
-    pytest.param("from typing import Any\nX = A[B['Any']]\n", 1, 0, id="subscript"),
-    pytest.param("from typing import Any\ndef f() -> Any: ...\n", 1, 0, id="return"),
-    pytest.param("from typing import cast\ncast('int', x)\n", 0, 1, id="cast"),
-    pytest.param("import typing\ntyping.cast(int, x)\n", 0, 1, id="typing-cast"),
-    pytest.param("from typing import cast\ncast('list[Any]', x)\n", 0, 1, id="unbound"),
-    pytest.param("from riko import cast\ncast(x)\nAny = 1\n", 0, 0, id="foreign"),
-]
-
-ESCAPE_RATCHET_CASES = [
-    pytest.param(_ANY, 0, "any = 0\ncast = 0", id="gain-lowers"),
-    pytest.param(_ANY_CAST, 0, "any = 2\ncast = 1", id="equal-holds"),
-    pytest.param(_ANY + "x: Any\n" * 3, 1, "any = 2\ncast = 0", id="loss-fails"),
+QUALIFIED_ANY_CASES = [
+    pytest.param("import typing\nx: typing.Any\n", [2], id="typing-any"),
+    pytest.param("import typing as t\nx: t.Any\n", [2], id="aliased-module"),
+    pytest.param("import typing_extensions\nx: typing_extensions.Any\n", [2], id="ext"),
+    pytest.param("import typing\nx: 'list[\"typing.Any\"]'\n", [2], id="quoted"),
+    pytest.param("from typing import Any\nx: Any\n", [], id="bare-any"),
+    pytest.param("import foo\nx: foo.Any\n", [], id="foreign-module"),
+    pytest.param("import typing\n'''typing.Any'''\n", [], id="docstring"),
 ]
 
 
-class TestEscapeLint:
-    """The ``Any`` and ``cast`` ceiling lint check."""
+class TestQualifiedAnyLint:
+    """The lint check for ``Any`` reached through a ``typing`` module."""
 
-    @pytest.mark.parametrize(("source", "any_", "cast"), ESCAPE_CASES)
-    def test_escapes_are_counted_once_by_binding(
-        self, source: str, any_: int, cast: int
-    ) -> None:
-        assert get_escape_counts(source) == {"Any": any_, "cast": cast}
-
-    @pytest.mark.parametrize(("source", "code", "ceilings"), ESCAPE_RATCHET_CASES)
-    def test_check_ratchets_each_ceiling(
+    @pytest.mark.parametrize(("source", "linenos"), QUALIFIED_ANY_CASES)
+    def test_only_a_qualified_any_is_flagged(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
         source: str,
-        code: int,
-        ceilings: str,
+        linenos: list[int],
     ) -> None:
         package = tmp_path / "pkg"
         package.mkdir()
         (package / "mod.py").write_text(source, encoding="utf-8")
-        pyproject = tmp_path / "pyproject.toml"
-        pyproject.write_text("[tool.riko.typing]\nany = 2\ncast = 1\n")
-        monkeypatch.setattr(_lint, "PYPROJECT", pyproject)
         monkeypatch.setattr(_lint, "PACKAGE_DIR", package)
+        lines = [f"pkg/mod.py:{n}: qualified Any; use a precise type" for n in linenos]
 
-        assert _lint._lint_escapes() == code
-        typing = tomllib.loads(pyproject.read_text())["tool"]["riko"]["typing"]
-        recorded = {k: v for k, v in typing.items() if not k.endswith("-lowered")}
-        assert recorded == tomllib.loads(ceilings)
+        assert _lint._lint_qualified_any() == (1 if linenos else 0)
+        assert capsys.readouterr().out.splitlines() == lines
+
+
+def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
+    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
 
 
 HELPER_CASES = [

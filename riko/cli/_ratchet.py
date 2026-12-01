@@ -47,7 +47,7 @@ def get_ceiling(text: str, table: str, key: str) -> int | None:
         The ceiling, or ``None`` when none is recorded yet.
 
     Examples:
-        >>> get_ceiling("[tool.riko.typing]\\nany = 9\\n", "typing", "any")
+        >>> get_ceiling("[tool.riko.helpers]\\nchains = 9\\n", "helpers", "chains")
         9
 
     """
@@ -68,8 +68,8 @@ def get_lowered(text: str, table: str, key: str) -> date | None:
         The ``<key>-lowered`` date, or ``None`` when none is recorded yet.
 
     Examples:
-        >>> text = "[tool.riko.typing]\\nany = 9\\nany-lowered = 2026-10-27\\n"
-        >>> get_lowered(text, "typing", "any")
+        >>> text = "[tool.riko.helpers]\\nchains = 9\\nchains-lowered = 2026-10-27\\n"
+        >>> get_lowered(text, "helpers", "chains")
         datetime.date(2026, 10, 27)
 
     """
@@ -121,11 +121,15 @@ def build_ceiling_text(
         The text with the value set, adding the table or key when it is missing.
 
     Examples:
-        >>> build_ceiling_text("[tool.riko.typing]\\nany = 9\\n", "typing", "any", 8)
-        '[tool.riko.typing]\\nany = 8\\n'
-        >>> text = "[tool.riko.typing]\\nlimit = 3\\nany = 9\\n"
-        >>> build_ceiling_text(text, "typing", "cast", 2, after="any")
-        '[tool.riko.typing]\\nlimit = 3\\nany = 9\\ncast = 2\\n'
+        >>> from datetime import date
+        >>>
+        >>> one_key = "[tool.riko.helpers]\\nchains = 9\\n"
+        >>> build_ceiling_text(one_key, "helpers", "chains", 8)
+        '[tool.riko.helpers]\\nchains = 8\\n'
+        >>> table = "[tool.riko.helpers]\\nlimit = 3\\nchains = 9\\n"
+        >>> day = date(2026, 12, 1)
+        >>> build_ceiling_text(table, "helpers", "chains-lowered", day, after="chains")
+        '[tool.riko.helpers]\\nlimit = 3\\nchains = 9\\nchains-lowered = 2026-12-01\\n'
 
     """
     header = f"[tool.riko.{table}]"

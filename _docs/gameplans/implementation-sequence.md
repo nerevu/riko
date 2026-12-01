@@ -1914,12 +1914,12 @@ open typing question below owns, the decorator factory `cls()` in `Module.__new_
 `ItemDispatcher` return of `dispatch`, and the `partial` over `arun_item` passed on as
 an `AsyncItemProcessor`. The cast on `build_item_call`'s return in
 `riko/execution/_concurrency.py` narrows the same `NodeCall` output union and goes with
-it (2026-11-11 triage). `manage lint --escapes` lowers its ceilings as these go. The
-stub rewrite also gives call options one owner (2026-11-03 repo-audit triage, deferred
-here): `Module.prepare` copies `count` into `prepared.opts` where nothing reads it,
-while `_PreparedCall` answers `field`/`count` from its raw `options` and `prepared.opts`
-answers `emit`/`assign`; drop the dead copy and read every call option from one place
-then.
+it (2026-11-11 triage). The `reportExplicitAny` baseline and the `# noqa: TID251`
+casts shrink as these go. The stub rewrite also gives call options one owner
+(2026-11-03 repo-audit triage, deferred here): `Module.prepare` copies `count` into
+`prepared.opts` where nothing reads it, while `_PreparedCall` answers `field`/`count`
+from its raw `options` and `prepared.opts` answers `emit`/`assign`; drop the dead copy
+and read every call option from one place then.
 
 Redundant stream checks (2026-11-25 triage, owned here): the stub rewrite types
 `NodeCall` and the wrapper outputs as unverified (`object` or `Iterable[object]`), so

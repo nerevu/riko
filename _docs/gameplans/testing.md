@@ -419,8 +419,8 @@ and `TestResourceAcquisition` and `TestAsyncResourceAcquisition` in
   same output.
 - `internal/test_modules.py` consolidated: the homogeneous classification tests folded
   into a single `test_classification` `(pipe, kind, source)` matrix (module-level pipe
-  fixtures; `source` asserted only where the originals did, via an `_ANY` sentinel — no
-  new claims), and the three UNKNOWN-with-reason tests into one
+  fixtures; `source` asserted only where the originals did, via a `MISSING` sentinel —
+  no new claims), and the three UNKNOWN-with-reason tests into one
   `test_unknown_with_reason` `(pipe, reasons)` matrix. Multi-kind, decorator-unwrap,
   `infer_from_source`, and `gen_operator_return_kinds` cases kept as distinct owners.
 - `functional/` layering: the three direct `augment_entries` unit tests moved to the new
