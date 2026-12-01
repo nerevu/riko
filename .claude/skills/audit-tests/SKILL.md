@@ -276,7 +276,13 @@ Close with:
   cuts.
 - **Scope covered**, and anything skipped.
 - **Triage handoff**: each finding marked phase-owned (tripwire / gameplan row),
-  local, or needs a decision. Triage is always the next step.
+  local, or needs a decision. Triage is always the next step. When there are
+  more than about 10 findings or this session's context is past half full,
+  write every finding in full (title, file:line evidence, the consequence, how
+  it was verified, likely route) to `findings.md` in a fresh `mktemp -d` folder,
+  print its absolute path, and recommend `/clear` and then `/triage <path>`, so
+  triage re-checks the findings without this session's framing and without a
+  compaction partway through; otherwise recommend `/triage` here.
 - **Slice plan for the fix**: broken tests first, then layout moves, then
   dedup/folds, then rules or lints. Each slice is verified by a sorted collect-id
   diff against a clean HEAD worktree (only the stated deletions differ), a bare

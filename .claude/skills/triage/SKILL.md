@@ -8,11 +8,42 @@ description: Decide the disposition of a riko defect or audit finding BEFORE fix
 
 The finding is: $ARGUMENTS
 
+When the argument is a path to a findings file (the `findings.md` an audit
+wrote for a fresh session), read the findings from it.
+
 riko's gameplans are executable policy: a defect whose correct fix is owned by
 a planned phase must NOT be fixed ahead of that phase — an early fix builds an
 interim implementation the phase will replace, and may contradict the phase's
 exit criteria outright. Triage decides which side of that line each finding is
 on. Do not write a fix until the disposition is decided.
+
+## Same session as the audit, or a fresh one
+
+Triage is the skeptical step after an audit, so a session that just argued a
+finding is real is a poor judge of it. When /triage is invoked in the session
+that ran the audit, choose before step 1:
+
+- **Small audit** (about 10 findings or fewer, context well below half full):
+  triage here. Evidence is already loaded, and the fresh search agent below
+  covers most of the anchoring.
+
+- **Large audit** (more than about 10 findings, or context past half full):
+  ask before triaging. On top of the audit, triage reads gameplans, TOMLs, and
+  memories, and a compaction partway through drops rulings already made. Use
+  one AskUserQuestion that names the finding count and how full the context
+  is, with these options:
+  - "Fresh session (Recommended)": write every finding in full (title,
+    file:line evidence, observed failure, how it was verified, likely route)
+    to `findings.md` in a fresh `mktemp -d` folder, print its absolute path,
+    and tell the user to run `/clear` and then `/triage <path>`. Stop there.
+  - "Continue here": triage in this session, accepting the anchoring and
+    compaction risk.
+
+  Ask even when the audit skill already recommended a fresh session: invoking
+  /triage here may mean the user missed that recommendation.
+
+External audits (the GPT reviews) are already independent of the triage
+session, so this choice doesn't apply to them.
 
 ## Who does what
 
@@ -24,7 +55,9 @@ agent sees none of the conversation, so its brief carries:
 
 - every finding written out in full: its title, the file:line evidence, the
   observed failure, how it was verified, and anything the session already
-  learned about its cause;
+  learned about its cause. Leave out the audit's severity rating and its
+  argument for why the finding matters: the agent re-checks each finding
+  without that framing;
 - the instruction to follow steps 1–2 of `.claude/skills/triage/SKILL.md` and
   the disposition rules of its step 3;
 - the return format, one line per finding: finding → proposed disposition →
