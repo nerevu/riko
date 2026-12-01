@@ -56,7 +56,9 @@ re-level or a wrapped issue number turned heading (`## 60:`), the start of a
 and escape the number (`\#60`).
 
 A wholesale run ("tidy the repo") takes every tracked file and fans out one read-only
-agent per top-level package, then applies fixes centrally. Every agent brief ends with
+agent per top-level package, then applies fixes centrally. Every agent brief opens with
+"Follow `.claude/skills/tidy/SKILL.md` §3 for package `<name>`", so `skill_cost.py`
+counts the run as tidy, and ends with
 the mid-run self-check: past about 10 minutes or 100k tokens with mechanical, repeated
 work left, stop at a consistent point, run the gates, and report what is done, what is
 left, and the helper script that would speed up the rest (run `date` at the start and
