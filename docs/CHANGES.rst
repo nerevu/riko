@@ -273,6 +273,16 @@ Fixes
   - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` now matches items on
     their ``""`` field. Before, they ignored the key and merged every item with every
     ``other`` item.
+  - ``count``, ``sum``, ``tokenizer``, and ``subelement`` now honor a field named
+    ``""`` (``count_key``, ``group_key``, ``token_key``) instead of ignoring it.
+  - ``count`` and ``sum`` warn and skip items without a value for their group field
+    instead of grouping them with ``""``.
+  - ``sum`` warns and skips a missing or non-numeric value instead of raising.
+  - A ``regex`` rule whose ``field`` is ``None`` raises ``TypeError`` instead of
+    silently changing nothing.
+  - Module discovery raises ``TypeError`` for a registered module whose sync and async
+    pipes disagree about their metadata, as it does for a built-in, instead of
+    silently leaving it out.
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
     now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
     matched before).

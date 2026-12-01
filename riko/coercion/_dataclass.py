@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal, Union, get_args, get_origin
 import riko.types._enums as enums_module
 import riko.types._scalars as scalars_module
 from riko.base._guards import is_mapping
-from riko.base._require_guards import require_from_form
+from riko.base._require_guards import require_conf_key, require_from_form
 from riko.base._typing import resolve_type_hints
 from riko.types.modules import RegexConfRule, RegexRule
 
@@ -156,8 +156,8 @@ def build_regex_rule(rule: DynamicConf | RegexConfRule) -> RegexRule:
 
     Raises:
 
-        TypeError: If a mapping ``rule`` has a ``default``, which belongs on the module
-            configuration, keyed by field.
+        TypeError: If a mapping ``rule`` has a ``default`` (which belongs on the module
+            configuration, keyed by field) or has no ``field``.
 
     Examples:
 
@@ -185,6 +185,7 @@ def build_regex_rule(rule: DynamicConf | RegexConfRule) -> RegexRule:
             msg = "a regex rule has no 'default'; set conf['default'][<field>] instead"
             raise TypeError(msg)
 
+        require_conf_key(rule, "field", "regex")
         keys = {f.name for f in fields(RegexConfRule)}
         filtered = {k: v for k, v in rule.items() if k in keys}
         rule = RegexConfRule(**filtered)

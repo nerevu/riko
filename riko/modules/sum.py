@@ -21,21 +21,22 @@ Attributes:
 
 from __future__ import annotations
 
-from decimal import Decimal
+from contextlib import suppress
+from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import operator
-from ._sortutils import group_by
+from ._sortutils import group_by, keep_keyed
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterable, Iterator
     from logging import Logger
 
     from riko.coercion._configs import SumObjconf
-    from riko.types._streams import Stream
+    from riko.types._streams import Item, Stream
     from riko.types._wrappers import PipeTuples
 
 logger: Logger = get_logger(__name__)
@@ -44,11 +45,34 @@ OPTS: DecorationOptions = DecorationOptions()
 DEFAULTS: Defaults = {"sum_key": "content", "group_key": None}
 
 
+def _tally(items: Iterable[Item], sum_key: str) -> tuple[Decimal, int]:
+    """Gets the ``sum_key`` total and the number of invalid values skipped."""
+    total, skipped = Decimal(0), 0
+
+    for item in items:
+        value = item.get(sum_key)
+        number = None
+
+        if isinstance(value, (int, float, str, Decimal)):
+            with suppress(InvalidOperation):
+                number = Decimal(value)
+
+        if number is None:
+            skipped += 1
+        else:
+            total += number
+
+    return total, skipped
+
+
 def parser(
     stream: Stream, objconf: SumObjconf, tuples: PipeTuples, **kwargs: object
 ) -> Decimal | Iterator[dict[str, Decimal]]:
     """
     Sums the ``sum_key`` field, optionally grouping by ``group_key``.
+
+    Warns and skips missing or non-numeric ``sum_key`` values and items without a
+    ``group_key`` value.
 
     Args:
 
@@ -96,13 +120,20 @@ def parser(
 
     """
     sum_key = objconf.sum_key
-    _sum = lambda group: sum(Decimal(g[sum_key]) for g in group) or Decimal(0)
+    group_key = objconf.group_key
 
-    if objconf.group_key:
-        grouped = group_by(stream, objconf.group_key)
-        summed = ({key: _sum(group)} for key, group in grouped)
+    if group_key is None:
+        summed, skipped = _tally(stream, sum_key)
     else:
-        summed = _sum(stream)
+        grouped = group_by(keep_keyed(stream, group_key, "sum"), group_key)
+        tallies = [(key, *_tally(group, sum_key)) for key, group in grouped]
+        summed = iter([{key: total} for key, total, _ in tallies])
+        skipped = sum(count for *_, count in tallies)
+
+    if skipped:
+        noun = "value" if skipped == 1 else "values"
+        msg = f"sum skipped {skipped} missing or non-numeric {sum_key!r} {noun}"
+        logger.warning(msg)
 
     return summed
 
@@ -122,10 +153,12 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
 
         conf (dict): The module configuration.
 
-            sum_key (str): Field to sum (default: "content").
+            sum_key (str): Field to sum. Warns and skips missing or non-numeric values
+                (default: "content").
 
-            group_key (str): Field to sum by. Groups items in the stream by
-                that field's value and reports a sum for each group (default: None).
+            group_key (str): Field to sum by. Groups items in the stream by that field's
+                value and reports a sum for each group. Warns and skips items without a
+                value (default: None).
 
         context (Context): the run environment
 
@@ -172,10 +205,12 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
 
         conf (dict): The module configuration.
 
-            sum_key (str): Field to sum (default: "content").
+            sum_key (str): Field to sum. Warns and skips missing or non-numeric values
+                (default: "content").
 
-            group_key (str): Field to sum by. Groups items in the stream by
-                that field's value and reports a sum for each group (default: None).
+            group_key (str): Field to sum by. Groups items in the stream by that field's
+                value and reports a sum for each group. Warns and skips items without a
+                value (default: None).
 
         context (Context): the run environment
 

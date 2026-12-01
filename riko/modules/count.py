@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 from riko.base._logging import get_logger
 
 from ._decorators import operator
-from ._sortutils import group_by
+from ._sortutils import group_by, keep_keyed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -53,7 +53,8 @@ def parser(
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
             it consumes `tuples` as well.
 
-        count_key: Field to group items before counting
+        count_key: Field to group items before counting. Warns and skips items without a
+            value for it.
 
         tuples: Iterable of (item, objconf). `item` is an element in the input stream.
             Note: this shares the `stream` iterator, so consuming it consumes `stream`
@@ -82,8 +83,8 @@ def parser(
         {'one': 1}
 
     """
-    if count_key:
-        grouped = group_by(stream, count_key)
+    if count_key is not None:
+        grouped = group_by(keep_keyed(stream, count_key, "count"), count_key)
         counted = ({key: len(group)} for key, group in grouped)
     else:
         counted = len(list(stream))
@@ -105,7 +106,8 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
         conf (dict): The module configuration.
 
             count_key (str): Field to count by. Groups items in the stream by that
-                field's value and reports a count for each group (default: None).
+                field's value and reports a count for each group. Warns and skips items
+                without a value (default: None).
 
         context (Context): the run environment
 
@@ -153,7 +155,8 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
         conf (dict): The module configuration.
 
             count_key (str): Field to count by. Groups items in the stream by that
-                field's value and reports a count for each group (default: None).
+                field's value and reports a count for each group. Warns and skips items
+                without a value (default: None).
 
         context (Context): the run environment
 

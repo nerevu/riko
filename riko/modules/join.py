@@ -66,7 +66,8 @@ def parser(
     """
     Joins the source against ``other`` by merging each matching pair.
 
-    Falls back to a natural join when neither join key is set.
+    Falls back to a cross join, merging every item with every ``other`` item, when
+    neither join key is set. ``other``'s fields win on shared names.
 
     Args:
 
@@ -196,7 +197,8 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
     Notes:
 
-        A natural join is used when neither join key is set. Items missing the
+        Performs a cross join when neither join key is set. Merges every item with
+        every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:
@@ -259,7 +261,8 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
     Notes:
 
-        A natural join is used when neither join key is set. Items missing the
+        Performs a cross join when neither join key is set. Merges every item with
+        every ``other`` item. ``other``'s fields win on shared names. Items missing the
         join field never match.
 
     Raises:

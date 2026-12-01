@@ -23,6 +23,7 @@ from time import struct_time
 from typing import TYPE_CHECKING, Literal, TypeVar
 
 from riko.base._guards import is_mapping
+from riko.base._iterutils import partition
 from riko.base._logging import get_logger
 from riko.coercion._dates import date_to_datetime, resolve_aware_datetime
 from riko.coercion.cast import CAST_SWITCH, cast_value, resolve_cast_type
@@ -259,6 +260,41 @@ def build_sort_key(
         return keyed
 
     return key
+
+
+def keep_keyed[T: Mapping[str, object]](
+    content: Iterable[T], attr: str, name: str
+) -> list[T]:
+    """
+    Keeps the items that hold a value for a field and warns once about the rest.
+
+    Keeps a present falsy value, e.g., ``""``. Skips only a missing field or a ``None``
+    value. One warning reports how many items were skipped.
+
+    Args:
+
+        content: The items to filter.
+        attr: The field each item must hold.
+        name: The module the warning names.
+
+    Returns:
+
+        The items whose ``attr`` is present and not ``None``, in order.
+
+    Examples:
+
+        >>> keep_keyed([{"k": ""}, {}, {"k": None}, {"k": 0}], "k", "count")
+        [{'k': ''}, {'k': 0}]
+
+    """
+    kept, skipped = partition(lambda item: item.get(attr) is not None, content)
+
+    if skipped:
+        noun = "item" if len(skipped) == 1 else "items"
+        msg = f"{name} skipped {len(skipped)} {noun} without a value for {attr!r}"
+        logger.warning(msg)
+
+    return kept
 
 
 def group_by[T: Mapping[str, object] | PrimitiveValue](
