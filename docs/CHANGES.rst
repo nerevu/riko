@@ -267,6 +267,7 @@ Fixes
 
 - Modules:
 
+  - A pipe with no module is now named after its function instead of crashing.
   - ``DotDict`` now reads and sets an empty-string key.
   - ``rename`` now renames instead of copying (or, with an omitted ``newval``, deletes),
     a field named by a dotted path.

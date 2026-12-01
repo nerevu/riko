@@ -57,6 +57,7 @@ from riko.base._iterutils import auto_close
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_from_typed_dict, typed_dict_keys
 from riko.definitions._context import Context
+from riko.definitions._module_definition import get_callable_name
 from riko.definitions._wrapping import stamp_wrapper_meta, validate_call_keywords
 from riko.execution._prepared import ExecutionExtras
 from riko.parsing._dotdict import DotDict
@@ -89,7 +90,12 @@ from riko.types._wrappers import Func, PreparedCall
 from riko.types.modules import Conf, OperatorReturnKind, require_conf
 
 from ._assignment import build_assignment, gen_assignments
-from ._derive import get_module_subtypes, has_sequential_inputs, is_loopable
+from ._derive import (
+    get_module_subtypes,
+    get_qualified_name,
+    has_sequential_inputs,
+    is_loopable,
+)
 from ._inference import FIX_HINT, has_unreadable_source, infer_return_kinds
 from ._loop import loop_embed_async, loop_embed_sync
 from ._prepare import PreparedModule, resolve_and_cast
@@ -356,10 +362,9 @@ class Module[B: bool]:
         is_async = self.is_async or awaitable or name == "async_pipe"
 
         if name == "pipe" and is_async:
+            msg = f"{get_qualified_name(pipe)}: 'pipe' must be synchronous but is "
             reason = "an async def" if awaitable else "marked is_async=True"
-            qualified = f"{pipe.__module__}.{name}"
-            msg = f"{qualified}: 'pipe' must be synchronous but is {reason}; "
-            raise TypeError(msg + "name it 'async_pipe' instead.")
+            raise TypeError(msg + f"{reason}. Name it 'async_pipe' instead.")
 
         return is_async
 
@@ -380,8 +385,14 @@ class Module[B: bool]:
         """
         module_type = self.module_type
         subtype, subtypes = get_module_subtypes(pipe, module_type, **self._opts)
-        name = pipe.__module__.rsplit(".", 1)[-1]
-        loopable = is_loopable(name, module_type)
+        module: str | None = getattr(pipe, "__module__", None)
+
+        if module is None:
+            name, builtin_name = get_callable_name(pipe, default="pipe"), ""
+        else:
+            name = builtin_name = module.rsplit(".", 1)[-1]
+
+        loopable = is_loopable(builtin_name, module_type)
 
         stamp_wrapper_meta(
             wrapper,
@@ -392,7 +403,7 @@ class Module[B: bool]:
             pollable=self.pollable,
             loopable=loopable,
             is_async=is_async,
-            sequential_inputs=has_sequential_inputs(name),
+            sequential_inputs=has_sequential_inputs(builtin_name),
             prepare=partial(self.prepare_call, wrapper),
         )
 
@@ -1469,8 +1480,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
             yield from typing.cast("SyncProcessorWrapperInternalOutput", output)  # noqa: TID251
 
         if has_unreadable_source(pipe):
-            name = getattr(pipe, "__qualname__", type(pipe).__name__)
-            msg = f"Could not infer return kind for {pipe.__module__}.{name}: source "
+            msg = f"Could not infer return kind for {get_qualified_name(pipe)}: source "
             msg += f"could not be read. Each result gets a new identity. {FIX_HINT}"
             logger.warning(msg)
 
