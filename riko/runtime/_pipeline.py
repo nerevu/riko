@@ -331,6 +331,9 @@ class Pipeline(PipelineDefinition[T_co]):
         """
         Chains the named module onto the end of the pipeline.
 
+        The name is not checked until the pipeline runs. A typo surfaces then as a
+        module-resolution failure.
+
         Args:
 
             name: The module to append.

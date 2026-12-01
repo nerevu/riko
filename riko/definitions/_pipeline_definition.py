@@ -181,8 +181,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         """
         Builds a pipeline whose sole node is the named module.
 
-        Module existence is not checked here, so a typo surfaces as a
-        module-resolution failure when the pipeline runs rather than now.
+        The name is not checked until the pipeline runs. A typo surfaces then as a
+        module-resolution failure.
 
         Args:
 
@@ -248,22 +248,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         """
         Chains the named module onto the end of the pipeline.
 
-        Module existence is not checked here, so a typo surfaces as a
-        module-resolution failure when the pipeline runs rather than now.
-
-        Args:
-
-            name: The module to append.
-
-        Kwargs:
-
-            conf: The module's configuration, if any.
-            options: The call options forwarded to the module, if any.
-            embed: The configured module a loop runs per item.
-
-        Returns:
-
-            A new pipeline that yields the appended module's items.
+        ``Pipeline.pipe`` documents the arguments and when the module is resolved.
 
         Examples:
 
