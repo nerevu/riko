@@ -615,7 +615,7 @@ CLASS_HISTORY = {
             "bffd2dc0 (10-29 self-embedding workflow); 46d7c568 (10-31 half-applied "
             "register); 263fffe7 (11-03 registry-unaware metadata); 5f351de8 (11-19 "
             "subscripted generic alias inference); ee464524 (11-20 is_async_callable "
-            "through partial); uncommitted (12-01 moduleless pipe name)"
+            "through partial); 0e6e4c09 (12-01 moduleless pipe name)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "
