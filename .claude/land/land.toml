@@ -74,7 +74,7 @@ tests = "python -m riko.cli.manage test --ratchet --quiet"
 
 [[rehearse.build]]
 label = "ruff"
-command = "python -m ruff check --no-cache -q --select F821,F401,F811 riko"
+command = "python -m ruff check --no-cache -q --select F821,F401,F811 ."
 
 [[rehearse.build]]
 label = "import"
