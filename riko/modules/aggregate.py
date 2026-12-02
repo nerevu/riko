@@ -31,7 +31,7 @@ from riko.bado._util import maybe_async
 from riko.bado.itertools import materialize
 from riko.base._guards import is_async_callable
 from riko.base._logging import get_logger
-from riko.base._require_guards import require_arg
+from riko.base._require_guards import require_callable_arg
 from riko.coercion._sequences import listize
 from riko.types._options import Defaults
 from riko.types._streams import Feed, Item, Items, Stream
@@ -87,7 +87,7 @@ async def async_parser(
         The transformed stream.
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> from itertools import repeat
@@ -104,7 +104,7 @@ async def async_parser(
         {'y': 3}
 
     """
-    func = require_arg(func, "func", "aggregate", strict=True)
+    func = require_callable_arg(func, "func", "aggregate")
 
     if is_async_callable(func):
         result = await maybe_async(func, stream)
@@ -147,7 +147,7 @@ def parser(
         The transformed stream.
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> from itertools import repeat
@@ -159,7 +159,7 @@ def parser(
         {'y': 3}
 
     """
-    func = require_arg(func, "func", "aggregate", strict=True)
+    func = require_callable_arg(func, "func", "aggregate")
     result = func(stream)
     return iter(listize(result))
 
@@ -194,7 +194,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: <result>}`` when ``emit`` is False
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> from riko import run
@@ -237,7 +237,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: <result>}`` when ``emit`` is False
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> items = [{"x": x} for x in range(5)]

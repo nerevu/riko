@@ -313,7 +313,8 @@ CLASS_HISTORY = {
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
             "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
-            "count/sum missing group read as empty)"
+            "count/sum missing group read as empty); 0ab9e770 (12-01 regex empty "
+            "text); 3d649b3b (12-01 udf/aggregate falsy func, join empty other)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (

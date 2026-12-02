@@ -113,7 +113,7 @@ from tests._loopback import loopback_url
 from tests._streams import PullLog
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Callable
+    from collections.abc import AsyncIterable, Callable, Iterable
     from pathlib import Path
 
     from riko.types._streams import AsyncStream, Item
@@ -183,6 +183,8 @@ _V_GROUPED_BY_X = SumConf(sum_key="v", group_key="x")
 _V = SumConf(sum_key="v")
 _VALID_TOTAL = [{"sum": Decimal("3.5")}]
 _ONE_BAD = ["sum skipped 1 missing or non-numeric 'v' value"]
+_REQUIRED = "requires the '{}' keyword"
+_NOT_CALLABLE = "func must be callable, not int"
 
 FETCH_MODULES = [
     "fetch",
@@ -1321,6 +1323,16 @@ class _FalsyFunc:
         return {**item, "seen": True}
 
 
+class _FalsyCount:
+    """An aggregate ``func`` whose truth value is False."""
+
+    def __len__(self) -> int:
+        return 0
+
+    def __call__(self, stream: Iterable[Item]) -> list[dict[str, int]]:
+        return [{"n": len(list(stream))}]
+
+
 class TestReceive:
     def test_receive_applies_a_falsy_func(self):
         conf = ReceiveConf(name="falsy-func", wait=0.01, max_wait=2)
@@ -1423,25 +1435,45 @@ class TestUdf:
             list(udf_pipe([{"x": 1}], func=deferred))
 
 
+# Each row: the pipe, its operand, the value given (if any), and the error message.
 MISSING_OPERANDS = [
-    pytest.param(udf_pipe, "func", _OMITTED, id="udf-omitted"),
-    pytest.param(aggregate_pipe, "func", _OMITTED, id="aggregate-omitted"),
-    pytest.param(join_pipe, "other", _OMITTED, id="join-omitted"),
-    pytest.param(send_pipe, "others", _OMITTED, id="send-omitted"),
-    pytest.param(udf_pipe, "func", 0, id="udf-empty"),
-    pytest.param(aggregate_pipe, "func", 0, id="aggregate-empty"),
-    pytest.param(join_pipe, "other", [], id="join-empty"),
-    pytest.param(send_pipe, "others", [], id="send-empty"),
+    pytest.param(udf_pipe, "func", _OMITTED, _REQUIRED, id="udf-omitted"),
+    pytest.param(aggregate_pipe, "func", _OMITTED, _REQUIRED, id="aggregate-omitted"),
+    pytest.param(join_pipe, "other", _OMITTED, _REQUIRED, id="join-omitted"),
+    pytest.param(send_pipe, "others", _OMITTED, _REQUIRED, id="send-omitted"),
+    pytest.param(udf_pipe, "func", 0, _NOT_CALLABLE, id="udf-uncallable"),
+    pytest.param(aggregate_pipe, "func", 0, _NOT_CALLABLE, id="aggregate-uncallable"),
+    pytest.param(send_pipe, "others", [], _REQUIRED, id="send-empty"),
+]
+
+# Each row: the pipe, its falsy operand, and the output over ``[{"x": 0}]``.
+FALSY_OPERANDS = [
+    pytest.param(
+        udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf-func"
+    ),
+    pytest.param(
+        aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate-func"
+    ),
+    pytest.param(join_pipe, {"other": []}, [], id="join-empty-other"),
 ]
 
 
 class TestRequiredOperands:
-    @pytest.mark.parametrize(("pipe", "operand", "value"), MISSING_OPERANDS)
-    def test_missing_operand_raises(self, pipe: Any, operand: str, value: object):
-        """An omitted or empty operand is a call-site error that names the operand."""
+    @pytest.mark.parametrize(("pipe", "kwargs", "expected"), FALSY_OPERANDS)
+    def test_falsy_operand_is_used(
+        self, pipe: Any, kwargs: dict[str, object], expected: list[Item]
+    ):
+        """A present but falsy operand is used, not rejected as missing."""
+        assert list(pipe([{"x": 0}], **kwargs)) == expected
+
+    @pytest.mark.parametrize(("pipe", "operand", "value", "match"), MISSING_OPERANDS)
+    def test_missing_operand_raises(
+        self, pipe: Any, operand: str, value: object, match: str
+    ):
+        """An omitted, empty, or uncallable operand is a call-site error."""
         kwargs = {} if value is _OMITTED else {operand: value}
 
-        with pytest.raises(TypeError, match=f"requires the {operand!r} keyword"):
+        with pytest.raises(TypeError, match=match.format(operand)):
             list(pipe([{"x": 0}], **kwargs))
 
 

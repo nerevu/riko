@@ -111,7 +111,7 @@ def parser(
         4
 
     """
-    other = require_arg(other, "other", "join", strict=True)
+    other = require_arg(other, "other", "join")
     lower = objconf.lower
 
     def compare(x: Item, y: Item, x_key: str, y_key: str) -> bool:
