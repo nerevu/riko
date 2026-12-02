@@ -340,29 +340,39 @@ subjects, `--out` in the scratchpad, no `--copy`). The plan's steps are prose ed
 merged fix by hash, so no citation goes stale and there is no repoint commit; memory
 repoints land outside the repository.
 
-In the same Bash call as the rehearsal, once it passes, build one line from `chain.txt`
-and put it on the clipboard with `pbcopy`, joined with `&&`, omitting each part that has
-nothing to do: the chain; the autosquash (when step 1 found pending fixups or the plan
-has any); the repoint and the tip commit; and the force push (when a target is on a
-remote, `git branch -r --contains <target>` non-empty).
+Run the rehearsal with `--autosquash <merge-point>` when step 1 found pending fixups or
+the plan has any, and with `--push` when the rebase rewrites a commit on a remote
+(`git branch -r --contains <sha>` non-empty for the oldest fixup target). Once every
+check passes, it commits the steps and runs the autosquash in a throwaway worktree
+(hooks included) and writes the handover line to `chain.txt`; in the same Bash call,
+put `chain.txt` on the clipboard with `pbcopy`.
 
-```bash
-<chain.txt> && git rebase -i --autosquash --autostash <oldest-target>~1 && python .claude/skills/wrapup/repoint_hashes.py && { git diff --quiet || git commit -q -a -F <scratchpad>/tip.msg; } && git push --force-with-lease
-```
-
-Write the clipboard line with the real chain, sha, and message path: the placeholders
-above are the template, never the handover. `--autostash` carries the tip hunks through
-the rebase. The tip commit takes every tracked change left (`-a`), so it also covers a
-citation the post-rebase repoint finds outside the tip hunks; that is safe only on the
-routine path, where the plan covers every hunk and nothing else is uncommitted.
+`<merge-point>` is the merge base with the base branch (`git merge-base HEAD next`): it
+sits below every fixup target, and the rebase keeps each commit before the first one it
+changes. The line is plain git: guards that the working tree holds every change the
+new tip makes, `git update-ref` (guarded by the old tip), `git reset -q --` over the
+changed paths, the push, and `git worktree remove` for the throwaway worktree, so it
+works with anything staged (a changed file's extra edits stay unstaged). When a plan
+hunk overlaps an uncommitted edit, `chain.txt` holds a `handover.py --out` run line
+instead (the rehearsal says why), which restores staged and unstaged changes as they
+were.
+Memory repoints need nothing here: step 1 already ran `repoint_hashes.py`, and the next
+`/land` or `/wrapup` setup repoints any memory hash the handover's autosquash rewrites.
 
 **Unanticipated follow-up**, or a tree that holds changes wrapup did not make (an unrun
 `/land` chain, another session's work), which wrapup's edits cannot be split from: no
-plan. When step 1 found pending fixups, the clipboard line is the autosquash alone
-(plus the force push when pushed), and wrapup's edits wait for `/land` beside the rest.
-When `/land` handed over a fold-only chain (`git reset --keep <tip>` with no plan steps
-after it) and the user has not run it yet, that tip already squashes the pending
-fixups: put that chain on the clipboard instead.
+plan. When step 1 found pending fixups, run the autosquash's prepare yourself (adding
+`--push` when pushed) and put the line it prints on the clipboard; wrapup's edits wait
+for `/land` beside the rest:
+
+```bash
+python ~/.claude/skills/land/handover.py --prepare --autosquash <merge-point>
+```
+
+Write the rehearsal's and the prepare command's `<merge-point>` with the real sha: the
+placeholders above are the template, never the handover. When `/land` handed over a
+fold-only chain (a line whose plan has no steps) and the user has not run it yet, its
+start already squashes the pending fixups: put that line on the clipboard instead.
 
 Either way, record the clipboard line in the handoff as the pending handover, so a
 session that starts before the user runs it knows to. The next `/land` or `/wrapup`

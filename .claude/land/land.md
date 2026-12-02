@@ -195,10 +195,10 @@ an exported surface.
 ## Commit plan
 
 - Take a bug's introducing commit from the `/triage` disposition when there is one.
-- A pushed fixup target means `/wrapup`'s handover ends with
-  `git push --force-with-lease`. `/wrapup` hands over the autosquash as its very
-  last step; after a fold's `git reset --keep <tip>`, its separate autosquash is
-  needed only for working-tree fixups.
+- A pushed fixup target means `/wrapup`'s handover line ends with a force push.
+  `/wrapup` hands over the autosquash as its very last step; after a fold's
+  handover, which starts at the squashed tip, its separate autosquash is needed only
+  for working-tree fixups.
 - Generated files (tier indexes, API-surface blocks, verb tables, planning blocks)
   go with the step whose source change regenerates them.
 - The `Suite:` line in `_docs/PHASE_CHECKLISTS.md` goes with the step whose tests
@@ -216,8 +216,8 @@ an exported surface.
 - House tags: `[NEW]`, `[DEV]`, `[DOCS]`, …, where `[DOCS]` means user-facing docs
   only, and `_docs/`, `CLAUDE.md`, and skills take `[DEV]`.
 - Gate results include the suite count (`python $G summary test`).
-- Say that the autosquash waits for `/wrapup`, unless a fold's
-  `git reset --keep <tip>` already squashed it.
+- Say that the autosquash waits for `/wrapup`, unless a fold's handover already
+  squashed it.
 - On a phase branch, end with a one-line merge reminder when the phase looks ready to
   merge into `next`: its planned slices have landed, or the handoff Docket
   (`session-handoff.md`) lists the merge, or the branch has grown to the size of recent
