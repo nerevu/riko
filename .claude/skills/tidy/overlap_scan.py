@@ -125,6 +125,9 @@ reference has no callee at all; read both sides before folding.
 
 ``--files`` limits the report to entries that touch the given test files: run it
 with both halves after a split or merge.
+
+``--limit N`` caps each capped section at ``N`` leads (default 40); ``--limit 0``
+lists every lead.
 """
 
 from __future__ import annotations
@@ -2291,7 +2294,12 @@ def main() -> int:
     parser.add_argument("--files", nargs="*", default=[], help="focus on these files")
     parser.add_argument("--no-doctests", action="store_true", help="skip doctests")
     parser.add_argument("--min-shared", type=int, default=2, help="overlap threshold")
-    parser.add_argument("--limit", type=int, default=40, help="max overlap pairs")
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=40,
+        help="max leads per capped section; 0 for no cap (default: 40)",
+    )
     parser.add_argument("--json", action="store_true", help="print JSON")
     parser.add_argument("--where", nargs="+", help="locate test classes or methods")
     args = parser.parse_args()
@@ -2312,7 +2320,7 @@ def main() -> int:
         )
 
         for section, found in sections.items():
-            limit = args.limit if section in LIMITED else None
+            limit = args.limit if section in LIMITED and args.limit > 0 else None
             for text, paths in found:
                 if keep(paths) and (limit is None or len(report[section]) < limit):
                     report[section].append(text)

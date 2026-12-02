@@ -52,7 +52,7 @@ Reading the suite by hand is the expensive mistake. Four agents once spent
 the mechanical sweeps yourself in the main loop (`SCRATCH` is the session scratchpad):
 
 ```bash
-python .claude/skills/tidy/overlap_scan.py [--files F ...] --json > "$SCRATCH/scan.json"
+python .claude/skills/tidy/overlap_scan.py [--files F ...] --limit 0 --json > "$SCRATCH/scan.json"
 uv run --active python -m riko.cli.manage lint --tests
 uv run --active pytest --collect-only -q --no-cov > "$SCRATCH/ids-head.txt"
 ```
