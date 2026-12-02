@@ -71,6 +71,11 @@ Add these only when their dimension is in scope:
   keeps each test's worst `call` time and labels every bound LOOSE, TIGHT, or ok; an
   inner bound's fit is capped below its enclosing block or marker (`cap=`), and an
   elapsed-time assertion prints its elapsed < block < marker chain with a fit per link.
+- **Doctest dumps:** `uv run --active python
+  .claude/skills/audit-tests/dump_doctests.py PATH:LINE ...` (about 1 s) prints every
+  example of the doctest containing each line (or the nearest one within 40 lines),
+  each as source, expected output, and expected exception, so a doctest lead is read
+  without opening the docstring.
 - **Gate-redundant and library tests:** `python
   .claude/skills/drafts/gate_redundant_leads.py [FILES]` (draft; about 1 s) lists a
   `pytest.raises` whose statement carries a `# pyright: ignore[...]` (`typed-raises`,
@@ -144,7 +149,8 @@ git-ignored and cleared only by the user (agents never delete it).
      end-to-end `Pipeline` run);
    - a doctest example repeated as a `pytest.param` row, or a doctest error case
      repeated as a `pytest.raises`: the scanner's `doctest-args` and
-     `doctest-raises` sections list these; verify both sides;
+     `doctest-raises` sections list these; verify both sides (`dump_doctests.py`
+     prints the doctest side);
    - CLI tests re-pinning error text that another test owns;
    - two tripwires for one pending capability (merge them, never delete one).
 
@@ -155,7 +161,7 @@ git-ignored and cleared only by the user (agents never delete it).
 4. **Doctest balance.** A doctest grown past basic usage (move cases to the
    subject's table), or an edge case in both places. Apply rule 6 as written; there
    is no public/private tie-breaker and no rule that "an error case stays in the
-   doctest".
+   doctest". `dump_doctests.py` prints a doctest's examples to weigh its size.
 
 5. **Same-shape groups.** The scanner's `shapes` section, plus tests that share
    setup and assertion and differ only in data. A finding must estimate the line
