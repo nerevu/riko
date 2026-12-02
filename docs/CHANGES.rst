@@ -305,8 +305,8 @@ Fixes
   - ``strtransform`` now warns and keeps the value instead of raising when a string
     transform follows ``count`` or ``find``.
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
-    now language agnostic. E.g., ``"Straße"`` matches ``"STRASSE"`` (only ``"STRAßE"``
-    matched before).
+    now language agnostic: ``"Straße"`` matches ``"STRASSE"``.
+  - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
 
 Dev
 ~~~

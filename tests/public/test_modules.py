@@ -837,6 +837,19 @@ REGEX_CASES = [
         id="default-unused-when-a-parallel-rule-matched",
     ),
     pytest.param(
+        [_rule(match="^$", replace="X")], {}, "", "X", id="whole-anchor-on-empty"
+    ),
+    pytest.param(
+        [_rule(match="^", replace="!")], {}, "", "!", id="start-anchor-on-empty"
+    ),
+    pytest.param(
+        [_rule(match="^$", replace="X")],
+        _FALLBACK,
+        "",
+        "X",
+        id="default-unused-when-empty-text-matches",
+    ),
+    pytest.param(
         [_rule(match="z", replace="y")],
         {"title": "fallback"},
         "abc",

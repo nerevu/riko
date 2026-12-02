@@ -167,9 +167,9 @@ def substitute_pass(previous: Substitution, rules: Sequence[RegexRule]) -> Subst
         Substitution(text='ba', replacements=2)
 
     """
-    if not (word := previous.text):
-        current = Substitution()
-    elif len(rules) == 1:
+    word = previous.text
+
+    if len(rules) == 1:
         rule = rules[0]
         text, count = rule["match"].subn(rule["replace"], word, rule["count"])
         current = Substitution(text, count)
