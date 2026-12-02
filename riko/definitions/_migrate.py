@@ -196,8 +196,9 @@ def migrate_input_conf(conf: Conf) -> tuple[str, InputSchema, InputRawConf]:
         ``input_key`` and ``type`` keys).
 
     Raises:
-        InvalidPipelineError: If the input name or prompt is not a string, or the
-            ``type`` is a mapping but not a ``ConfArg``.
+        InvalidPipelineError: If the input name or prompt is not a string, ``name``
+            and ``input_key`` disagree, or the ``type`` is a mapping but not a
+            ``ConfArg``.
 
     Examples:
         >>> _name = {"type": "text", "value": "q"}
@@ -212,8 +213,13 @@ def migrate_input_conf(conf: Conf) -> tuple[str, InputSchema, InputRawConf]:
 
     """
     values = map_values(_get_conf_value, conf)
-    names = (values.get(key) for key in ("name", "input_key"))
-    found = next(gen_non_null(names), _DEFAULT_INPUT_NAME)
+    _name, input_key = values.get("name"), values.get("input_key")
+
+    if _name is not None and input_key is not None and _name != input_key:
+        msg = f"conflicting input 'name'/'input_key': {_name!r} and {input_key!r}"
+        raise InvalidPipelineError(msg)
+
+    found = next(gen_non_null((_name, input_key)), _DEFAULT_INPUT_NAME)
     name = require_str(found, "input 'name'")
     node_conf: InputRawConf = {"input_key": {"type": "text", "value": name}}
 

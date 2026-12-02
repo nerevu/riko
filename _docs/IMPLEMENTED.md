@@ -752,49 +752,50 @@ canonicalizing it, and no separate builder is required.
 session). `Workflow`'s converters take `nodes` as an iterable of `RikoNode`s and key
 them by id (rejecting a mapping or a repeated id, so a node can never sit under the
 wrong key), require and freeze the `outputs`/`input_schemas` mappings (`FrozenDict`,
-`json_freeze` for `input_schemas`), and normalize `edges`/`resources`; it also owns its
-own structural checks (see R4A.3). Omitted `Workflow` fields take module-level
-`_EMPTY_*` defaults; an explicit `None` raises for every field (attrs applies the
-default before the converter, so a `None` reaching a converter was passed explicitly;
-`nodes_converter` passes its own `_EMPTY_NODES` default through by identity, and
-`resources` checks `require_strlike` before `normalize_strs`). Converter helpers
-advertise their input type statically: `narrow_from_require`/`narrow_def_from_require`
-take a keyword-only `accepted` type form, and a bound class (`InstanceRequire[T, R]`,
-`cls: type[R]`) infers the result for `require_instance`; `def_from_require`'s overloads
-carry the `TypeRequire`/`InstanceRequire` narrowing while its body calls
+`json_freeze` for `input_schemas`, whose input names must be strings; schema validity is
+checked lazily by `validate_input_schemas`, parse, and plan), and normalize
+`edges`/`resources`; it also owns its own structural checks (see R4A.3). Omitted
+`Workflow` fields take module-level `_EMPTY_*` defaults; an explicit `None` raises for
+every field (attrs applies the default before the converter, so a `None` reaching a
+converter was passed explicitly; `nodes_converter` passes its own `_EMPTY_NODES` default
+through by identity, and `resources` checks `require_strlike` before `normalize_strs`).
+Converter helpers advertise their input type statically:
+`narrow_from_require`/`narrow_def_from_require` take a keyword-only `accepted` type
+form, and a bound class (`InstanceRequire[T, R]`, `cls: type[R]`) infers the result for
+`require_instance`; `def_from_require`'s overloads carry the
+`TypeRequire`/`InstanceRequire` narrowing while its body calls
 `require(*args, value, ...)` (protocols that differ only in `__call__` cannot be told
 apart at runtime). `isinstance_strict` returns `TypeIs[P]`; a built-in method descriptor
 is bound before its signature is compared (Python 3.13+ gives a generator's
 `close`/`aclose` a `(self, /)` signature; 3.12 gives none), and a callable method whose
 signature `inspect` cannot read counts as compatible, so the closable guards in
 `riko/types/_io.py` accept generators. A value whose type and instance `__dict__` lack a
-protocol member is refused before the runtime protocol check, as `getattr_static`
-would. When a value's protocol methods come from its type alone (`is_type_bound`: no
-instance `__dict__`, no `__getattr__`, none of the names a slot), the verdict and the
-type-level half of that test are cached per type, so a per-item `maybe_closing` check
-costs about 2 µs. A `Resource` riko closes still refuses a
-generator object given without `cleanup`, with an error pointing to
-`Resource.from_lifecycle`. `require_from_form(form)` builds a guard for any type form:
-it flattens aliases, unions, and `Annotated` with `gen_union_members`
-(`riko/base/_typing.py`, shared with return-kind inference), sends a lone class to
-`require_instance` and a lone TypedDict to `require_from_typed_dict`, accepts a union
-member by `isinstance` (any mapping matches a TypedDict member, keys unchecked), accepts
-a `Literal` arm's values by type and equality (so `True` never passes for `1`; a pure
-`Literal` raises `require_enum`-style "Expected one of"), and raises `TypeError` for any
-other form when the guard is built. `CallOptions.count` and `fromdict`'s `Literal`
-fields both validate through it. `require_from_typed_dict` and `require_from_attrs` both
-reduce to `require_from_keys(required, allowed)`; in both, `exclude=` forbids a key.
-Only `require_from_attrs` takes `not_required=` (it returns a plain
-`dict[str, object]`); a key a TypedDict guard may see omitted is `NotRequired` in the
-TypedDict itself, so the returned TypedDict promises exactly the keys the guard checked.
-The conf contracts' guards (`require_module_conf`, `require_conf`) live beside them in
-`riko/types/modules.py`, off `__all__`. Mapping fields use one converter callable, never
-a converter list: pyright types the generated `__init__` parameter from a single
-converter's argument but falls back to the field annotation for a list. The helpers live
-in `riko/types/_frozendict.py`: `mapping_converter` (required — `None` or a non-mapping
-raises, `error=` selectable) and `optional_mapping_converter` (`None` → empty) wrap a
-freezer, `json_freeze` for JSON fields or `instances_freezer(cls, what)` for
-`nodes`/`outputs`, `ExecutionPlan.modules`/`embeds`, and `Context.resources`
+protocol member is refused before the runtime protocol check, as `getattr_static` would.
+When a value's protocol methods come from its type alone (`is_type_bound`: no instance
+`__dict__`, no `__getattr__`, none of the names a slot), the verdict and the type-level
+half of that test are cached per type, so a per-item `maybe_closing` check costs about 2
+µs. A `Resource` riko closes still refuses a generator object given without `cleanup`,
+with an error pointing to `Resource.from_lifecycle`. `require_from_form(form)` builds a
+guard for any type form: it flattens aliases, unions, and `Annotated` with
+`gen_union_members` (`riko/base/_typing.py`, shared with return-kind inference), sends a
+lone class to `require_instance` and a lone TypedDict to `require_from_typed_dict`,
+accepts a union member by `isinstance` (any mapping matches a TypedDict member, keys
+unchecked), accepts a `Literal` arm's values by type and equality (so `True` never
+passes for `1`; a pure `Literal` raises `require_enum`-style "Expected one of"), and
+raises `TypeError` for any other form when the guard is built. `CallOptions.count` and
+`fromdict`'s `Literal` fields both validate through it. `require_from_typed_dict` and
+`require_from_attrs` both reduce to `require_from_keys(required, allowed)`; in both,
+`exclude=` forbids a key. Only `require_from_attrs` takes `not_required=` (it returns a
+plain `dict[str, object]`); a key a TypedDict guard may see omitted is `NotRequired` in
+the TypedDict itself, so the returned TypedDict promises exactly the keys the guard
+checked. The conf contracts' guards (`require_module_conf`, `require_conf`) live beside
+them in `riko/types/modules.py`, off `__all__`. Mapping fields use one converter
+callable, never a converter list: pyright types the generated `__init__` parameter from
+a single converter's argument but falls back to the field annotation for a list. The
+helpers live in `riko/types/_frozendict.py`: `mapping_converter` (required — `None` or a
+non-mapping raises, `error=` selectable) and `optional_mapping_converter` (`None` →
+empty) wrap a freezer, `json_freeze` for JSON fields or `instances_freezer(cls, what)`
+for `nodes`/`outputs`, `ExecutionPlan.modules`/`embeds`, and `Context.resources`
 (`error=TypeError`). Their optional positional `accepted` type form only sets the static
 input type (e.g. `ConfInput` keeps the conf vocabulary visible while the stored
 `FrozenConf` is `FrozenDict[str, FrozenJSON]`); the runtime check is the freezer's.
@@ -812,11 +813,11 @@ init and `nodes` (the `PreparedNode` views) as a `cached_property`;
 `InvalidPipelineError` at construction for a non-module node or when either key set does
 not match the workflow. `ModuleNode.embed` still uses a converter list until R9 settles
 its value type. `ExecutionPlan.inputs` is set only by `plan.with_inputs(values)`, which
-substitutes each `{"input": name}` reference in the module and embed confs (reusing
-each resolved module whose conf refers to no input) and records the values it used; a
-run whose resolved inputs are `None` keeps the plan as built; the execution resolves
-and validates those values from its `Context` first, and a plan already built from
-values keeps them over the `Context`'s. Field introspection uses
+substitutes each `{"input": name}` reference in the module and embed confs (reusing each
+resolved module whose conf refers to no input) and records the values it used; a run
+whose resolved inputs are `None` keeps the plan as built; the execution resolves and
+validates those values from its `Context` first, and a plan already built from values
+keeps them over the `Context`'s. Field introspection uses
 `riko.base._recordutils.field_names` (attrs-or-dataclass field names *including*
 `ClassVar` discriminants like `family`, which `attrs.fields`/`dataclasses.fields` both
 drop), never `dataclasses.*`; derive variants with `attrs.evolve`. `PipelineDefinition`

@@ -1410,15 +1410,14 @@ Deliver:
   `TestPlanRun::test_strconcat_starts_when_it_reads_no_default_input`,
   `TestPlanRun::test_run_never_starts_a_non_self_starting_module_unseeded`,
   and the `is_self_starting` doctest.
-- a strict `Workflow.input_schemas` that holds only canonical schema mappings: today
-  the field is `FrozenDict[str, FrozenJSON]`; direct construction already rejects a
-  non-mapping value (`{"q": 5}`), as the `schema-*` rows of
+- a typed `Workflow.input_schemas` (decided 2026-12-01): the field is
+  `FrozenDict[str, FrozenJSON]` and its converter's accepted key type is `str`; direct
+  construction rejects a non-str input name (`{1: ...}`) and a non-mapping schema
+  (`{"q": 5}`), as the `schema-*` rows of
   `TestWorkflow::test_a_field_rejects_a_value_of_the_wrong_type` in
-  `tests/public/test_workflow.py` pin, but a mapping is not yet checked to be a
-  canonical full JSON Schema. Narrow the field's static
-  input type (`input_schemas_converter`'s `accepted`, today `Mapping[str, object]`) to
-  one schema mapping per name in the same change: narrowing it alone fails pyright
-  wherever a stored `Workflow.input_schemas` is passed back to the constructor.
+  `tests/public/test_workflow.py` pin. Schema validity is deliberately checked lazily,
+  not at construction: `validate_input_schemas`, `Workflow.parse`, and the plan-time
+  checks own it.
 - the `Context.inputs` value type: `Inputs` (`Mapping[str, str | int | bool]`) types the
   field as scalar-valued, yet its converter list deep-freezes nested values
   (`{"tags": ["a"]}` is stored as `('a',)`), so pyright rejects valid calls and

@@ -148,9 +148,12 @@ def _normalize_resource_names(value: object) -> FrozenResources:
 
 
 def _input_schemas_freezer(value: InputSchemasLike) -> FrozenInputSchemas:
-    """Requires every input's schema to be a mapping and freezes it."""
+    """Requires string input names and mapping schemas, and freezes them."""
     what = "Workflow 'input_schemas'"
-    schemas = {k: require_mapping(v, f"{what} {k!r}") for k, v in value.items()}
+    schemas = {
+        require_str(k, f"{what} input name"): require_mapping(v, f"{what} {k!r}")
+        for k, v in value.items()
+    }
     return freeze(schemas, mapping_value_func=json_freeze)
 
 

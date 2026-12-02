@@ -348,7 +348,8 @@ CLASS_HISTORY = {
             "shadow); 39b93e99 (10-29 duplicate entry points; no JSON load); 05fd5672 "
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
-            "alias over an explicit null `fmt`; not a JSON key)"
+            "alias over an explicit null `fmt`; not a JSON key); 8cb83fe6 (12-01 v1 "
+            "input name and input_key clash)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -370,7 +371,7 @@ CLASS_HISTORY = {
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
             "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
-            "count)"
+            "count); 8cb83fe6 (12-01 non-str output and input names)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "

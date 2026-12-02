@@ -158,6 +158,11 @@ FIELD_TYPE_REJECTIONS = [
     pytest.param(
         _EMPTY_FLOW | {"input_schemas": {"q": "string"}}, _BAD_SCHEMAS, id="schema-str"
     ),
+    pytest.param(
+        _EMPTY_FLOW | {"input_schemas": {1: {"type": "string"}}},
+        f"{_BAD_SCHEMAS} input name must be of type str, not int",
+        id="schema-name-int",
+    ),
 ]
 
 

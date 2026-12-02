@@ -968,6 +968,11 @@ MALFORMED_DOCUMENTS = [
         "input 'type' must be a string or a ConfArg",
         id="input-type-mapping",
     ),
+    pytest.param(
+        {"modules": [{**_INPUT, "conf": {"name": "q", "input_key": "k"}}, OUT_MODULE]},
+        "conflicting input 'name'/'input_key'",
+        id="input-name-key-clash",
+    ),
 ]
 MIGRATED_INPUTS = [
     pytest.param(
@@ -1004,6 +1009,9 @@ MIGRATED_INPUTS = [
         _STR,
         {},
         id="input-key-name",
+    ),
+    pytest.param(
+        {"name": "q", "input_key": "q"}, "q", _STR, {}, id="input-key-matches-name"
     ),
     pytest.param(
         {"type": _TYPED}, "content", _INT, {"type": _TYPED}, id="content-name"
