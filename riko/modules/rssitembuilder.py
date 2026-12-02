@@ -91,7 +91,10 @@ def parser(
     """
     pairs = ((RSS[k], v) for k, v in objconf.iteritems() if k in RSS)
     item: DotDict[RikoValue] = DotDict.from_paths(pairs)
-    item.setdefault("pubDate", dt.now(UTC).isoformat())
+
+    if item.get("pubDate") is None:
+        item["pubDate"] = dt.now(UTC).isoformat()
+
     return item
 
 

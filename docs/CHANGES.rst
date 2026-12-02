@@ -303,6 +303,8 @@ Fixes
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
     now language agnostic: ``"Straße"`` matches ``"STRASSE"``.
   - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
+  - ``rssitembuilder`` now supplies a default date instead of ``None`` when an item's
+    ``pubDate`` reads a missing field.
 
 Dev
 ~~~

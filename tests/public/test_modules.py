@@ -50,6 +50,7 @@ from riko.modules.receive import pipe as receive_pipe
 from riko.modules.regex import async_pipe as async_regex
 from riko.modules.regex import pipe as regex
 from riko.modules.rename import pipe as rename
+from riko.modules.rssitembuilder import pipe as rssitembuilder_pipe
 from riko.modules.send import async_pipe as async_send_pipe
 from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
@@ -251,6 +252,12 @@ class TestItembuilder:
     def test_keys_keep_their_spelling(self):
         conf = ItemBuilderConf(attrs=[{"key": "Title", "value": "x"}])
         assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
+
+
+class TestRssitembuilder:
+    def test_a_missing_pubdate_subkey_dates_the_item_now(self):
+        conf = DynamicConf({"title": "x", "pubDate": {"subkey": "missing"}})
+        assert dict(next(rssitembuilder_pipe({}, conf=conf)))["pubDate"]
 
 
 # Each row: the input item, the rule's ``field`` and ``newval``, and the output;
