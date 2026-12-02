@@ -51,6 +51,7 @@ from riko.modules.fetchtext import pipe as fetchtext_pipe
 from riko.modules.filter import pipe as filter_pipe
 from riko.modules.hash import pipe as hash_pipe
 from riko.modules.input import pipe as input_pipe
+from riko.modules.itembuilder import pipe as itembuilder_pipe
 from riko.modules.join import pipe as join_pipe
 from riko.modules.receive import async_pipe as async_receive_pipe
 from riko.modules.receive import pipe as receive_pipe
@@ -89,6 +90,7 @@ from riko.types.modules import (
     FilterConf,
     FilterConfRule,
     InputConf,
+    ItemBuilderConf,
     JoinConf,
     ReceiveConf,
     RegexConf,
@@ -152,14 +154,17 @@ _FEEDS_PAGE = (
 )
 
 _NESTED = {"a": {"b": 1, "c": 2}}
+_TYPED_SHAPED = {"type": "text/html", "value": "<b>"}
 _FALLBACK = {"content": "fallback"}
 _ZY = {"match": "z", "replace": "y"}
+
 _COUNT_THEN_UPPER = StrTransformConf(
     rule=[
         StrTransformConfRule(transform="count", args="l"),
         StrTransformConfRule(transform="upper"),
     ]
 )
+
 _NON_STRING_WARNING = "Cannot apply upper to the non-string 2"
 _EMPTY_KEYED = [{"": "a", "i": 0}]
 _EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
@@ -645,11 +650,27 @@ class TestDatebuilder:
             next(datebuilder_pipe({"content": content}))
 
 
+class TestItembuilder:
+    def test_keys_keep_their_spelling(self):
+        conf = ItemBuilderConf(attrs=[{"key": "Title", "value": "x"}])
+        assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
+
+
 # Each row: the input item, the rule's ``field`` and ``newval``, and the output.
 RENAME_LOOKUPS = [
     pytest.param(_NESTED, "a.b", "x", {"a": {"c": 2}, "x": 1}, id="dotted-rename"),
     pytest.param({"a": 1}, "A", "x", {"x": 1}, id="case-variant-rename"),
     pytest.param(_NESTED, "a.b", None, {"a": {"c": 2}}, id="dotted-delete"),
+    pytest.param(
+        {"Title": "x"}, "Title", "new.name", {"new": {"name": "x"}}, id="dotted-newval"
+    ),
+    pytest.param(
+        {"content": "a", "summary": _TYPED_SHAPED},
+        "content",
+        "x",
+        {"summary": _TYPED_SHAPED, "x": "a"},
+        id="typed-shaped-field-untouched",
+    ),
 ]
 
 
@@ -835,6 +856,31 @@ REGEX_CASES = [
     ),
 ]
 
+# Each row: the rules, the item, and the rewritten item (spelled as the item stores it).
+REGEX_FIELD_LOOKUPS = [
+    pytest.param(
+        [_rule(field="Straße", match="a", replace="b")],
+        {"STRASSE": "a"},
+        {"STRASSE": "b"},
+        id="casefolded-field",
+    ),
+    pytest.param(
+        [
+            _parallel(field="Straße", match="a", replace="b"),
+            _parallel(field="STRASSE", match="b", replace="c"),
+        ],
+        {"STRASSE": "ab"},
+        {"STRASSE": "bc"},
+        id="casefolded-fields-share-a-pass",
+    ),
+    pytest.param(
+        [_rule(match="a", replace="b")],
+        {"content": "a", "summary": _TYPED_SHAPED},
+        {"content": "b", "summary": _TYPED_SHAPED},
+        id="typed-shaped-field-untouched",
+    ),
+]
+
 # Each row: a mapping rule and the error it raises. A ``default`` belongs on the conf,
 # keyed by field, not on a rule.
 REGEX_RULE_REJECTIONS = [
@@ -872,6 +918,25 @@ class TestRegex:
         }
         item = next(regex({"content": "say hello"}, conf=DynamicConf({"rule": rule})))
         assert item == {"content": "say hello$1"}
+
+    @pytest.mark.parametrize(("rules", "item", "expected"), REGEX_FIELD_LOOKUPS)
+    def test_rules_find_their_field_caselessly(self, rules, item, expected):
+        """Fields match by case folding; the rewrite keeps the item's spelling."""
+        result = next(regex(item, conf=RegexConf({"rule": rules})))
+        assert dict(result) == expected
+
+    def test_a_dotted_field_rewrites_the_nested_value(self):
+        conf = RegexConf({"rule": _rule(field="a.b", match="x", replace="z")})
+        item = next(regex({"a": {"b": "x y"}}, conf=conf))
+        assert dict(item) == {"a": {"b": "z y"}}
+
+    @async_test
+    async def test_async_dotted_field_rewrites_the_nested_value(self):
+        conf = RegexConf({"rule": _rule(field="a.b", match="x", replace="z")})
+        stream = async_regex({"a": {"b": "x y"}}, conf=conf)
+
+        async with maybe_aclosing(stream) as items:
+            assert dict(await anext(items)) == {"a": {"b": "z y"}}
 
     def test_regex_skips_absent_field(self):
         """A regex rule naming an absent field leaves the item untouched."""
@@ -1058,26 +1123,26 @@ UNTYPED_SORTS = [
 
 class TestSort:
     @pytest.mark.parametrize("dir_", ["asc", "desc"])
-    @pytest.mark.parametrize(("vals", "type_", "ascending"), UNTYPED_SORTS)
+    @pytest.mark.parametrize(("vals", "typ", "ascending"), UNTYPED_SORTS)
     def test_untyped_sort_is_numeric_only_when_every_value_is(
-        self, dir_, vals, type_, ascending
+        self, dir_, vals, typ, ascending
     ):
         """An untyped rule sorts numbers numerically only if all values are numbers."""
-        rule = SortConfRule(field="n", dir=dir_, type=type_)
+        rule = SortConfRule(field="n", dir=dir_, type=typ)
         items = [{"n": val} for val in vals]
         expected = ascending if dir_ == "asc" else list(reversed(ascending))
         assert get_values(sort_pipe(items, conf=SortConf(rule=rule)), "n") == expected
 
     @pytest.mark.parametrize("dir_", ["asc", "desc"])
-    @pytest.mark.parametrize(("type_", "vals"), SORTABLE_VALUES)
-    def test_sort_fillers_stay_orderable(self, dir_, type_, vals: list[str]):
+    @pytest.mark.parametrize(("typ", "vals"), SORTABLE_VALUES)
+    def test_sort_fillers_stay_orderable(self, dir_, typ, vals: list[str]):
         """
         An unparseable numeric field degrades to an orderable filler, not NaN.
 
         A missing field groups apart from it: first ascending, last descending,
         regardless of where either sat in the input.
         """
-        rule = SortConfRule(field="n", dir=dir_, type=type_)
+        rule = SortConfRule(field="n", dir=dir_, type=typ)
         conf = SortConf(rule=rule)
 
         if dir_ == "asc":
@@ -1160,12 +1225,6 @@ class TestCount:
         assert list(counts) == expected
         assert [r.message for r in caplog.records] == warnings
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal keys built from field values are not yet implemented: a "
-        "value containing a dot is read as a nested path",
-    )
     def test_count_key_values_containing_dots_stay_literal(self):
         items = [{"title": "riko pt. 1"}, {"title": "riko pt. 2"}]
         counts = count_pipe(items, conf={"count_key": "title"})
@@ -1229,6 +1288,14 @@ class TestSum:
     ):
         assert list(sum_pipe(items, conf=conf)) == expected
         assert [r.message for r in caplog.records] == warnings
+
+    def test_sum_group_names_containing_dots_stay_literal(self):
+        items = [{"x": "riko pt. 1", "v": 1}, {"x": "riko pt. 2", "v": 2}]
+        sums = sum_pipe(items, conf=_V_GROUPED_BY_X)
+        assert [dict(s) for s in sums] == [
+            {"riko pt. 1": Decimal(1)},
+            {"riko pt. 2": Decimal(2)},
+        ]
 
 
 class _FalsyFunc:

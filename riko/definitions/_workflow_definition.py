@@ -341,7 +341,7 @@ class Workflow:
                   read as.
                 - A module or wire is malformed.
                 - A key has no ``Workflow`` equivalent.
-                - Two configuration keys differ only in case.
+                - Two ``PipeDef`` configuration keys differ only in case.
                 - Two ``input`` modules give an input different schemas.
                 - A ``Workflow`` has a callable node (a Python callable has no workflow
                   document form).

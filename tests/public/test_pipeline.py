@@ -463,6 +463,13 @@ class TestPipelineIteration:
         assert list(pipeline(seed)) == [{"a": {"b": "hi", "c": "HI"}}]
         assert seed == [{"a": {"b": "hi"}}]
 
+    def test_a_dotted_assignment_writes_an_existing_dotted_key(self):
+        options = CallOptions(field="a.b", assign="a.b")
+        conf = {"rule": {"transform": "upper"}}
+        pipeline = Pipeline().strtransform(conf=conf, options=options)
+        [item] = pipeline([{"a.b": "hi", "a": {"b": "x"}}])
+        assert dict(item) == {"a.b": "HI", "a": {"b": "x"}}
+
     def test_a_source_seed_runs_through_a_registered_module(self) -> None:
         with registered_modules(build_sync_definition(double, name="doubler")):
             pipeline = X_ROWS | Pipeline.from_module("doubler")

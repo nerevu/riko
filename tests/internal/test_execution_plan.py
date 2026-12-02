@@ -1284,6 +1284,7 @@ SOURCE_STARTS = [
     pytest.param(_URL_TERMINAL, True, True, id="normalized-terminal"),
     pytest.param(_URL_TERMINAL, False, False, id="unconnected-terminal"),
     pytest.param({"subkey": "link", "type": "url"}, False, False, id="subkey"),
+    pytest.param({"SUBKEY": "link", "type": "url"}, False, False, id="upper-subkey"),
     pytest.param({**_URL_TERMINAL, "subkey": ""}, True, True, id="empty-subkey"),
 ]
 

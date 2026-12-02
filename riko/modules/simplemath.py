@@ -104,7 +104,7 @@ def parser(
         raise TypeError(f"the 'simplemath' module got an unsupported op {op!r}")
 
     operation = OPS[op]
-    other = cast_value(raw, type_=CastType.DECIMAL)
+    other = cast_value(raw, typ=CastType.DECIMAL)
     return operation(num, other)
 
 

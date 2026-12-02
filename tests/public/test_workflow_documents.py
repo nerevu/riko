@@ -985,6 +985,13 @@ MIGRATED_INPUTS = [
         id="prompt",
     ),
     pytest.param(
+        {"name": "q", "prompt": {"Type": "text", "Value": "Term:"}},
+        "q",
+        {**_STR, "description": "Term:"},
+        {},
+        id="mixed-case-prompt",
+    ),
+    pytest.param(
         {"name": "q", "prompt": "enter", "default": "%Y"},
         "q",
         {**_STR, "description": "enter", "default": "%Y"},
@@ -1002,6 +1009,13 @@ MIGRATED_INPUTS = [
         {"type": _TYPED}, "content", _INT, {"type": _TYPED}, id="content-name"
     ),
     pytest.param({"type": "int"}, "content", _INT, {"type": _TYPED}, id="bare-type"),
+    pytest.param(
+        {"type": {"Type": "text", "Value": "int"}},
+        "content",
+        _INT,
+        {"type": _TYPED},
+        id="mixed-case-type",
+    ),
 ]
 V1_TYPED_DEFAULTS = [
     pytest.param("int", "5", {**_INT, "default": 5}, id="int"),

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING
 
 from riko.base._config import DEFAULT_OUTPUT, INPUT_PORT, OUTPUT_MODULE, OUTPUT_PORT
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import map_values
+from riko.base._funcutils import casefold_keys, map_values
 from riko.base._guards import is_mapping, require_listlike, require_mapping
 from riko.base._iterutils import gen_non_null, partition, unzip
 from riko.base._logging import get_logger
@@ -157,7 +157,8 @@ def _require_v1_loop_embed(value: PipeModule, what: str = "loop module") -> Embe
 
 def _get_conf_value(value: object) -> object:
     """Gets a ``PipeDef`` configuration value from its ``ConfArg`` form or as given."""
-    return value["value"] if is_mapping(value) and is_type_value(value) else value
+    folded = casefold_keys(value) if is_mapping(value) else {}
+    return folded["value"] if is_type_value(folded) else value
 
 
 def _parse_v1_default(json_type: JSONValue, text: str) -> JSONValue:
@@ -216,13 +217,13 @@ def migrate_input_conf(conf: Conf) -> tuple[str, InputSchema, InputRawConf]:
     name = require_str(found, "input 'name'")
     node_conf: InputRawConf = {"input_key": {"type": "text", "value": name}}
 
-    if (type_ := conf.get("type")) is not None:
-        if is_mapping(type_) and is_type_value(type_):
-            node_conf["type"] = type_
-        elif is_mapping(type_):
+    if (typ := conf.get("type")) is not None:
+        if is_mapping(typ) and is_type_value(folded := casefold_keys(typ)):
+            node_conf["type"] = folded
+        elif is_mapping(typ):
             raise InvalidPipelineError("input 'type' must be a string or a ConfArg")
         else:
-            node_conf["type"] = {"type": "text", "value": type_}
+            node_conf["type"] = {"type": "text", "value": typ}
 
     typed = _V1_INPUT_SCHEMAS.get(str(values.get("type")), _STRING_SCHEMA)
 
@@ -267,16 +268,16 @@ def _migrate_dag_module(index: int, module: DagModule) -> tuple[NodeId, RawNode]
         InvalidPipelineError: If neither key is present, or both are and they disagree.
 
     """
-    mid, _name, type_ = module.get("id"), module.get("name"), module.get("type")
+    mid, _name, typ = module.get("id"), module.get("name"), module.get("type")
     optional_str(mid)
 
-    if _name is None and type_ is None:
+    if _name is None and typ is None:
         raise InvalidPipelineError("module needs a 'name'")
-    elif _name is not None and type_ is not None and _name != type_:
-        msg = f"conflicting module 'name'/'type': {_name!r} and {type_!r}"
+    elif _name is not None and typ is not None and _name != typ:
+        msg = f"conflicting module 'name'/'type': {_name!r} and {typ!r}"
         raise InvalidPipelineError(msg)
 
-    name = require_str(type_ if _name is None else _name, "module 'name'")
+    name = require_str(typ if _name is None else _name, "module 'name'")
     _optional_mapping(module.get("conf"))
     node_id = f"sw-{index}" if mid is None else require_str(mid, "module 'id'")
     fields = DagModule(module)

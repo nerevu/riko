@@ -27,7 +27,6 @@ from itertools import chain
 from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
-from riko.parsing._dotdict import DotDict
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import operator
@@ -46,7 +45,12 @@ DEFAULTS: Defaults = {}
 
 
 def parser(
-    stream: Stream, objconf: DynamicConf, tuples: PipeTuples, **kwargs: object
+    stream: Stream,
+    objconf: DynamicConf,
+    tuples: PipeTuples,
+    *,
+    others: Streams = (),
+    **kwargs: object,
 ) -> Stream:
     """
     Chains the source and every ``others`` stream into one stream.
@@ -61,6 +65,7 @@ def parser(
             Note: this shares the `stream` iterator, so consuming it consumes `stream`
             as well.
 
+    Keyword Args:
         others: Streams to append after the source. Defaults to no streams.
 
     Returns:
@@ -78,7 +83,6 @@ def parser(
         15
 
     """
-    others: Streams = DotDict(kwargs).get("others", [])
     return chain(stream, chain.from_iterable(others))
 
 

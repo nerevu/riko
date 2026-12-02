@@ -131,7 +131,7 @@ def _cast_timestamp(value: date, fallback_tzinfo: tzinfo) -> float:
 def def_itemgetter(
     attr: str,
     default: PrimitiveValue | None = None,
-    type_: str | None = None,
+    typ: str | None = None,
     fallback_tzinfo: tzinfo = UTC,
 ) -> Callable[[Mapping[str, object] | PrimitiveValue], SortableValue]:
     """
@@ -142,7 +142,7 @@ def def_itemgetter(
 
     Keyword Args:
         default: The value used when the field is missing or uncastable.
-        type_: Optional cast type applied to the value.
+        typ: Optional cast type applied to the value.
         fallback_tzinfo: Timezone assigned to naive datetimes before they are
             reduced to sortable timestamps.
 
@@ -150,26 +150,26 @@ def def_itemgetter(
         A key function mapping an item to a sortable value.
 
     Examples:
-        >>> keyfunc = def_itemgetter("n", type_="int")
+        >>> keyfunc = def_itemgetter("n", typ="int")
         >>> keyfunc({"n": 5})
         5
         >>> keyfunc({})
         0
 
         # an invalid number sorts via -inf, not NaN
-        >>> keyfunc = def_itemgetter("n", type_="float")
+        >>> keyfunc = def_itemgetter("n", typ="float")
         >>> keyfunc({}), keyfunc({"n": "abc"})
         (-inf, -inf)
 
     """
-    _type = resolve_cast_type(type_)
-    cast_type = None if _type is CastType.PASS else _type
+    typ_ = resolve_cast_type(typ)
+    cast_type = None if typ_ is CastType.PASS else typ_
     sort_default = _resolve_default(cast_type, default)
     invalid_type = cast_type in INVALID_TYPES
 
     def keyfunc(item: Mapping[str, object] | PrimitiveValue) -> SortableValue:
         value = item.get(attr) if is_mapping(item) else item
-        msg = f"Invalid cast type={type_} for key '{attr}'"
+        msg = f"Invalid cast type={typ} for key '{attr}'"
 
         if invalid_type:
             casted = _resolve_uncastable(value, msg, sort_default)
@@ -200,7 +200,7 @@ def def_itemgetter(
 def build_sort_key(
     attr: str,
     default: PrimitiveValue | None = None,
-    type_: str | None = None,
+    typ: str | None = None,
     fallback_tzinfo: tzinfo = UTC,
 ) -> Callable[[Mapping[str, object] | PrimitiveValue], tuple[bool, SortableValue]]:
     """
@@ -218,14 +218,14 @@ def build_sort_key(
 
     Keyword Args:
         default: The value an item lacking ``attr`` sorts by, if any.
-        type_: Optional cast type applied to the value.
+        typ: Optional cast type applied to the value.
         fallback_tzinfo: Fallback timezone assigned to naive datetimes
 
     Returns:
         A key function mapping an item to a ``(present, value)`` pair.
 
     Examples:
-        >>> keyfunc = build_sort_key("n", type_="int")
+        >>> keyfunc = build_sort_key("n", typ="int")
         >>> keyfunc({"n": "-5"}), keyfunc({}), keyfunc({"n": "abc"})
         ((True, -5), (False, 0), (True, 0))
         >>> sorted([{"n": 3}, {}, {"n": -5}], key=build_sort_key("n"))
@@ -234,7 +234,7 @@ def build_sort_key(
         [{'n': -5}, {}, {'n': 3}]
 
     """
-    keyfunc = def_itemgetter(attr, type_=type_, fallback_tzinfo=fallback_tzinfo)
+    keyfunc = def_itemgetter(attr, typ=typ, fallback_tzinfo=fallback_tzinfo)
 
     def key(item: Mapping[str, object] | PrimitiveValue) -> tuple[bool, SortableValue]:
         value = item.get(attr) if is_mapping(item) else item
@@ -315,6 +315,6 @@ def group_by[T: Mapping[str, object] | PrimitiveValue](
 
     for item in content:
         key = str(keyfunc(item))
-        groups[key.lower() if ignore_case else key].append(item)
+        groups[key.casefold() if ignore_case else key].append(item)
 
     return groups.items()

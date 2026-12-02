@@ -429,13 +429,14 @@ sync when source is moved between package groups.
   that context-local hub state between cases.
 - **`DotDict`.** The implementation lives in `riko/parsing/_dotdict.py`; fast paths
   for simple keys should remain simple rather than routing everything through
-  dotted-path parsing. A nested write (`d["a.b"] = v`, a dotted `update`, `delete`)
-  walks the item in place and copies only the mappings on the key's path
-  (`detach_nested`), so it never edits the caller's nested dicts or re-reads sibling
-  fields, and its cost grows with the sizes of the mappings on that path rather than
-  with the item's top-level keys. The single-key set and the plain-dict `update`
-  loop call `CaseInsensitiveDict.__setitem__` directly: routing them through
-  `raw_set` doubles their cost.
+  dotted-path parsing. A read checks the casefolded store first and walks a dotted path
+  only when no key has the whole name. Item assignment and `update` are literal and
+  write the store directly (`update` copies a plain dict's or another `DotDict`'s
+  entries in one store update). Only `set`/`delete` write a dotted path: they copy the
+  mappings on the path and nothing else, so they never edit the caller's nested dicts
+  or re-read sibling fields, and their cost grows with the sizes of the mappings on that
+  path rather than with the item's top-level keys. `DotDict` interprets no
+  configuration; `resolve_conf` (`riko/parsing/config.py`) does.
 - **`meza` resolves from PyPI releases only.** riko declares a `meza>=` floor and no
   git source, so the lockfile and a user's install see the same meza; a riko change
   that needs unreleased meza waits for a meza release (`exclude-newer-package` admits

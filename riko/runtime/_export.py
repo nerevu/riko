@@ -68,7 +68,7 @@ def _resolve_option[T](value: T | MissingType, default: T) -> T:
 
 
 def _validate_writer_options(
-    type_: ExportType,
+    typ: ExportType,
     f: _Destination | None,
     converter_options: Mapping[str, object],
     **options: object,
@@ -77,8 +77,8 @@ def _validate_writer_options(
     given = [name for name, value in options.items() if value is not MISSING]
     passed = [*([] if f is None else ["f"]), *given, *converter_options]
 
-    if type_ in _COLLECTION_TYPES and passed:
-        msg = f"Writer option(s) given with export type {type_}: {', '.join(passed)}"
+    if typ in _COLLECTION_TYPES and passed:
+        msg = f"Writer option(s) given with export type {typ}: {', '.join(passed)}"
         raise TypeError(msg)
 
     if f is None and given:
@@ -86,10 +86,10 @@ def _validate_writer_options(
         raise TypeError(msg)
 
 
-def _require_export_format(type_: str) -> Formats:
-    """Requires ``type_`` to name an export serialization format."""
+def _require_export_format(typ: str) -> Formats:
+    """Requires ``typ`` to name an export serialization format."""
     try:
-        fmt = require_conversion_format(type_, "export type")
+        fmt = require_conversion_format(typ, "export type")
     except ValueError as e:
         msg = str(e).replace("Expected one of ", "Expected one of list, tuple, ")
         raise ValueError(msg) from e
@@ -100,7 +100,7 @@ def _require_export_format(type_: str) -> Formats:
 @overload
 def export(
     items: Items,
-    type_: Literal["list"] = ...,
+    typ: Literal["list"] = ...,
     f: None = ...,
     *,
     mode: Never = ...,
@@ -113,7 +113,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: Literal["tuple"],
+    typ: Literal["tuple"],
     f: None = ...,
     *,
     mode: Never = ...,
@@ -126,9 +126,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: Literal[
-        "csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON
-    ],
+    typ: Literal["csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON],
     f: _Destination,
     *,
     mode: str = ...,
@@ -141,9 +139,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: Literal[
-        "csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON
-    ],
+    typ: Literal["csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON],
     f: None = ...,
     *,
     mode: Never = ...,
@@ -156,7 +152,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: Literal["ofx", "qif", Formats.OFX, Formats.QIF],
+    typ: Literal["ofx", "qif", Formats.OFX, Formats.QIF],
     f: _Destination,
     *,
     mode: str = ...,
@@ -169,7 +165,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: Literal["ofx", "qif", Formats.OFX, Formats.QIF],
+    typ: Literal["ofx", "qif", Formats.OFX, Formats.QIF],
     f: None = ...,
     *,
     mode: Never = ...,
@@ -182,7 +178,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: ExportType,
+    typ: ExportType,
     f: _Destination,
     *,
     mode: str = ...,
@@ -195,7 +191,7 @@ def export(
 @overload
 def export(
     items: Items,
-    type_: ExportType = ...,
+    typ: ExportType = ...,
     f: None = ...,
     *,
     mode: Never = ...,
@@ -207,7 +203,7 @@ def export(
 ) -> ConversionOutput | Items: ...
 def export(
     items: Items,
-    type_: ExportType = "list",
+    typ: ExportType = "list",
     f: _Destination | None = None,
     *,
     mode: str | MissingType = MISSING,
@@ -218,13 +214,13 @@ def export(
     **options: object,
 ) -> int | ConversionOutput | Items:
     """
-    Converts a stream to ``type_``, optionally writing it to ``f``.
+    Converts a stream to ``typ``, optionally writing it to ``f``.
 
     Args:
         items: The stream to convert.
 
     Keyword Args:
-        type_: The export type. ``list``/``tuple`` return ``items``. A ``Formats`` value
+        typ: The export type. ``list``/``tuple`` return ``items``. A ``Formats`` value
             serializes.
 
         f: The path or file the serialized output is written to.
@@ -252,7 +248,7 @@ def export(
         ``f`` is given.
 
     Raises:
-        ValueError: If ``type_`` is neither ``list``/``tuple`` nor a known format, or
+        ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format, or
             ``mode`` appends a format other than ``csv``/``jsonl``.
 
         TypeError: If a writer option is given without ``f``, or ``f`` (or any writer or
@@ -271,16 +267,16 @@ def export(
     """
     result: int | ConversionOutput | Items
     kwargs = {"mode": mode, "encoding": encoding, "length": length, "bar_len": bar_len}
-    _validate_writer_options(type_, f, options, chunksize=chunksize, **kwargs)
+    _validate_writer_options(typ, f, options, chunksize=chunksize, **kwargs)
 
-    if type_ == "list":
+    if typ == "list":
         result = list(items)
-    elif type_ == "tuple":
+    elif typ == "tuple":
         result = tuple(items)
     elif f is None:
-        result = serialize_items(items, _require_export_format(type_), **options)
+        result = serialize_items(items, _require_export_format(typ), **options)
     else:
-        fmt = _require_export_format(type_)
+        fmt = _require_export_format(typ)
         text_encoding = _resolve_option(encoding, ENCODING)
         writer_mode = _resolve_option(mode, "wb+")
 

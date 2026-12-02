@@ -227,16 +227,19 @@ remain internal implementation scaffolding rather than public pipe output contra
 the one owner of the unknown-cast-type fallback: `None`/`""` resolve to `CastType.PASS`
 silently, an unknown name logs one warning and resolves to `PASS`; `cast_value`, the
 decorator caster builder, the sort key builder (`def_itemgetter`, which treats `PASS` as
-no casting so a sort rule never warns per item), and typed-value sentinels all call it.
-`DotDict.__contains__` answers a plain key from the case-insensitive store without
-constructing nested `DotDict`s, and a dotted `item["a.b.c"]` wraps each nested plain
-mapping so it walks any depth case-insensitively, matching `get`; `match_key` returns
-the stored spelling for every mapping kind. `alist` and `materialize`
-(`riko/bado/itertools.py`, on the stable surface) collect any (a)sync iterable through
-`as_async`, into a list and an iterator. The item/value aliases live in
-`riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the `riko`
-logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens `bytes`
-like `str`.
+no casting so a sort rule never warns per item), and `resolve_conf`'s typed values all
+call it. `DotDict` is literal: `[]`, `in`, and `get` share one lookup that answers a
+stored key from the casefolded store and only then walks a dotted path through nested
+mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
+constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
+other path at a list or tuple warns and leaves it unchanged) and every other write is
+literal; `match_key` returns the stored spelling for every mapping kind. Configuration
+(typed values, terminal references, subkeys) is interpreted only by `resolve_conf`.
+`alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
+(a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
+live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the
+`riko` logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens
+`bytes` like `str`.
 
 ## 3. Pipe behavior
 
@@ -425,17 +428,17 @@ streams only by size), or when at least `STREAMING_THRESHOLD` bytes remain
 (`_get_ijson_source`); everything else is parsed in memory and read with
 `DotDict.get(path, MISSING)` (`_get_json_value`, which treats a non-mapping document as
 missing under a path). The streamed branch walks parse events in
-`_gen_streamed_records`, matching each `path` key case-insensitively against `map_key`
-events, so a caller-written `.item` is a missing key as in memory. It then rewinds
-through `riko/io/_sync.py::ReplayReader` (a seekable source seeks back; a forward-only
-one spools only the bytes read before the match) and calls `ijson.items` once on the
-file with the found key's spelling, appending `.item` for an array. This keeps the
-native backend's speed. A missing path or a scalar logs a warning and yields nothing in
-both branches; malformed JSON logs an error. Known differences: with keys that differ
-only in case, the streamed branch takes the first and `DotDict` the last
-([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-keys-that-differ-only-in-case-resolve-to-different-duplicates));
-a path running past a scalar is tracked in
-[dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-a-path-past-a-scalar-returns-the-scalar).
+`_gen_streamed_records`, matching each `path` key against `map_key` events by casefold
+(as `DotDict` does), so a caller-written `.item` is a missing key as in memory. It then
+rewinds through `riko/io/_sync.py::ReplayReader` (a seekable source seeks back; a
+forward-only one spools only the bytes read before the match) and calls `ijson.items`
+once on the file with the found key's spelling, appending `.item` for an array. This
+keeps the native backend's speed. A missing path or a scalar logs a warning and yields
+nothing in both branches; malformed JSON logs an error. Known differences: with keys
+that differ only in case, the streamed branch takes the first and `DotDict` the last
+([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-keys-that-differ-only-in-case-resolve-to-different-duplicates)).
+A path running past a scalar is missing in both branches
+([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-a-path-past-a-scalar-returns-the-scalar)).
 
 Without `lxml` (the `perf` extra), `xml2etree` parses XML with the standard-library
 parser and HTML with `html5lib`, and the module's

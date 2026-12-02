@@ -148,7 +148,7 @@ slices = [
   { id = "build", scheduled_after = [
     "R7.definition",
     "planning-data.microsoft-tomls",
-  ] },
+  ], started = 2026-12-01, landed = 2026-12-01 },
   { id = "merge", scheduled_after = ["M1"] },
   { id = "add", lands_with = ["R4L.merge"] },
   { id = "migrate", lands_with = ["R4L.merge"] },

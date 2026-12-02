@@ -362,12 +362,10 @@ class TestExportFormats:
             export(items, Formats.JSON).getvalue() == export(items, "json").getvalue()
         )
 
-    @pytest.mark.parametrize(("type_", "kwargs", "expected"), EXPORT_OPTIONS)
-    def test_routes_writer_and_converter_options(
-        self, tmp_path, type_, kwargs, expected
-    ):
-        path = tmp_path / f"out.{type_}"
-        export([{"x": 1, "y": 2}], type_, str(path), **kwargs)
+    @pytest.mark.parametrize(("typ", "kwargs", "expected"), EXPORT_OPTIONS)
+    def test_routes_writer_and_converter_options(self, tmp_path, typ, kwargs, expected):
+        path = tmp_path / f"out.{typ}"
+        export([{"x": 1, "y": 2}], typ, str(path), **kwargs)
         assert path.read_text() == expected
 
     def test_empty_geojson_is_a_featureless_collection(self, tmp_path):
@@ -396,12 +394,12 @@ class TestExportFormats:
         export([{"x": 1}], "jsonl", str(path), mode="ab")
         assert path.read_bytes() == b'{"x": 0}\n{"x": 1}\n'
 
-    @pytest.mark.parametrize(("type_", "mode"), WHOLE_DOCUMENT_APPENDS)
-    def test_whole_document_append_raises(self, tmp_path, type_, mode):
-        path = tmp_path / f"out.{type_}"
+    @pytest.mark.parametrize(("typ", "mode"), WHOLE_DOCUMENT_APPENDS)
+    def test_whole_document_append_raises(self, tmp_path, typ, mode):
+        path = tmp_path / f"out.{typ}"
 
         with pytest.raises(ValueError, match="does not support append mode"):
-            export([{"x": 1}], type_, str(path), mode=mode)
+            export([{"x": 1}], typ, str(path), mode=mode)
 
         assert not path.exists()
 

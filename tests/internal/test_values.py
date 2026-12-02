@@ -108,7 +108,7 @@ from riko.definitions._write import WriteMode
 from riko.io._sync import Fetch
 from riko.modules._sortutils import def_itemgetter
 from riko.parsing import documents
-from riko.parsing._dotdict import DotDict, match_key, raw_get
+from riko.parsing._dotdict import DotDict, match_key
 from riko.parsing.config import get_skip, resolve_conf
 from riko.parsing.documents import XML_PARSER, any2dict
 from riko.rss.feeds import augment_entries, resolve_date
@@ -185,7 +185,6 @@ GOLDEN_DIGESTS = {
 }
 
 SKIP_ITEM = {"content": "Some content"}
-DOTTED_PATHS = ["a.b", "a.b.c", "author.name", "AUTHOR.NAME"]
 LARGE_JSON_RECORDS = [{"id": index, "text": "x" * 100} for index in range(12000)]
 CASE_DUPLICATE_JSON = '{"X": [{"a": 1}], "x": [{"a": 2}]}'
 
@@ -497,7 +496,90 @@ class TestReprCache:
         assert cast("dict", calls[1])["x"] is second
 
 
+_TERMINAL_REF = {"terminal": "rep", "type": "text"}
+_IMG_ITEM = {"img": {"src": "a.png"}}
+_IMG_SUBKEY = {"subkey": "img.src", "type": "text"}
+
+# Each row: item, conf, terminal stream contents by name, expected output.
+RESOLVED_CONFS = [
+    pytest.param(
+        None,
+        {"part": _TERMINAL_REF},
+        {"rep": ["x", "y"]},
+        {"part": "x"},
+        id="terminal-ref-supplied",
+    ),
+    pytest.param(
+        None, _TERMINAL_REF, {"rep": ["x", "y"]}, "x", id="top-level-terminal-ref"
+    ),
+    pytest.param(
+        None,
+        {"part": _TERMINAL_REF},
+        {"rep": []},
+        {"part": None},
+        id="terminal-ref-exhausted",
+    ),
+    pytest.param(
+        None,
+        {"part": {"Terminal": "rep", "TYPE": "text"}},
+        {"other": ["x"]},
+        {"part": {"terminal": "rep", "type": "text"}},
+        id="terminal-ref-unsupplied",
+    ),
+    pytest.param(
+        None,
+        {"rule": [{"find": "a", "replace": _TERMINAL_REF}]},
+        {"rep": ["x"]},
+        {"rule": [{"find": "a", "replace": "x"}]},
+        id="terminal-ref-in-rule-list",
+    ),
+    pytest.param(
+        DotDict(_IMG_ITEM),
+        {"src": _IMG_SUBKEY},
+        {},
+        {"src": "a.png"},
+        id="dotted-subkey-dotdict-item",
+    ),
+    pytest.param(
+        _IMG_ITEM,
+        {"src": _IMG_SUBKEY},
+        {},
+        {"src": "a.png"},
+        id="dotted-subkey-dict-item",
+    ),
+    pytest.param(
+        None,
+        {"A": {"B": {"C": 1}}},
+        {},
+        {"a": {"b": {"c": 1}}},
+        id="keys-lowercased-when-nested",
+    ),
+    pytest.param(
+        None,
+        make_dataclass("Conf", [("Field", str)])("x"),
+        {},
+        {"field": "x"},
+        id="dataclass-conf",
+    ),
+    pytest.param(
+        None, {"type": "module", "value": 5}, {}, 5, id="module-value-passes-through"
+    ),
+    pytest.param(
+        {"summary": {"type": "text/html", "value": "<b>"}},
+        {"s": {"subkey": "summary", "type": "text"}},
+        {},
+        {"s": {"type": "text/html", "value": "<b>"}},
+        id="subkey-typed-shaped-item",
+    ),
+]
+
+
 class TestResolveConf:
+    @pytest.mark.parametrize(("item", "conf", "streams", "expected"), RESOLVED_CONFS)
+    def test_resolves_conf(self, item, conf, streams, expected):
+        terminals = {name: iter(values) for name, values in streams.items()}
+        assert resolve_conf(item, conf=conf, **terminals) == expected
+
     def test_each_call_parses_afresh(self):
         conf = {"field": {"type": "text", "value": "x"}}
         first, second = resolve_conf(None, conf=conf), resolve_conf(None, conf=conf)
@@ -507,6 +589,16 @@ class TestResolveConf:
     def test_a_location_value_is_left_uncast(self):
         conf = {"type": "location", "value": "isle of wight, uk"}
         assert resolve_conf(None, conf=conf) == "isle of wight, uk"
+
+    def test_typed_value_holding_a_mapping_raises(self):
+        conf = {"type": "text", "value": {"a": 1}}
+
+        with pytest.raises(InvalidPipelineError, match="unresolved input reference"):
+            resolve_conf(None, conf=conf)
+
+    def test_terminal_ref_to_a_non_stream_raises(self):
+        with pytest.raises(InvalidPipelineError, match="terminal 'rep'"):
+            resolve_conf(None, conf={"part": _TERMINAL_REF}, rep="text")
 
 
 @pytest.fixture
@@ -632,11 +724,11 @@ CAST_DEFAULTS = [
 
 
 class TestCastValue:
-    @pytest.mark.parametrize(("content", "type_", "expected"), CAST_DEFAULTS)
+    @pytest.mark.parametrize(("content", "typ", "expected"), CAST_DEFAULTS)
     def test_unparseable_or_overflowing_content_degrades_to_the_default(
-        self, content, type_, expected
+        self, content, typ, expected
     ):
-        assert repr(cast_value(content, type_)) == repr(expected)
+        assert repr(cast_value(content, typ)) == repr(expected)
 
     def test_a_datetime_casts_to_its_date(self):
         moment = datetime(2010, 10, 14, 5, tzinfo=UTC)
@@ -707,9 +799,9 @@ INVALID_CAST_KEYS = [
 
 
 class TestDefItemgetter:
-    @pytest.mark.parametrize(("type_", "warnings"), SORT_KEY_WARNINGS)
-    def test_uncast_types_warn_at_most_once(self, type_, warnings, riko_warnings):
-        keyfunc = def_itemgetter("n", type_=type_)
+    @pytest.mark.parametrize(("typ", "warnings"), SORT_KEY_WARNINGS)
+    def test_uncast_types_warn_at_most_once(self, typ, warnings, riko_warnings):
+        keyfunc = def_itemgetter("n", typ=typ)
         keys = [keyfunc({"n": n}) for n in (3, 1, 2)]
 
         assert keys == [3, 1, 2]
@@ -719,7 +811,7 @@ class TestDefItemgetter:
     def test_invalid_cast_type_keeps_scalars_and_defaults_containers(
         self, value, expected
     ):
-        keyfunc = def_itemgetter("n", default="x", type_="location")
+        keyfunc = def_itemgetter("n", default="x", typ="location")
         assert keyfunc({"n": value}) == expected
 
     def test_an_unsortable_value_warns_and_sorts_by_the_default(self, riko_warnings):
@@ -922,12 +1014,6 @@ DOTDICT_DELETES = [
         id="root-case-insensitive",
     ),
     pytest.param(
-        {"author": {"name": "bar", "url": "x.com"}},
-        "Author.Name",
-        {"author": {"url": "x.com"}},
-        id="nested-case-insensitive",
-    ),
-    pytest.param(
         {"a": {"b": {"c": 1, "d": 2}}},
         "A.B.C",
         {"a": {"b": {"d": 2}}},
@@ -947,17 +1033,15 @@ DOTDICT_DELETES = [
         id="missing-intermediate-noop",
     ),
     pytest.param({"": 1, "a": 2}, "", {"a": 2}, id="empty-key"),
+    pytest.param({"a.b": 1, "a": {"b": 2}}, "a.b", {"a": {"b": 2}}, id="literal"),
+    pytest.param({"a": 1}, "a.b", {"a": 1}, id="through-scalar-noop"),
 ]
 
 
 DOTDICT_CONTAINS = [
     pytest.param("author.url", False, id="dotted-absent"),
-    pytest.param({"subkey": "title"}, True, id="subkey-mapping"),
+    pytest.param({"subkey": "title"}, False, id="subkey-mapping"),
     pytest.param("AUTHOR.NAME", True, id="dotted-case-insensitive"),
-    pytest.param(None, False, id="none"),
-    pytest.param({}, False, id="empty-mapping"),
-    pytest.param({"subkey": 5}, False, id="non-str-subkey"),
-    pytest.param({"subkey": ""}, False, id="empty-subkey"),
 ]
 
 MATCH_KEYS = [
@@ -968,8 +1052,8 @@ MATCH_KEYS = [
 
 
 NESTED_WRITES = [
-    pytest.param(methodcaller("__setitem__", "a.b.c", 2), id="set"),
-    pytest.param(methodcaller("update", {"a.b.d": 3}), id="update"),
+    pytest.param(methodcaller("set", "a.b.c", 2), id="set"),
+    pytest.param(methodcaller("set", "a.b.d", 3), id="set-new"),
     pytest.param(methodcaller("delete", "A.B.C"), id="delete"),
 ]
 
@@ -978,6 +1062,44 @@ EMPTY_KEY_READS = [
     pytest.param(methodcaller("get", ""), 1, id="get"),
     pytest.param(dict, {"": 1}, id="dict"),
     pytest.param(repr, "{'': 1}", id="repr"),
+]
+
+
+# Each row: source data, path, expected read (MISSING when absent).
+DOTDICT_PATH_READS = [
+    pytest.param({"a.b": 1, "a": {"b": 2}}, "a.b", 1, id="literal-key-first"),
+    pytest.param({"a": {"0": "x"}}, "a.0", "x", id="digit-key-on-mapping"),
+    pytest.param({"a": ["x", "y"]}, "a.1", "y", id="digit-index-on-list"),
+    pytest.param({"a": [{"b": 1}, {"b": 2}]}, "a.0", {"b": 1}, id="index-mapping-list"),
+    pytest.param({"a": [{"b": 1}, {"B": 2}]}, "a.b", [1, 2], id="projection"),
+    pytest.param({"a": [{"b": 1}, 5]}, "a.b", MISSING, id="projection-non-mapping"),
+    pytest.param({"a": [[{"b": 1}]]}, "a.b", MISSING, id="projection-nested-list"),
+    pytest.param(
+        {"a": [{"name": 1}, {"NAME": 2}]}, "a.name", [1, 2], id="projection-long-key"
+    ),
+    pytest.param({"a": ["x", "y"]}, "a.-1", MISSING, id="negative-index"),
+    pytest.param({"a": ["x"]}, "a.3", MISSING, id="index-out-of-range"),
+    pytest.param({"a": {"": 1}}, "a.", 1, id="trailing-dot"),
+    pytest.param({"a": 1}, "a.", MISSING, id="trailing-dot-on-scalar"),
+    pytest.param({"": {"": 1}}, ".", 1, id="dot-only-path"),
+]
+
+# Each row: source data, path, value, expected ``asdict()``.
+DOTDICT_SETS = [
+    pytest.param(
+        {"a.b": 1, "a": {"b": 2}}, "a.b", 3, {"a.b": 3, "a": {"b": 2}}, id="literal"
+    ),
+    pytest.param({"a": 1}, "a.b", 2, {"a": {"b": 2}}, id="replaces-scalar"),
+    pytest.param(
+        {"A": {"Name": "x"}}, "a.NAME", "y", {"A": {"Name": "y"}}, id="reuses-spelling"
+    ),
+    pytest.param({}, "a.b.c", 1, {"a": {"b": {"c": 1}}}, id="creates-levels"),
+]
+
+DOTDICT_LITERAL_WRITES = [
+    pytest.param(lambda d: d.update({"x.y": 1}) or d, id="update"),
+    pytest.param(lambda d: d.__setitem__("x.y", 1) or d, id="setitem"),
+    pytest.param(lambda d: d | {"x.y": 1}, id="or"),
 ]
 
 
@@ -990,11 +1112,6 @@ class TestDotDict:
     @pytest.mark.parametrize(("make", "key", "expected"), MATCH_KEYS)
     def test_match_key_returns_the_stored_spelling(self, make, key, expected):
         assert match_key(make({"Title": 1}), key) == expected
-
-    @pytest.mark.parametrize("key", DOTTED_PATHS)
-    def test_dotted_getitem_matches_get(self, key):
-        d = DotDict({"a": {"b": {"c": 1}}, "Author": {"Name": "x"}})
-        assert d[key] == d.get(key)
 
     @pytest.mark.parametrize(("read", "expected"), EMPTY_KEY_READS)
     def test_empty_key_reads_literally(self, read, expected):
@@ -1019,68 +1136,85 @@ class TestDotDict:
         d = DotDict(source)
         write(d)
         assert source == {"a": {"b": {"c": 1}}, "v": {"type": "text", "value": "hi"}}
-        assert raw_get(d, "v") is typed
+        assert d["v"] is typed
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="business data shaped like a typed value is still read as one",
-    )
+    @pytest.mark.parametrize(("source", "path", "expected"), DOTDICT_PATH_READS)
+    def test_path_read_agrees_across_get_getitem_and_contains(
+        self, source, path, expected
+    ):
+        d = DotDict(source)
+        assert d.get(path, MISSING) == expected
+        assert (path in d) is (expected is not MISSING)
+
+        if expected is not MISSING:
+            assert d[path] == expected
+
+    @pytest.mark.parametrize(("source", "path", "value", "expected"), DOTDICT_SETS)
+    def test_set(self, source, path, value, expected):
+        d = DotDict(source)
+        d.set(path, value)
+        assert d.asdict() == expected
+
+    @pytest.mark.parametrize("write", DOTDICT_LITERAL_WRITES)
+    def test_literal_writes_keep_dotted_keys(self, write):
+        assert write(DotDict({"a": 1})).asdict() == {"a": 1, "x.y": 1}
+
+    def test_constructor_keeps_dotted_keys(self):
+        assert list(DotDict({"x.y": 1}, **{"z.w": 2})) == ["x.y", "z.w"]
+
+    def test_pop_never_follows_a_path(self):
+        d = DotDict({"a": {"b": 1}, "c.d": 2})
+        assert (d.pop("a.b", None), d.pop("C.D")) == (None, 2)
+
+        with pytest.raises(KeyError):
+            d.pop("a.b")
+
+    def test_asdict_converts_nested_dotdicts_and_keeps_spelling(self):
+        d = DotDict({"Rows": [DotDict({"Name": 1})]})
+        assert d.asdict() == {"Rows": [{"Name": 1}]}
+
+    def test_eq_is_caseless(self):
+        assert DotDict({"Straße": 1}) == {"STRASSE": 1}
+
+    def test_nested_read_returns_the_stored_object(self):
+        nested = {"b": 1}
+        assert DotDict({"a": nested})["a"] is nested
+
+    def test_set_leaves_aliases_untouched(self):
+        nested = {"b": 1}
+        d: DotDict[object] = DotDict({"a": nested})
+        alias = d.copy()
+        d.set("a.b", 2)
+        assert (nested, alias["a"], d["a"]) == ({"b": 1}, {"b": 1}, {"b": 2})
+
     def test_typed_value_shaped_business_data_reads_literally(self):
         detail = {"type": "text/html", "value": "<b>hi</b>"}
         assert DotDict({"summary_detail": detail}).asdict() == {
             "summary_detail": detail
         }
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=KeyError,
-        reason="literal DotDict keys made only of dots are not yet implemented",
-    )
     def test_dot_only_key_keeps_the_empty_key(self):
         assert DotDict({"": 1, ".": 2}).asdict() == {"": 1, ".": 2}
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
     def test_get_does_not_read_through_a_scalar(self):
         assert DotDict({"a": {"b": 1}}).get("a.b.z", MISSING) is MISSING
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=pytest.fail.Exception,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
-    def test_getitem_does_not_read_through_a_scalar(self):
-        with pytest.raises(KeyError):
-            DotDict({"a": 1})["a.b"]
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
     def test_contains_does_not_read_through_a_scalar(self):
         assert "a.b" not in DotDict({"a": 1})
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict reads of a numeric-string key are not yet "
-        "implemented: the key is taken as a sequence index",
-    )
     def test_numeric_string_key_reads_literally(self):
         assert DotDict({"2020": "x"}).get("2020") == "x"
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="caseless (casefolded) key lookup is not yet implemented",
-    )
     def test_key_lookup_is_caseless(self):
         assert DotDict({"Straße": 1}).get("STRASSE") == 1
+
+    def test_del_missing_key_raises(self):
+        with pytest.raises(KeyError):
+            del DotDict({"a": {"b": 1}})["a.b"]
+
+    def test_getitem_does_not_read_through_a_scalar(self):
+        with pytest.raises(KeyError):
+            DotDict({"a": 1})["a.b"]
 
 
 GET_SKIPS = [
@@ -1275,14 +1409,33 @@ AUGMENT_FALLBACKS = [
     pytest.param({"link": "https://example.com/feed-item"}, "", id="empty"),
 ]
 
+# Each row: the parser entry and the augmented entry's author mapping.
+AUGMENT_AUTHORS = [
+    pytest.param(
+        {"author": "riko", "author_detail": {"name": "riko", "href": "x.com"}},
+        {"name": "riko", "uri": "x.com"},
+        id="detail",
+    ),
+    pytest.param({"author": "riko"}, {"name": None, "uri": None}, id="no-detail"),
+]
+
 
 class TestAugmentEntries:
+    @pytest.mark.parametrize("parsed", [ParserRSSEntry, FeedParserDict])
     @pytest.mark.parametrize(("entry", "expected"), AUGMENT_FALLBACKS)
-    def test_augment_entries_fallbacks(self, entry, expected):
+    def test_augment_entries_fallbacks(self, parsed, entry, expected):
         """Feed-entry augmentation fallbacks from ``riko.rss.feeds``."""
-        item = next(augment_entries([ParserRSSEntry(entry)]))
+        item: dict[str, object] = dict(next(augment_entries([parsed(entry)])))
         assert item.get("summary") == expected
         assert item.get("description") == expected
+
+    @pytest.mark.parametrize(("entry", "expected"), AUGMENT_AUTHORS)
+    def test_augment_entries_nests_the_author(self, entry, expected):
+        """The author detail nests under ``author``; ``dc:creator`` keeps the name."""
+        item: dict[str, object] = dict(next(augment_entries([ParserRSSEntry(entry)])))
+        assert item["author"] == expected
+        assert item["dc:creator"] == "riko"
+        assert "author.name" not in item
 
     def test_augment_entries_parses_date_the_parser_could_not(self):
         """A present-but-``None`` parsed date falls back to the raw date string."""

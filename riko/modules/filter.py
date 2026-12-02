@@ -130,7 +130,7 @@ def _cast_arg[VT](arg: VT, op: str) -> str | date | VT | None:
     return value
 
 
-def evaluate_rule(rule: FilterConfRule, item: Item, **kwargs: object) -> bool:
+def evaluate_rule(rule: FilterConfRule, item: Item) -> bool:
     """
     Evaluates a single rule against an item.
 
@@ -153,7 +153,7 @@ def evaluate_rule(rule: FilterConfRule, item: Item, **kwargs: object) -> bool:
     if isinstance(item, Objectify):
         _x: object = getattr(item, rule.field)
     elif is_mapping(item):
-        _x = DotDict.dictize(item).get(rule.field, **kwargs)
+        _x = DotDict.dictize(item).get(rule.field)
     else:
         raise TypeError(f"Item is not a mapping: {item!r}.")
 
@@ -254,7 +254,7 @@ def parser(
             msg = f"Invalid combine: '{objconf.combine}'. (Expected 'and' or 'or')"
             logger.error(msg)
         else:
-            result = func(evaluate_rule(rule, item, **kwargs) for rule in extract)
+            result = func(evaluate_rule(rule, item) for rule in extract)
 
             if (result and objconf.permit) or not (result or objconf.permit):
                 yield item

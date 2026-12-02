@@ -1611,6 +1611,12 @@ class TestCsvParser:
         conf = CsvConf(url=str(path), has_header=has_header)
         assert [item async for item in module.async_pipe(conf=conf)] == []
 
+    def test_a_dotted_header_stays_a_literal_key(self, tmp_path):
+        path = tmp_path / "journeys.csv"
+        path.write_text("Station,No. of Journeys\nA,3\n")
+        rows = csv.pipe(conf=CsvConf(url=str(path)))
+        assert [dict(row) for row in rows] == [{"Station": "A", "No. of Journeys": "3"}]
+
     def test_csv_headerless_closes_original_source(self, monkeypatch):
         """
         Ensure ``auto_close`` closes the original fetch after header buffering.

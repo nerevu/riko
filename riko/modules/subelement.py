@@ -57,7 +57,7 @@ DEFAULTS: Defaults = {"token_key": "content"}
 
 
 def parser(
-    item: Item, extraction: object, objconf: SubelementObjconf, **kwargs: RikoValue
+    item: Item, extraction: object, objconf: SubelementObjconf, **_: object
 ) -> StreamOrValueStream:
     """
     Extracts the element ``path`` names from ``item``.
@@ -97,7 +97,7 @@ def parser(
     """
     raw: str | Sequence[str] = require_conf_key(objconf, "path", "subelement")
     path = raw if isinstance(raw, str) else ".".join(raw)
-    element = item.get(path, MISSING, **kwargs)
+    element = item.get(path, MISSING)
     content = None if element is MISSING else typing.cast("RikoValue", element)  # noqa: TID251
     return gen_items(content, objconf.token_key, yield_if_none=element is not MISSING)
 

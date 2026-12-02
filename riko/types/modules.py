@@ -4,10 +4,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import TYPE_CHECKING, Literal, NotRequired, Required, TypedDict, TypeGuard
+from typing import (
+    TYPE_CHECKING,
+    Final,
+    Literal,
+    NotRequired,
+    Required,
+    TypedDict,
+    TypeGuard,
+)
 
 from riko.base._config import BUILTIN_PROVIDER, SINK_NAMES
 from riko.base._require_guards import require_from_form
+from riko.base._strutils import replacer
 
 from ._pipedef import CountValues
 
@@ -168,6 +177,8 @@ type AnyModuleConf = (
 
 type Conf = AnyModuleConf | AnyModuleRawConf
 type MaybeFrozenConf = Conf | FrozenConf
+
+TERMINAL_KEY: Final = "terminal"
 
 
 class OperatorReturnKind(StrEnum):
@@ -1027,6 +1038,28 @@ require_conf: TypeRequire[object, Conf] = require_from_form(Conf)
 
 def is_type_value(val: Mapping[str, object]) -> TypeGuard[ConfArg]:
     return len(val) == 2 and "type" in val and "value" in val
+
+
+def is_terminal_ref(
+    val: Mapping[str, object], **terminals: object
+) -> TypeGuard[Terminal]:
+    """
+    Checks whether a configuration value references a supplied terminal stream.
+
+    Examples:
+        >>> conf = {"terminal": "conf", "type": "text"}
+        >>> is_terminal_ref(conf, conf=iter([]))
+        True
+        >>> is_terminal_ref(conf, other=iter([]))
+        False
+
+    """
+    if TERMINAL_KEY in val:
+        name = replacer(str(val[TERMINAL_KEY]), "")
+    else:
+        name = None
+
+    return all([name, (len(val) in {2, 3}), name in terminals])
 
 
 __all__ = [

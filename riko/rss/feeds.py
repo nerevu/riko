@@ -207,8 +207,8 @@ def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
         entries: Feed parser entries.
 
     Yields:
-        Each entry merged with its ``y:*``, ``author.*``, ``dc:creator``, and
-        ``pubDate`` fields.
+        Each entry merged with its ``y:*``, ``author``, ``dc:creator``, and ``pubDate``
+            fields.
 
     Examples:
         >>> raw = {"title": "First", "summary": "Hi", "published": "2020-06-15"}
@@ -224,12 +224,12 @@ def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
         updated_date = resolve_date(raw, "updated_parsed", "updated", *keys)
         text = _get_entry_text(raw)
         copied = ParserRSSEntry(**raw)
+        detail = copied.get("author_detail", {})
         entry: AugmentedRSSEntry = {
             **copied,
             "summary": copied.get("summary") or text,
             "description": copied.get("description") or text,
-            "author.name": copied.get("author_detail", {}).get("name"),
-            "author.uri": copied.get("author_detail", {}).get("href"),
+            "author": {"name": detail.get("name"), "uri": detail.get("href")},
             "dc:creator": copied.get("author"),
             "y:id": copied.get("id"),
             "y:published": pub_date,

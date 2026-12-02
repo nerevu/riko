@@ -109,6 +109,7 @@ Changes
   - ``compile-pipe``/``riko.compile_pipe`` → ``compile-workflow``/``compile_workflow``
   - ``riko.UnsupportedPipelineError`` → ``UnsupportedWorkflowError``
   - ``riko.async_map``'s ``connections`` → ``limit``
+  - ``riko.export``'s ``type_`` → ``typ``
   - ``riko.get_async_temp_file`` → ``async_get_temp_file``
   - ``riko.Targets`` → ``riko.Formats`` (without the ``LIST``/``TUPLE`` members;
     ``export`` still takes ``"list"``/``"tuple"``)
@@ -266,6 +267,18 @@ Fixes
   - ``async_url_open`` and ``exchangerate`` recognize file names starting with ``http``
 
 - Modules:
+
+  - Item fields:
+
+    - A field whose name contains a dot (e.g., ``"No. of Journeys"``) stays one field
+      instead of splitting into nested fields.
+    - A field whose value is a ``{"type": …, "value": …}`` mapping keeps its mapping
+      instead of being replaced by its ``value``.
+    - A field with an all-digit name (e.g., ``"2020"``) no longer reads as missing.
+    - ``rename`` now renames a field named by a dotted path instead of copying it (or,
+      with no ``newval``, deleting it)
+    - A dotted path (e.g., ``a.b``) now reads as missing when ``a`` holds text or a
+      number, instead of returning ``a``'s value.
 
   - A pipe with no module is now named after its function instead of crashing.
   - ``DotDict`` now reads and sets an empty-string key.

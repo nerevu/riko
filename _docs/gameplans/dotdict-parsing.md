@@ -17,7 +17,7 @@ So the guard reduces collisions but does not eliminate them.
 The risk depends on where it is called:
 
 ```python
-parse_conf(conf=...)
+resolve_conf(conf=...)
 ```
 
 is a safe context because the caller has declared the object to be configuration.
@@ -52,16 +52,16 @@ def parse_value_seq(val: object) -> ValueSeq | None:
 Then:
 
 ```python
-def parse_conf(...):
+def resolve_conf(...):
     if value_seq := parse_value_seq(conf):
         ...
 ```
 
-Today's stand-ins are `is_value_seq` and `is_mapping_seq` in `riko/base/_guards.py`,
-whose only consumer is `riko/parsing/_dotdict.py`. Their names say "generic", but
-`is_value_seq` narrows to the typed-value sequence. When `parse_value_seq` lands, they
-go with it into configuration parsing (or are deleted), rather than staying in the
-generic guard module.
+Built state (R4L.build, 2026-12-01): no sequence form landed. The old stand-ins
+(`is_value_seq` and `is_mapping_seq` in `riko/base/_guards.py`) were deleted with the
+old `DotDict` path walker, their only consumer, and `resolve_conf` recognizes a typed
+value only as a `{"type", "value"}` mapping. `parse_value_seq` stays a sketch for a
+caller that needs the sequence form.
 
 ## Is expressing types in plain text valuable enough?
 
@@ -84,82 +84,69 @@ DotDict should handle:
 
 * nested paths
 * case-insensitive keys
-* raw retrieval
+* literal retrieval (reads return stored data; no separate raw method)
 * defaults
 * ordinary mapping behavior
 
-Case-insensitive keys should casefold rather than lowercase, so `"STRASSE"` finds a
-stored `"Straße"`. `group_by(ignore_case=True)` in `riko/modules/_sortutils.py` (the
-`regex` module groups its rules by field name with it) moves to casefold in the same
-change so rule grouping keeps matching DotDict lookups. Data-value comparisons (the
-`join` module's `lower` option, `filter`'s `contains`/`doesnotcontain`) already
-casefold (2026-11-30). The strict xfail
-`tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless` flips when
-this lands.
+Case-insensitive keys casefold rather than lowercase, so `"STRASSE"` finds a stored
+`"Straße"`. `group_by(ignore_case=True)` in `riko/modules/_sortutils.py` (the `regex`
+module groups its rules by field name with it) moved to casefold in the same change so
+rule grouping keeps matching DotDict lookups. Data-value comparisons (the `join`
+module's `lower` option, `filter`'s `contains`/`doesnotcontain`) already casefold
+(2026-11-30). The former strict xfail
+`tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless` is now a
+regression test (R4L.build).
 
-parse_conf() should handle:
+`resolve_conf()` (`riko/parsing/config.py`) should handle:
 
 * typed values
 * terminal references
 * subkeys
 * casting
 * dynamic configuration
-* configuration-specific sentinels
+* configuration-specific keys (`type`/`value`, `terminal`, `subkey`, matched
+  case-insensitively)
 
-Naming: the helpers that move here (`resolve_sentinel`, `is_sentinel`, the `Sentinel`
-TypedDict and `SentinelValue` key) implement *terminal references*, not sentinels; name
-them `resolve_terminal`, `is_terminal_ref`, and `TerminalRef` when they move, leaving
-"sentinel" to true sentinels such as `MISSING`. `is_sentinel`, `Sentinel`, and
-`SentinelValue` currently sit in `riko/base/_sentinels.py`, which moved whole to `base`
-on 2026-10-23 (`dependency-layers.md`), and `resolve_sentinel` is in
-`riko/parsing/_dotdict.py`. The move takes the three out of `base`, and `MISSING` and
-`StreamState` stay there. `is_sentinel` depends on the caller's terminal names, so it
-moves with the code that interprets terminal references, not with a generic guard
-module.
+## Decisions (R4L.build, 2026-12-01)
 
-Measured 2026-10-15 (no owner before this phase): `gen_dict` resolves a nested mapping
-through `resolve_sentinel(v, v)` (`riko/parsing/_dotdict.py`), which returns a plain
-`dict`, so every nesting level is re-wrapped in a fresh `DotDict` on the way back out:
-`asdict()` on a 20-key item builds 71 `DotDict`s (down from 110 before
-`DotDict.__contains__` answered from the store). Fold the wrap into one pass when
-`resolve_sentinel` moves here; a strict xfail cannot probe a construction count, so
-there is no tripwire.
+* **No raw read method.** `DotDict` is literal, so `d[key]`, `in`, and `get` already
+  return stored data: each reads the stored key first and follows a dotted path only
+  when no key has that exact name. A `get_raw` beside them would duplicate `get`.
+* **Path-aware trio, literal everything else.** `get`/`set`/`delete` address a dotted
+  path (`set` and `delete` copy each mapping, list, or tuple they write through, so
+  aliases stay unchanged); item assignment, `del`, `pop`, the constructor, `update`,
+  and `|` treat the key literally. `DotDict.from_paths(pairs)` builds a `DotDict` by
+  `set`ting each pair in order, so later pairs win; `itembuilder` uses it.
+* **`resolve_conf` keeps its name.** It reads subkeys from the item and takes values
+  from named input streams, so it resolves against context (the verb table's
+  `resolve`), rather than parsing a representation. It is the one recursive walk that
+  interprets typed values, terminal references, subkeys, and casting.
+* **Terminal references reuse `Terminal`.** The test is `is_terminal_ref` with its
+  `TERMINAL_KEY`, beside the existing `Terminal` TypedDict and `is_type_value` in
+  `riko/types/modules.py`; no separate `TerminalRef` type or `resolve_terminal`
+  function (`resolve_conf` takes the stream's next value inline). The old terminal
+  helpers left `riko/base/_sentinels.py`, which keeps only `MISSING` and `StreamState`.
+* **No compatibility mode.** A scan of the 34 v1 workflow fixtures found no typed or
+  terminal mapping outside `conf`, so phase 4 below is not built.
+* **Casefolded store.** `DotDict` stays a `CaseInsensitiveDict` subclass (the
+  `is_mapping` fast path depends on it) but keys its store by `casefold()`;
+  `group_by(ignore_case=True)` and streamed JSON paths casefold with it.
+* **Non-recursive value type.** `DotDict[VT]` keeps a plain `VT`; nested levels are
+  stored as given and read back as the stored object, which leaves two casts in
+  `riko/parsing/_dotdict.py` (ten before).
 
-Typing (2026-10-27 `Any`/`cast` triage): `DotDict[VT]` declares no element type for a
-nested mapping, so nine of the ten casts in `riko/parsing/_dotdict.py` paper over it
-(`__setitem__`/`delete` store plain `dict`s in `VT` slots, and the reducers'
-`cast("Self", ...)` is false at runtime: the stored value is a `dict`, not a `DotDict`).
-A recursive value type (values `VT | DotDict[VT]`) removes them; land it with the
-`resolve_sentinel` move above, since both reshape how nested levels are stored.
+History (measured before the rewrite, kept for context): the old nested read re-wrapped
+every level in a fresh `DotDict`, so `asdict()` on a 20-key item built 71 `DotDict`s
+(2026-10-15), configuration resolution cost 72 µs for a three-field typed rule conf
+with 164 `is_mapping` checks per parse (2026-10-20), and `itembuilder`'s
+`DotDict(item).asdict()` was 21.6 of 44.7 µs per item (2026-11-18). The rewrite builds
+no `DotDict` in `asdict()` and resolves configuration in one walk; these numbers have
+not been re-measured.
 
-Measured 2026-10-20 (triage of the conf-parse memoization removal): the same churn makes
-`resolve_conf` (`riko/parsing/config.py`) cost 72 µs for a three-field typed rule conf,
-with 164 `is_mapping` checks per parse (`dictize` → `asdict` → `gen_dict` at every
-level). A dynamic conf pays it per item (198 µs per item through `regex`), and it is the
-larger share of a per-call direct `pipe()` (R4E note in implementation-sequence).
-Folding the wrap into one pass is the lever for every path at once.
-
-Measured 2026-11-18 (repeated-work audit triage): `itembuilder`'s
-`DotDict(item).asdict()` (`riko/modules/itembuilder.py:93`) is 21.6 of 44.7 µs per item.
-A "no dotted keys" fast path that skips it is rejected: `asdict` also collapses
-`{"value", "type"}` pairs, so the fold above is the fix.
-
-Naming (2026-11-13 misnomer audit): `gen_dict` yields key/value tuples, one `dict`, a
-`list`, or a bare value depending on which of its seven overloads applies, and its
-summary says "Generates a data tuple". The name is chosen against the shape this phase
-replaces, so the rename rides the reshape above rather than landing alone.
-
-Conceptually:
+Conceptually, configuration is read literally and then resolved:
 
 ```python
-raw = DotDict(conf).get_raw("URL")
-url = parse_conf(item, raw)
-```
-
-or simply:
-
-```python
-url = parse_conf(item, conf["URL"])
+url = resolve_conf(item, conf["URL"])
 ```
 
 Business data remains literal:
@@ -176,85 +163,43 @@ Configuration is interpreted explicitly:
 ```python
 conf = {"type": "url", "value": "example.com/feed"}
 
-assert parse_conf(conf=conf) == "http://example.com/feed"
+assert resolve_conf(conf=conf) == "http://example.com/feed"
 ```
 
 ## Practical migration without breaking legacy pipelines
 
-You do not need to remove the current behavior immediately.
+The plan ran in four phases; R4L.build took phases 1–3 in one change and dropped
+phase 4 (see "Decisions" above).
 
 ### Phase 1: distinguish raw and configuration access
 
-Add or formalize a raw path:
+Planned as a separate raw read (`get_raw`, preferred over a `parse=False` flag because
+call sites read more clearly). Built instead by making every read literal, so no raw
+method exists: configuration code passes what it read to `resolve_conf`.
+
+### Phase 2: move typed parsing into resolve_conf
+
+Every internal read that interpreted configuration now reads the value literally and
+calls:
 
 ```python
-DotDict.get_raw(...)
+resolve_conf(item, conf)
 ```
 
-or:
-
-```python
-DotDict.get(..., parse=False)
-```
-
-Then make configuration code explicitly request parsing.
-
-I prefer a separate raw method over a boolean flag because call sites are clearer:
-
-```python
-record.get_raw("value")
-```
-
-versus:
-
-```python
-record.get("value", parse=False)
-```
-
-### Phase 2: move typed parsing into parse_conf
-
-Replace internal calls where DotDict.get() is being used to interpret configuration
-with:
-
-```python
-parse_conf(item, conf)
-```
-
-Keep legacy behavior temporarily, but emit a warning only when ambiguous typed mappings
-are encountered outside known configuration paths.
+No legacy-behavior warning shipped: nothing outside configuration is interpreted.
 
 ### Phase 3: make DotDict literal by default
 
-After internal call sites and tests are converted:
-
-```python
-DotDict.get()
-```
-
-returns stored data.
-
-```python
-parse_conf()
-```
-
-interprets Riko configuration.
+`DotDict.get()` returns stored data and `resolve_conf()` interprets riko
+configuration.
 
 ### Phase 4: optionally retain compatibility mode
 
-For loading old Yahoo Pipes definitions:
-
-```python
-DotDict(..., config_mode=True)
-```
-
-or preferably at the workflow boundary:
-
-```python
-migrate_v1_to_v2(..., legacy_typed_values=True)
-```
-
-This keeps compatibility scoped to migrated `PipeDef`s (pipe definitions) rather than
-spreading it across all runtime data.
+Planned for loading old Yahoo Pipes definitions, either as a `DotDict` flag or,
+preferably, at the workflow boundary
+(`migrate_v1_to_v2(..., legacy_typed_values=True)`), so compatibility stays scoped to
+migrated `PipeDef`s (pipe definitions) rather than spreading across all runtime data.
+Not built: the fixture scan found nothing it would cover.
 
 ---
 
@@ -276,45 +221,47 @@ payloads, where arbitrary arrays are normal data.
 ### Known instance: typed-value-shaped business data on module output
 
 Triaged 2026-10-14. Feed entries carry fields shaped like a typed value, e.g.
-feedparser's `summary_detail = {"type": "text/html", "value": "<b>hi</b>"}`. Today
-`DotDict` read paths (`[]`, `get`, `asdict`) treat that as configuration and collapse it
-to `"<b>hi</b>"`, so any processor run over the entry rewrites the field on output,
-whether or not it touches it. The "literal DotDict access" boundary above fixes this;
-until it lands, the strict-xfail tripwire
+feedparser's `summary_detail = {"type": "text/html", "value": "<b>hi</b>"}`. Before
+R4L.build, `DotDict` read paths (`[]`, `get`, `asdict`) treated that as configuration
+and collapsed it to `"<b>hi</b>"`, so any processor run over the entry rewrote the field
+on output, whether or not it touched it. The "literal DotDict access" boundary above
+fixed this in R4L.build; the former strict xfail
 `TestDotDict::test_typed_value_shaped_business_data_reads_literally` in
-`tests/internal/test_values.py` pins the collapse. (A nested `DotDict` write does not
-re-read sibling fields, so a write is not a second trigger.)
+`tests/internal/test_values.py` is now its regression test.
 
 ### Known instance: keys made only of dots alias the empty key
 
-Triaged 2026-10-31. `parse_key` strips trailing dots, so `"."` and `".."` parse to
-`[""]` and `"a."` to `["a"]`. `d["."] = 5` stores a literal `"."` key that `d["."]` then
-cannot read (`KeyError: ''`), `DotDict({"": 1}).get(".")` returns `1`, and `update`'s
-subkey-precedence skip turns `"."` into a skip of `""`, so `DotDict({"": 1, ".": 2})`
-drops the `""` key. `parse_item_key` reads only the exact empty string `""` literally.
-The literal-access boundary above owns the key grammar; until it lands, the strict-xfail
-tripwire `TestDotDict::test_dot_only_key_keeps_the_empty_key` in
-`tests/internal/test_values.py` pins the drop.
+Triaged 2026-10-31. The old key parser stripped trailing dots, so `"."` and `".."`
+parsed to `[""]` and `"a."` to `["a"]`. `d["."] = 5` stored a literal `"."` key that
+`d["."]` then could not read (`KeyError: ''`), `DotDict({"": 1}).get(".")` returned `1`,
+and `update`'s subkey-precedence skip turned `"."` into a skip of `""`, so
+`DotDict({"": 1, ".": 2})` dropped the `""` key; only the exact empty string `""` was
+read literally.
+R4L.build replaced the key grammar with a plain `path.split(".")` (`"."` is the path
+`("", "")`, `"a."` is `("a", "")`) and stores every key literally; the former strict
+xfail `TestDotDict::test_dot_only_key_keeps_the_empty_key` in
+`tests/internal/test_values.py` is now its regression test.
 
 ### Known instance: a path past a scalar returns the scalar
 
-Triaged 2026-10-31. `DotDict({"a": {"b": 1}}).get("a.b.z")` returns `1`: `_parse_value`
-returns any non-`None` value for a leftover key instead of the default, so a path that
-runs past a scalar reads as the scalar. Streamed JSON in `any2dict` reports the same
-path as missing; both branches yield no records, so only the warning differs. The
-literal-access boundary above owns it; until it lands, the strict-xfail tripwire
-`TestDotDict::test_get_does_not_read_through_a_scalar` in
-`tests/internal/test_values.py` pins it. The 2026-11-11 deep audit found the sibling
-reads do the same one level past the scalar: `DotDict({"a": 1})["a.b"]` returns `1`
-(it should raise `KeyError`) and `"a.b" in DotDict({"a": 1})` is `True`, so `in`
-disagrees with the `KeyError` that `[]` owes. The same boundary owns both; the
-strict-xfail tripwires `TestDotDict::test_getitem_does_not_read_through_a_scalar` and
+Triaged 2026-10-31. `DotDict({"a": {"b": 1}}).get("a.b.z")` returned `1`: the old value
+parser returned any non-`None` value for a leftover key instead of the default, so a
+path that ran past a scalar read as the scalar. Streamed JSON in `any2dict` reports the
+same path as missing; both branches yield no records, so only the warning differs. The
+2026-11-11 deep audit found the sibling reads do the same one level past the scalar:
+`DotDict({"a": 1})["a.b"]` returned `1` (it should raise `KeyError`) and
+`"a.b" in DotDict({"a": 1})` was `True`, so `in` disagreed with the `KeyError` that `[]`
+owes. R4L.build fixed all three (a path past a scalar is missing, and `[]`, `in`, and
+`get` share one lookup); the former strict xfails
+`TestDotDict::test_get_does_not_read_through_a_scalar`,
+`TestDotDict::test_getitem_does_not_read_through_a_scalar`, and
 `TestDotDict::test_contains_does_not_read_through_a_scalar` in
-`tests/internal/test_values.py` pin them.
+`tests/internal/test_values.py` are now their regression tests.
 
 ### Known instance: keys that differ only in case resolve to different duplicates
 
-Triaged 2026-11-01. `DotDict` lowercases keys as it builds its store, so of two keys
+Triaged 2026-11-01. `DotDict` casefolds keys (lowercased them before R4L.build) as it
+builds its store, so of two keys
 that differ only in case the last one wins, as in Python's `dict`; streamed JSON in
 `any2dict` matches the first `map_key` event and cannot see a later duplicate without
 buffering the whole object. The two branches therefore read `{"X": …, "x": …}`
@@ -328,24 +275,24 @@ see a later duplicate without buffering the object).
 
 ### Known instance: a numeric-string key reads as a sequence index
 
-Triaged 2026-11-03 (repo audit). `DotDict.get` runs `int(k)` on every path segment, so a
-key such as `"2020"` is taken as a sequence index: `DotDict({"2020": "x"}).get("2020")`
-returns `None` while `["2020"]` returns `"x"`. Every module that reads a field through
-`get` then sees the field as missing: `rename` deletes it and never re-adds it, `uniq`
-keeps only the first item, `filter` and `subelement` yield nothing, `sort` is a no-op.
-The literal-access boundary above owns the key grammar; until it lands, the strict-xfail
-tripwire `TestDotDict::test_numeric_string_key_reads_literally` in
-`tests/internal/test_values.py` pins the miss.
+Triaged 2026-11-03 (repo audit). `DotDict.get` ran `int(k)` on every path segment, so a
+key such as `"2020"` was taken as a sequence index: `DotDict({"2020": "x"}).get("2020")`
+returned `None` while `["2020"]` returned `"x"`. Every module that read a field through
+`get` then saw the field as missing: `rename` deleted it and never re-added it, `uniq`
+kept only the first item, `filter` and `subelement` yielded nothing, `sort` was a no-op.
+R4L.build reads the stored key first and indexes only a list or tuple with an
+all-ASCII-digit segment; the former strict xfail
+`TestDotDict::test_numeric_string_key_reads_literally` in
+`tests/internal/test_values.py` is now its regression test.
 
 ### Known instance: data-derived keys containing dots nest on module output
 
-Triaged 2026-11-05 (GitHub issue #60). Module output is stored through `DotDict`, which
-parses `.` in a key as a path, so a key built from a field *value* nests wherever the
-value holds a dot: `count` with `count_key: "title"` over `"riko pt. 1"` yields
-`{"riko pt": {" 1": 1}}`. Static, author-written keys are unaffected. The literal-access
-boundary above owns the key grammar, including how a module writes a literal key; until
-it lands, the strict-xfail tripwire
+Triaged 2026-11-05 (GitHub issue #60). Module output was stored through `DotDict`, which
+parsed `.` in a key as a path, so a key built from a field *value* nested wherever the
+value held a dot: `count` with `count_key: "title"` over `"riko pt. 1"` yielded
+`{"riko pt": {" 1": 1}}`. Static, author-written keys are unaffected. PR #63's local
+repair (a `set_literal` write plus a literal-first `__getitem__`) was declined because
+it changed every `DotDict` read ahead of this boundary. R4L.build made every write
+literal except `set`/`delete`; the former strict xfail
 `tests/public/test_modules.py::TestCount::test_count_key_values_containing_dots_stay_literal`
-pins the nesting. PR #63's local repair (a `set_literal` write plus a literal-first
-`__getitem__`) was declined because it changes every `DotDict` read ahead of this
-boundary.
+is now its regression test.
