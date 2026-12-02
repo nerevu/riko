@@ -6,10 +6,17 @@ id = "connector-contracts"
 [[slices]]
 id = "file-http-adapters"
 blocked_by = ["connectors.connector-contracts", "R5C"]
+issues = [94]
+
+[[slices]]
+id = "http-action"
+blocked_by = ["connectors.file-http-adapters", "R5C"]
+issues = [99]
 
 [[slices]]
 id = "object-storage"
 blocked_by = ["connectors.connector-contracts", "R11.resource-seams"]
+issues = [95, 100]
 
 [[slices]]
 id = "mail-brokers"
@@ -19,6 +26,16 @@ blocked_by = [
   "R6",
   "R7.pubsub",
 ]
+issues = [101]
+
+[[slices]]
+id = "messaging-adapters"
+blocked_by = [
+  "connectors.connector-contracts",
+  "R11.resource-seams",
+  "R7.pubsub",
+]
+issues = [102]
 
 [[slices]]
 id = "structured-sources"

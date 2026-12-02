@@ -1772,7 +1772,7 @@ indefinitely. Feed-native async receive must bound the wait itself and map expir
 common timeout policy rather than inventing separate receive-only semantics. R7 removes
 the legacy module after the object-first subscription runtime lands.
 
-Triaged 2026-11-05 (GitHub issue #82). The strict-xfail tripwire
+Triaged 2026-11-05. The strict-xfail tripwire
 `tests/public/test_modules.py::TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait`
 pins the hang: an async receive with no publisher should stop after `max_wait` as the
 sync one does. PR #85's local fix was declined: it raised a new public

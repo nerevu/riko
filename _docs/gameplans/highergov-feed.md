@@ -657,4 +657,4 @@ These files:
 - report `.errorType` computed-field failures;
 - call generic Riko schema functions.
 
-This satisfies issue #176 without making pandas or Airtable part of Riko core.
+This satisfies nerevu/highergov#176 without making pandas or Airtable part of Riko core.

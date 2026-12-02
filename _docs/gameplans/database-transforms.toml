@@ -18,6 +18,7 @@ blocked_by = ["database-transforms.database-targets"]
 [[slices]]
 id = "sql-write"
 blocked_by = ["database-transforms.database-targets"]
+issues = [96]
 
 [[slices]]
 id = "schema-drift"

@@ -262,6 +262,17 @@ phase cannot land without tripping it:
   gameplan path, which are banned from shipped text (`manage lint --terms` flags
   them). The phase code goes in the gameplan note, which names the tripwire's test
   id so a future session finds the contract.
+- When the finding is a GitHub issue, its number goes in the owning slice's `issues`
+  list in that gameplan's TOML; the gameplan note keeps the rationale and the
+  tripwire id but not "GitHub issue #N". When the owning gameplan has no TOML yet,
+  say so in the disposition. The tripwire's test id also goes in that slice's
+  `flips` list, so `/land`'s `issue_leads.py` can suggest `(closes #N)` when the
+  test passes. When an umbrella issue splits across several owners, write a
+  `/sync-issues --create` proposal (the `/sync-issues` skill documents the format)
+  to a fresh `mktemp -d` folder, with one sub-issue per owned item and the declined
+  items in the parent's `comment`. End the report with the one next command,
+  `/sync-issues --create` followed by the proposal's real absolute path, the same
+  handoff an audit makes when it prints `/triage` with its findings path.
 - Place it in the existing test module for that area; follow the placements
   already used for tripwires in `tests/internal/`.
 - `raises=` names the exception the probe fails with today (`AssertionError` for a
@@ -285,3 +296,5 @@ branch, from this session plus the handoff's **Pre-merge reviews** line, each wi
 its date and the audited sha, and the next step. Name the GPT audits still to run or
 triage; once all three are triaged, remind the user to run `/deep-repo-audit` before
 merging; once that is triaged too, the merge is next. Triage never launches a review.
+A `/sync-issues --create` command, when there is one, still comes last, after
+the pre-merge status.

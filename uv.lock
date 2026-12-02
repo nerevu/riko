@@ -3,7 +3,7 @@ revision = 3
 requires-python = ">=3.12"
 
 [options]
-exclude-newer = "2026-11-25T15:29:15.500265Z"
+exclude-newer = "2026-11-26T06:02:56.778472Z"
 exclude-newer-span = "P1W"
 
 [options.exclude-newer-package]
@@ -2049,6 +2049,7 @@ dev = [
     { name = "pytest-xdist" },
     { name = "ruff" },
     { name = "rumdl" },
+    { name = "tomlkit" },
     { name = "twine" },
     { name = "types-lxml" },
     { name = "types-networkx" },
@@ -2129,6 +2130,7 @@ dev = [
     { name = "pytest-xdist", specifier = ">=3.8.0" },
     { name = "ruff", specifier = ">=0.17.6,<0.18.0" },
     { name = "rumdl", specifier = ">=0.3.2,<0.4.0" },
+    { name = "tomlkit", specifier = ">=0.15.3" },
     { name = "twine", specifier = ">=6.0.0" },
     { name = "types-lxml", specifier = ">=2026.2.16" },
     { name = "types-networkx", specifier = ">=3.4.2" },

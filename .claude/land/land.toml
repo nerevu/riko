@@ -70,6 +70,11 @@ unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
 name = "uncovered"
 unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
 
+[issues]
+provider = "uv run --active python .claude/land/issue_provider.py"
+repo = "nerevu/riko"
+label = "tracked internally"
+
 [rehearse]
 tests = "python -m riko.cli.manage test --ratchet --quiet"
 
@@ -83,8 +88,8 @@ command = "python -c 'import riko, riko.cli.manage'"
 
 [[rehearse.build]]
 label = "skill-tests"
-command = "python -m pytest -q --no-cov -p no:cacheprovider -o addopts= .claude/skills/"
-when = ".claude/skills/"
+command = "python -m pytest -q --no-cov -p no:cacheprovider -o addopts= .claude/skills/ .claude/land/"
+when = ".claude/"
 
 [[rehearse.full]]
 label = "lint"

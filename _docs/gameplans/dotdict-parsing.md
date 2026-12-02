@@ -287,12 +287,12 @@ all-ASCII-digit segment; the former strict xfail
 
 ### Known instance: data-derived keys containing dots nest on module output
 
-Triaged 2026-11-05 (GitHub issue #60). Module output was stored through `DotDict`, which
-parsed `.` in a key as a path, so a key built from a field *value* nested wherever the
-value held a dot: `count` with `count_key: "title"` over `"riko pt. 1"` yielded
-`{"riko pt": {" 1": 1}}`. Static, author-written keys are unaffected. PR #63's local
-repair (a `set_literal` write plus a literal-first `__getitem__`) was declined because
-it changed every `DotDict` read ahead of this boundary. R4L.build made every write
-literal except `set`/`delete`; the former strict xfail
+Triaged 2026-11-05. Module output was stored through `DotDict`, which parsed `.` in a
+key as a path, so a key built from a field *value* nested wherever the value held a dot:
+`count` with `count_key: "title"` over `"riko pt. 1"` yielded `{"riko pt": {" 1": 1}}`.
+Static, author-written keys are unaffected. PR #63's local repair (a `set_literal` write
+plus a literal-first `__getitem__`) was declined because it changed every `DotDict` read
+ahead of this boundary. R4L.build made every write literal except `set`/`delete`; the
+former strict xfail
 `tests/public/test_modules.py::TestCount::test_count_key_values_containing_dots_stay_literal`
 is now its regression test.

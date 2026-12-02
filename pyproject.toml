@@ -99,6 +99,7 @@ dev = [
     { include-group = "lint" },
     "ipython>=8.39.0",
     "pre-commit>=4.6.1",
+    "tomlkit>=0.15.3",
     "twine>=6.0.0",
 ]
 

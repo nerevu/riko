@@ -225,6 +225,20 @@ PLANNING_STATUSES = [
         "complete",
         id="landed-and-deferred",
     ),
+    pytest.param(
+        {
+            "X1": {
+                "slices": [
+                    {"id": "a", "landed": _DAY1, "issues": [60, 82]},
+                    {"id": "b", "deferred": True, "issues": [60]},
+                ]
+            }
+        },
+        {},
+        "X1",
+        "complete",
+        id="shared-issue",
+    ),
     pytest.param({"X1": {"designing": _DAY1}}, {}, "X1", "in_design", id="in-design"),
     pytest.param(
         {"X1": {"designing": _DAY1, "started": _DAY2}},
@@ -765,6 +779,20 @@ PLAN_FILE_ERRORS = [
         {"X1": {"slices": [], "landed": _DAY1}},
         "['landed'] belong on them",
         id="container-slice-keys",
+    ),
+    pytest.param({"X1": {"issues": ["60"]}}, "phases.X1 'issues'", id="non-int-issue"),
+    pytest.param(
+        {"X1": {"issues": [0]}},
+        "'issues' must hold positive issue numbers, not [0]",
+        id="zero-issue",
+    ),
+    pytest.param(
+        {"X1": {"issues": [True]}},
+        "'issues' must hold positive issue numbers, not [True]",
+        id="bool-issue",
+    ),
+    pytest.param(
+        {"X1": {"issues": [60, 60]}}, "'issues' repeats [60]", id="repeated-issue"
     ),
     pytest.param(
         {"X1": {"priority": 1}},

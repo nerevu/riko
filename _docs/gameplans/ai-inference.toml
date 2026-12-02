@@ -10,6 +10,7 @@ blocked_by = ["ai-inference.provider-architecture"]
 [[slices]]
 id = "infer"
 blocked_by = ["ai-inference.model-profiles"]
+issues = [98]
 
 [[slices]]
 id = "capability-retrieval"

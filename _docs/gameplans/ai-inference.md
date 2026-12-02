@@ -951,7 +951,9 @@ Earlier notes call it AI1.
 
 **infer: Base infer module.** Processor and operator forms of `infer` with field
 extraction, assignment, structured output, bounded concurrency, preserved provenance,
-and emitted usage. Normal Riko AI enrichment works without capability selection.
+and emitted usage. Normal Riko AI enrichment works without capability selection. It
+covers the Yahoo! Pipes text modules too: translation, term extraction, and location and
+entity extraction, which `infer` expresses as prompts and structured output.
 
 Earlier notes call it AI2.
 

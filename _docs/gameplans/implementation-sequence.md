@@ -1511,8 +1511,8 @@ migration batch on either side.
 [dotdict-parsing.md](dotdict-parsing.md) owns the design (its "Recommended boundary",
 phases 1–3, and "Decisions"); this slot owns scope and order. Before R4L.build,
 `DotDict.get` interpreted stored business data as configuration — typed-value strings,
-numeric-string keys, dotted keys — so modules silently corrupted output (GitHub issue
-\#60: `count` nested `"riko pt. 1"` into `{"riko pt": {" 1": 1}}`).
+numeric-string keys, dotted keys — so modules silently corrupted output (`count`
+nested `"riko pt. 1"` into `{"riko pt": {" 1": 1}}`).
 
 Deliver:
 
@@ -2517,10 +2517,11 @@ scope and warns.
 method, `def union(self, *others)` (the `set.union` shape), which settles the
 classmethod-vs-chained-form question below.
 
-**R7.subscription-completion: Structural subscription completion.** GitHub #82 is
-retired and closed as superseded by structural completion: an unknown serialized
-subscription target fails at plan build, a subscription with no publishers yields an
-empty stream at once, and a subscription completes when its last publisher does.
+**R7.subscription-completion: Structural subscription completion.** The legacy
+bounded receive wait is retired, and its issue closed as superseded by structural
+completion: an unknown serialized subscription target fails at plan build, a
+subscription with no publishers yields an empty stream at once, and a subscription
+completes when its last publisher does.
 
 **R7.drop-policy: Drop only on bounded subscriptions.** Drop-oldest exists only on
 `Pipeline.subscribe(buffer_size > 0, overflow="drop")`; `buffer_size=0` with
@@ -2749,8 +2750,7 @@ Deliver:
   on it);
 - multiple same-name local subscriptions distinguished by object identity;
 - multiple publishers complete a subscription only after all attached publishers finish,
-  derived structurally from incoming `PublishEdge`s and owned sender endpoints (GitHub
-  issue #83; tripwire
+  derived structurally from incoming `PublishEdge`s and owned sender endpoints (tripwire
   `TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open`);
 - no PENDING/DONE/sender-id markers in the data stream (until then the
   `StatefulItem`/`StreamState` marker types the built-in `receive` yields stay off the
@@ -2767,16 +2767,16 @@ Deliver:
   positional-only) so a forwarded keyword named `item`/`func` cannot collide (the legacy
   `_apply(func, item, **fkwargs)` raises "multiple values for argument 'item'" when
   `func_kwargs` holds `item`; triage 2026-11-19);
-- an explicit disposition for bounded waiting (GitHub issue #82): the tripwire
+- an explicit disposition for bounded waiting: the tripwire
   `TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait` in
   `tests/public/test_modules.py` exercises the legacy `receive` module this phase
   deletes, and the object-first subscription contract specifies no `max_wait` equivalent
   yet, so this phase either keeps bounded waiting on the new subscription API and
-  migrates that regression test, or retires the legacy timeout and closes #82 as
-  superseded; the tripwire does not simply vanish with the module (gameplan audit triage
-  2026-11-05). Decided 2026-11-14: retire it and close #82 as superseded (above). The
-  strict xfail is satisfied by its own `fail_after(1)` backstop firing, not by a
-  bounded wait, so the phase must replace it rather than flip it (test audit
+  migrates that regression test, or retires the legacy timeout and closes its issue
+  as superseded; the tripwire does not simply vanish with the module (gameplan audit
+  triage 2026-11-05). Decided 2026-11-14: retire it and close the issue as superseded
+  (above). The strict xfail is satisfied by its own `fail_after(1)` backstop firing, not
+  by a bounded wait, so the phase must replace it rather than flip it (test audit
   2026-11-24);
 - Slice 1 (`R7.ports`), landed 2026-11-14:
   `split()` reads its upstream once, keeps only the branches something reads, and is
@@ -2798,7 +2798,7 @@ Deliver:
   plan is built (`ExecutionPlan._validate_port_wiring`, `riko/execution/_prepared.py`)
   rather than reaching an undefined branch (row `split-port-past-its-count` in
   `BUILD_REJECTIONS`, `TestExecutionPlan::test_build_rejects_an_invalid_graph` in
-  `tests/internal/test_execution_plan.py`, triaged from GitHub issue #61 on 2026-11-05);
+  `tests/internal/test_execution_plan.py`, triaged on 2026-11-05);
 - Slice 1 (`R7.ports`), landed 2026-11-14:
   port-keyed execution steps replaced the R4B refusal of splitter nodes (the removed
   `require_single_output` pipe validator) and the removed default-output-port guard;
@@ -3804,6 +3804,12 @@ release.
 **planning-data.step-2: Tripwire ownership and restatement lint.** Each strict xfail
 gets exactly one owning slice in TOML, and `manage lint --docs` rejects phase status or
 dates restated outside a generated block.
+
+**planning-data.issue-links: GitHub issue links.** Each GitHub issue the plan tracks is
+recorded once, as an `issues` list on the slice or phase that owns it; gameplan prose
+keeps the rationale but not the issue number. The `/sync-issues` skill labels tracked
+issues and queues untracked ones for triage; `/land` suggests `(closes #N)` when a step
+turns a listed tripwire into a passing test.
 
 **planning-data.step-3: Generated as-built view.** [IMPLEMENTED.md](../IMPLEMENTED.md)
 becomes a generated file with no prose of its own. What a landed slice built is
