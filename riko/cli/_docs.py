@@ -126,6 +126,8 @@ _SYMBOL_CITATION = re.compile(
     r"`(?:(?:(?P<path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)::)?"
     r"(?P<cls>Test\w+)(?:::(?P<method>test_\w+))?"
     r"|(?P<bare>test_\w+)(?=(?:\[[^\]`]*\])?`))"
+    r"(?:(?:\[[^\]`]*\])?`\s+in\s+"
+    r"`(?P<in_path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)`)?"
 )
 
 _HISTORY_WORDS = re.compile(
@@ -425,17 +427,17 @@ def gen_stale_test_symbol_citations(
     A citation is ``path::Class``, ``path::Class::test``, ``Class::test``, or a bare
     ``test`` name (a ``[param-id]`` suffix allowed), where ``path`` is a
     ``tests/<tier>/test_<name>.py`` file (the ``tests/`` prefix may be omitted). A bare
-    name is current when a test of that name or a test file of that basename exists. A
-    citation whose file is missing is left to the test-file check, and a sentence that
-    records history (deleted, retired, removed, dropped, merged, superseded) is not
-    checked.
+    name is current when a test of that name or a test file of that basename exists.
+    A citation followed by `` in `path` `` must name a symbol in that file. A citation
+    whose file is missing is left to the test-file check, and a sentence that records
+    history (deleted, retired, removed, dropped, merged, superseded) is not checked.
 
     Args:
         text: The document text.
         known: The current symbols, each as ``tests/<tier>/test_x.py::Class``,
-            ``tests/<tier>/test_x.py::Class::test``, ``Class::test``, or a bare
-            ``test`` name or test-file basename, plus the current test files as plain
-            paths.
+            ``tests/<tier>/test_x.py::Class::test``, ``tests/<tier>/test_x.py::test``,
+            ``Class::test``, or a bare ``test`` name or test-file basename, plus the
+            current test files as plain paths.
 
     Yields:
         Each stale citation's line number and the citation as written.
@@ -456,16 +458,17 @@ def gen_stale_test_symbol_citations(
     _known = frozenset(known)
 
     for lineno, match in _gen_current_citations(text, _SYMBOL_CITATION):
-        cited, method, bare = match["path"], match["method"], match["bare"]
+        method, bare = match["method"], match["bare"]
+        cited = match["in_path"] if match["path"] is None else match["path"]
         path = None if cited is None else f"tests/{cited.removeprefix('tests/')}"
         symbol = match["cls"] if method is None else f"{match['cls']}::{method}"
-        key = symbol if path is None else f"{path}::{symbol}"
-        key = key if bare is None else bare
+        name = symbol if bare is None else bare
+        key = name if path is None else f"{path}::{name}"
         checked = method is not None or path is not None or bare is not None
         present = path is None or path in _known
 
         if checked and present and key not in _known:
-            yield (lineno, match[0].lstrip("`"))
+            yield (lineno, match[0].strip("`"))
 
 
 @cache
@@ -483,9 +486,9 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
 
     Yields:
         Each file's path and basename, then ``path::Class``, ``path::Class::test``,
-        ``Class::test``, and the bare ``test`` name for every top-level
-        ``Test<Subject>`` class and its tests, and the bare name of every top-level
-        test function.
+        ``path::test``, ``Class::test``, and the bare ``test`` name for every top-level
+        ``Test<Subject>`` class and its tests, and ``path::test`` and the bare name of
+        every top-level test function.
 
     """
     for path in paths:
@@ -503,9 +506,11 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
 
                     if is_func and member.name.startswith("test"):
                         yield f"{rel}::{node.name}::{member.name}"
+                        yield f"{rel}::{member.name}"
                         yield f"{node.name}::{member.name}"
                         yield member.name
             elif isinstance(node, FUNCTION_NODES) and node.name.startswith("test"):
+                yield f"{rel}::{node.name}"
                 yield node.name
 
 

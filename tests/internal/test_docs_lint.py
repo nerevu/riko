@@ -43,6 +43,9 @@ _TYPE_ONLY_EXAMPLE = (
 
 _TYPE_ONLY = "class Item(Protocol): ...\nclass Stream(Item): ...\n"
 _TYPED_DOC = f"{_MODULE_EXAMPLE}{_TYPE_ONLY}"
+_ALPHA_TESTS = (
+    "class TestAlpha:\n    def test_one(self): ...\n\n\ndef test_top(): ...\n"
+)
 
 _RUN_BINDING = (
     "binds a run( result that is skipped without async support "
@@ -261,6 +264,17 @@ CITATION_SCANS = [
 ]
 
 
+# Each row: a citation naming the file it lives in, and whether it is stale.
+IN_PATH_CITATIONS = [
+    pytest.param("TestAlpha::test_one` in `public/test_alpha.py", False, id="method"),
+    pytest.param("test_one` in `public/test_alpha.py", False, id="bare"),
+    pytest.param("test_top` in `tests/public/test_alpha.py", False, id="function"),
+    pytest.param("TestAlpha::test_one` in `public/test_beta.py", True, id="moved"),
+    pytest.param("test_one` in `public/test_beta.py", True, id="bare-moved"),
+    pytest.param("test_two` in `public/test_alpha.py", True, id="bare-gone"),
+]
+
+
 class TestDocsCitations:
     """The stale test-file and source-file citation checks."""
 
@@ -309,9 +323,23 @@ class TestDocsCitations:
             "test_alpha",
             f"{rel}::TestAlpha",
             f"{rel}::TestAlpha::test_one",
+            f"{rel}::test_one",
         ]
         bare = ["TestAlpha::test_one", "test_one"]
         assert list(_docs.gen_test_symbols(path)) == [*expected, *bare]
+
+    @pytest.mark.parametrize(("citation", "stale"), IN_PATH_CITATIONS)
+    def test_a_symbol_cited_in_a_file_must_live_in_that_file(
+        self, docs_root: Path, citation: str, stale: bool
+    ) -> None:
+        tier = docs_root / "tests" / "public"
+        tier.mkdir(parents=True)
+        alpha, beta = tier / "test_alpha.py", tier / "test_beta.py"
+        alpha.write_text(_ALPHA_TESTS)
+        beta.write_text("")
+        known = list(_docs.gen_test_symbols(alpha, beta))
+        found = gen_stale_test_symbol_citations(f"See `{citation}`.", known)
+        assert list(found) == ([(1, citation)] if stale else [])
 
     def test_source_symbol_pairs_check_both_names_with_the_class_prefix(self) -> None:
         path = "riko/x.py"
