@@ -253,7 +253,7 @@ live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is 
 ### Pipeline iteration
 
 `SyncPipe`/`AsyncPipe`/`SyncCollection`/`AsyncCollection` and `PipeState` were deleted
-at v1-cutover step 4 (2026-10-02, `54b53c29`). `Pipeline` is the one shipped execution
+at v1-cutover step 4 (2026-10-02, `69b8bec6`). `Pipeline` is the one shipped execution
 surface and is a reusable definition that stores no items: each run (`pipeline(items)`,
 `items | pipeline`, `pipeline.open(items)`, or `iter(pipeline)` / `aiter(pipeline)` for
 a self-starting pipeline) builds an execution plan and runs it inside a fresh one-shot
@@ -1174,7 +1174,7 @@ deferred.
 > 2026-10-03): the fixture trees hold `WorkflowDocument`s, the console scripts run,
 > convert, and generate from canonical v2 through `Workflow.parse`,
 > `riko/cli/_document.py`, and `riko/runtime/_compile.py`, and the v1 pipe/collection
-> classes were deleted on 2026-10-02 (`54b53c29`), leaving `riko/runtime/_export.py`
+> classes were deleted on 2026-10-02 (`69b8bec6`), leaving `riko/runtime/_export.py`
 > with `Formats`, `export`, and `list_formats`.
 
 `riko/execution/` (the `execution` layer) hosts the one-shot executions a pipeline run

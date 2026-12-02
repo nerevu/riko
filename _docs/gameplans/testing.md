@@ -6,8 +6,8 @@
 > the four test layers and the concrete fix/remove/consolidate work to get there, plus
 > the `tests/typing/{valid,invalid}/` type-check split P13 also introduces.
 >
-> **Provenance.** Audited the full test surface at a `features`-branch working state,
-> commit `5c33e05` (pytest then collected `tests`, `riko`, `README.rst`, and `docs`,
+> **Provenance.** Audited the full test surface at a `features`-branch working state
+> on 2026-08-19 (pytest then collected `tests`, `riko`, `README.rst`, and `docs`,
 > with both Python-module and `*.rst` doctests enabled). One item is **already done**:
 > the standalone `tests/public/test_fluent_discovery.py` was dropped as part of P9A and
 > its coverage folded into `public/test_collections.py` (since removed;

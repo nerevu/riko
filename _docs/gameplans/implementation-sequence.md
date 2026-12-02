@@ -912,8 +912,8 @@ R4A.5  deterministic serialization + acceptance
   generates from a `WorkflowDocument` through the new `riko/runtime/_compile.py`,
   `run-pipe` executes `WorkflowDocument`s, and `build_pipe_def` gave way to `parse_dag`
   (since folded into `Workflow.parse`). The `SyncPipe`/`AsyncPipe`/Collection class
-  deletion (step 4) landed on 2026-10-02 (`54b53c29`), and the v1 compiler deletion
-  (step 5) on 2026-10-03 (`59a51274`) completed the CLI/compiler cutover.
+  deletion (step 4) landed on 2026-10-02 (`69b8bec6`), and the v1 compiler deletion
+  (step 5) on 2026-10-03 (`b60acd49`) completed the CLI/compiler cutover.
 
 R4A.5 is the only slice gated on R2A (the canonical value encoder): the structural
 slices R4A.0–R4A.4 proceed without it, and the byte-stable serialization/golden-fixture
@@ -943,7 +943,7 @@ flip:
 |---|---|
 | (nothing — pure foundation) | R4A.1 |
 | verbatim `_INPUT`/`_OTHER`/`_OUTPUT` ports, `_OUTPUT`-as-node | R4A.2/.4 (normalize/migrate resolve the `GraphIndex` legacy artifacts) |
-| v1 `PipeDef`/`wires` compiler consumption (`_index_pipe_def` and its inlined `GraphIndex` assembly, `parse_pipe_def`, `_gen_steps`/`build_pipeline`); the generated `tests/pypipelines` tree and the v1 form of the `tests/pipelines` fixtures | R4B — by the end of the phase (see the incremental-landing paragraph above; v2 may execute through `Pipeline` while the v1 compiler still exists mid-phase, but neither survives past R4B). Cutover step 2 (`b4850983`) already flipped the fixtures: the JSON is now `WorkflowDocument`s and stays, the generator is gone, and a covering set of hand-maintained probes remains; probes built on `SyncPipe`/`SyncCollection` go with the classes at step 4. Cutover step 3 then removed the CLI's dependence on the v1 compiler — `build-workflow`/`compile-pipe`/`run-pipe`/`benchmark` are v2-native and code generation moved to `riko/runtime/_compile.py` — so the v1 compiler had no consumer left; step 5 deleted it on 2026-10-03 |
+| v1 `PipeDef`/`wires` compiler consumption (`_index_pipe_def` and its inlined `GraphIndex` assembly, `parse_pipe_def`, `_gen_steps`/`build_pipeline`); the generated `tests/pypipelines` tree and the v1 form of the `tests/pipelines` fixtures | R4B — by the end of the phase (see the incremental-landing paragraph above; v2 may execute through `Pipeline` while the v1 compiler still exists mid-phase, but neither survives past R4B). Cutover step 2 (`47a8f831`) already flipped the fixtures: the JSON is now `WorkflowDocument`s and stays, the generator is gone, and a covering set of hand-maintained probes remains; probes built on `SyncPipe`/`SyncCollection` go with the classes at step 4. Cutover step 3 then removed the CLI's dependence on the v1 compiler — `build-workflow`/`compile-pipe`/`run-pipe`/`benchmark` are v2-native and code generation moved to `riko/runtime/_compile.py` — so the v1 compiler had no consumer left; step 5 deleted it on 2026-10-03 |
 | the shipped `riko.modules.write` Python module + its discovery entry; **`SINK_NAMES` + the `Sinks` discovery bucket** | R5C — the write module survives until `WriteNode` executes, and is retired in that same commit (see the R5C section and `v1-cutover.md`) |
 
 `SINK_NAMES` (`riko/base/_config.py`, `{"output","write"}` → the P9A `sink` category)
@@ -1145,7 +1145,7 @@ adaptation helpers live in `riko/execution/_adapt.py` (regressions in
    `riko/base/_config.py`), consumed by the surviving `SyncPipe`/`SyncCollection` until
    their deletion and by `with_execution(...)` after; the async bounded mapping already
    lived in `riko/bado/itertools.py`. Pool characterization tests are
-   `tests/internal/test_concurrency.py`. Cutover step 2 followed (`b4850983`): the
+   `tests/internal/test_concurrency.py`. Cutover step 2 followed (`47a8f831`): the
    pipeline fixtures are `WorkflowDocument`s run by the v2 execution,
    `ModuleNode.options` carries per-node call options for every module node, and the
    positional-input seed rule and `migrate_v1_to_v2` were corrected so the fixtures

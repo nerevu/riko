@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import repoint_hashes
 
+_GONE = "1a2b" + "3c4d"
 DATE = "2001-01-01T00:00:00"
 
 
@@ -235,3 +236,22 @@ def test_keeps_the_old_side_of_a_mapping_record(git, tmp_path, capsys):
     out = capsys.readouterr().out
     assert f"docs/notes.md:1 {old[:8]}: kept (mapping record)" in out
     assert f"docs/notes.md:2 {gone[:8]}: kept (mapping record)" in out
+
+
+def test_reports_but_never_edits_a_missing_citation(git, tmp_path, capsys):
+    text = f"landed 2001-01-01 (`{_GONE}`)\n"
+    commit(git, tmp_path, "docs/notes.md", text, "Cite")
+
+    assert repoint_hashes.main(["--paths"]) == 0
+    assert (tmp_path / "docs" / "notes.md").read_text() == text
+    assert f"docs/notes.md:1 {_GONE} (missing)" in capsys.readouterr().out
+
+
+def test_skips_docstring_examples_and_mapping_records(git, tmp_path, capsys):
+    head = git("rev-parse", "HEAD")
+    source = f'"""\nSee ``{_GONE}`` or "abc12345".\n"""\n'
+    commit(git, tmp_path, ".claude/skills/tool.py", source, "Add tool")
+    commit(git, tmp_path, "docs/notes.md", f"`{_GONE}` → `{head[:8]}`\n", "Cite")
+
+    assert repoint_hashes.main(["--paths"]) == 0
+    assert "(missing)" not in capsys.readouterr().out

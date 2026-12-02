@@ -31,7 +31,12 @@ Outputs: one ``path:line old → new (method)`` per repointed token, written in 
 unless ``--dry-run``; then one ``path:line sha: kept (mapping record)`` per stale token
 a line deliberately records as the old side of a mapping (``old → new`` or
 ``old -> new``, short words or backticks between), which never changes the exit code;
-then one ``path:line sha: no fallback resolves it`` per token left alone. Without
+then one ``path:line sha: no fallback resolves it`` per token left alone; then one
+``path:line token (missing)`` per citation-shaped token whose git object is missing (a
+backticked 7-12 character hex token with a digit and a letter, outside a mapping
+record's old side; in a ``.py`` file only on a line with a date, ``commit``,
+``landed``, or ``@``, so docstring examples stay quiet), which it never edits and which
+never changes the exit code. Without
 ``--dry-run`` it then runs ``mistake_scan.py --remap`` for ``CLASS_HISTORY`` and prints
 its exit code; ``--remap`` exits 1 for pending ``uncommitted`` refs, which is normal,
 so that code never becomes this script's. Exits 1 only when a stale token is left
@@ -68,9 +73,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 _HEX = r"(?<![0-9A-Za-z_])[0-9a-f]{7,40}(?![0-9A-Za-z_])"
+_CITATION = r"`(?=[0-9a-f]*[0-9])(?=[0-9a-f]*[a-f])([0-9a-f]{7,12})`"
 _MIN_LINE = 25
 _PROSE_DIRS = ("docs/", "_docs/")
 _PROSE_SUFFIXES = (".md", ".rst", ".txt")
+CITATION_RE = re.compile(_CITATION)
+CODE_CONTEXT_RE = re.compile(r"\d{4}-\d{2}-\d{2}|\bcommit|\blanded|@", re.IGNORECASE)
 GIT = shutil.which("git") or "git"
 HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)")
 IMPORT_RE = re.compile(r"import |from \S+ import ")
@@ -127,16 +135,64 @@ def read_texts(files: list[Path]) -> dict[Path, str]:
     return texts
 
 
+def load_object_rows(tokens: set[str], suffix: str = "") -> dict[str, list[str]]:
+    """Loads each token's ``git cat-file --batch-check`` fields after ``suffix``."""
+    ordered = sorted(tokens)
+    stdin = "".join(f"{token}{suffix}\n" for token in ordered)
+    rows = git("cat-file", "--batch-check", stdin=stdin).splitlines() if tokens else []
+    return {token: row.split() for token, row in zip(ordered, rows, strict=True)}
+
+
 def resolve_commits(tokens: set[str]) -> dict[str, str]:
     """Resolves each token naming a commit to its full sha."""
-    ordered = sorted(tokens)
-    stdin = "".join(f"{token}^{{commit}}\n" for token in ordered)
-    rows = git("cat-file", "--batch-check", stdin=stdin).splitlines()
+    rows = load_object_rows(tokens, "^{commit}")
     return {
-        token: row.split()[0]
-        for token, row in zip(ordered, rows, strict=True)
-        if row.split()[1:2] == ["commit"]
+        token: fields[0] for token, fields in rows.items() if fields[1:2] == ["commit"]
     }
+
+
+def get_mapping_starts(line: str) -> set[int]:
+    """Gets where each mapping record's old-side token starts in ``line``."""
+    return {match.start() for match in MAPPING_RE.finditer(line)}
+
+
+def get_shown(path: Path, root: Path) -> Path:
+    """Gets ``path`` relative to ``root`` when it lies under it."""
+    return path.relative_to(root) if path.is_relative_to(root) else path
+
+
+def load_missing(tokens: set[str]) -> set[str]:
+    """Loads the tokens that name no git object at all."""
+    rows = load_object_rows(tokens)
+    return {token for token, fields in rows.items() if fields[1:2] == ["missing"]}
+
+
+def gen_citations(path: Path, line: str) -> Iterator[str]:
+    """
+    Generates each citation-shaped token in ``line`` outside a mapping record.
+
+    A ``.py`` line counts only with a date, ``commit``, ``landed``, or ``@`` on it.
+    """
+    kept = get_mapping_starts(line)
+    counts = path.suffix != ".py" or bool(CODE_CONTEXT_RE.search(line))
+    matches = CITATION_RE.finditer(line) if counts else iter(())
+    yield from (match[1] for match in matches if match.start(1) not in kept)
+
+
+def load_missing_citations(texts: dict[Path, str], root: Path) -> list[str]:
+    """Loads each citation-shaped token whose git object is missing; never edits one."""
+    sites = [
+        (path, number, token)
+        for path, text in texts.items()
+        for number, line in enumerate(text.splitlines(), 1)
+        for token in gen_citations(path, line)
+    ]
+    missing = load_missing({token for _, _, token in sites})
+    return [
+        f"{get_shown(path, root)}:{number} {token} (missing)"
+        for path, number, token in sites
+        if token in missing
+    ]
 
 
 def is_reachable(sha: str) -> bool:
@@ -303,7 +359,7 @@ def repoint_line(
 
     Returns the new line and each token with whether a mapping record keeps it.
     """
-    kept = {match.start() for match in MAPPING_RE.finditer(line)}
+    kept = get_mapping_starts(line)
     pieces: list[str] = []
     tokens: list[tuple[str, bool]] = []
     end = 0
@@ -343,7 +399,7 @@ def repoint(
     unresolved: list[str] = []
 
     for path, text in texts.items():
-        shown = path.relative_to(root) if path.is_relative_to(root) else path
+        shown = get_shown(path, root)
         lines = text.splitlines(keepends=True)
 
         for number, line in enumerate(lines, 1):
@@ -398,7 +454,7 @@ def main(argv: list[str] | None = None) -> int:
     texts = read_texts(load_files(root, extra))
     moved, kept, unresolved = repoint(texts, root, args.dry_run)
 
-    for line in [*moved, *kept, *unresolved]:
+    for line in [*moved, *kept, *unresolved, *load_missing_citations(texts, root)]:
         print(line)
 
     run_remap(root, args.dry_run)

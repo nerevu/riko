@@ -15,7 +15,7 @@ Suite: **4533 passed / 115 xfailed**. The user commits.
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
 [correctness-audit register](gameplans/correctness-audit.md#8-open-defect-register--features-branch-audit))
-was **fixed by removal** on 2026-10-02 (`54b53c29`, v1-cutover step 4), exactly as the
+was **fixed by removal** on 2026-10-02 (`69b8bec6`, v1-cutover step 4), exactly as the
 2026-08-24 "fold, don't patch" decision required: the class is gone, step configuration
 is fixed when declared, and fluent composition derives a new immutable `Pipeline`
 ([MILESTONES § R2](MILESTONES.md#configuration-correctness--correctness-audit-r2) ·
@@ -556,7 +556,7 @@ implementation (per-phase decisions live in each § above):
    gate, and the split's DoD — a deferral that is only written in one place turns into a
    silently shipped bug. Corollary: the replacement must distinguish
    **omitted from explicit `None`** with a sentinel, or it inherits the same defect.
-   **Outcome (2026-10-03):** step 4 (`54b53c29`) removed the class, so R2 is recorded
+   **Outcome (2026-10-03):** step 4 (`69b8bec6`) removed the class, so R2 is recorded
    fixed by removal; the sentinel corollary is met by `with_execution(...)` (R4B, done).
 10. **Compatibility pub/sub streaming and final F5 semantics are separate steps.** The
     revised MVP keeps string targets, the current AnyIO rendezvous backend, and `func`

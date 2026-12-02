@@ -103,7 +103,7 @@ the pipeline resolver — the v2 execution's own subpipe path — loads them.
   at v2 `parse_document`.
 - Update conftest store wiring.
 - Guards: `manage codegen --pipes` drift, full test gate.
-- As-built (2026-09-29, `b4850983`): neither (a) nor (b) — a third path chosen at the
+- As-built (2026-09-29, `47a8f831`): neither (a) nor (b) — a third path chosen at the
   design checkpoint. `tests/pipelines/*.json` and `examples/pipelines/*.json` were
   rewritten as `WorkflowDocument`s (pretty-printed, sorted keys) and are run by the v2
   execution; `DirectoryStore`/`load_definition` parse them with `parse_document` and
@@ -184,12 +184,12 @@ Depends on steps 1–3. Deletes `SyncPipe`, `AsyncPipe`, `PyPipe`, `PyCollection
 `SyncCollection`, `AsyncCollection` from `riko/runtime/collections.py` (most of the
 file).
 
-- **As-built (landed 2026-10-02, `54b53c29`; docs `6bff9f64`/`6e7fcd37`).** The classes,
-  `PipeState`, `PoolScope`, and `write_file` are gone; `collections.py` keeps `Formats`,
-  `export`, `list_formats`. `tests/_lifecycle.py` and `tests/public/test_collections.py`
-  were deleted and the lifecycle suites rewritten on `Pipeline`; the
-  kazeeki/`pipe_58a5…`/`pipe_8NMk…` probes and `examples/*.py` run on `Pipeline`. The
-  same commit settled the workflow vocabulary (two tiers: the
+- **As-built (landed 2026-10-02, `69b8bec6`; docs `c59bdc23` (user docs)/`d0d9f6c3`
+  (changelog)).** The classes, `PipeState`, `PoolScope`, and `write_file` are gone;
+  `collections.py` keeps `Formats`, `export`, `list_formats`. `tests/_lifecycle.py` and
+  `tests/public/test_collections.py` were deleted and the lifecycle suites rewritten on
+  `Pipeline`; the kazeeki/`pipe_58a5…`/`pipe_8NMk…` probes and `examples/*.py` run on
+  `Pipeline`. The same commit settled the workflow vocabulary (two tiers: the
   `RawWorkflow`/`RawNode`/`RawEdge`/`RawEndpoint` TypedDicts beneath the bare
   `Workflow`/`Node`/`Edge`/`Endpoint` attrs classes, with `WorkflowLike` accepting
   either and `WorkflowDocument` naming the serialized form; graph names on STABLE) and

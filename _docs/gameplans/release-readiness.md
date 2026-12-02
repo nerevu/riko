@@ -304,7 +304,7 @@ The correctness-audit P0 rows gate the merge because they silently alter data/la
 rather than failing loudly.
 
 R1, R2, and R3 are fixed. R2 was discharged by removal when the
-Pipeline/private-execution split landed (2026-10-02, `54b53c29`): the mutable
+Pipeline/private-execution split landed (2026-10-02, `69b8bec6`): the mutable
 `PyPipe.__call__` is gone and step configuration is fixed when declared. Its remaining
 corollary — `with_execution(...)` never reads an omitted argument as explicit clearing —
 landed with `Pipeline.with_execution(...)` on 2026-10-03 (`MISSING` keeps the current
@@ -319,7 +319,7 @@ half of the gate; that milestone owns the capability half.
 | Row | Merge status |
 |---|---|
 | ~~**R1** `_io.opener`~~ | fixed |
-| ~~**R2** `PyPipe.__call__`~~ | fixed by removal (`54b53c29`); the immutable `Pipeline` fixes step configuration at declaration and keeps one source of truth between definition and execution, and `with_execution(...)` must keep omitted distinct from explicit `None` |
+| ~~**R2** `PyPipe.__call__`~~ | fixed by removal (`69b8bec6`); the immutable `Pipeline` fixes step configuration at declaration and keeps one source of truth between definition and execution, and `with_execution(...)` must keep omitted distinct from explicit `None` |
 | ~~**R3** `join`~~ | fixed |
 
 With the P0 rows closed, continue the remaining audit in dependency order, including
