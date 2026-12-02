@@ -1740,6 +1740,16 @@ class TestPipelineSubscriptions:
         assert len(list(pipeline([{"content": "b"}]))) == 1
         assert len(seen) == 2
 
+    def test_a_finished_publisher_leaves_the_subscription_open(self):
+        seen: list[object] = []
+        events = Pipeline.subscribe("shared", func=seen.append)
+        first = iter(Pipeline().publish(events)([{"n": 1}]))
+        second = iter(Pipeline().publish(events)([{"n": 2}]))
+
+        assert list(first) == [{"n": 1}]
+        assert list(second) == [{"n": 2}]
+        assert seen == [{"n": 1}, {"n": 2}]
+
     def test_closing_the_publisher_keeps_what_it_delivered(self):
         seen: list[object] = []
         events = Pipeline.subscribe("abandoned", func=seen.append)

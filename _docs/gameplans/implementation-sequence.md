@@ -2749,7 +2749,9 @@ Deliver:
   on it);
 - multiple same-name local subscriptions distinguished by object identity;
 - multiple publishers complete a subscription only after all attached publishers finish,
-  derived structurally from incoming `PublishEdge`s and owned sender endpoints;
+  derived structurally from incoming `PublishEdge`s and owned sender endpoints (GitHub
+  issue #83; tripwire
+  `TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open`);
 - no PENDING/DONE/sender-id markers in the data stream (until then the
   `StatefulItem`/`StreamState` marker types the built-in `receive` yields stay off the
   supported type surface; 2026-10-30 surface triage);

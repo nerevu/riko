@@ -293,6 +293,15 @@ execution. Runtime sender-handle ownership derives from that topology; there are
 PENDING/DONE data markers and no explicit integer publisher-count protocol in
 user-visible data.
 
+Triaged 2026-12-02 (GitHub issue #83). The removed `SyncPipe.publish` ended a shared
+subscription at the first publisher's `DONE` marker and silently dropped later
+publishers' items. The shipped `send`/`receive` modules no longer drop them, so the
+issue stays open only for multi-publisher completion under `Pipeline.subscribe`. The
+strict-xfail tripwire
+`tests/public/test_pipeline.py::TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open`
+pins it (R7.pubsub): with two publishers open on one subscription, the first finishing
+must not stop the second's items reaching the subscriber.
+
 Per-subscription delivery order is guaranteed. When multiple publishers run
 concurrently, observed order is actual delivery order; Riko does not invent a global
 source ordering.
