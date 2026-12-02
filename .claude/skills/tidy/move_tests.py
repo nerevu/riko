@@ -334,6 +334,20 @@ def build_inserts(
     return inserts
 
 
+def join_helpers(lines: list[str], blocks: list[tuple[int, int]]) -> str:
+    """Joins helper blocks, keeping the blank-line gap between source neighbors."""
+    parts, prev_end = [], None
+
+    for start, end in blocks:
+        between = [] if prev_end is None else lines[prev_end:start]
+        adjacent = prev_end is not None and not any(map(str.strip, between))
+        sep = "".join(between) if adjacent else "\n\n"
+        parts.append(("" if prev_end is None else sep) + "".join(lines[start:end]))
+        prev_end = end
+
+    return "".join(parts)
+
+
 def splice(lines: list[str], drop: set[int], inserts: dict[int, str]) -> str:
     """Splices ``inserts`` into ``lines``, dropping the line indexes in ``drop``."""
     out = []
@@ -408,7 +422,7 @@ def move(
         old = node.name
         body = body.replace(f"class {old}", f"class {rename}", 1)
         body = body.replace(f"def {old}(", f"def {rename}(", 1)
-    helper_text = "\n\n".join(t.rstrip("\n") + "\n" for t in moved_text.values())
+    helper_text = join_helpers(src_lines, blocks[:-1])
 
     dest_text = "".join(src_lines) if same else _read(dest_file)
     dest_tree = ast.parse(dest_text)

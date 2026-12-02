@@ -132,6 +132,31 @@ def test_with_helpers_carries_only_the_moved_methods_helpers(
     assert "NOT moved: _shared" in capsys.readouterr().out
 
 
+ADJACENT_SOURCE = """\
+# Bounds for the moved test.
+_LOW = 1
+_HIGH = 2
+
+
+def _span():
+    return _HIGH - _LOW
+
+
+class TestSource:
+    def test_kept(self):
+        assert True
+
+    def test_moved(self):
+        assert _span() and _LOW
+"""
+
+
+def test_moved_helpers_keep_their_source_spacing(tmp_path, monkeypatch):
+    _, dest = _run_move(tmp_path, monkeypatch, ADJACENT_SOURCE, "--with-helpers")
+
+    assert "# Bounds for the moved test.\n_LOW = 1\n_HIGH = 2\n\n\ndef _span" in dest
+
+
 SPLIT_SOURCE = """\
 SHARED = 1
 ONLY_A = [
