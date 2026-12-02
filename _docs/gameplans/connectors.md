@@ -195,7 +195,9 @@ explicit.
 
 Content extraction such as PDF/DOCX/HTML-to-text is downstream
 interpretation/transformation, not an arbitrary serialized `postprocess` callable hidden
-inside HTTP transport.
+inside HTTP transport. The named extraction module is owned by
+[enrichment-modules.md](enrichment-modules.md) §9b
+(`enrichment-modules.document-extraction`).
 
 ## 6. Storage and file Targets
 

@@ -1726,8 +1726,10 @@ HTTP connector
 ```
 
 This replaces an implicit `fetchpage(postprocess=callable)` design and keeps component
-rendering pure. Build manifests should record connector capability IDs and artifact
-fingerprints, never resolved credentials or access tokens.
+rendering pure. The document extraction module is owned by
+[enrichment-modules.md](enrichment-modules.md) §9b
+(`enrichment-modules.document-extraction`). Build manifests should record connector
+capability IDs and artifact fingerprints, never resolved credentials or access tokens.
 
 Long-lived feed monitors and webhook servers are orchestration inputs that trigger a
 site build; they are not renderers or `SiteSpec` components.

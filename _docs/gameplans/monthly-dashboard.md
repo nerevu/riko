@@ -463,9 +463,9 @@ The **M4 monthly-reports release** in
 | MD1 | R3 resources (shipped) + R11 connector credential-reference contract |
 | MD2 | R5C `WriteNode`/`WriteResult` + R6 idempotency + `connectors.airtable-adapter` |
 | MD3 | R11: `azure-automation.microsoft-context`/`credential-providers`/`graph-adapter` (Graph REST) |
-| MD4–MD7 | R11: rest-incremental R0–R4 + provider-integrations P0–P2/P4 |
+| MD4–MD7 | R11: rest-incremental R0–R4 + `provider-integrations.provider-specs`/`auth-lifecycle`/`resource-operations`/`batch-writes` |
 | MD8–MD10 | R4C `map` (M1); domain code in `riko-msp` |
-| MD11 | `microsoft-administration.change-plan`/`reconcilers`/`approval-integration` + provider-integrations P9 — **after M4** |
+| MD11 | `microsoft-administration.change-plan`/`reconcilers`/`approval-integration` + `provider-integrations.operation-waiting` — **after M4** |
 | MD12 | Python service in M4; HTTP surface + R11 orchestration adapter **after M4** |
 
 For M4 the MVP's destructive plan/apply is deferred: the dashboard detects and hands off

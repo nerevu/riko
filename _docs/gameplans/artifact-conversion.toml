@@ -1,0 +1,41 @@
+# slices
+
+[[slices]]
+id = "artifact-ref"
+
+[[slices]]
+id = "streaming-codecs"
+blocked_by = ["artifact-conversion.artifact-ref"]
+
+[[slices]]
+id = "optional-codecs"
+blocked_by = ["artifact-conversion.artifact-ref"]
+issues = [92]
+
+[[slices]]
+id = "destination-mappings"
+
+[[slices]]
+id = "report-context"
+blocked_by = ["artifact-conversion.artifact-ref"]
+
+[[slices]]
+id = "html-renderer"
+blocked_by = ["artifact-conversion.report-context"]
+
+[[slices]]
+id = "render-adapters"
+blocked_by = ["artifact-conversion.html-renderer"]
+
+[[slices]]
+id = "artifact-lineage"
+blocked_by = ["artifact-conversion.report-context", "R5C"]
+
+[[slices]]
+id = "convert-cli"
+blocked_by = [
+  "artifact-conversion.streaming-codecs",
+  "artifact-conversion.html-renderer",
+  "cli.click-registry",
+  "cli.core-commands",
+]

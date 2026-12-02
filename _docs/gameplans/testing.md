@@ -125,7 +125,7 @@ to a number, else lexicographic — so its characterization test was
 reproduced) landed as a **strict-xfail tripwire** — the divergent empty-input handling
 (full-def `IndexError` vs DAG silent output-only) was a gap deferred to the Workflow v2
 normalization boundary
-([extensibility § E3](extensibility.md#e3-canonical-workflow-v2-specification)), not
+([extensibility §3](extensibility.md#3-canonical-workflow-v2-specification)), not
 accepted behaviour to pin. That boundary landed at cutover step 3 (2026-09-29): the
 `PipeDag` reader (now `Workflow.parse`) rejects an empty DAG with
 `InvalidPipelineError`, the tripwire is retired, and
@@ -509,12 +509,12 @@ lands:
   *not reproduced* on this path; only the full-pipe-def path raises, via
   `MALFORMED["empty"]`). A clean typed rejection + one validation front-door that makes
   both paths reject identically is owned by the **Workflow v2 spec**
-  ([extensibility § E3](extensibility.md#e3-canonical-workflow-v2-specification) — the
-  E3.1 `normalize_workflow() -> validate` boundary; CLI surface: cli.md
+  ([extensibility §3](extensibility.md#3-canonical-workflow-v2-specification) — the §3.1
+  `normalize_workflow() -> validate` boundary; CLI surface: cli.md
   `riko pipeline validate`); recalibrate the tripwire from `IndexError` to the spec's
   error when it lands. The topology both paths share is now the immutable `GraphIndex`
   built by `Workflow.index` — the structural seam that front-door validates over
-  ([E3.11](extensibility.md#e311-reuse-of-the-shipped-graph-index)).
+  ([§3.11](extensibility.md#311-reuse-of-the-shipped-graph-index)).
   **Resolved at cutover step 3 (2026-09-29):** the bare-bones DAG (`PipeDag`) reader is
   now `Workflow.parse`, which routes through that canonical `normalize_workflow` →
   `validate` front door, so an empty DAG raises

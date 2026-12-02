@@ -682,7 +682,7 @@ executions read the same index instead of rescanning edges. Structure pinned by
 > (2026-10-03); those deltas are resolved at the Workflow v2 boundary
 > (`parse_pipedef` → `normalize_workflow` → `validate`), not in the index. Execution
 > concepts never move onto it. See
-> [extensibility § E3.11](gameplans/extensibility.md#e311-reuse-of-the-shipped-graph-index).
+> [extensibility §3.11](gameplans/extensibility.md#311-reuse-of-the-shipped-graph-index).
 
 ## Canonical value encoder
 
@@ -870,7 +870,7 @@ guards; legacy ports map through an open-ended `_normalize_port` (`_OTHER<n>`→
 rejected; the remaining contract-dependent sugar (format inference from a locator,
 registered conf/params/target-config validation) are deferred. The authoring grammar is
 owned by
-[extensibility § E3](gameplans/extensibility.md#e3-canonical-workflow-v2-specification).
+[extensibility §3](gameplans/extensibility.md#3-canonical-workflow-v2-specification).
 
 The input is typed `WorkflowLike` (`riko.types`) — the `*Like` union of the precise
 `RawWorkflow` `TypedDict` (with `RawNode`/`RawEdge`/`RawEndpoint`) and a loose
@@ -892,7 +892,8 @@ reruns them only to raise for an invalid workflow), backed by the
 standalone `riko/runtime/_validate.py` / `riko.ext.validate_workflow` was removed in the
 refactor that moved validation onto the model — there is no separate validation module
 or export. It answers "is this a valid graph?", not "can this run here?" — a
-structurally valid node whose runtime capability has not landed still passes (E3.10).
+structurally valid node whose runtime capability has not landed still passes
+(extensibility §3.10).
 
 Checks, all determinable from the `Workflow` alone: unsupported workflow version; empty
 node set; node-id disagreeing with its map key; edge and output endpoints referencing a
@@ -904,12 +905,12 @@ as `InvalidPipelineError` rather than `ValueError`); edges forming no cycle (the
 index's `cyclic` names the nodes on each cycle, so a cyclic document fails here with
 those nodes listed); node resource references resolving to declared top-level
 `resources`; and a non-empty graph exposing at least one output (closing
-`normalize_workflow`'s deferred ambiguous-leaf case). The contract-aware E3.9 rules —
-undeclared ports, fan-in arity, registered module/action/target schema validation — are
-**deferred** because the module and target contracts declare no ports or configuration
-schemas yet; they land with that metadata. Tests: `tests/public/test_workflow.py`
-(builds `Workflow` graphs directly and asserts `flow.validate()`/`is_valid`) plus
-module doctests.
+`normalize_workflow`'s deferred ambiguous-leaf case). The contract-aware extensibility
+§3.9 rules — undeclared ports, fan-in arity, registered module/action/target schema
+validation — are **deferred** because the module and target contracts declare no ports
+or configuration schemas yet; they land with that metadata. Tests:
+`tests/public/test_workflow.py` (builds `Workflow` graphs directly and asserts
+`flow.validate()`/`is_valid`) plus module doctests.
 
 ## Workflow v2 serialization — `Workflow.serialize` / `Workflow.parse`
 
@@ -1028,7 +1029,7 @@ namespaces; a wire target port that is not an identifier is pythonised (`1_URL` 
 `riko/definitions/_migrate.py` so they keep v1's canonical casing. Orphan modules are
 **retained** as nodes rather than silently erased — arity/reachability is validation's
 call. Malformed structure raises `InvalidPipelineError`; an empty node set is left to
-`Workflow.validate()` (the `migrate → normalize → validate` flow of E3.1).
+`Workflow.validate()` (the `migrate → normalize → validate` flow of extensibility §3.1).
 
 Shared plumbing is reused, not reinvented: the legacy
 `_INPUT`/`_OUTPUT`/`_OTHER`/`output` tokens are `riko/base/_config` constants

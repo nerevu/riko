@@ -46,7 +46,6 @@ doc = "events.md"
 slices = [
   { id = "transport", lands_with = ["R1", "R4B"] },
   { id = "payloads", lands_with = ["R5B", "R5C", "R6", "R7.pubsub"] },
-  { id = "consumers", deferred = true },
 ]
 
 [phases.P13]
@@ -302,7 +301,7 @@ slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R12]
 area = "ecosystem"
-blocked_by = ["R11", "P9", "P14"]
+blocked_by = ["R11", "P9", "P14", "extensibility.plugin-ecosystem"]
 scheduled_after = ["R11A"]
 slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 

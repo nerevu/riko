@@ -15,10 +15,11 @@ parts owned elsewhere to their owners.
 >
 > **Ownership boundary.** This is **internal API-shape + release readiness**. It owns
 > the pre-1.0 Python API compatibility/removal policy below. It is distinct from
-> [extensibility.md](extensibility.md) **E7 "1.0 readiness"**, which owns the
-> *ecosystem* side (conformance badges, stable-API publication, external-plugin proof)
-> and E3, which owns the bounded Workflow v1 → v2 persisted-format migration/cutoff.
-> Owned-elsewhere clusters this plan only *sequences*:
+> [extensibility.md](extensibility.md) **§7 "1.0 readiness"**
+> (`extensibility.visual-tooling`), which owns the *ecosystem* side (conformance badges,
+> stable-API publication, external-plugin proof) and its §3, which owns the bounded
+> Workflow v1 → v2 persisted-format migration/cutoff. Owned-elsewhere clusters this plan
+> only *sequences*:
 >
 > - **Pub/sub 1.0 contract** → [fanout-topology.md](fanout-topology.md) **F1/F4/F5** +
 >   P11;

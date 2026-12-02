@@ -1,0 +1,47 @@
+# slices
+
+[[slices]]
+id = "user-agent-conf"
+landed = 2026-11-05
+issues = [12]
+
+[[slices]]
+id = "missing-value-contracts"
+
+[[slices]]
+id = "record-modules"
+blocked_by = ["enrichment-modules.missing-value-contracts"]
+
+[[slices]]
+id = "fluent-stubs"
+blocked_by = ["enrichment-modules.record-modules"]
+
+[[slices]]
+id = "near-duplicates"
+
+[[slices]]
+id = "contact-extraction"
+issues = [97]
+
+[[slices]]
+id = "document-extraction"
+issues = [90]
+
+[[slices]]
+id = "image-transforms"
+issues = [91]
+
+[[slices]]
+id = "batch-parity"
+blocked_by = ["enrichment-modules.record-modules", "R8.batching"]
+
+[[slices]]
+id = "geolocate-retirement"
+
+[[slices]]
+id = "regex-timeout"
+issues = [5]
+
+[[slices]]
+id = "xpath-detag"
+issues = [22]

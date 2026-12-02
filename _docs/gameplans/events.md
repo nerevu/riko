@@ -38,9 +38,6 @@ observation one execution-owned event channel.
 payloads on that transport: cache diagnostics, write/action results, publish/subscribe
 lifecycle, and checkpoint/state outcomes (§ 1, § 7).
 
-**P12.consumers: Optional consumers.** OpenTelemetry, structured logging, and other
-observability consumers read the `EventSink` without becoming runtime owners (§ 8).
-
 ## 2. Public execution setting
 
 An immutable Pipeline definition may select an event sink through execution

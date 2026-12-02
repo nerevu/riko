@@ -25,7 +25,7 @@ Related authoritative plans:
 - [release-readiness.md](release-readiness.md) — pre-1.0 Python API
   compatibility/removal policy.
 
-This gameplan also retains the useful conclusions from prior-art research on issue #10:
+This gameplan also retains the useful conclusions from prior-art research:
 Pypes, Mario, RssPercolator, Plagger, Turtle, node-machine, and the later comparison
 with Bonobo, petl, Singer, Streamz, Bytewax, and FastPipe.
 
@@ -34,7 +34,7 @@ operation packs, and optional drivers consume authoritative
 Pipeline/module/resource/state/operation contracts rather than inventing parallel
 models.
 
-## E0. Roadmap principles
+## 0. Roadmap principles
 
 1. **Contracts before interfaces.** Every extension surface consumes the same semantic
    contracts.
@@ -55,7 +55,7 @@ models.
    implementations/references; they do not redefine `OperationSpec`, capability policy,
    provider waiting, or Core execution.
 
-## E1. Module contract v1
+## 1. Module contract v1
 
 Extend the existing `ModuleMetadata` / decorator metadata into one self-describing
 module contract sufficient for validation, generated documentation, CLI/GUI inspection,
@@ -142,7 +142,7 @@ donor module. The same decision settles whether `SyncModuleWrapper`/`AsyncModule
 join `riko.ext`; until then a caller registering a plain callable casts to the private
 protocol (2026-10-30 surface triage).
 
-## E2. Plugin ecosystem v1
+## 2. Plugin ecosystem v1
 
 Use Python package metadata entry points:
 
@@ -198,12 +198,12 @@ The [Autopilot provisioning](autopilot-provisioning.md) scenario is the first
 `riko-microsoft` proof; `riko-ai`'s inference contract is owned by
 [ai-inference.md](ai-inference.md).
 
-## E3. Canonical Workflow v2 specification
+## 3. Canonical Workflow v2 specification
 
 Workflow v2 is the single normalized graph/storage contract consumed by validation,
 compilation, serialization, CLI/GUI tooling, and private execution preparation.
 
-### E3.1 One normalization boundary
+### 3.1 One normalization boundary
 
 Flexible authoring and migration stop at one boundary:
 
@@ -242,14 +242,14 @@ including the discarded public `sink()` surface, receive no loader compatibility
 not accepted as legacy grammar merely because a prototype once existed.
 
 > **Superseded — clean-break policy.** The temporary-0.x-v1-loader framing in this
-> section (and the acceptance bullets in §E3.10) is superseded by the R4A clean-break
+> section (and the acceptance bullets in §3.10) is superseded by the R4A clean-break
 > policy: v1 is **not** a maintained runtime ingress. Each commit deletes the v1
 > construct its v2 replacement lands, the v1→v2 cutover completes at **R4B**, and
 > `migrate_v1_to_v2()` is a one-shot corpus/offline tool rather than a live loader.
 > Authoritative owner + deletion ledger: `implementation-sequence.md` R4A clean-break
 > policy.
 
-### E3.2 Canonical graph envelope
+### 3.2 Canonical graph envelope
 
 Canonical v2 uses top-level `nodes` and `edges` with explicit named outputs and typed
 inputs.
@@ -288,7 +288,7 @@ boundary, so `Workflow.parse({"modules": []})` is a definition error rather than
 output-only pseudo-graph — shipped behaviour as of the CLI cutover, raising
 `InvalidPipelineError("workflow has no nodes")`.
 
-### E3.3 Node families
+### 3.3 Node families
 
 Canonical node families are a closed discriminated union:
 
@@ -347,7 +347,7 @@ Resource slots are declared by the owning contract; canonical nodes use a normal
 `resources` mapping. Authoring singular `resource` sugar is allowed only where the
 owning contract has exactly one resource slot.
 
-### E3.4 Edge families and topology
+### 3.4 Edge families and topology
 
 Canonical edges are:
 
@@ -390,7 +390,7 @@ declares valid ports; edge presence does not define the operator's port set.
 Same-name serialized subscription targeting follows the fanout contract; explicit node
 ids can select one declaration when necessary.
 
-### E3.5 Node identity
+### 3.5 Node identity
 
 Authoring node `id` is optional; canonical node `id` is required.
 
@@ -410,7 +410,7 @@ references.
 
 Graph `id` remains distinct from semantic fingerprint/version identity.
 
-### E3.6 Inputs
+### 3.6 Inputs
 
 Each workflow input has one schema, given under the workflow's top-level
 `input_schemas`, and execution values arrive through `Context.inputs`. "Schema" is the
@@ -466,7 +466,7 @@ gives the pipe the run's input values through `resolve`, each schema's default f
 and the values validated, so a hand-written pipe resolves inputs exactly as a
 `Workflow` run does.
 
-### E3.7 Targets and Formats
+### 3.7 Targets and Formats
 
 A `Target` is a destination identified by its `backend`. The base `Target` protocol and
 its `SupportsRead`/`SupportsWrite`/`SupportsActions` capability refinements are behavior
@@ -524,7 +524,7 @@ Formats are inline/self-contained in canonical nodes; inferred formats are made 
 by normalization. Reusable Targets may be top-level declarations referenced by nodes;
 inline authoring Targets normalize deterministically.
 
-### E3.8 Loop, checkpoint, cache, and effects structure
+### 3.8 Loop, checkpoint, cache, and effects structure
 
 Workflow v2 defines the **structure** needed for later runtime phases even when those
 phases have not landed yet.
@@ -542,7 +542,7 @@ phases have not landed yet.
 - SubscribeNode contains subscription policy; PublishEdge structurally defines
   publishers.
 
-### E3.9 Strict canonical validation
+### 3.9 Strict canonical validation
 
 Canonical v2 is a closed contract. Unknown structural fields are errors rather than
 ignored forward-compatibility bags.
@@ -579,7 +579,7 @@ silently executing a workflow whose new semantics it does not understand.
 Extensions add registered vocabulary — modules, targets, actions, their schemas — rather
 than arbitrary graph grammar fields.
 
-### E3.10 Serialization and acceptance
+### 3.10 Serialization and acceptance
 
 Canonical serialization is deterministic. Array/map ordering is stable for
 byte-comparison/golden fixtures, but semantic operator order comes from
@@ -609,7 +609,7 @@ extend the workflow format with Operations as Code source-of-truth, plan/apply/v
 import, compatibility, deployment, or drift semantics. Those stay in
 `operations-as-code.md`.
 
-### E3.11 Reuse of the shipped graph index
+### 3.11 Reuse of the shipped graph index
 
 R4A does not reinterpret topology from scratch. One immutable, runtime-neutral graph
 index (`GraphIndex`/`GraphEdge` in `riko/types/_workflow.py`) is constructed once by
@@ -625,7 +625,7 @@ the earlier separate `cyclic_nodes` pass is gone).
 The v1 legacy artifacts the index once carried (`_OUTPUT` as a real node, verbatim
 `_INPUT`/`_OTHER`/`_OUTPUT` ports, dropped orphan nodes) left with the v1 builder: the
 index now indexes only canonical `Workflow`s, keeps every declared node, and stores
-canonical ports, so disconnection stays a validation question (E3.9). Validation does
+canonical ports, so disconnection stays a validation question (§3.9). Validation does
 not reject a node no output needs: a pure off-output branch is skipped, and an
 off-output write node is owned by R5C (implementation-sequence.md § R5C, repo-audit
 triage 2026-10-29).
@@ -636,7 +636,7 @@ implementations, resource bindings, sync/async policy. The index holds structura
 only; execution concepts (resolved callables, portals, resource values, task groups)
 never move onto it.
 
-## E4. Observability hooks
+## 4. Observability hooks
 
 Observability extends, rather than replaces, execution semantics.
 
@@ -690,7 +690,7 @@ Backpressure/buffering boundaries and bounded concurrency should be inspectable 
 execution plans. Finite windows may be ordinary operators where useful; distributed
 stream processing is not implied.
 
-## E5. Integrations and connectors
+## 5. Integrations and connectors
 
 Integration and connector design follows [connectors.md](connectors.md): protocols and
 dependencies live in optional packages unless they are broadly useful, small, and
@@ -730,7 +730,7 @@ Provider-native operation import/export/deployment adapters are specialized prov
 extensions and follow `provider-integrations.md`; their common normalized
 operation/compatibility model remains owned by `operations-as-code.md`.
 
-## E6. Experimental execution drivers
+## 6. Experimental execution drivers
 
 Optional drivers are allowed only after the local semantic contracts are stable.
 
@@ -771,12 +771,12 @@ generic distributed locks/leases in core
 exactly-once claims
 ```
 
-An Operations as Code external deployment target is not automatically an E6 execution
+An Operations as Code external deployment target is not automatically a §6 execution
 driver. If a GitHub Action, RMM, or Azure Automation job runs a generated artifact out
 of process, deployment and run-boundary semantics come from `operations-as-code.md`,
 `provider-integrations.md`, and `orchestration.md` respectively.
 
-## E7. Visual tooling and 1.0 ecosystem readiness
+## 7. Visual tooling and 1.0 ecosystem readiness
 
 A GUI is a separate consumer of exported module/workflow contracts. It should generate
 palette, forms, validation, graph views, and help from static catalog/schema data and
@@ -819,7 +819,7 @@ configuration is `with_execution(...)`, not `with_config(executor=...)`.
 Do not use this ecosystem plan to settle public/private import-tier cleanup; that work
 is maintained separately in the API-surface/release documents.
 
-## E8. Prior-art conclusions
+## 8. Prior-art conclusions
 
 The useful ideas survive, but they map onto the reconciled architecture:
 
@@ -828,9 +828,9 @@ The useful ideas survive, but they map onto the reconciled architecture:
 | Pypes | graph of black-box components / named ports | module/workflow contracts | Stackless/Python-2 runtime assumptions |
 | Mario | explicit stream/resource lifecycle | Resource/execution/connector lifecycle | byte-pump as primary data model |
 | RssPercolator | async multi-source/multi-destination feeds | connectors + fan-out | feed-specific core runtime |
-| Plagger | plugins + declarative recipes | E2/E3 | implicit global hooks |
-| Turtle | composition/execution boundary + scatter/gather | optional E6 drivers | cloud-first runtime / downloaded-code execution |
-| node-machine | machine-readable definitions | E1/E7 | overlapping invocation/control APIs |
+| Plagger | plugins + declarative recipes | `plugin-ecosystem`/`workflow-v2` | implicit global hooks |
+| Turtle | composition/execution boundary + scatter/gather | optional `execution-drivers` | cloud-first runtime / downloaded-code execution |
+| node-machine | machine-readable definitions | `module-contract`/`visual-tooling` | overlapping invocation/control APIs |
 | Bonobo | explicit injectable services/resources | Context/Resource declarations | service-container-centric architecture |
 | petl | targeted table/data-quality primitives | selective high-value modules | full table algebra/dataframe engine |
 | Singer | source/target/schema/state interoperability | connectors + core FeedState/StateStore + RDP projection | replication protocol as Riko's primary model |
@@ -876,8 +876,64 @@ module/plugin contracts + runtime feature implementations
 observability/adapters/drivers/GUI consumers
 ```
 
-Forward runtime dependency order is owned by `implementation-sequence.md`; E1–E7
-specialize that foundation rather than form a competing core sequence.
+Forward runtime dependency order is owned by `implementation-sequence.md`; the slices
+below specialize that foundation rather than form a competing core sequence.
+
+## Slices
+
+<!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
+| Slice | Lands with | Status |
+| --- | --- | --- |
+| [module-contract · Module contract](#slices) |  | Planned |
+| [plugin-ecosystem · Plugin ecosystem](#slices) |  | Planned |
+| [workflow-v2 · Canonical Workflow v2](#slices) | extensibility.module-contract | Planned |
+| [observability · Observability integrations](#slices) |  | Planned |
+| [integrations · Integrations and connectors](#slices) |  | Planned |
+| [execution-drivers · Experimental execution drivers](#slices) |  | Planned |
+| [visual-tooling · Visual tooling](#slices) |  | Planned |
+<!-- /planning-slices -->
+
+**module-contract: Module contract.** One self-describing module definition for
+validation, docs, CLI and GUI inspection, plugin discovery, and execution planning,
+with configuration JSON Schema, declared ports, and catalog export. Decorator metadata,
+`describe_module`, and the derived catalog have shipped; the configuration schemas
+arrive with typed module configuration.
+
+Earlier notes call it E1.
+
+**plugin-ecosystem: Plugin ecosystem.** Conflict policy, provenance, isolated load
+failures, compatibility checks, and allow/deny policy on top of the shipped entry-point
+registries, which already discover external modules and targets.
+
+Earlier notes call it E2.
+
+**workflow-v2: Canonical Workflow v2.** The canonical model, normalization, structural
+validation, and deterministic serialization have shipped. What remains needs module and
+target contract metadata: undeclared-port and fan-in checks, registered conf, params,
+and target configuration checks, and format inference from a locator.
+
+Earlier notes call it E3.
+
+**observability: Observability integrations.** Ecosystem consumers of the execution
+event transport, such as optional OpenTelemetry, with bounded, redacted payload logging.
+
+Earlier notes call it E4.
+
+**integrations: Integrations and connectors.** Adapter packages that follow the
+connector contracts and keep their protocol dependencies optional.
+
+Earlier notes call it E5.
+
+**execution-drivers: Experimental execution drivers.** Optional drivers that run a
+validated plan without changing local semantics, once state, checkpoint, and fan-out
+contracts are stable.
+
+Earlier notes call it E6.
+
+**visual-tooling: Visual tooling.** A GUI consumes exported module/workflow contracts
+only.
+
+Earlier notes call it E7.
 
 ---
 
@@ -922,7 +978,7 @@ differ, not a parity requirement.
 `register_target` returns the registered class (landed with the `riko.ext`
 extension-point layout), so `@register_target` is the one-line registration form;
 explicit opt-in per class remains the supported alternative to subclass-hook
-auto-registration (see E3.3).
+auto-registration (see §3.3).
 
 ## 25. Operation packs and extension registration
 

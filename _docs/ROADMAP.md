@@ -109,7 +109,7 @@ packaging is documented separately in
 | **Target semantics for a planned concept** | its owning file under `gameplans/` |
 | Historical rationale / prior art | `research/` — context only, never a contract |
 | Superseded plans | git history only; `archive/` holds older material until it leaves the tree, never a contract |
-| Canonical **Workflow v2** graph/serialization contract | [extensibility.md](gameplans/extensibility.md#e3-canonical-workflow-v2-specification) |
+| Canonical **Workflow v2** graph/serialization contract | [extensibility.md](gameplans/extensibility.md#3-canonical-workflow-v2-specification) |
 | `Pipeline.cache()` replay behavior | [cache.md](gameplans/cache.md) |
 | `write` / action side-effect semantics | [effects.md](gameplans/effects.md) |
 | Execution event transport | [events.md](gameplans/events.md) |
@@ -139,7 +139,7 @@ The complete `§0–27` routing map:
 
 | § | Topic | Where it lives |
 |---|---|---|
-| 0 | Architectural direction | [contract](RUNTIME_CONTRACT.md#0-architectural-direction) · [execution-semantics](gameplans/execution-semantics.md) · [workflow-v2](gameplans/extensibility.md#e3-canonical-workflow-v2-specification) |
+| 0 | Architectural direction | [contract](RUNTIME_CONTRACT.md#0-architectural-direction) · [execution-semantics](gameplans/execution-semantics.md) · [workflow-v2](gameplans/extensibility.md#3-canonical-workflow-v2-specification) |
 | 1 | Product layers | [contract](RUNTIME_CONTRACT.md#1-product-layers) · [rdp-connect](gameplans/rdp-connect.md) |
 | 2 | Core item & stream types | [contract](RUNTIME_CONTRACT.md#2-core-item-and-stream-types) |
 | 3 | Pipe behavior | [contract](RUNTIME_CONTRACT.md#3-pipe-behavior) · [execution-semantics](gameplans/execution-semantics.md) |
