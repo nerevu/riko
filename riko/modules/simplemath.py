@@ -25,6 +25,7 @@ Attributes:
 from __future__ import annotations
 
 import operator
+from math import inf
 from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
@@ -53,7 +54,7 @@ def _mean(*nums: NumLike) -> float:
     try:
         mean: float = sum(nums) / len(nums)  # type: ignore[arg-type]
     except ZeroDivisionError:
-        mean = float("inf")
+        mean = inf
 
     return mean
 

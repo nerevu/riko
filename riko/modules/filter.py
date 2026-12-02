@@ -164,13 +164,7 @@ def evaluate_rule(rule: FilterConfRule, item: Item) -> bool:
         try:
             x = _cast_arg(_x, rule.op)
             y = _cast_arg(_y, rule.op)
-        except (
-            AttributeError,
-            TypeError,
-            ValueError,
-            InvalidOperation,
-            ParserError,
-        ) as err:
+        except (AttributeError, TypeError, ValueError, InvalidOperation) as err:
             msg = f"the 'filter' module ignored its {rule.op!r} rule on "
             logger.warning(msg + f"{rule.field!r}: {err}")
             x = y = None
@@ -187,7 +181,7 @@ def evaluate_rule(rule: FilterConfRule, item: Item) -> bool:
     elif has_value and not (x is None or y is None):
         try:
             result = operation(x, y)
-        except (AttributeError, TypeError, ValueError, InvalidOperation, ParserError):
+        except (AttributeError, TypeError, ValueError, InvalidOperation):
             pass
 
     return result

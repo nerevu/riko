@@ -29,6 +29,7 @@ from datetime import datetime as dt
 from decimal import Decimal, InvalidOperation
 from errno import EOVERFLOW
 from json import loads
+from math import nan
 from operator import add, sub
 from time import gmtime, struct_time
 from typing import TYPE_CHECKING, Literal, overload
@@ -437,7 +438,7 @@ def _cast_decimal(value: str | int) -> Decimal:
 
 
 CAST_SWITCH: dict[str, PreCaster[PrimitiveValue | AnyLocation]] = {
-    "float": {"default": float("nan"), "func": float},
+    "float": {"default": nan, "func": float},
     "decimal": {"default": Decimal("NaN"), "func": _cast_decimal},
     "int": {"default": 0, "func": compose(int, float)},
     "text": {"default": "", "func": str},

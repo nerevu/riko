@@ -17,7 +17,7 @@ from collections.abc import Callable, ItemsView, Iterable, Mapping
 from datetime import UTC, date, tzinfo
 from datetime import datetime as dt
 from decimal import Decimal
-from math import isnan
+from math import inf, isnan
 from time import struct_time
 from typing import TYPE_CHECKING, Literal, TypeVar
 
@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 logger: Logger = get_logger(__name__)
 
-SORT_FILLER = float("-inf")
+SORT_FILLER = -inf
 DATELIKE_TYPES = frozenset({CastType.DATE, CastType.DATETIME})
 INVALID_TYPES = frozenset({CastType.LOCATION, CastType.NONE})
 SORTABLE_TYPES = (str, int, float, Decimal, dt, date, struct_time)

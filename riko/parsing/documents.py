@@ -673,7 +673,7 @@ def _parse_json_document(content: FileLike | str) -> object:
     else:
         try:
             document = load(content)
-        except (JSONDecodeError, ValueError) as e:
+        except ValueError as e:
             logger.error(e)
             document = MISSING
 
