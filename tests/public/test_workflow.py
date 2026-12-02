@@ -35,9 +35,12 @@ from tests._workflows import (
     EDGE_FAMILY_MISMATCHES,
     RAW_WORKFLOW,
     build_edge,
+    gen_fixture_paths,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from riko.types._pipedef import Embed
 
 
@@ -736,3 +739,21 @@ class TestCompileWorkflow:
         """A generated workflow module imports only supported riko paths."""
         flow = Pipeline.from_module("itembuilder").workflow
         assert "from riko.runtime._" not in compile_workflow(flow, "pipe_public")
+
+
+def _render(flow: Workflow) -> str:
+    """Renders a workflow as the indented document the fixtures are stored in."""
+    return flow.serialize().decode("utf-8")
+
+
+def _document_fixtures() -> list[Any]:
+    return [pytest.param(path, id=path.stem) for path in gen_fixture_paths()]
+
+
+class TestWorkflowFixtures:
+    @pytest.mark.parametrize("path", _document_fixtures())
+    def test_fixture_round_trips(self, path: Path):
+        """Every committed fixture parses, validates, and is stored serialized."""
+        flow = Workflow.parse(path.read_text())
+        flow.validate()
+        assert path.read_text() == _render(flow)

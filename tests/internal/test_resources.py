@@ -5,8 +5,9 @@ from __future__ import annotations
 
 from contextlib import AbstractAsyncContextManager, contextmanager
 from functools import partial
+from threading import Barrier, Thread, get_ident
 from threading import Event as ThreadEvent
-from threading import get_ident
+from time import sleep
 from typing import TYPE_CHECKING, Any
 from urllib.request import urlopen
 
@@ -602,6 +603,48 @@ class TestResourceAcquisition:
 
         with pytest.raises(TimeoutError), SyncExecution(settings=settings) as execution:
             execution.acquire(build())
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="single-flight acquisition across threads is not yet implemented",
+    )
+    @pytest.mark.timeout(2)
+    def test_sync_acquire_is_single_flight_across_threads(self) -> None:
+        calls: list[int] = []
+        results: list[object] = []
+        barrier, entered, gate = Barrier(2), ThreadEvent(), ThreadEvent()
+
+        def make() -> object:
+            calls.append(1)
+            entered.set()
+            gate.wait(timeout=1)
+            return object()
+
+        with SyncExecution() as execution:
+            resource = Resource.from_factory(make, cleanup=False)
+
+            def grab() -> None:
+                barrier.wait(timeout=1)
+                results.append(execution.acquire(resource))
+
+            threads = [Thread(target=grab, daemon=True) for _ in range(2)]
+
+            for thread in threads:
+                thread.start()
+
+            assert entered.wait(timeout=1)
+            sleep(0.05)
+            gate.set()
+
+            for thread in threads:
+                thread.join(timeout=1)
+
+            assert not any(thread.is_alive() for thread in threads)
+
+        assert len(calls) == 1
+        assert len(results) == 2
+        assert results[0] is results[1]
 
     @pytest.mark.xfail(
         strict=True,

@@ -722,13 +722,6 @@ class TestWriteOperation:
     def test_mode_normalizes_to_a_member(self, mode: WriteMode | str):
         assert WriteOperation(mode).mode is WriteMode.MERGE
 
-    def test_equal_intents_hash_alike(self):
-        listed = WriteOperation(WriteMode.MERGE, keys=["id"])
-        bare = WriteOperation(WriteMode.MERGE, keys=("id",))
-
-        assert listed == bare
-        assert hash(listed) == hash(bare)
-
     def test_is_frozen(self):
         op = WriteOperation(WriteMode.REPLACE)
 

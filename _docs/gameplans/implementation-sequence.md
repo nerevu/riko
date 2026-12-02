@@ -1150,7 +1150,7 @@ adaptation helpers live in `riko/execution/_adapt.py` (regressions in
    positional-input seed rule and `migrate_v1_to_v2` were corrected so the fixtures
    convert faithfully (details in [v1-cutover.md](v1-cutover.md) step 2). Regressions:
    `test_arun_sync_only_source_raises_after_yielding_earlier_items`,
-   `test_arun_sync_only_source_closes_on_early_exit`,
+   `test_arun_closes_a_lone_sync_source_when_its_output_closes_mid_stream`,
    `test_arun_unconsumed_sync_only_source_does_not_block_exit`,
    `test_arun_sync_worker_node_reads_secondary_inputs_lazily`, and
    `test_arun_sync_worker_node_runs_off_the_event_loop`.
@@ -2787,8 +2787,9 @@ Deliver:
   (`TestPlanRun` in `tests/internal/test_plan_runs.py`:
   `test_run_fans_out_every_item_to_each_consumer`,
   `test_run_reads_one_split_branch_without_buffering_its_sibling`,
-  `test_run_fails_a_split_branch_lagging_past_the_branch_buffer`, and their
-  `TestAsyncPlanRun` twins);
+  `test_run_fails_a_branch_lagging_past_the_branch_buffer`, whose `one-port` rows
+  cover the lag of a port teed to several readers, and their `TestAsyncPlanRun`
+  twins);
 - Slice 1 (`R7.ports`), landed 2026-11-14:
   a splitter's `splits` count fixes its output ports (`PreparedSplitter.output_ports`:
   `out`, `out:1`, …), and a graph that reads `out:N` beyond that count fails when the
@@ -3402,6 +3403,9 @@ The rest of the phase, with lazy acquire and resource dependency ordering kept h
   resource-to-resource dependencies acquire dependency-first and clean up
   dependent-first (moved from R4B; tripwire
   `tests/internal/test_plan_runs.py::TestPlanRun::test_run_defers_an_unused_lazy_resource`);
+  sync first use from several threads is single-flight too: today two threads that
+  acquire one resource at once each run its factory (strict-xfail tripwire
+  `tests/internal/test_resources.py::TestResourceAcquisition::test_sync_acquire_is_single_flight_across_threads`);
 - factories declared `(ctx, resources)` receive a `ResourceView`
   (`execution-semantics.md` §Execution-bound resource view). `ResourceView` lives in
   `riko/execution/_resource_view.py` today; factory definitions sit in `definitions`,

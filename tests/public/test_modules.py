@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from riko.bado._backend import HTTPStatusError, create_task_group, fail_after
+from riko.bado._backend import create_task_group, fail_after
 from riko.bado._util import maybe_aclosing
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
@@ -110,7 +110,7 @@ from tests import async_test, get_values
 from tests._execution import build_pipe_wrapper, build_sync_definition
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._loopback import loopback_url
-from tests._streams import PullLog
+from tests._streams import PullLog, gen_capped_count
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterable, Callable, Iterable
@@ -390,13 +390,14 @@ class TestFetchModules:
     @async_test
     async def test_an_error_page_raises_asynchronously(self):
         """A 404 page's title is an error, not an item, as in the sync run."""
+        httpx = pytest.importorskip("httpx")
         body = b"<title>Not Found</title>"
 
         with loopback_url(body, status=404, path="missing.html") as url:
             conf = FetchPageConf({"url": url, "start": "<title>", "end": "</title>"})
             pipeline = Pipeline.from_module("fetchpage", conf=conf)
 
-            with pytest.raises(HTTPStatusError):
+            with pytest.raises(httpx.HTTPStatusError):
                 await alist(pipeline)
 
     def test_a_direct_call_rejects_an_unresolved_input_reference(self):
@@ -658,7 +659,8 @@ class TestItembuilder:
         assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
 
 
-# Each row: the input item, the rule's ``field`` and ``newval``, and the output.
+# Each row: the input item, the rule's ``field`` and ``newval``, and the output;
+# an absent field, a falsy value, and an empty ``newval`` key included.
 RENAME_LOOKUPS = [
     pytest.param(_NESTED, "a.b", "x", {"a": {"c": 2}, "x": 1}, id="dotted-rename"),
     pytest.param({"a": 1}, "A", "x", {"x": 1}, id="case-variant-rename"),
@@ -673,30 +675,24 @@ RENAME_LOOKUPS = [
         {"summary": _TYPED_SHAPED, "x": "a"},
         id="typed-shaped-field-untouched",
     ),
+    pytest.param({"title": "hi"}, "content", "greeting", {"title": "hi"}, id="absent"),
+    pytest.param({"content": ""}, "content", "greeting", {"greeting": ""}, id="falsy"),
+    pytest.param({"content": "hi"}, "content", "", {"": "hi"}, id="empty-key"),
 ]
 
 
 class TestRename:
     @pytest.mark.parametrize(("item", "field", "newval", "expected"), RENAME_LOOKUPS)
     def test_rename_moves_the_field_it_reads(self, item, field, newval, expected):
-        """A dotted or case-variant ``field`` is removed from where it was read."""
+        """
+        A present ``field`` moves to ``newval``; an absent one changes nothing.
+
+        A dotted or case-variant ``field`` is removed from where it was read, a present
+        falsy value still moves, and an empty ``newval`` renames to the empty key while
+        ``None`` deletes.
+        """
         conf = RenameConf({"rule": RenameConfRule(field=field, newval=newval)})
         assert dict(next(rename(item, conf=conf))) == expected
-
-    def test_rename_skips_absent_field(self):
-        """A rename rule naming an absent field leaves the item untouched."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="greeting")})
-        assert next(rename({"title": "hi"}, conf=conf)) == {"title": "hi"}
-
-    def test_rename_renames_present_falsy_field(self):
-        """A present-but-falsy value is still renamed (absent ≠ present-``None``)."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="greeting")})
-        assert next(rename({"content": ""}, conf=conf)) == {"greeting": ""}
-
-    def test_rename_to_the_empty_key(self):
-        """An empty ``newval`` renames to the empty key; an omitted one deletes."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="")})
-        assert dict(next(rename({"content": "hi"}, conf=conf))) == {"": "hi"}
 
 
 _rule = partial(RegexConfRule, field="content")
@@ -1037,7 +1033,7 @@ class TestStrtransform:
 
 
 def _gen_foo_rows() -> Iterator[Item]:
-    for i in count():
+    for i in gen_capped_count():
         yield {"x": "foo", "i": i}
 
 
@@ -1193,7 +1189,7 @@ class TestSort:
     def test_sort_rule_default_sorts_missing_field_as_that_value(self):
         """A rule ``default`` stands in for the missing field, cast like a value."""
         items = [{"n": "3"}, {"x": "no number"}, {"n": "-5"}]
-        rule = SortConfRule(field="n", type=SortableCastType.INT, default="0")
+        rule = SortConfRule(field="n", type=SortableCastType.INT, default=0)
         conf = SortConf(rule=rule)
 
         assert get_values(sort_pipe(items, conf=conf), "n") == ["-5", None, "3"]
@@ -1517,6 +1513,14 @@ class TestListModules:
             register_module(_acme_definition())
             assert _ACME not in list_modules()
 
+    def test_list_modules_filters_by_provider(self):
+        with temporary_registrations():
+            register_module(_acme_definition(name=_ACME, **_ACME_META))
+            metadata = list_module_metadata(provider="acme")
+            assert list_modules(provider="acme") == [_ACME]
+
+        assert metadata[0].provider == "acme"
+
     def test_registered_module_with_mismatched_twins_raises(self):
         """Discovery refuses twins that disagree, as it does for a built-in."""
         sync_pipe = build_pipe_wrapper(name=_ACME, **_ACME_META)
@@ -1536,14 +1540,6 @@ class TestListModules:
 
             with pytest.raises(TypeError, match=match):
                 get_module_metadata(_ACME)
-
-    def test_list_modules_filters_by_provider(self):
-        with temporary_registrations():
-            register_module(_acme_definition(name=_ACME, **_ACME_META))
-            metadata = list_module_metadata(provider="acme")
-            assert list_modules(provider="acme") == [_ACME]
-
-        assert metadata[0].provider == "acme"
 
     def test_type_and_subtype_cannot_be_combined(self):
         with pytest.raises(ValueError, match="type and subtype cannot be combined"):
@@ -1565,36 +1561,32 @@ LOOPABLE_MODULES = [
 ]
 
 
+# Each row: a built-in module of one kind, and its type, subtype, and subtypes.
+KIND_METADATA = [
+    pytest.param(
+        "count", "operator", "aggregator", {"aggregator", "composer"}, id="operator"
+    ),
+    pytest.param("fetch", "processor", "source", {"source"}, id="source"),
+    pytest.param(
+        "dateformat", "processor", "transformer", {"transformer"}, id="transformer"
+    ),
+    pytest.param("split", "splitter", "splitter", {"splitter"}, id="splitter"),
+]
+
+
 class TestModuleMetadata:
     """Derived module metadata and its classification."""
 
-    def test_operator_metadata(self):
-        metadata = get_module_metadata("count")
+    @pytest.mark.parametrize(("name", "typ", "subtype", "subtypes"), KIND_METADATA)
+    def test_kind_metadata(self, name, typ, subtype, subtypes):
+        metadata = get_module_metadata(name)
         assert metadata is not None
-        assert metadata.subtypes == {"aggregator", "composer"}
+        assert (metadata.type, metadata.subtype) == (typ, subtype)
+        assert isinstance(metadata.subtypes, frozenset)
+        assert metadata.subtypes == subtypes
         assert metadata.has_sync
         assert metadata.has_async
-
-    def test_processor_metadata(self):
-        source = get_module_metadata("fetch")
-        transformer = get_module_metadata("dateformat")
-        assert source is not None
-        assert transformer is not None
-
-        assert source.type == "processor"
-        assert source.subtype == "source"
-        assert source.subtypes == {"source"}
-
-        assert transformer.type == "processor"
-        assert transformer.subtype == "transformer"
-        assert transformer.subtypes == {"transformer"}
-
-    def test_splitter_metadata(self):
-        metadata = get_module_metadata("split")
-        assert metadata is not None
-        assert metadata.type == "splitter"
-        assert metadata.subtype == "splitter"
-        assert metadata.subtypes == {"splitter"}
+        assert metadata.provider == "riko"
 
     @pytest.mark.parametrize(("name", "loopable"), LOOPABLE_MODULES)
     def test_loopable_metadata(self, name: str, loopable: bool):
@@ -1632,18 +1624,6 @@ class TestModuleMetadata:
 
         assert composition_key_pipe.subtype == "aggregator"
         assert composition_key_pipe.subtypes == {"aggregator", "composer"}
-
-    def test_builtin_metadata_provider(self):
-        metadata = get_module_metadata("fetch")
-        assert metadata is not None
-        assert metadata.provider == "riko"
-
-    def test_metadata_subtypes_are_frozen(self):
-        metadata = get_module_metadata("fetch")
-        assert metadata is not None
-
-        assert isinstance(metadata.subtypes, frozenset)
-        assert metadata.subtypes == {"source"}
 
 
 def _create_wrapper(name: str, *, iscoro: bool, is_async: bool):
@@ -1803,7 +1783,7 @@ class TestProcessor:
         assert ("w" in result) is (expected is not None)
 
     def test_emit_yields_a_result_before_reading_the_next(self):
-        parts = PullLog({"part": index} for index in count())
+        parts = PullLog({"part": index} for index in gen_capped_count())
 
         def gen_parts(item: Item, extraction, objconf, /, **kwargs):
             yield from parts

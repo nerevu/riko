@@ -271,9 +271,6 @@ class ExecutionSettings:
             AsyncPolicy(limit=4, inline=False)
             >>> ExecutionSettings(concurrency="auto").async_policy.limit > 1
             True
-            >>> ExecutionSettings(executor="process").async_policy
-            Traceback (most recent call last):
-            riko.exceptions.InvalidPipelineError: ...requires synchronous execution
 
         """
         self.validate_async()

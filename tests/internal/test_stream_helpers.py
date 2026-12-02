@@ -281,6 +281,7 @@ FINALIZERS = [
         id="async",
         marks=skipif_sync,
     ),
+    pytest.param(_open_sync, _HELPER_WARNINGS, id="sync-helpers"),
     pytest.param(_open_async, _HELPER_WARNINGS, id="async-helpers", marks=skipif_sync),
     pytest.param(_open_pipeline_run, ["riko.runtime._run.warn_unclosed"], id="run"),
     pytest.param(_open_pipeline_run, _HELPER_WARNINGS, id="run-helpers"),
@@ -494,9 +495,10 @@ class TestAutoClose:
 
         assert closes == []
 
-    def test_none_closable_is_skipped(self):
+    @pytest.mark.parametrize("close", AUTO_CLOSERS)
+    def test_none_closable_is_skipped(self, close):
         closes = []
-        _close_sync(Closable("stream", closes), None, Closable("a", closes))
+        close(Closable("stream", closes), None, Closable("a", closes))
         assert closes == ["stream", "a"]
 
     @pytest.mark.parametrize(("start", "name", "closed"), AUTO_CLOSE_UNCLOSED)
@@ -838,11 +840,13 @@ class TestAsyncMapStream:
     @async_test
     async def test_aclose_from_another_task_stops_the_stream(self, build):
         closed: list[bool] = []
-        mapped = build(_forever(closed))
-        await anext(mapped)
-        await gather_results([mapped.aclose()])
-        assert closed == [True]
-        assert await anext(mapped, None) is None
+
+        with fail_after(1):
+            mapped = build(_forever(closed))
+            await anext(mapped)
+            await gather_results([mapped.aclose()])
+            assert closed == [True]
+            assert await anext(mapped, None) is None
 
     @pytest.mark.xfail(
         strict=True,

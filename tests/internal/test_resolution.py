@@ -215,11 +215,12 @@ class TestModuleRegistry:
         assert fixed_registry.require("snap") is _MARKER
 
     def test_module_convention_derives_both_interfaces(self, fixed_registry):
-        mod = SimpleNamespace(pipe=_MARKER, async_pipe=_MARKER)
+        other = build_pipe_wrapper()
+        mod = SimpleNamespace(pipe=_MARKER, async_pipe=other)
         fixed_registry.register(ModuleDefinition.from_module(mod, name=_NAME))
 
         assert fixed_registry.require(_NAME) is _MARKER
-        assert fixed_registry.require(_NAME, True) is _MARKER
+        assert fixed_registry.require(_NAME, True) is other
 
     def test_module_convention_description_override(self):
         mod = SimpleNamespace(pipe=_MARKER, __doc__="Shouts.")
@@ -388,6 +389,7 @@ class TestTemporaryRegistrations:
             replacement = build_sync_definition(build_pipe_wrapper(), name=_NAME)
             register_module(replacement, replace=True)
             register_module(build_sync_definition(_MARKER, name=_ADDED_NAME))
+            assert module_registry.load_definition(_NAME) is replacement
 
         assert module_registry.load_definition(_NAME) is MOD_DEFN
 
@@ -543,11 +545,12 @@ class TestRegistryEntryPoints:
 
     def test_entry_point_may_name_a_bare_module(self, monkeypatch, fixed_registry):
         """The entry point resolves to a module, not a ModuleDefinition."""
-        mod = SimpleNamespace(pipe=_MARKER, async_pipe=_MARKER, __doc__=_DOC)
+        other = build_pipe_wrapper()
+        mod = SimpleNamespace(pipe=_MARKER, async_pipe=other, __doc__=_DOC)
         _patch_entry_points(monkeypatch, _FakeEntryPoint(_NAME, mod))
 
         assert fixed_registry.require(_NAME) is _MARKER
-        assert fixed_registry.require(_NAME, True) is _MARKER
+        assert fixed_registry.require(_NAME, True) is other
 
     def test_bare_module_description_from_docstring_summary(
         self, monkeypatch, fixed_registry
@@ -733,7 +736,9 @@ class TestWorkflowResolver:
     @pytest.mark.parametrize("package", WORKFLOW_PACKAGES)
     def test_configured_resolver_loads_resolved_workflow(self, package):
         resolver = WorkflowResolver(module_store=PackageStore(package))
-        assert resolver.load("pipe_kazeeki1") is not None
+        loaded = resolver.load("pipe_kazeeki1")
+        assert loaded is not None
+        assert loaded.__name__ == "tests.pyworkflows.pipe_kazeeki1"
 
     def test_interfaces_accept_the_colon_alias(self):
         resolver = _demo_resolver(pipe=tokenizer_module.pipe)

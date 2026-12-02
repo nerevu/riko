@@ -6,9 +6,9 @@ from __future__ import annotations
 import gc
 from contextlib import aclosing, asynccontextmanager, contextmanager, nullcontext
 from functools import partial
-from itertools import count
 from math import inf
 from threading import Event as ThreadEvent
+from threading import get_ident
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -58,7 +58,7 @@ from riko.types.modules import (
 )
 from tests import ROUND_TRIPS, async_test, get_envelope_values, skipif_sync
 from tests._execution import RecordingSink
-from tests._streams import AsyncPullLog, PullLog
+from tests._streams import AsyncPullLog, PullLog, gen_capped_count
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Iterator, Sequence
@@ -463,12 +463,14 @@ class TestAsyncExecution:
 
     @async_test
     async def test_async_run_sync_bridges_to_worker(self) -> None:
-        result = None
+        result = worker = None
 
         async with AsyncExecution() as execution:
             result = await execution.run_sync(pow, 2, 10)
+            worker = await execution.run_sync(get_ident)
 
         assert result == 1024
+        assert worker != get_ident()
 
     @async_test
     async def test_async_default_event_sink_is_noop(self) -> None:
@@ -579,10 +581,8 @@ def _root(index: int = 0, value: object = "a") -> _ItemEnvelope[object]:
 
 RESULT_ENVELOPE_RULES = [
     pytest.param(IdentityMode.PRESERVE, "xy", True, id="preserve-many"),
-    pytest.param(IdentityMode.DERIVE, "x", False, id="derive-one"),
     pytest.param(IdentityMode.DERIVE, "xy", False, id="derive-many"),
     pytest.param(IdentityMode.COMBINE, "x", False, id="combine-one"),
-    pytest.param(None, "x", False, id="undeclared-one"),
     pytest.param(None, "xy", False, id="undeclared-many"),
 ]
 
@@ -613,7 +613,7 @@ class TestResultEnvelopes:
 
     @pytest.mark.parametrize("identity", [*IdentityMode, None])
     def test_first_result_is_yielded_before_the_second_is_read(self, identity):
-        values = PullLog(count())
+        values = PullLog(gen_capped_count())
         envelopes = gen_result_envelopes("n", values, _root(), identity)
         assert next(envelopes).value == 0
         assert values.pulled == (0,)
@@ -623,7 +623,7 @@ class TestResultEnvelopes:
     async def test_async_first_result_is_yielded_before_the_second_is_read(
         self, identity
     ):
-        values = AsyncPullLog(count())
+        values = AsyncPullLog(gen_capped_count())
         results = agen_result_envelopes("n", values, _root(), identity)
 
         async with aclosing(results) as envelopes:

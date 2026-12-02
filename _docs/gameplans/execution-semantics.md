@@ -351,7 +351,7 @@ The `_SyncNodeOutput`/`_AsyncNodeOutput` hand-throughs stay a borrow: an adjacen
 same-color holder reads the upstream results directly while the run still owns them.
 
 So a sync node stream closes when the run's output closes
-(`tests/internal/test_plan_closes.py::TestPlanClose::test_run_closes_a_sync_source_when_its_output_closes`),
+(`tests/internal/test_plan_closes.py::TestPlanClose::test_run_closes_a_sync_source_as_soon_as_its_output_closes`),
 each split branch closes once its reader finishes, native or adapted
 (`tests/internal/test_plan_runs.py::TestPlanRun::test_run_closes_each_split_branch_once_its_reader_finishes[async-split]`),
 an async-only stream under `SyncExecution` closes its source on the portal when its

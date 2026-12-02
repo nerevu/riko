@@ -70,8 +70,9 @@ TIMEOUT_LADDER: Final[frozenset[int]] = frozenset({1, 2, 3, 5, 8, 10, 15, 20, 30
 LADDER_TEXT: Final = f"{', '.join(map(str, sorted(TIMEOUT_LADDER)))} s"
 BOUND_CALLS: Final[frozenset[str]] = frozenset({"fail_after", "move_on_after"})
 
+SUBPROCESS_METHOD: Final = "runpytest_subprocess"
 TIMEOUT_CALLS: Final[frozenset[str]] = frozenset(
-    {"wait", "join", "result", "communicate"}
+    {"wait", "join", "result", "communicate", SUBPROCESS_METHOD}
 )
 
 SUBPROCESS_CALLS: Final[frozenset[str]] = frozenset(
@@ -504,28 +505,32 @@ def _gen_bound_issues(
 
 
 def _get_subprocess_call(node: ast.Call) -> str | None:
-    """Gets the ``subprocess`` function a call runs without a timeout, if any."""
+    """
+    Gets the subprocess call a call makes without a timeout, if any.
+
+    A ``subprocess`` function counts, and so does ``runpytest_subprocess`` on any
+    receiver (e.g., ``pytester``).
+    """
     func = node.func
     bounded = any(keyword.arg in {"timeout", None} for keyword in node.keywords)
     name = None
 
-    if (
-        isinstance(func, ast.Attribute)
-        and isinstance(func.value, ast.Name)
-        and func.value.id == "subprocess"
-        and func.attr in SUBPROCESS_CALLS
-        and not bounded
-    ):
-        name = func.attr
+    if isinstance(func, ast.Attribute) and not bounded:
+        is_module = isinstance(func.value, ast.Name) and func.value.id == "subprocess"
+
+        if is_module and func.attr in SUBPROCESS_CALLS:
+            name = f"subprocess.{func.attr}"
+        elif func.attr == SUBPROCESS_METHOD:
+            name = func.attr
 
     return name
 
 
 def _gen_subprocess_issues(path: Path, tree: ast.Module) -> Iterator[LayoutIssue]:
-    """Finds the ``subprocess`` calls in one file that set no timeout."""
+    """Finds the subprocess calls in one file that set no timeout."""
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and (name := _get_subprocess_call(node)):
-            message = f"subprocess.{name}() sets no timeout="
+            message = f"{name}() sets no timeout="
             yield LayoutIssue(path, node.lineno, message)
 
 

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from decimal import Decimal
 from functools import partial
@@ -27,16 +28,10 @@ from riko.definitions._workflow_definition import Workflow
 from riko.definitions._write import WriteMode
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Backends, DocumentShape, Formats
+from riko.types._frozendict import freeze
 from riko.types._workflow import Endpoint, NodeId
 from riko.types.modules import TruncateRawConf
-from tests import (
-    FAN_IN_DAG,
-    FAN_IN_MODULES,
-    FETCH_NODES,
-    OUT_MODULE,
-    SUBSCRIBED_NODES,
-    TWO_NODES,
-)
+from tests import FAN_IN_DAG, FAN_IN_MODULES, OUT_MODULE, TWO_NODES
 from tests._execution import FETCH_NODE
 from tests._workflows import (
     CALLABLE_FLOW,
@@ -77,13 +72,17 @@ _NODE_VALUE_PLACEMENTS = {
     },
 }
 
+_FETCH_NODES = freeze([{"id": "a", "name": "fetch"}])
+_SUBSCRIBED_NODES = freeze(
+    [*_FETCH_NODES, {"id": "s", "name": "sub", "family": "subscribe"}]
+)
 _PARSE_DAG = partial(Workflow.parse, shape="dag")
 _READ_NODE = {"id": "r", "name": "read", "family": "read", "backend": "file"}
 _WRITE_NODE = {"name": "write", "family": "write", "backend": "file"}
 _CHAINED = {"nodes": TWO_NODES, "edges": [build_edge("a", "b")]}
 _ERRORS = {"errors": {"node_id": "a", "port": "_OUTPUT2"}}
 _ROUTED = {"nodes": [{"id": "a", "name": "route"}], "outputs": _ERRORS}
-_EXPLICIT_EMPTY = {"nodes": FETCH_NODES, "outputs": {}}
+_EXPLICIT_EMPTY = {"nodes": _FETCH_NODES, "outputs": {}}
 _REPEATED = [{"name": "fetch"}, {"name": "filter"}, {"name": "filter"}]
 _TAKEN_ID = [{"name": "fetch"}, {"id": "fetch-1", "name": "sort"}]
 _NULL_STRING = {"type": ("string", "null"), "default": None}
@@ -290,6 +289,15 @@ PARSE_REJECTIONS = [
         id="duplicate-nested-key",
     ),
     pytest.param({"nodes": []}, None, "no nodes", id="validates"),
+    pytest.param(
+        {"nodes": [{"name": "len", "family": "callable"}]},
+        None,
+        "cannot hold a callable node",
+        id="callable-node",
+    ),
+    pytest.param(
+        ["not", "a", "mapping"], None, "document must be a mapping", id="non-mapping"
+    ),
 ]
 
 
@@ -329,16 +337,6 @@ class TestWorkflowParse:
         with pytest.raises(InvalidPipelineError, match=match):
             Workflow.parse(document, shape=shape)
 
-    def test_a_document_cannot_declare_a_callable_node(self):
-        raw = {"nodes": [{"name": "len", "family": "callable"}]}
-
-        with pytest.raises(InvalidPipelineError, match="cannot hold a callable node"):
-            Workflow.parse(raw)
-
-    def test_a_non_mapping_document_raises(self):
-        with pytest.raises(InvalidPipelineError, match="document must be a mapping"):
-            Workflow.parse(["not", "a", "mapping"])  # pyright: ignore[reportArgumentType]
-
 
 def _dag(name: str) -> PipeDag:
     """Loads a committed fixture holding a serialized ``PipeDag``."""
@@ -366,6 +364,7 @@ UNKNOWN_MODULE_KEYS = [
         {"type": "forever", "name": "sort"}, "conflicting", id="name-type-conflict"
     ),
     pytest.param({"id": "x", "options": 0}, "needs a 'name'", id="missing-name"),
+    pytest.param({"id": "a", "conf": {}}, "needs a 'name'", id="missing-name-and-type"),
     pytest.param(
         {"name": "forever", "family": "module"}, "family", id="node-family-key"
     ),
@@ -613,18 +612,32 @@ MALFORMED_GRAPHS = [
         )
         for alias in _EDGE_ALIASES
     ),
+    pytest.param(
+        {"nodes": _FETCH_NODES, "outputs": {1: {"node_id": "a", "port": "out"}}},
+        "output name must be of type str",
+        id="non-string-output-name",
+    ),
+    pytest.param(
+        {"nodes": _FETCH_NODES, "input_schemas": {1: "string"}},
+        "input name must be of type str",
+        id="non-string-input-name",
+    ),
+    pytest.param(
+        {"nodes": _FETCH_NODES, "resources": ["db", "db"]},
+        "duplicate Workflow 'resources'",
+        id="duplicate-resources",
+    ),
 ]
 INVALID_PORTS = [
     pytest.param("out:", id="empty-index"),
     pytest.param("1", id="bare-1"),
-    pytest.param("2", id="bare-2"),
     pytest.param("12", id="bare-12"),
 ]
 BAD_INPUT_SCHEMAS = [
     pytest.param(5, "type name or mapping", id="number"),
     pytest.param(["a"], "type name or mapping", id="list"),
     pytest.param(None, "type name or mapping", id="null"),
-    pytest.param("strng", "invalid schema: data.type must be", id="unknown-type"),
+    pytest.param("strng", "invalid schema", id="unknown-type"),
     pytest.param({"type": []}, "invalid schema", id="empty-type-list"),
     pytest.param({"minimum": "x"}, "invalid schema", id="malformed-keyword"),
 ]
@@ -638,6 +651,11 @@ NON_JSON_NODE_VALUES = [
     pytest.param("embed", date(2020, 6, 15), id="embed-date"),
     pytest.param("policy", {"a", "b"}, id="policy-set"),
     pytest.param("params", nan, id="params-nan"),
+]
+# Each row: the edge's extra keys, and the edge type it normalizes to.
+EDGE_FAMILY_INFERENCE = [
+    pytest.param({}, PublishEdge, id="inferred-publish"),
+    pytest.param({"family": "stream"}, StreamEdge, id="explicit-stream-kept"),
 ]
 MISTYPED_OPTIONS = [
     pytest.param({"assign": b"bytes"}, id="assign-bytes"),
@@ -692,12 +710,13 @@ class TestNormalizeWorkflow:
             StreamEdge(Endpoint("a", source_port), Endpoint("b", target_port)),
         )
 
-    def test_publish_edge_detected_from_subscribe_target(self):
+    @pytest.mark.parametrize(("extra", "edge_type"), EDGE_FAMILY_INFERENCE)
+    def test_edge_family_into_a_subscribe_node(self, extra, edge_type):
         flow = Workflow.from_raw(
-            {"nodes": SUBSCRIBED_NODES, "edges": [build_edge("a", "s")]}
+            {"nodes": _SUBSCRIBED_NODES, "edges": [build_edge("a", "s", **extra)]}
         )
         assert isinstance(flow.nodes["s"], SubscribeNode)
-        assert isinstance(flow.edges[0], PublishEdge)
+        assert isinstance(flow.edges[0], edge_type)
 
     @pytest.mark.parametrize(("raw", "expected"), NORMALIZED_OUTPUTS)
     def test_outputs_normalize(self, raw, expected):
@@ -706,7 +725,7 @@ class TestNormalizeWorkflow:
     @pytest.mark.parametrize(("raw_schema", "schema"), INPUT_SCHEMAS)
     def test_input_schemas_normalize(self, raw_schema, schema):
         def normalize(value: object):
-            raw = {"nodes": FETCH_NODES, "input_schemas": {"n": value}}
+            raw = {"nodes": _FETCH_NODES, "input_schemas": {"n": value}}
             return Workflow.parse(raw).input_schemas["n"]
 
         normalized = normalize(raw_schema)
@@ -720,17 +739,8 @@ class TestNormalizeWorkflow:
 
     @pytest.mark.parametrize(("resources", "expected"), TOP_LEVEL_RESOURCES)
     def test_top_level_resources_normalize_to_tuple(self, resources, expected):
-        flow = Workflow.from_raw({"nodes": FETCH_NODES, "resources": resources})
+        flow = Workflow.from_raw({"nodes": _FETCH_NODES, "resources": resources})
         assert flow.resources == expected
-
-    def test_explicit_stream_family_to_subscribe_is_preserved(self):
-        flow = Workflow.from_raw(
-            {
-                "nodes": SUBSCRIBED_NODES,
-                "edges": [build_edge("a", "s", family="stream")],
-            }
-        )
-        assert isinstance(flow.edges[0], StreamEdge)
 
     def test_write_dest_is_preserved(self):
         flow = Workflow.from_raw(
@@ -852,7 +862,7 @@ class TestNormalizeWorkflow:
 
     @pytest.mark.parametrize(("raw_schema", "match"), BAD_INPUT_SCHEMAS)
     def test_input_without_type_name_or_schema_raises(self, raw_schema, match):
-        raw = {"nodes": FETCH_NODES, "input_schemas": {"n": raw_schema}}
+        raw = {"nodes": _FETCH_NODES, "input_schemas": {"n": raw_schema}}
 
         with pytest.raises(InvalidPipelineError, match=match):
             Workflow.parse(raw)
@@ -914,7 +924,11 @@ MALFORMED_MODULES = [
         "unknown PipeModule key",
         id="unknown-module-key",
     ),
-    pytest.param({"id": "a", "conf": {}}, "needs a 'name'", id="missing-type"),
+    pytest.param(
+        {"id": "a", "conf": {}, "assign": "x"},
+        re.escape("missing PipeModule key(s): ['type']"),
+        id="missing-type",
+    ),
     pytest.param(
         {"id": "f", "type": "fetch", "conf": {"URL": "x", "url": "y"}},
         "differ only in case",

@@ -93,7 +93,13 @@ from riko.types.modules import (
     SortRawRule,
 )
 from tests import TESTS_DIR, async_test, is_installed
-from tests._workflows import EXAMPLES_DIR, TEST_CONTEXT, run_document, run_workflow
+from tests._workflows import (
+    EXAMPLES_DIR,
+    TEST_CONTEXT,
+    gen_fixture_paths,
+    run_document,
+    run_workflow,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -146,7 +152,6 @@ UNRUNNABLE = frozenset(
 FIXTURE_MARKS: dict[str, tuple[pytest.MarkDecorator, ...]] = {}
 
 ASYNC_FIXTURES = ("pipe_gigs", "pipe_loop_assign", "pipe_loop_subpipe")
-FIXTURE_DIRS = (TESTS_DIR / "workflows", EXAMPLES_DIR / "workflows")
 DESCRIBED_INPUTS = {"limit": {"type": "integer"}}
 
 SORT_CONF = SortRawConf(
@@ -237,12 +242,6 @@ def _load(source: str, name: str, directory: Path) -> ModuleType:
 def _build(flow: Workflow, name: str, directory: Path, **kwargs) -> ModuleType:
     """Generates and imports the module for ``flow``."""
     return _load(compile_workflow(flow, name, **kwargs), name, directory)
-
-
-def gen_fixture_paths() -> Iterator[Path]:
-    """Finds every committed ``pipe_*.json`` workflow document, sorted per directory."""
-    for directory in FIXTURE_DIRS:
-        yield from sorted(directory.glob("pipe_*.json"))
 
 
 def _compile_fixtures(unrunnable: bool = False) -> list[Any]:
@@ -555,24 +554,6 @@ class TestGenerateUserAgents:
         assert max(map(len, source.splitlines())) <= LINE_LENGTH
 
 
-def _render(flow: Workflow) -> str:
-    """Renders a workflow as the indented document the fixtures are stored in."""
-    return flow.serialize().decode("utf-8")
-
-
-def _document_fixtures() -> list[Any]:
-    return [pytest.param(path, id=path.stem) for path in gen_fixture_paths()]
-
-
-class TestWorkflowFixtures:
-    @pytest.mark.parametrize("path", _document_fixtures())
-    def test_fixture_round_trips(self, path: Path):
-        """Every committed fixture parses, validates, and is stored serialized."""
-        flow = Workflow.parse(path.read_text())
-        flow.validate()
-        assert path.read_text() == _render(flow)
-
-
 def _gen_probe_documents() -> Iterator[tuple[str, Path]]:
     """Finds each probe's package and its sibling workflow document."""
     for directory, package in PROBE_PACKAGES.items():
@@ -702,13 +683,6 @@ class TestImportSurface:
     def test_module_metadas_are_same(self):
         assert riko.ext.ModuleMetadata is riko.types.modules.ModuleMetadata
 
-    @pytest.mark.parametrize(
-        ("module", "surface"), [(riko, STABLE), (riko.ext, EXTENSION)]
-    )
-    def test_stable_names_importable(self, module, surface):
-        """Every declared stable names actually resolves on ``riko``."""
-        assert all(hasattr(module, name) for name in surface)
-
     def test_bado_reexports_are_same_object(self):
         mismatches = sorted(
             name
@@ -791,6 +765,11 @@ class TestImportSurface:
     def test_stable_and_extension_do_not_intersect(self):
         common = STABLE & EXTENSION
         assert not common, f"Stable and extension surfaces intersect: {common}"
+
+    @pytest.mark.parametrize("module", SURFACE_MODULES, ids=lambda m: m.__name__)
+    def test_every_exported_name_resolves(self, module):
+        unresolved = [name for name in module.__all__ if not hasattr(module, name)]
+        assert not unresolved, f"Unresolved {module.__name__}.__all__: {unresolved}"
 
     def test_all_has_no_duplicates(self):
         duplicates = {

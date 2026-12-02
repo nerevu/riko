@@ -8,14 +8,15 @@ Index (file, then the subjects it owns, in file order):
     test_callable_nodes.py        PipelineMap
     test_modules.py               Input, FetchModules, Fetchdata, Feedautodiscovery,
                                   Fetchtext, Fetchtable, Xpathfetchpage, Filter,
-                                  Datebuilder, Rename, Regex, Subelement, Tokenizer,
-                                  Hash, Slugify, Strtransform, Join, Sort, Count, Sum,
-                                  Receive, Send, AsyncAggregate, Udf, RequiredOperands,
-                                  ListModules, ModuleMetadata, Processor, AsyncOperator,
-                                  EnumMemberName, GenerateModuleNames
+                                  Datebuilder, Itembuilder, Rename, Regex, Subelement,
+                                  Tokenizer, Hash, Slugify, Strtransform, Join, Sort,
+                                  Count, Sum, Receive, Send, AsyncAggregate, Udf,
+                                  RequiredOperands, ListModules, ModuleMetadata,
+                                  Processor, AsyncOperator, EnumMemberName,
+                                  GenerateModuleNames
     test_pipeline.py              PipelineConstruction, PipelineChaining,
                                   ModuleNameEnum, PipelineIteration, OutputParity,
-                                  PipelineReiteration, Close, AsyncSourceAdapter, Alist,
+                                  PipelineReiteration, Close, AsyncSourceAdapter,
                                   AsyncMap, PipelineFanIn, WithExecution,
                                   ExecutionSettings, AsyncBoundedParallel,
                                   AsyncPipelineFanInParallel, Context, Resource,
@@ -25,7 +26,7 @@ Index (file, then the subjects it owns, in file order):
                                   PipelineStream
     test_workflow.py              Workflow, NodeFamily, Nodes, ResourceBinding,
                                   CallableNode, RequireRunnableOnly, Validate,
-                                  CompileWorkflow
+                                  CompileWorkflow, WorkflowFixtures
     test_workflow_documents.py    WorkflowParse, PipeDag, NormalizeWorkflow, Migrate,
                                   Serialize
     test_write.py                 Write, PipelineWriteDefinition, PipelineWrite,

@@ -114,10 +114,6 @@ SCRIPT_TIMEOUT = 5
 X_ROWS = freeze([{"x": 1}, {"x": 2}])
 X_ROW = X_ROWS[:1]
 TWO_NODES = freeze([{"id": "a", "name": "fetch"}, {"id": "b", "name": "filter"}])
-FETCH_NODES = freeze([{"id": "a", "name": "fetch"}])
-SUBSCRIBED_NODES = freeze(
-    [*FETCH_NODES, {"id": "s", "name": "sub", "family": "subscribe"}]
-)
 FAN_IN_WIRES = freeze([["a", "u"], ["b", "u", "in:1"]])
 OUT_MODULE = freeze({"id": "_OUTPUT", "type": "output", "conf": {}})
 

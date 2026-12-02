@@ -225,10 +225,9 @@ Same principle for optional parser/frame/finance/connector dependencies.
   smoke-test `import riko`, `py.typed`, bundled data, core CLI (`riko --help`), async
   support, and one sync + one async Pipeline. Publish only that exact tested artifact.
   *Today (2026-10-04):* `publish.yml` installs the wheel and the sdist as `riko[async]`
-  into isolated envs and runs the `-m smoke` tests in `test_imports.py` (surface +
-  `py.typed`), `test_sync_async_parity.py` (one sync + async chain), and the two
-  lifecycle files (bundled `feed.xml` fan-in, sync and async). `twine check` and
-  `riko --help` (the CLI is `riko-cli`) remain.
+  into isolated envs and runs
+  `-m smoke tests/public/test_modules.py tests/public/test_pipeline.py`. `twine check`
+  and `riko --help` (the CLI is `riko-cli`) remain.
   *Dev tooling out of the wheel (2026-11-11 deep audit):* the wheel ships about 12k
   lines of dev-only tooling (12,141 on 2026-12-01: `riko/cli/_lint*.py`, `_docs.py`,
   `_docstyle.py`, `_gen_*.py`, `_codegen.py`, the planning stack `_planning.py`,

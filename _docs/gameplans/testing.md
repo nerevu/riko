@@ -264,10 +264,17 @@ Seed close is owned twice on purpose (ruling amended 2026-11-03, superseding the
 `tests/public/test_pipeline.py::TestAsyncClose::test_early_close_closes_the_seed` owns
 an async root closing each `CLOSING_SEEDS` shape, and the plan-level pair
 `TestPlanClose::test_run_closes_a_seed_once_on_exit`/`TestAsyncPlanClose::test_arun_closes_a_seed_once_on_exit`
-in `tests/internal/test_plan_closes.py` keeps only what `Pipeline` never reaches: a
+in `tests/internal/test_plan_closes.py` keeps what the `Pipeline` tests don't show: a
 sync-only root reading the seed on a worker thread, a close on execution exit without
 `aclose`, and one close across two triggers. An async-root row there would duplicate
-`TestAsyncClose`.
+`TestAsyncClose`. `Pipeline`'s sync `open` does reach an async seed:
+`tests/public/test_pipeline.py::TestClose::test_leaving_open_closes_the_seed` closes
+each of its `CLOSING_SEEDS` shapes, async iterators included, on leaving the block.
+Generator finalization is not riko's close to prove: a drained generator runs its own
+`finally`, and the asyncio runner finalizes an async generator a sync run abandons. So
+the sync test leaves out the async-generator seed (`RUN_CLOSING_SEEDS`) and the drained
+reader leaves out both generator seeds (`ARUN_SEED_CASES`); the closable-iterator rows
+carry those cases.
 
 ### Import-linter coverage gap
 
@@ -405,7 +412,7 @@ and `TestResourceAcquisition` and `TestAsyncResourceAcquisition` in
 - `public/test_collections.py` (since removed) deduped: the sync/async copies of
   `test_pipes_use_loopability_for_mapping` folded into one `_ENGINES`-parametrized
   parity test, and the redundant `test_enum_and_string_resolve_identically` dropped
-  (equivalence is already proven by `test_normalize_module_name_unwraps_an_enum` +
+  (equivalence is already proven by the `normalize_module_name` doctest +
   `test_seed_stores_plain_string`).
 - `internal/test_modules.py`: dropped the facade-level `test_register_requires_name`
   (the registry-level `test_runtime_register_requires_name` already owns the
@@ -433,7 +440,9 @@ and `TestResourceAcquisition` and `TestAsyncResourceAcquisition` in
   parametrization.
 - `public/test_modules.py` (the P13 exit test) consolidated
   **without weakening the contract**: the two per-name `hasattr` parametrizations
-  collapsed into one single-assertion resolve check each (stable + extension);
+  collapsed into one single-assertion resolve check parametrized over every
+  surface module's `__all__` (`test_every_exported_name_resolves` in
+  `internal/test_codegen.py`);
   `test_no_private_names_in_public_all` removed and its guarantee folded into
   `test_partial_surface_matches_expected` (equal surfaces already get no-private free
   from golden-set equality; the partial `riko.modules`/`riko.exceptions` surfaces now
@@ -595,10 +604,11 @@ The write-session architecture (see
 [IMPLEMENTED.md § Write sessions](../IMPLEMENTED.md#write-sessions--private-seam-awaiting-writenode))
 ships with its behavior proven in two files, laid out by the same ownership rule as § 1:
 
-- `tests/internal/test_definitions.py` — the capability model (`appendable` derives from
-  `modes`, `serializes` from a resolved `fmt`, `keyed_modes` is the union of both keyed
-  sets, match/idempotent sets never overlap and stay subsets of `modes`;
-  `File × {CSV, JSONL, JSON}` rows; the key-validation matrix);
+- `tests/public/test_write.py::TestWriteCapabilities` — the capability model
+  (`appendable` derives from `modes`, `serializes` from a resolved `fmt`, `keyed_modes`
+  is the union of both keyed sets, match/idempotent sets never overlap and stay subsets
+  of `modes`), with the `File × {CSV, JSONL, JSON}` rows in `TestFileTarget`;
+  `tests/internal/test_definitions.py` — the key-validation matrix;
   `tests/internal/test_io.py` — session behavior (one converter call on the whole-stream
   path, per-item passthrough; CSV header/schema/append boundaries; JSONL one value per
   line with one final terminator; framed JSON/GeoJSON stage-then-publish-once with abort
@@ -649,6 +659,10 @@ holds even without the frozen declaration, because `resource._plan` is the un-na
 `isinstance(resource._plan, SyncLifecyclePlan)` first and assign a same-typed value
 (`resource._plan.enter = resource._plan.enter`) so only the frozen field is rejected
 (test audit 2026-11-24).
+`tests/internal/test_definitions.py::TestResourceFreezing::test_fields_cannot_be_set`
+moves too; it sets and deletes each field through dynamic `setattr`/`delattr`, which
+pyright cannot check, so it must become one direct assignment and one `del` per field
+when it moves.
 
 ## 7. Operations as Code and cross-package test ownership
 

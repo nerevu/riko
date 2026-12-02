@@ -43,7 +43,6 @@ from tests._execution import (
     EMPTY,
     M_ARELAY_DEFINITION,
     M_NODE,
-    MERGE_NODE,
     OUTPUTS_AB,
     PASS_DEFINITION,
     PASS_NODE,
@@ -88,12 +87,14 @@ if TYPE_CHECKING:
     from riko.types._wrappers import AsyncModuleWrapper
     from riko.types.modules import Conf
 
+_MERGE_NODE = ModuleNode(id="m", name="merge")
 _PROBE = build_sync_definition(passthrough_pipe, name="probe")
 _DOUBLED = [{"x": 2}, {"x": 4}]
 _SOURCE_ROWS = [{"x": index} for index in range(3)]
 _PORT_1_EDGE = StreamEdge(Endpoint("a", "out:1"), Endpoint("b", "in"))
 _PORT_1_OUTPUT = {"default": Endpoint("a", "out:1")}
 _NEEDS_SEED = r"'b'.*requires a seed"
+_NEEDS_OUTPUT_SEED = r"'a'.*requires a seed"
 _NO_OUT_1 = r"node 'a' has no output port 'out:1'; it produces \('out',\)"
 _NOPE = "no workflow output 'nope'"
 _RESERVED = "use a reserved name"
@@ -341,6 +342,16 @@ RUN_REJECTIONS = [
         _NEEDS_SEED,
         id="transformer-fed-only-through-a-named-port",
     ),
+    pytest.param(
+        build_workflow(
+            [_A_PASS_NODE, _B_NODE],
+            edges=(StreamEdge(Endpoint("a", "out"), Endpoint("b", "in:part")),),
+            outputs=OUTPUTS_AB,
+        ),
+        (PASS_DEFINITION, _B_SRC),
+        _NEEDS_OUTPUT_SEED,
+        id="unseeded-workflow-output-node",
+    ),
     *(
         pytest.param(
             _named_port_workflow(name), (SRC_DEFINITION, _PROBE), _RESERVED, id=name
@@ -467,6 +478,12 @@ INPUT_SOURCES = [
 SPLITTERS = [
     pytest.param(False, id="sync-split"),
     pytest.param(True, id="async-split", marks=skipif_sync),
+]
+# Each row: a fan-out workflow, and whether its ``split`` (if any) is async-only.
+LAGGING_FLOWS = [
+    pytest.param(_SPLIT_FLOW, False, id="sync-split"),
+    pytest.param(_SPLIT_FLOW, True, id="async-split", marks=skipif_sync),
+    pytest.param(_fan_out_workflow(split=False), False, id="one-port"),
 ]
 # The streams a splitter declaring two yields, the error, and the streams it pulls.
 STREAM_COUNTS = [
@@ -615,26 +632,13 @@ class TestPlanRun:
         assert run_plan(flow) == _FAN_IN_RESULT
 
     def test_run_executes_single_source_node(self) -> None:
-        @tag_source
-        def src(_items=None, **_):
-            yield {"x": 1}
-            yield {"x": 2}
-
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        assert run_plan(module_workflow("src"), dispatcher=dispatcher) == [
-            {"x": 1},
-            {"x": 2},
-        ]
+        rows = [{"x": 1}, {"x": 2}]
+        dispatcher = build_dispatcher(_rows_source(rows))
+        assert run_plan(module_workflow("src"), dispatcher=dispatcher) == rows
 
     def test_run_chains_nodes_through_stream_edge(self) -> None:
-        @tag_source
-        def src(_items=None, **_):
-            yield {"x": 1}
-            yield {"x": 2}
-
-        dispatcher = build_dispatcher(
-            build_sync_definition(src), build_sync_definition(double, name="double")
-        )
+        double_def = build_sync_definition(double, name="double")
+        dispatcher = build_dispatcher(_rows_source([{"x": 1}, {"x": 2}]), double_def)
         flow = Workflow().with_nodes(SRC_NODE, ModuleNode(id="b", name="double"))
 
         assert run_plan(flow, dispatcher=dispatcher) == _DOUBLED
@@ -691,7 +695,7 @@ class TestPlanRun:
             SRC_DEFINITION, build_sync_definition(merge, name="merge")
         )
         edge = StreamEdge(Endpoint("a", "out"), Endpoint("m", "in:1"))
-        flow = build_workflow([SRC_NODE, MERGE_NODE], edges=(edge,))
+        flow = build_workflow([SRC_NODE, _MERGE_NODE], edges=(edge,))
 
         assert run_plan(flow, dispatcher=dispatcher) == [{"t": "a"}]
         assert seen["source"] == []
@@ -737,8 +741,7 @@ class TestPlanRun:
 
         assert plan.require_seed_target("default") == "b"
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan, seed=X_ROW)) == []
+        assert run_plan(plan, seed=X_ROW) == []
 
         assert seen == {"source": [{"x": 1}], "part": [{"t": "a"}]}
         assert ran == ["a"]
@@ -765,22 +768,6 @@ class TestPlanRun:
                     execution.run(plan)
             else:
                 assert list(execution.run(plan)) == [expected]
-
-    def test_run_never_starts_a_workflow_output_node_unseeded(self) -> None:
-        dispatcher = build_dispatcher(PASS_DEFINITION, _B_SRC)
-        edge = StreamEdge(Endpoint("a", "out"), Endpoint("b", "in:part"))
-        flow = build_workflow(
-            [_A_PASS_NODE, _B_NODE], edges=(edge,), outputs=OUTPUTS_AB
-        )
-        plan = ExecutionPlan.from_workflow(flow, dispatcher)
-
-        assert not plan.nodes["a"].is_self_starting
-
-        with (
-            SyncExecution() as execution,
-            pytest.raises(InvalidPipelineError, match="requires a seed"),
-        ):
-            execution.run(plan)
 
     def test_run_accepts_sparse_positional_inputs(self) -> None:
         # A variadic fan-in reads its positional inputs as one ordered list, so a gap
@@ -882,8 +869,7 @@ class TestPlanRun:
         flow = Workflow().with_nodes(ASRC_NODE, M_NODE)
         plan = ExecutionPlan.from_workflow(flow, dispatcher)
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan)) == [{"x": x} for x in range(3)]
+        assert run_plan(plan) == [{"x": x} for x in range(3)]
 
         assert len(bridged) == 1
 
@@ -974,8 +960,7 @@ class TestPlanRun:
         dispatcher = build_dispatcher(build_async_definition(src))
         plan = build_module_plan(dispatcher)
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan)) == [{"x": 1}, {"x": 2}]
+        assert run_plan(plan) == [{"x": 1}, {"x": 2}]
 
     @skipif_sync
     def test_run_opens_an_async_only_item_result_on_the_portal(self) -> None:
@@ -987,8 +972,7 @@ class TestPlanRun:
         dispatcher = build_dispatcher(build_async_definition(pipe, name="m"))
         plan = build_module_plan(dispatcher, "m")
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan, seed={"x": 0})) == [{"x": 1}, {"x": 2}]
+        assert run_plan(plan, seed={"x": 0}) == [{"x": 1}, {"x": 2}]
 
     @skipif_sync
     def test_run_opens_an_async_seed_on_the_portal(self) -> None:
@@ -1032,8 +1016,7 @@ class TestPlanRun:
     def test_run_seeds_the_root_from_each_seed_shape(self, make_seed, expected) -> None:
         plan = build_doubler_plan("double")
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan, seed=make_seed())) == expected
+        assert run_plan(plan, seed=make_seed()) == expected
 
     def test_run_without_seed_keeps_forever_source(self) -> None:
         seen: list[object] = []
@@ -1046,8 +1029,7 @@ class TestPlanRun:
         dispatcher = build_dispatcher(build_sync_definition(probe, name="probe"))
         plan = build_module_plan(dispatcher, "probe")
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan)) == []
+        assert run_plan(plan) == []
 
         assert seen == [{"forever": True}]
 
@@ -1061,8 +1043,7 @@ class TestPlanRun:
         plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
         expected = [{"x": 1}, {"t": "a"}, {"t": "b"}]
 
-        with SyncExecution() as execution:
-            assert list(execution.run(plan, seed=X_ROW)) == expected
+        assert run_plan(plan, seed=X_ROW) == expected
 
     def test_run_starts_a_stored_source_workflow_with_input_schemas(self) -> None:
         schemas = '{"q": {"type": "string", "default": "x"}}'
@@ -1123,30 +1104,19 @@ class TestPlanRun:
         ):
             list(execution.run(plan))
 
-    def test_run_fails_when_an_eager_splitter_overruns_the_branch_buffer(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # The splitter drains its input first, so its envelope branch lags every item.
-        capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(sync_execution_module, "settings", capped)
-        dispatcher = build_dispatcher(
-            _rows_source(_SOURCE_ROWS), _PROBE, _DOUBLED_SPLIT, _UNION
-        )
-
-        with pytest.raises(PipelineError, match=r"1 items.*RIKO_BRANCH_BUFFER"):
-            run_plan(_SPLIT_BRANCH_FLOW, dispatcher=dispatcher)
-
-    @pytest.mark.parametrize("native", SPLITTERS)
-    def test_run_fails_a_split_branch_lagging_past_the_branch_buffer(
-        self, native: bool, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(("flow", "native"), LAGGING_FLOWS)
+    def test_run_fails_a_branch_lagging_past_the_branch_buffer(
+        self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         capped = replace(settings, branch_buffer=1)
         monkeypatch.setattr(sync_execution_module, "settings", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 
-        with pytest.raises(PipelineError, match="fell more than 1 items behind"):
-            run_plan(_SPLIT_FLOW, dispatcher=dispatcher)
+        with pytest.raises(
+            PipelineError, match=r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
+        ):
+            run_plan(flow, dispatcher=dispatcher)
 
     @pytest.mark.parametrize(("flow", "definitions", "match"), RUN_REJECTIONS)
     def test_run_rejects(self, flow, definitions, match) -> None:
@@ -1167,20 +1137,13 @@ class TestPlanRun:
         ):
             execution.run(plan, output, seed=seed)
 
-    def test_run_rejects_unprovided_resource(self) -> None:
-        plan = _resource_reader_plan()
-
-        with (
-            SyncExecution() as execution,
-            pytest.raises(InvalidPipelineError, match="not provided"),
-        ):
-            list(execution.run(plan))
-
     def test_run_rejects_seed_with_multiple_open_inputs(self) -> None:
         dispatcher = build_dispatcher(
             PASS_DEFINITION, build_sync_definition(passthrough_pipe, name="merge")
         )
-        flow = build_workflow([_A_PASS_NODE, PASS_NODE, MERGE_NODE], edges=_MERGE_EDGES)
+        flow = build_workflow(
+            [_A_PASS_NODE, PASS_NODE, _MERGE_NODE], edges=_MERGE_EDGES
+        )
         plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
 
         with (
@@ -1454,7 +1417,7 @@ class TestAsyncPlanRun:
             *_MERGE_EDGES,
             StreamEdge(Endpoint("c", "out"), Endpoint("m", "in:label")),
         )
-        flow = build_workflow([ASRC_NODE, BSRC_NODE, c, MERGE_NODE], edges=edges)
+        flow = build_workflow([ASRC_NODE, BSRC_NODE, c, _MERGE_NODE], edges=edges)
 
         assert await arun_plan(flow, dispatcher=dispatcher) == [
             {"t": "a"},
@@ -1481,9 +1444,7 @@ class TestAsyncPlanRun:
     ) -> None:
         plan = build_doubler_plan("adouble")
 
-        async with AsyncExecution() as execution:
-            stream = await execution.arun(plan, seed=make_seed())
-            assert [item async for item in stream] == expected
+        assert await arun_plan(plan, seed=make_seed()) == expected
 
     @async_test
     async def test_arun_without_seed_keeps_forever_source(self) -> None:
@@ -1499,9 +1460,7 @@ class TestAsyncPlanRun:
         dispatcher = build_dispatcher(build_async_definition(aprobe, name="aprobe"))
         plan = build_module_plan(dispatcher, "aprobe")
 
-        async with AsyncExecution() as execution:
-            stream = await execution.arun(plan)
-            assert [item async for item in stream] == []
+        assert await arun_plan(plan) == []
 
         assert seen == [{"forever": True}]
 
@@ -1545,7 +1504,7 @@ class TestAsyncPlanRun:
             build_async_definition(bsrc, name="bsrc"),
             build_sync_definition(merge, name="merge"),
         )
-        flow = build_workflow([ASRC_NODE, BSRC_NODE, MERGE_NODE], edges=_MERGE_EDGES)
+        flow = build_workflow([ASRC_NODE, BSRC_NODE, _MERGE_NODE], edges=_MERGE_EDGES)
         plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
         seen = []
 
@@ -1599,29 +1558,17 @@ class TestAsyncPlanRun:
             with pytest.raises(TypeError, match=_NOT_ASYNC_ITERATOR):
                 await alist(await execution.arun(plan))
 
+    @pytest.mark.parametrize(("flow", "native"), LAGGING_FLOWS)
     @async_test
-    async def test_arun_fails_when_an_eager_splitter_overruns_the_branch_buffer(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # The splitter drains its input first, so its envelope branch lags every item.
-        capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(async_execution_module, "config", capped)
-        dispatcher = build_dispatcher(
-            _rows_source(_SOURCE_ROWS), _PROBE, _DOUBLED_SPLIT, _UNION
-        )
-
-        with pytest.raises(PipelineError, match=r"1 items.*RIKO_BRANCH_BUFFER"):
-            await arun_plan(_SPLIT_BRANCH_FLOW, dispatcher=dispatcher)
-
-    @pytest.mark.parametrize("native", SPLITTERS)
-    @async_test
-    async def test_arun_fails_a_split_branch_lagging_past_the_branch_buffer(
-        self, native: bool, monkeypatch: pytest.MonkeyPatch
+    async def test_arun_fails_a_branch_lagging_past_the_branch_buffer(
+        self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         capped = replace(settings, branch_buffer=1)
         monkeypatch.setattr(async_execution_module, "config", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 
-        with pytest.raises(PipelineError, match="fell more than 1 items behind"):
-            await arun_plan(_SPLIT_FLOW, dispatcher=dispatcher)
+        with pytest.raises(
+            PipelineError, match=r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
+        ):
+            await arun_plan(flow, dispatcher=dispatcher)

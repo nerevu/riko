@@ -16,8 +16,6 @@ from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan, PreparedNode
 from riko.execution._sync_execution import SyncExecution
-from riko.modules.loop import async_pipe as async_loop
-from riko.modules.loop import pipe as loop_pipe
 from riko.runtime._module_registry import ModuleRegistry, module_registry
 from riko.runtime._resolver import ResolverDispatcher, dispatcher
 from riko.runtime._workflow_resolver import workflow_resolver
@@ -59,13 +57,8 @@ PROBE_NODE = ModuleNode(id="b", name="probe")
 BSRC_NODE = ModuleNode(id="b", name="bsrc")
 SPLIT_NODE = ModuleNode(id="s", name="split")
 UNION_NODE = ModuleNode(id="u", name="union")
-MERGE_NODE = ModuleNode(id="m", name="merge")
 Q_CONF = cast("Conf", freeze({"attrs": {"key": "q", "value": {"input": "q"}}}))
 Q_NODE = ModuleNode(id="b", name="itembuilder", conf=Q_CONF)
-
-LOOP_DEFINITION = ModuleDefinition(
-    name="loop", sync_pipe=loop_pipe, async_pipe=async_loop
-)
 
 
 def _mark(func: Func[object]) -> None:
@@ -207,15 +200,6 @@ def mark_async_loopable(func: AsyncPipeFunc) -> AsyncModuleWrapper:
 
 def _echo(item, **_):
     return iter([item])
-
-
-def build_echo() -> Func[object]:
-    """Builds a fresh, unpicklable copy of ``_echo`` local to its caller."""
-
-    def echo(item, **_):
-        return _echo(item)
-
-    return echo
 
 
 echo_pipe = mark_loopable(_echo)

@@ -45,6 +45,7 @@ from riko.execution._prepared import (
 from riko.execution._sync_execution import SyncExecution
 from riko.modules._decorators import Module, processor, splitter
 from riko.modules.hash import pipe as hash_pipe
+from riko.modules.loop import async_pipe as async_loop
 from riko.modules.loop import pipe as loop_pipe
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
@@ -65,7 +66,6 @@ from tests._execution import (
     EMPTY,
     FETCH_NODE,
     HASH_NODE,
-    LOOP_DEFINITION,
     M_NODE,
     OUTPUT_A,
     OUTPUTS_AB,
@@ -105,6 +105,9 @@ if TYPE_CHECKING:
     from riko.types.modules import Conf
 
 _ASYNC_PIPE = cast("AsyncModuleWrapper", lambda source, **_: as_async(source or {}))
+_LOOP_DEFINITION = ModuleDefinition(
+    name="loop", sync_pipe=loop_pipe, async_pipe=async_loop
+)
 _BOTH = {"sync_pipe": passthrough_pipe, "async_pipe": _ASYNC_PIPE}
 _SYNC_ONLY = {"sync_pipe": passthrough_pipe}
 _ASYNC_ONLY = {"async_pipe": _ASYNC_PIPE}
@@ -926,7 +929,7 @@ class TestAdaptEmbed:
         embed = _build_async_embed()
         dispatcher = build_dispatcher(
             _X_SRC_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_async_definition(embed, name=embed.name),
         )
         flow = _real_loop_workflow(embed.name)
@@ -952,7 +955,7 @@ class TestAdaptEmbed:
         closed: list[str] = []
         dispatcher = build_dispatcher(
             _TITLED_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_async_definition(
                 build_async_lazy_embed(produced, closed), name="child"
             ),
@@ -1033,7 +1036,7 @@ class TestAsyncAdaptEmbed:
         closed: list[str] = []
         dispatcher = build_dispatcher(
             _TITLED_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_sync_definition(build_lazy_embed(produced, closed), name="child"),
         )
 

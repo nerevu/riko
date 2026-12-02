@@ -24,6 +24,8 @@ from riko.definitions._workflow_definition import Workflow
 from tests import SCRIPT_TIMEOUT, TESTS_DIR, async_test, run_python, skipif_sync
 from tests._workflows import DAG, DAG_PATH, EXAMPLES_DIR, run_document
 
+_BENCHMARK_TIMEOUT = 15
+_BUILD_FILE_TIMEOUT = 10
 _ASYNC_NAMES = ("simple1", "simple2", "gigs", "split", "demo", "wired", "kazeeki")
 COMMANDS = {
     "runpipe": runpipe.run,
@@ -263,10 +265,19 @@ class TestBuildWorkflow:
         if to_file:
             output = ["-o", str(workflow_file)]
             convert = run_module(
-                "build_workflow", str(DAG_PATH), *output, entry_point=True
+                "build_workflow",
+                str(DAG_PATH),
+                *output,
+                entry_point=True,
+                timeout=_BUILD_FILE_TIMEOUT,
             )
             converted = workflow_file.read_text(encoding="utf-8")
-            compiled = run_module("compile", str(workflow_file), entry_point=True)
+            compiled = run_module(
+                "compile",
+                str(workflow_file),
+                entry_point=True,
+                timeout=_BUILD_FILE_TIMEOUT,
+            )
             assert not convert.stdout
         else:
             converted = run_command("build_workflow", str(DAG_PATH)).stdout
@@ -337,7 +348,9 @@ class TestBenchmark:
             "RIKO_BENCHMARK_DELAY": "0.001",
             "RIKO_BENCHMARK_WORKERS": "2",
         }
-        ran = run_module("benchmark", entry_point=True, env=env)
+        ran = run_module(
+            "benchmark", entry_point=True, env=env, timeout=_BENCHMARK_TIMEOUT
+        )
         assert ran.returncode == 0, ran.stderr
         output = ran.stdout
         lines = [line.strip() for line in output.splitlines()]

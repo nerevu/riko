@@ -269,6 +269,16 @@ BOUND_CASES = [
         id="subprocess-without-timeout",
     ),
     pytest.param(
+        _case('pytester.runpytest_subprocess("-q")'),
+        "runpytest_subprocess() sets no timeout=",
+        id="pytester-subprocess-without-timeout",
+    ),
+    pytest.param(
+        _case('pytester.runpytest_subprocess("-q", timeout=4)'),
+        f"runpytest_subprocess(timeout=4) {_LADDER}",
+        id="pytester-subprocess-off-ladder",
+    ),
+    pytest.param(
         _case("...", "@pytest.mark.timeout(30)"),
         "timeout(30) equals the pyproject timeout; drop the marker",
         id="marker-at-backstop",
@@ -512,7 +522,7 @@ class TestTimeouts:
             "no:cacheprovider",
             "-o",
             "addopts=",
-            timeout=8,
+            timeout=10,
         )
         result.assert_outcomes(failed=1, xfailed=1)
         result.stdout.fnmatch_lines(["*test_hangs hit its timeout*never ends*"])

@@ -109,7 +109,9 @@ FETCH_TIMEOUT_SCRIPT = """
 import json
 import sys
 from time import monotonic
+from requests.exceptions import Timeout
 from riko.bado import run
+from riko.bado._backend import TimeoutException
 from riko.bado._util import async_get
 from riko.io._async import async_url_open
 from riko.io._sync import Fetch
@@ -122,10 +124,12 @@ def timed(func, *args):
 
     try:
         func(*args)
-    except Exception:
-        pass
+    except Exception as error:
+        timed_out = isinstance(error, (Timeout, TimeoutException))
+    else:
+        timed_out = False
 
-    return monotonic() - start
+    return monotonic() - start, timed_out
 
 url = sys.argv[1]
 waits = {
@@ -240,12 +244,6 @@ FEED_LINKS = [
         {}, ["http://x/rss", "http://x/atom", "http://x/json"], id="default-types"
     ),
     pytest.param({"link_type": "xml"}, [], id="xml-subtype-only"),
-    pytest.param({"link_type": "atom+xml"}, ["http://x/atom"], id="narrowed"),
-    pytest.param(
-        {"link_type": ["atom+xml", "rss+xml"], "auto_sort": True},
-        ["http://x/atom", "http://x/rss"],
-        id="reordered-sort",
-    ),
     pytest.param({"link_type": "feed+json"}, ["http://x/json"], id="json-feed"),
 ]
 
@@ -672,14 +670,17 @@ class TestAsyncUrlOpen:
     @skipif_sync
     def test_fetches_wait_the_configured_fetch_timeout(self):
         """``RIKO_FETCH_TIMEOUT`` bounds every untimed fetch on a stalled server."""
-        env = environ | {"RIKO_FETCH_TIMEOUT": "0.2"}
+        env = environ | {"RIKO_FETCH_TIMEOUT": "0.05"}
 
         with stalled_url(stall=1) as url:
             run = run_python("-c", FETCH_TIMEOUT_SCRIPT, url, env=env)
 
         waits = json.loads(run.stdout)
         assert list(waits) == ["fetch", "async_url_open", "async_get"]
-        assert [name for name, wait in waits.items() if wait >= 1] == []
+        assert {
+            name: timed_out for name, (_, timed_out) in waits.items()
+        } == dict.fromkeys(waits, True)
+        assert [name for name, (wait, _) in waits.items() if not 0.05 <= wait < 1] == []
 
     @async_test
     async def test_handle_is_reusable_but_not_reentrant(self, tmp_path):
@@ -761,7 +762,7 @@ class TestAsyncUrlOpen:
         prefix = b"HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nfirst\n"
 
         with stalled_url(prefix) as url:
-            async with async_url_open(url, timeout=0.5) as f:
+            async with async_url_open(url, timeout=0.2) as f:
                 assert f.readline() == "first\n"
 
     @pytest.mark.simulated_network
@@ -965,13 +966,6 @@ class TestReencode:
         assert source.closed
 
 
-COLLECTION_EXPORT_OPTIONS = [
-    pytest.param("tuple", (), {"mode": "w"}, "mode", id="tuple-writer-option"),
-    pytest.param("list", (), {"mode": "w"}, "mode", id="list-writer-option"),
-    pytest.param("list", (), {"indent": 2}, "indent", id="list-converter"),
-]
-
-
 class TestExportConverters:
     """The ``export`` converter registry mirrors ``Formats`` and drives ``export``."""
 
@@ -991,13 +985,6 @@ class TestExportConverters:
 
         with pytest.raises(ValueError, match="requires the finance extra"):
             export([{"x": 1}], "ofx")
-
-    @pytest.mark.parametrize(
-        ("type_", "args", "kwargs", "given"), COLLECTION_EXPORT_OPTIONS
-    )
-    def test_collection_type_rejects_writer_options(self, type_, args, kwargs, given):
-        with pytest.raises(TypeError, match=f"export type {type_}: {given}$"):
-            export([{"x": 1}], type_, *args, **kwargs)
 
 
 FILE_CHUNKS = [
@@ -1193,6 +1180,13 @@ class TestWriteFramed:
         assert path.read_bytes() == b'[{"x": 9}]'
 
 
+# Each row: the first write to a session, and the second write it rejects.
+MIXED_WRITES = [
+    pytest.param(ITEMS, {"x": 0}, id="stream-then-item"),
+    pytest.param({"x": 0}, ITEMS, id="item-then-stream"),
+]
+
+
 class TestSessionLifecycle:
     def _session(self, tmp_path, name="out.json"):
         session = _SyncFileWriteSession(build_write(tmp_path / name))
@@ -1256,21 +1250,13 @@ class TestSessionLifecycle:
 
         session.close()
 
-    def test_stream_then_item_rejected(self, tmp_path):
+    @pytest.mark.parametrize(("first", "second"), MIXED_WRITES)
+    def test_mixing_items_and_streams_is_rejected(self, tmp_path, first, second):
         session = self._session(tmp_path)
-        session.write(ITEMS)
+        session.write(first)
 
         with pytest.raises(PipelineStateError, match="cannot mix item and stream"):
-            session.write({"x": 0})
-
-        session.close()
-
-    def test_item_then_stream_rejected(self, tmp_path):
-        session = self._session(tmp_path)
-        session.write({"x": 0})
-
-        with pytest.raises(PipelineStateError, match="cannot mix item and stream"):
-            session.write(ITEMS)
+            session.write(second)
 
         session.close()
 

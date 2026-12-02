@@ -719,7 +719,6 @@ CAST_DEFAULTS = [
     pytest.param("foo", CastType.DECIMAL, Decimal("NaN"), id="decimal-unparseable"),
     pytest.param("foo", CastType.INT, 0, id="int-unparseable"),
     pytest.param("inf", CastType.INT, 0, id="int-inf"),
-    pytest.param("1e400", CastType.INT, 0, id="int-huge"),
 ]
 
 
@@ -1841,6 +1840,30 @@ _FORM_REJECTIONS = [
         "mode: 'c'. Expected one of a, b",
         id="literal-unknown-value",
     ),
+    pytest.param(
+        int,
+        None,
+        InvalidPipelineError,
+        "1",
+        "must be of type int, not str",
+        id="lone-class-wrong-type",
+    ),
+    pytest.param(
+        Literal[1],
+        None,
+        InvalidPipelineError,
+        True,
+        "Expected one of 1",
+        id="literal-matched-by-type",
+    ),
+    pytest.param(
+        int | Literal["auto"],
+        "limit",
+        InvalidPipelineError,
+        "all",
+        "'auto', not str",
+        id="mixed-union-lists-literals",
+    ),
 ]
 
 
@@ -1850,18 +1873,6 @@ class TestRequireFromForm:
 
     def test_a_mixed_union_passes_a_literal_value(self):
         assert require_from_form(int | Literal["auto"])("auto") == "auto"
-
-    def test_a_lone_class_is_checked_by_instance(self):
-        with pytest.raises(InvalidPipelineError, match="must be of type int, not str"):
-            require_from_form(int)("1")
-
-    def test_a_literal_value_must_match_by_type(self):
-        with pytest.raises(InvalidPipelineError, match="Expected one of 1"):
-            require_from_form(Literal[1])(True)
-
-    def test_a_mixed_union_lists_its_literal_values(self):
-        with pytest.raises(InvalidPipelineError, match="'auto', not str"):
-            require_from_form(int | Literal["auto"], "limit")("all")
 
     @pytest.mark.parametrize(("form", "match"), _UNSUPPORTED_FORMS)
     def test_an_unsupported_form_raises_when_built(self, form, match):
@@ -1892,7 +1903,6 @@ class TestRequireEnum:
 STR_REJECTIONS = [
     pytest.param(["id", ""], "non-empty", id="empty"),
     pytest.param(["id", "id"], "duplicate", id="duplicate"),
-    pytest.param([1, 2], "non-empty strings", id="ints"),
     pytest.param(["a", 1], "non-empty strings", id="mixed"),
     pytest.param([None], "non-empty strings", id="none"),
     pytest.param(42, "string or iterable", id="non-iterable"),

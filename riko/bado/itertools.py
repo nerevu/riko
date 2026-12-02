@@ -297,6 +297,8 @@ async def alist[T](source: AnyIterable[T]) -> list[T]:
         >>>
         >>> run(alist, as_async([1, 2]))
         [1, 2]
+        >>> run(alist, [1, 2])
+        [1, 2]
 
     """
     return [item async for item in as_async(source)]

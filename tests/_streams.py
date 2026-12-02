@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from itertools import count
 from typing import TYPE_CHECKING, Self
 
 from riko.bado._backend import async_sleep
@@ -18,6 +19,15 @@ async def gen_items[T](items: Iterable[T], delay: float = 0.0) -> AsyncGenerator
             await async_sleep(delay)
 
         yield item
+
+
+def gen_capped_count(limit: int = 1000) -> Iterator[int]:
+    """Counts up from 0 and raises past ``limit``, so a source read whole fails fast."""
+    for index in count():
+        if index > limit:
+            raise RuntimeError(f"the source was read past {limit} items")
+
+        yield index
 
 
 class Closable:

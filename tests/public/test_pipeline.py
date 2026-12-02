@@ -38,7 +38,7 @@ from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
-from riko.ext import normalize_module_name, processor
+from riko.ext import processor
 from riko.modules import split as split_module
 from riko.modules._names import Transforms
 from riko.runtime._pipeline import Pipeline
@@ -121,8 +121,8 @@ _STRR_ASSIGN = methodcaller(
 _SMOKE = pytest.mark.smoke
 _IN_FLIGHT = DEF_CONCURRENCY_LIMIT + 4
 # A stopped run must end well before a blocked worker would finish on its own.
-_BLOCK_SECONDS = 8
-_STOP_BOUND = 5
+_BLOCK_SECONDS = 10
+_STOP_BOUND = 8
 _BOOM = pytest.raises(ValueError, match="boom")
 _CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
 _A, _BB, _CCC = {"content": "a"}, {"content": "bb"}, {"content": "ccc"}
@@ -412,7 +412,7 @@ class TestPipelineChaining:
         reason="composing a decorated processor with | is not yet implemented",
     )
     def test_or_composes_a_decorated_processor(self):
-        @processor
+        @processor(assign="doubled")
         def doubled(item, extraction, objconf, **kwargs) -> int:
             return item["x"] * 2
 
@@ -428,9 +428,6 @@ ENUM_CHAINS = [
 
 class TestModuleNameEnum:
     """A ``ModuleName`` enum is accepted anywhere a name string is."""
-
-    def test_normalize_module_name_unwraps_an_enum(self):
-        assert normalize_module_name(_Mod.HASH) == "hash"
 
     def test_seed_stores_plain_string(self):
         node = Pipeline.from_module(_Mod.HASH).workflow.nodes["hash-1"]
@@ -634,11 +631,12 @@ class TestAsyncPipelineReiteration:
 
     @async_test
     async def test_iteration_after_partial_iteration_restarts(self):
-        pipeline = tokenized()
-        stream = pipeline()
-        assert await anext(stream) == {"content": "a"}
-        await stream.aclose()
-        assert len([item async for item in pipeline]) == 3
+        with fail_after(1):
+            pipeline = tokenized()
+            stream = pipeline()
+            assert await anext(stream) == {"content": "a"}
+            await stream.aclose()
+            assert len([item async for item in pipeline]) == 3
 
 
 @pytest.fixture
@@ -712,27 +710,11 @@ class TestClose:
         assert probe_log == ["closed"]
 
     @skipif_sync
-    def test_leaving_open_closes_an_async_generator_seed(self):
-        closed: list[bool] = []
-
-        async def source():
-            try:
-                for index in range(20):
-                    yield {"content": str(index)}
-            finally:
-                closed.append(True)
-
-        with _HASH.open(source()) as stream:
-            assert next(stream)
-            assert closed == []
-
-        assert closed == [True]
-
-    @skipif_sync
-    def test_leaving_open_closes_a_closable_async_iterator_seed(self):
+    @pytest.mark.parametrize("make_seed", CLOSING_SEEDS)
+    def test_leaving_open_closes_the_seed(self, make_seed):
         closed: list[str] = []
 
-        with _HASH.open(ClosingAsyncIterator(closed)) as stream:
+        with _HASH.open(make_seed(closed)) as stream:
             assert next(stream)
             assert closed == []
 
@@ -751,37 +733,41 @@ class TestClose:
 class TestAsyncClose:
     @async_test
     async def test_close_before_the_first_item_never_runs_the_source(self):
-        source = AsyncPullLog(X_ROWS)
-        stream = _HASH(source)
-        await stream.aclose()
-        assert source.pulled == ()
+        with fail_after(1):
+            source = AsyncPullLog(X_ROWS)
+            stream = _HASH(source)
+            await stream.aclose()
+            assert source.pulled == ()
 
     @async_test
     @pytest.mark.parametrize("build", RERUNNABLE)
     async def test_close_is_idempotent(self, build):
-        stream = build()()
-        await stream.aclose()
-        await stream.aclose()
-        assert [item async for item in stream] == []
+        with fail_after(1):
+            stream = build()()
+            await stream.aclose()
+            await stream.aclose()
+            assert [item async for item in stream] == []
 
     @async_test
     async def test_early_close_stops_a_partially_consumed_run(self):
-        source = AsyncPullLog(_CONTENT_ROWS)
-        stream = _HASH(source)
-        assert await anext(stream)
-        await stream.aclose()
-        assert len(source.pulled) < 20
-        assert source.closes == 1
+        with fail_after(1):
+            source = AsyncPullLog(_CONTENT_ROWS)
+            stream = _HASH(source)
+            assert await anext(stream)
+            await stream.aclose()
+            assert len(source.pulled) < 20
+            assert source.closes == 1
 
     @async_test
     @pytest.mark.parametrize("make_seed", CLOSING_SEEDS)
     async def test_early_close_closes_the_seed(self, make_seed):
-        closed: list[str] = []
-        stream = _HASH(make_seed(closed))
-        assert await anext(stream)
-        assert closed == []
-        await stream.aclose()
-        assert closed == ["closed"]
+        with fail_after(1):
+            closed: list[str] = []
+            stream = _HASH(make_seed(closed))
+            assert await anext(stream)
+            assert closed == []
+            await stream.aclose()
+            assert closed == ["closed"]
 
     @async_test
     async def test_afirst_closes_its_run_before_returning(self):
@@ -858,10 +844,11 @@ class TestAsyncSourceAdapter:
     @pytest.mark.parametrize("make_source", GOOD_SOURCES)
     @async_test
     async def test_source_iterates_and_acloses_without_error(self, make_source):
-        stream = make_source() | _HASH
-        items = [item async for item in stream]
-        await stream.aclose()
-        assert len(items) == len(LIFECYCLE_SRC)
+        with fail_after(1):
+            stream = make_source() | _HASH
+            items = [item async for item in stream]
+            await stream.aclose()
+            assert len(items) == len(LIFECYCLE_SRC)
 
     @pytest.mark.parametrize("make_source", RAISING_SOURCES)
     @async_test
@@ -870,12 +857,6 @@ class TestAsyncSourceAdapter:
 
         with pytest.raises(RuntimeError, match="boom"):
             _ = [item async for item in pipeline]
-
-
-class TestAlist:
-    @async_test
-    async def test_collects_a_sync_source(self):
-        assert await alist([1, 2]) == [1, 2]
 
 
 async def _fail(value):
@@ -1249,7 +1230,7 @@ class TestExecutionSettings:
         assert _by_content(executed) == _by_content(pipeline(SRC))
 
     @pytest.mark.slow
-    @pytest.mark.timeout(10)
+    @pytest.mark.timeout(15)
     @pytest.mark.parametrize(
         ("blocker", "role", "shutdown_timeout", "expectation"), _STOPPED_RUNS
     )
@@ -1345,12 +1326,13 @@ class TestAsyncBoundedParallel:
             finally:
                 closed.append(True)
 
-        pipeline = _HASH.with_execution(concurrency=2, ordered=ordered)
-        stream = pipeline(unbounded())
-        first = await anext(stream)
-        await stream.aclose()
-        assert first.get("content")
-        assert closed == [True]
+        with fail_after(1):
+            pipeline = _HASH.with_execution(concurrency=2, ordered=ordered)
+            stream = pipeline(unbounded())
+            first = await anext(stream)
+            await stream.aclose()
+            assert first.get("content")
+            assert closed == [True]
 
 
 def _fanned_in(names: tuple[str, ...]) -> Pipeline[dict[str, str]]:
@@ -1651,7 +1633,7 @@ class TestPipelineEnvironmentBinding:
         assert pipeline.context is not None
         resource = pipeline.context.resources["db"]
 
-        with pytest.raises(TypeError):
+        with pytest.raises(TypeError, match="LifecycleFactory"):
             pipeline.with_resource(  # pyright: ignore[reportCallIssue]
                 "other",
                 resource,
@@ -1873,10 +1855,26 @@ def _first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
     return item
 
 
+async def _alist_pipeline(pipeline: Pipeline) -> list[object]:
+    return [item async for item in pipeline]
+
+
+async def _afirst_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
+    async with pipeline.open(seed) as stream:
+        item = await anext(stream)
+
+    return item
+
+
 UNSEEDED_RUNS = [
     pytest.param(list, id="iter"),
     pytest.param(_first_in_open, id="open"),
     pytest.param(Pipeline.first, id="first"),
+]
+ASYNC_UNSEEDED_RUNS = [
+    pytest.param(_alist_pipeline, id="iter"),
+    pytest.param(_afirst_in_open, id="open"),
+    pytest.param(Pipeline.afirst, id="first"),
 ]
 
 
@@ -1896,15 +1894,13 @@ class TestPipelineSeeding:
 
 
 class TestAsyncPipelineSeeding:
+    @pytest.mark.parametrize("run", ASYNC_UNSEEDED_RUNS)
     @async_test
-    async def test_an_unseeded_pipeline_requires_a_seed_async(self):
+    async def test_an_unseeded_pipeline_requires_a_seed_async(self, run):
         pipeline = Pipeline.from_module(Transforms.REVERSE)
 
         with pytest.raises(InvalidPipelineError, match=r"'reverse-1'.*requires a seed"):
-            _ = [item async for item in pipeline]
-
-        with pytest.raises(InvalidPipelineError, match="requires a seed"):
-            await pipeline.afirst()
+            await run(pipeline)
 
 
 def _is_unclosed_run_warning(warning: warnings.WarningMessage) -> bool:

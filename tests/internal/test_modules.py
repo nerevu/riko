@@ -963,9 +963,6 @@ class TestWrapperMeta:
         async def async_pipe(item=None, **kwargs):
             yield {}
 
-        def other(item=None, **kwargs):
-            return iter([])
-
         sync_subpipe = workflow()(pipe)
         async_subpipe = workflow()(async_pipe)
 
@@ -973,7 +970,7 @@ class TestWrapperMeta:
         assert _carries_wrapper_meta(async_subpipe)
         assert not sync_subpipe.is_async
         assert async_subpipe.is_async
-        assert workflow(is_async=True)(other).is_async
+        assert workflow(is_async=True)(pipe).is_async
 
     def test_an_explicit_async_flag_over_a_sync_parser_is_stamped(self):
         wrapped = processor(is_async=True)(shout)
@@ -1504,6 +1501,17 @@ class TestPrepare:
         assert list(pipe([{"a": 1}], **kwargs)) == [{"a": 1}]
         assert captured[name] == "value"
 
+    def test_a_shadowed_conf_key_reads_no_terminal_value(self):
+        rep, ref = iter(["first", "second"]), {"terminal": "rep", "type": "text"}
+        call = strconcat.prepare("rep", conf=cast("Conf", {"part": ref, "PART": "x"}))
+        result = next(cast("Iterator[Item]", call({}, rep=rep)))
+        assert (result, next(rep)) == ({"strconcat": "x"}, "first")
+
+    def test_prepared_conf_is_plain_and_keeps_tuples(self):
+        conf = cast("Conf", {"n": DotDict({"a": 1}), "t": (1, 2)})
+        built = dict(processor().prepare("m", conf=conf).conf)
+        assert (type(built["n"]), built) == (dict, {"n": {"a": 1}, "t": (1, 2)})
+
     def test_prepared_module_is_frozen(self):
         conf = cast("Conf", {"x": {"subkey": "y"}})
         prepared = processor(ftype="text").prepare("m", conf=conf)
@@ -1531,6 +1539,10 @@ class TestPrepare:
 
         with pytest.raises(TypeError, match=f"'strconcat' module takes '{extra}'"):
             strconcat.prepare(*extras, conf={}, **kwargs)
+
+    def test_prepare_rejects_a_non_string_conf_key(self):
+        with pytest.raises(TypeError, match=r"conf keys must be strings, not \[1\]"):
+            strconcat.prepare(conf=cast("Conf", {1: "x"}))
 
     @pytest.mark.parametrize("option", ["bogus", "wrapper"])
     def test_prepare_rejects_an_unknown_option(self, option):

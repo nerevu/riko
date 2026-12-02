@@ -7,25 +7,22 @@ Index (file, then the subjects it owns, in file order):
 
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
                               LintCommand, CoverageRatchet, CeilingRatchet,
-                              ConsoleScripts, Docstyle, DocsCitations, DocsTodos,
-                              LabelStragglers, PhaseClosure, TermLint, LiteralLint,
-                              RstLint, BindingLint, BasenameLint, QualifiedAnyLint,
-                              HelperLint, OwnershipLint, DepsLint, UpgradeHookPins,
-                              BoundsLint, GenPypiTags, CanonicalImportLint,
-                              RelativeImportLint, ImportArchitectureLint,
-                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
+                              ConsoleScripts, BasenameLint, HelperLint, OwnershipLint,
+                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
+                              CanonicalImportLint, RelativeImportLint,
+                              ImportArchitectureLint, RequireWorkflow, RunTarget,
+                              ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
-                              ConfigCodegen, GenerateUserAgents, WorkflowFixtures,
-                              WorkflowProbes, ImportSurface, GenerateVerbTables,
-                              GenerateApiSurface, PlanningData, GenSections, PlanFile,
-                              GeneratePlanningBlocks, BuildExport, BuildForwardTrack,
-                              BuildForwardTrackPage
+                              ConfigCodegen, GenerateUserAgents, WorkflowProbes,
+                              ImportSurface, GenerateVerbTables, GenerateApiSurface
     test_concurrency.py       BuildTrackedCall, SyncPolicy, PoolLifetime, ThreadBudget
     test_definitions.py       FrozenDict, Resource, ResourceFreezing, WorkflowFields,
                               NormalizeInternals, ParsePort, RawWorkflowFields,
                               PipelineDefinitionFields, WriteOperation, NormalizeTarget,
                               ResolveFormat, ValidateTargetMode, BuildWrite
+    test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
+                              RstLint, BindingLint, PhaseClosure, TermLint, LiteralLint
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
@@ -43,6 +40,9 @@ Index (file, then the subjects it owns, in file order):
                               GenAssignments
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun
+    test_planning.py          PlanningData, GenSections, PlanFile,
+                              GeneratePlanningBlocks, BuildExport, BuildForwardTrack,
+                              BuildForwardTrackPage
     test_resolution.py        WorkflowDecorator, BuildWorkflowPipes, ModuleRegistry,
                               DescribeModule, RegisterModule, TemporaryRegistrations,
                               ResolverDispatcher, RequireInterface, RegistryEntryPoints,

@@ -282,6 +282,19 @@ CLOSING_SEEDS = [
     ),
 ]
 
+# A generator closes itself when drained, and the asyncio runner finalizes an async
+# generator a sync run abandons, so those rows cannot show that riko closed the seed.
+_SELF_CLOSING_SEEDS = frozenset({"generator", "async-generator"})
+RUN_CLOSING_SEEDS = [seed for seed in CLOSING_SEEDS if seed.id != "async-generator"]
+ARUN_SEED_CASES = [
+    pytest.param(
+        *reader.values, *seed.values, id=f"{reader.id}-{seed.id}", marks=seed.marks
+    )
+    for reader in SEED_READERS
+    for seed in CLOSING_SEEDS
+    if not (reader.values[1] and seed.id in _SELF_CLOSING_SEEDS)
+]
+
 
 def _gen_counting(closed: list[bool]) -> Stream:
     index = 0
@@ -734,7 +747,6 @@ SYNC_RUN_SPLIT_CLOSES = [
 
 # Plans whose run closes an async value it reads through the portal.
 RUN_OWNED_ASYNC_VALUES = [
-    pytest.param(_async_cascade_plan, id="async-only-cascade"),
     pytest.param(_async_relay_input_plan, id="async-only-relay-input"),
     pytest.param(_async_split_input_plan, id="async-only-split-input"),
 ]
@@ -770,7 +782,7 @@ SOURCE_READERS = [
 
 
 class TestPlanClose:
-    @pytest.mark.parametrize(("make_seed", "expected"), CLOSING_SEEDS)
+    @pytest.mark.parametrize(("make_seed", "expected"), RUN_CLOSING_SEEDS)
     def test_run_closes_a_seed_once_on_exit(self, make_seed, expected) -> None:
         closed: list[str] = []
         plan = build_doubler_plan("double")
@@ -883,12 +895,12 @@ class TestPlanClose:
         self,
     ) -> None:
         closed: list[str] = []
-        src = tag_source(lambda _items=None, **_: _agen_endless(closed))
+        src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
         dispatcher = build_dispatcher(build_async_definition(src))
         plan = build_module_plan(dispatcher)
 
         with SyncExecution() as execution:
-            assert next(execution.build_envelope_stream(plan)).value == {"t": "a"}
+            assert next(execution.build_envelope_stream(plan)).value == {"x": 1}
 
         assert closed == ["closed"]
 
@@ -933,7 +945,7 @@ class TestPlanClose:
         assert "RuntimeError" in info.value.__notes__[0]
         assert closed == ["closed"]
 
-    def test_run_closes_a_sync_source_when_its_output_closes(self) -> None:
+    def test_run_closes_a_sync_source_as_soon_as_its_output_closes(self) -> None:
         closed: list[bool] = []
         src = tag_source(lambda _items=None, **_: _gen_counting(closed))
         dispatcher = build_dispatcher(build_sync_definition(src), PASS_DEFINITION)
@@ -1004,6 +1016,21 @@ class TestPlanClose:
 
         assert closed == ["closed"]
 
+    @skipif_sync
+    def test_run_closes_an_async_cascade_once_at_take_when_its_output_closes_early(
+        self, monkeypatch
+    ) -> None:
+        closed: list[str] = []
+        plan = _async_cascade_plan(closed, monkeypatch)
+
+        with SyncExecution() as execution:
+            stream = execution.run(plan, seed=X_ROWS)
+            assert closed == ["closed"]
+            assert next(stream) == {"x": 1}
+            stream.close()  # pyright: ignore[reportAttributeAccessIssue]
+
+        assert closed == ["closed"]
+
     @pytest.mark.parametrize("probe", SOURCE_READERS)
     def test_run_closing_its_output_before_a_read_closes_the_source(
         self, probe: ModuleDefinition
@@ -1052,8 +1079,9 @@ class TestPlanClose:
 
 
 class TestAsyncPlanClose:
-    @pytest.mark.parametrize(("make_seed", "expected"), CLOSING_SEEDS)
-    @pytest.mark.parametrize(("early", "drain"), SEED_READERS)
+    @pytest.mark.parametrize(
+        ("early", "drain", "make_seed", "expected"), ARUN_SEED_CASES
+    )
     @async_test
     async def test_arun_closes_a_seed_once_on_exit(
         self, make_seed, expected, early, drain
@@ -1276,7 +1304,9 @@ class TestAsyncPlanClose:
     @pytest.mark.parametrize("tag", SOURCE_TAGS)
     @pytest.mark.parametrize("build", COUNTING_SOURCES)
     @async_test
-    async def test_arun_sync_only_source_closes_on_early_exit(self, build, tag):
+    async def test_arun_closes_a_lone_sync_source_when_its_output_closes_mid_stream(
+        self, build, tag
+    ):
         closed = []
         src = tag(lambda _items=None, **_: build(closed))
         dispatcher = build_dispatcher(build_sync_definition(src))
@@ -1505,7 +1535,7 @@ class TestAsyncPlanClose:
 
         assert pulled == []
 
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(3)
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,

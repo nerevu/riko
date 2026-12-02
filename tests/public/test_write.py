@@ -345,6 +345,9 @@ WRITER_OPTIONS = [
 ITEM_EXPORT_OPTIONS = [
     pytest.param("list", ("out.csv",), {}, "f", id="list-destination"),
     pytest.param("tuple", (), {"skip_header": True}, "skip_header", id="tuple-option"),
+    pytest.param("tuple", (), {"mode": "w"}, "mode", id="tuple-writer-option"),
+    pytest.param("list", (), {"mode": "w"}, "mode", id="list-writer-option"),
+    pytest.param("list", (), {"indent": 2}, "indent", id="list-converter"),
 ]
 
 WHOLE_DOCUMENT_APPENDS = [
@@ -403,28 +406,28 @@ class TestExportFormats:
 
         assert not path.exists()
 
-    @pytest.mark.parametrize(("type_", "kwargs"), WRITER_OPTIONS)
-    def test_writer_option_without_a_destination_raises(self, type_, kwargs):
+    def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
+        path = tmp_path / "out.csv"
+        export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)
+        assert path.read_bytes().startswith("\ufeff".encode("utf-16"))
+
+    @pytest.mark.parametrize(("typ", "kwargs"), WRITER_OPTIONS)
+    def test_writer_option_without_a_destination_raises(self, typ, kwargs):
         with pytest.raises(TypeError, match=next(iter(kwargs))):
-            export([{"x": 1}], type_, **kwargs)
+            export([{"x": 1}], typ, **kwargs)
 
-    @pytest.mark.parametrize(("type_", "args", "kwargs", "name"), ITEM_EXPORT_OPTIONS)
-    def test_item_export_with_a_writer_option_raises(self, type_, args, kwargs, name):
-        msg = f"Writer option(s) given with export type {type_}: {name}"
+    @pytest.mark.parametrize(("typ", "args", "kwargs", "name"), ITEM_EXPORT_OPTIONS)
+    def test_item_export_with_a_writer_option_raises(self, typ, args, kwargs, name):
+        msg = f"Writer option(s) given with export type {typ}: {name}"
 
-        with pytest.raises(TypeError, match=re.escape(msg)):
-            export([{"x": 1}], type_, *args, **kwargs)
+        with pytest.raises(TypeError, match=f"{re.escape(msg)}$"):
+            export([{"x": 1}], typ, *args, **kwargs)
 
     def test_rejects_unknown_format(self):
         msg = "Invalid export type: 'xml'. Expected one of list, tuple, csv"
 
         with pytest.raises(ValueError, match=re.escape(msg)):
             export([{"x": 1}], "xml")
-
-    def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
-        path = tmp_path / "out.csv"
-        export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)
-        assert path.read_bytes().startswith("\ufeff".encode("utf-16"))
 
 
 class TestExportPipeline:
