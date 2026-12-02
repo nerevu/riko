@@ -354,8 +354,8 @@ def async_url_open(
         ``NamedTextIOWrapper`` carrying the source name and content type.
 
     Raises:
-        RuntimeError: If the handle is re-entered before the previous ``async with``
-            exits.
+        TypeError: If ``url`` is empty.
+        RuntimeError: For a handle re-entered before the previous ``async with`` exits.
 
     Examples:
         >>> from riko import get_path, run
@@ -370,6 +370,8 @@ def async_url_open(
         Member,Name,...
 
     """
+    if not url:
+        raise TypeError("a url is required")
 
     async def opener() -> BytesIO | NamedTextIOWrapper:
         data, name, content_type = await _read_bytes(url, timeout, user_agent)
@@ -412,6 +414,9 @@ async def async_url_read(
     Returns:
         The full resource contents as text.
 
+    Raises:
+        TypeError: If ``url`` is empty.
+
     Examples:
         >>> from riko import get_path, run
         >>>
@@ -419,6 +424,9 @@ async def async_url_read(
         'Member'
 
     """
+    if not url:
+        raise TypeError("a url is required")
+
     url = normalize_url(url, offline=True)
 
     if is_http_url(url):

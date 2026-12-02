@@ -392,6 +392,12 @@ HTTP_STATUS_READERS = [
     ),
 ]
 
+URL_READERS = [
+    pytest.param(_read_sync, id="sync"),
+    pytest.param(_read_async_url, id="async-url-read", marks=skipif_sync),
+    pytest.param(_open_async_url, id="async-url-open", marks=skipif_sync),
+]
+
 USER_AGENT_CASES = [
     pytest.param(None, {f"riko/{__version__}"}, id="default"),
     pytest.param(UserAgent.DEFAULT, {f"riko/{__version__}"}, id="default-enum"),
@@ -601,10 +607,11 @@ class TestFetch:
         ):
             read(url)
 
-    def test_an_empty_url_raises(self):
+    @pytest.mark.parametrize("read", URL_READERS)
+    def test_an_empty_url_raises(self, read):
         """A missing source is an error, not an empty stream."""
         with pytest.raises(TypeError, match="a url is required"):
-            Fetch("")
+            read("")
 
     @pytest.mark.simulated_network
     @pytest.mark.parametrize("read", HTTP_READERS)

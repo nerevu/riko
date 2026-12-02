@@ -333,7 +333,8 @@ CLASS_HISTORY = {
             "both colors; branch behavior, no keyword drift); none RM801-shaped "
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
-            "splitter list branches; branch type, not keywords)"
+            "splitter list branches; branch type, not keywords); 2e72224e (12-01 async "
+            "empty url)"
         ),
         (
             "run each sync/async twin on the same input, an error status and a bad "
