@@ -3335,6 +3335,10 @@ malformed feed (2026-11-03 triage): feedparser returns `bozo=1` with a `bozo_exc
 while fastfeedparser raises `ValueError` and never sets `bozo`, so `parse_rss`'s bozo
 warning branch (`riko/rss/feeds.py`) runs only under feedparser. Settle malformed input
 under the same rule.
+The two parsers also give different entry keys (2026-12-01 diagnosis): feedparser adds
+`summary_detail`, `title_detail`, and `guidislink`, fastfeedparser `content` and
+`enclosures`, so installing the `perf` extra changes a `fetch` item's fields. Decide
+whether the Feed-native path normalizes them to one key set; no tripwire (policy).
 
 **R10.add: Feed-native path proven.** No new public runtime abstraction;
 parity/laziness/memory proofs cover the final Feed-native execution path.
