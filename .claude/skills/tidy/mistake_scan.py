@@ -4,8 +4,12 @@ Scan riko for the defect classes past bug-fix sessions kept repairing.
 Purpose: catch a new instance of a mistake class this repo has already paid to fix,
 before it lands. The classes were mined from the 79 ``[FIX]`` commits (and fixups)
 since v0.77.3 and the triage notes of 2026-10-05, 10-28/29, 10-30, and 10-31. Each
-class's refs cite its fixes by short sha; ``NON_BEHAVIORAL`` lists the fixes that
-changed no behavior (typos, type errors, line length, tool config, script restores).
+class's refs cite its fixes, each as ``CITE (MM-DD fix, fix; note)``: ``CITE`` is a
+merged fix's 8-character sha (an integration branch, ``base_branches`` in
+``.claude/land/land.toml``, reaches it) or an unmerged fix's exact subject in angle
+brackets (``<[FIX] Honor an empty skip_if field name> (12-02 skip_if empty field)``),
+which a rebase keeps; ``NON_BEHAVIORAL`` lists the merged fixes that changed no
+behavior (typos, type errors, line length, tool config, script restores).
 
 Rules (code, class, what it flags):
 
@@ -108,13 +112,21 @@ Inputs:
     --rewrap       rewrite this file's ``CLASS_HISTORY`` source with every string
                    re-wrapped to 88 columns (run after adding a ref; then
                    ``ruff format``)
-    --remap        repair refs after a rebase: a cited sha HEAD no longer reaches
-                   becomes the one same-subject commit since it forked, and an
-                   ``uncommitted (MM-DD note)`` ref takes the sha of the
-                   ``--unclassified`` fix (or ``--since REF``) authored that day whose
-                   patch holds the most of the note's identifiers (backticked words,
-                   ``snake_case`` names, ``name()`` calls); prints each ref it could not
-                   place and exits 1 when any is left
+    --remap        repair refs after a rebase or merge: a cited sha HEAD no longer
+                   reaches becomes the one same-subject commit since it forked; a sha
+                   of an unmerged commit becomes its ``<subject>``, and a
+                   ``<subject>`` whose commit has merged becomes its sha; an
+                   ``uncommitted (MM-DD note)`` ref takes the citation (sha if merged,
+                   else ``<subject>``) of the ``--unclassified`` fix (or ``--since
+                   REF``) authored that day whose patch holds the most of the note's
+                   identifiers (backticked words, ``snake_case`` names, ``name()``
+                   calls); prints each ref it could not place or ``--check-refs``
+                   flags and exits 1 when any is left; never writes a sha of an
+                   unmerged commit
+    --check-refs   without writing, print each ``<subject>`` ref matching no commit
+                   (reworded) or several (a generic subject) in HEAD's history, and
+                   each sha ref or ``NON_BEHAVIORAL`` entry naming an unmerged commit;
+                   exits 1 when any is printed
     --diff-ref REF compare this file with its committed copy at ``REF``: run both
                    over the selected files (every line unless ``--staged``,
                    ``--since``, or ``--diff-file`` narrows them) and print
@@ -143,6 +155,7 @@ Run:
     python .claude/skills/tidy/mistake_scan.py --classes
     python .claude/skills/tidy/mistake_scan.py --unclassified
     python .claude/skills/tidy/mistake_scan.py --remap
+    python .claude/skills/tidy/mistake_scan.py --check-refs
     python .claude/skills/tidy/mistake_scan.py --diff-ref HEAD riko tests benchmarks
 
 Smoke tests: uv run --active pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
@@ -156,6 +169,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from functools import cache
 from itertools import chain
@@ -172,9 +186,14 @@ type ReplayStatus = Literal[
     "non-behavioral", "probe-only", "explained", "unexplained", "uncited"
 ]
 
+_DATED = r"(?= \(\d\d-\d\d )"
 _NONE_RECORDED = "none recorded yet"
 _REF_GROUP = re.compile(r"\(\d\d-\d\d ([^()]*(?:\([^()]*\)[^()]*)*)\)")
 _CITED_GROUP = re.compile(rf"\b([0-9a-f]{{7,40}}) {_REF_GROUP.pattern}")
+_CITED_SHA = re.compile(rf"\b[0-9a-f]{{7,40}}\b{_DATED}")
+_SUBJECT_REF = re.compile(rf"<([^<>\n]+)>{_DATED}")
+_CITED_SUBJECT = re.compile(rf"<([^<>\n]+)> {_REF_GROUP.pattern}")
+_LAND_TOML = Path(".claude/land/land.toml")
 _RULE_ROW = re.compile(r"^ {4}(RM\d+) (\S+) ", re.MULTILINE)
 _SHA = re.compile(r"\b[0-9a-f]{7,40}\b")
 _NOTE_TOKEN = re.compile(r"`(\w+)`|(\b\w*_\w+)|(\w+)\(\)")
@@ -269,6 +288,10 @@ NON_BEHAVIORAL = (
 )
 
 
+def strip_subject_refs(text: str) -> str:
+    return _SUBJECT_REF.sub("", text)
+
+
 class BugClass(NamedTuple):
     refs: str
     probe: str
@@ -282,9 +305,9 @@ class BugClass(NamedTuple):
         Each fix is a comma-separated item inside a date-prefixed parenthetical
         (``(10-31 regex, falsy func)`` cites two), up to the first ``;``, which starts
         a note on the group rather than another fix. Undated parentheticals (``none
-        RM801-shaped (...)``) cite none.
+        RM801-shaped (...)``) cite none, and a ``<subject>`` ref's own text is no item.
         """
-        groups = _REF_GROUP.findall(self.refs)
+        groups = _REF_GROUP.findall(strip_subject_refs(self.refs))
         return sum(len(group.split(";")[0].split(", ")) for group in groups)
 
 
@@ -1701,7 +1724,9 @@ def gen_class_table() -> Iterator[str]:
 
 
 def _quote(text: str) -> str:
-    return f"'{text}'" if '"' in text else f'"{text}"'
+    escaped = text.replace("\\", "\\\\")
+    quote = "'" if escaped.count('"') > escaped.count("'") else '"'
+    return quote + escaped.replace(quote, f"\\{quote}") + quote
 
 
 def _gen_wrapped(text: str, width: int = 74) -> Iterator[str]:
@@ -1763,12 +1788,61 @@ def _get_texts(
     return [*(entry.refs for entry in history.values()), *non_behavioral]
 
 
+def load_subject_index(texts: list[str] | None = None) -> dict[str, list[str]]:
+    """
+    Loads each subject in HEAD's history with the full shas of its commits.
+
+    Loads nothing when ``texts`` holds no ``<subject>`` ref, so a table citing only
+    hashes never runs git.
+    """
+    cites = texts is None or any(_SUBJECT_REF.search(text) for text in texts)
+    log = git("log", "--format=%H %s", "HEAD", check=False) if cites else ""
+    index: dict[str, list[str]] = {}
+
+    for line in log.splitlines():
+        index.setdefault(line[41:], []).append(line[:40])
+
+    return index
+
+
+def load_merged(
+    root: Path | None = None, run: Callable[..., str] | None = None
+) -> set[str] | None:
+    """
+    Loads the full shas of every commit an integration branch reaches.
+
+    The integration branches are ``base_branches`` in ``root``'s
+    ``.claude/land/land.toml``, each kept when it names a commit; ``None`` when none
+    does. ``root`` defaults to this repository and ``run``, the git runner whose
+    working directory picks the repository, to ``git``.
+    """
+    run = git if run is None else run
+    config = (ROOT if root is None else root) / _LAND_TOML
+    data = tomllib.loads(config.read_text()) if config.exists() else {}
+    found = [
+        ref
+        for ref in data.get("base_branches", [])
+        if run("rev-parse", "--verify", "-q", f"{ref}^{{commit}}", check=False)
+    ]
+    return set(run("rev-list", *found).split()) if found else None
+
+
+def _get_cited(texts: list[str], index: dict[str, list[str]]) -> set[str]:
+    hashes = chain.from_iterable(_SHA.findall(strip_subject_refs(t)) for t in texts)
+    subjects = chain.from_iterable(_SUBJECT_REF.findall(text) for text in texts)
+    resolved = chain.from_iterable(index.get(subject, []) for subject in subjects)
+    return {*hashes, *resolved}
+
+
 def gen_unclassified(
-    since: str | None = None, texts: list[str] | None = None
+    since: str | None = None,
+    texts: list[str] | None = None,
+    index: dict[str, list[str]] | None = None,
 ) -> Iterator[str]:
     base = since or git("describe", "--tags", "--abbrev=0").strip()
     texts = _get_texts(CLASS_HISTORY, NON_BEHAVIORAL) if texts is None else texts
-    cited = set(chain.from_iterable(map(_SHA.findall, texts)))
+    index = load_subject_index(texts) if index is None else index
+    cited = _get_cited(texts, index)
     log = git("log", "--format=%h %s", f"{base}..HEAD", r"--grep=^\[FIX\]")
 
     for line in log.splitlines():
@@ -1787,20 +1861,31 @@ def report_unclassified(since: str | None = None) -> int:
     return int(bool(lines))
 
 
+def _gen_cited_groups(
+    refs: str, index: dict[str, list[str]]
+) -> Iterator[tuple[str, str]]:
+    yield from _CITED_GROUP.findall(strip_subject_refs(refs))
+
+    for subject, group in _CITED_SUBJECT.findall(refs):
+        yield from ((sha, group) for sha in index.get(subject, []))
+
+
 def get_replay_status(sha: str) -> tuple[ReplayStatus, list[str]]:
     """
     Gets a fix's replay status from ``NON_BEHAVIORAL`` and ``CLASS_HISTORY``.
 
-    Shas compare on their first 8 characters. The classes are every class citing the
+    Shas compare on their first 8 characters; a ``<subject>`` ref cites the commit in
+    HEAD's history whose subject equals it. The classes are every class citing the
     fix for ``probe-only``, the ruled ones for ``explained``, the ruled ones whose
     citing ref has no ``;`` note for ``unexplained``, and none otherwise.
     """
     short = sha[:8]
     codes = _get_rule_codes()
+    index = load_subject_index([entry.refs for entry in CLASS_HISTORY.values()])
     notes = {
         kind: [
             ";" in group
-            for cited, group in _CITED_GROUP.findall(entry.refs)
+            for cited, group in _gen_cited_groups(entry.refs, index)
             if cited[:8] == short
         ]
         for kind, entry in CLASS_HISTORY.items()
@@ -1845,6 +1930,26 @@ def resolve_successor(sha: str) -> str | None:
     return matches[0] if len(matches) == 1 else None
 
 
+def build_ref(full: str, merged: set[str], index: dict[str, list[str]]) -> str | None:
+    """
+    Builds the citation of the commit ``full``: its 8-character hash once merged.
+
+    An unmerged commit is cited as ``<subject>``, since a rebase keeps its subject but
+    not its hash; none when its subject names another commit too or holds ``<``/``>``.
+    """
+    subject = next((s for s, shas in index.items() if full in shas), "")
+    unique = index.get(subject) == [full] and not re.search("[<>]", subject)
+
+    if full in merged:
+        ref = full[:8]
+    elif unique:
+        ref = f"<{subject}>"
+    else:
+        ref = None
+
+    return ref
+
+
 def _load_fix(sha: str) -> tuple[str, str]:
     day, _, patch = git("show", "--format=%ad", "--date=format:%m-%d", sha).partition(
         "\n"
@@ -1852,7 +1957,11 @@ def _load_fix(sha: str) -> tuple[str, str]:
     return day, patch
 
 
-def _place_uncommitted(match: re.Match[str], fixes: dict[str, tuple[str, str]]) -> str:
+def _place_uncommitted(
+    match: re.Match[str],
+    fixes: dict[str, tuple[str, str]],
+    cite: Callable[[str], str | None],
+) -> str:
     _, day, note = match.groups()
     tokens = {
         token for groups in _NOTE_TOKEN.findall(note) for token in groups if token
@@ -1867,7 +1976,8 @@ def _place_uncommitted(match: re.Match[str], fixes: dict[str, tuple[str, str]]) 
     leads = (
         scores and scores[0][1] and (len(scores) == 1 or scores[1][1] < scores[0][1])
     )
-    return f"{scores[0][0][:8]} {match.group(1)}" if leads else match.group()
+    ref = cite(scores[0][0]) if leads else None
+    return match.group() if ref is None else f"{ref} {match.group(1)}"
 
 
 def _replace_span(source: str, start: str, end: str, text: str) -> str:
@@ -1876,35 +1986,111 @@ def _replace_span(source: str, start: str, end: str, text: str) -> str:
     return source[:head] + text + source[tail:]
 
 
-def remap_class_history(path: Path = Path(__file__), since: str | None = None) -> int:
-    """
-    Remaps this file's refs to the commits HEAD reaches after a rebase or fold.
+def _find_full(sha: str, reachable: list[str]) -> str | None:
+    return next((full for full in reachable if full.startswith(sha)), None)
 
-    Rewrites ``CLASS_HISTORY`` (re-wrapped as ``--rewrap`` builds it) and
-    ``NON_BEHAVIORAL`` in place, then prints each ref left unplaced and returns 1
-    when any is.
+
+def gen_ref_problems(
+    history: dict[str, BugClass],
+    non_behavioral: tuple[str, ...],
+    merged: set[str] | None,
+    index: dict[str, list[str]],
+) -> Iterator[str]:
     """
-    reachable = git("rev-list", "HEAD").split()
+    Generates each ref that cites no single commit or cites an unmerged one by hash.
+
+    A ``<subject>`` ref must match exactly one commit in HEAD's history (a reworded
+    commit matches none, a generic subject several); a hash ref, or a
+    ``NON_BEHAVIORAL`` entry, must name a merged commit when ``merged`` is known.
+    """
+    reachable = [sha for shas in index.values() for sha in shas]
+
+    for name, entry in history.items():
+        for subject in _SUBJECT_REF.findall(entry.refs):
+            found = len(index.get(subject, []))
+
+            if found != 1:
+                yield f"{name}: <{subject}> matches {found} commits"
+
+        for sha in _CITED_SHA.findall(strip_subject_refs(entry.refs)):
+            full = _find_full(sha, reachable)
+
+            if merged is not None and full is not None and full not in merged:
+                yield f"{name}: {sha} is not merged; cite it as <subject>"
+
+    for sha in non_behavioral:
+        full = _find_full(sha, reachable)
+
+        if merged is not None and full is not None and full not in merged:
+            yield f"NON_BEHAVIORAL: {sha} is not merged; it has no subject form"
+
+
+def check_refs() -> int:
+    """
+    Checks every ``CLASS_HISTORY`` and ``NON_BEHAVIORAL`` ref without writing.
+
+    Prints each problem ``gen_ref_problems`` finds and returns 1 when any is found.
+    """
+    problems = list(
+        gen_ref_problems(
+            CLASS_HISTORY, NON_BEHAVIORAL, load_merged(), load_subject_index()
+        )
+    )
+
+    for line in problems:
+        print(line)
+
+    return int(bool(problems))
+
+
+def _remap(path: Path, since: str | None, merged: set[str]) -> list[str]:
+    index = load_subject_index()
+    reachable = list(chain.from_iterable(index.values()))
     texts = _get_texts(CLASS_HISTORY, NON_BEHAVIORAL)
-    cited = sorted(set(chain.from_iterable(map(_SHA.findall, texts))))
+    cited = sorted(
+        set(chain.from_iterable(_SHA.findall(strip_subject_refs(t)) for t in texts))
+    )
     stale = [sha for sha in cited if not any(h.startswith(sha) for h in reachable)]
     successors = {sha: s for sha in stale if (s := resolve_successor(sha)) is not None}
 
-    def rename(match: re.Match[str]) -> str:
-        return successors.get(match.group(), match.group())
+    def cite(sha: str) -> str | None:
+        full = _find_full(sha, reachable)
+        return None if full is None else build_ref(full, merged, index)
 
-    non_behavioral = tuple(successors.get(sha, sha) for sha in NON_BEHAVIORAL)
+    def rename(match: re.Match[str]) -> str:
+        sha = successors.get(match.group(), match.group())
+        return cite(sha) or match.group()
+
+    def rename_entry(sha: str) -> str:
+        ref = cite(successors.get(sha, sha)) or sha
+        return sha if ref.startswith("<") else ref
+
+    def swap(subject: str) -> str:
+        shas = index.get(subject, [])
+        merges = len(shas) == 1 and shas[0] in merged
+        return shas[0][:8] if merges else f"<{subject}>"
+
+    def rewrite(refs: str) -> str:
+        pieces = _SUBJECT_REF.split(refs)
+        return "".join(
+            swap(piece) if n % 2 else _CITED_SHA.sub(rename, piece)
+            for n, piece in enumerate(pieces)
+        )
+
+    non_behavioral = tuple(rename_entry(sha) for sha in NON_BEHAVIORAL)
     renamed = {
-        name: entry._replace(refs=_SHA.sub(rename, entry.refs))
+        name: entry._replace(refs=rewrite(entry.refs))
         for name, entry in CLASS_HISTORY.items()
     }
-    unclassified = gen_unclassified(since, _get_texts(renamed, non_behavioral))
+    unclassified = gen_unclassified(since, _get_texts(renamed, non_behavioral), index)
     fixes = {
         line.split(" ", 1)[0]: _load_fix(line.split(" ", 1)[0]) for line in unclassified
     }
     history = {
         name: entry._replace(
-            refs=_UNCOMMITTED.sub(lambda m: _place_uncommitted(m, fixes), entry.refs)
+            refs=_UNCOMMITTED.sub(
+                lambda m: _place_uncommitted(m, fixes, cite), entry.refs
+            )
         )
         for name, entry in renamed.items()
     }
@@ -1923,18 +2109,46 @@ def remap_class_history(path: Path = Path(__file__), since: str | None = None) -
         ),
     )
     path.write_text(source)
-    unplaced = [
+    return [
         *(
             f"{sha}: no single same-subject commit"
             for sha in stale
             if sha not in successors
         ),
         *(
+            f"{sha}: successor {new[:8]} is unmerged and its subject is not unique"
+            for sha, new in successors.items()
+            if cite(new) is None
+        ),
+        *(
+            f"NON_BEHAVIORAL: {sha}: successor {successors[sha][:8]} is unmerged"
+            for sha in non_behavioral
+            if sha in successors
+        ),
+        *gen_ref_problems(history, non_behavioral, merged, index),
+        *(
             f"{name}: uncommitted {group}"
             for name, entry in history.items()
             for group, *_ in _UNCOMMITTED.findall(entry.refs)
         ),
     ]
+
+
+def remap_class_history(path: Path = Path(__file__), since: str | None = None) -> int:
+    """
+    Remaps this file's refs to the commits HEAD reaches after a rebase, fold, or merge.
+
+    A ref cites a merged commit (an integration branch reaches it) by its 8-character
+    hash and an unmerged one by ``<subject>``: a stale hash takes its successor, an
+    unmerged hash and a pending ``uncommitted`` ref take the citation ``build_ref``
+    gives, and a ``<subject>`` ref whose commit has merged becomes its hash. Rewrites
+    ``CLASS_HISTORY`` (re-wrapped as ``--rewrap`` builds it) and ``NON_BEHAVIORAL`` in
+    place, then prints each ref left unplaced or failing ``gen_ref_problems`` and
+    returns 1 when any is. Writes nothing when no integration branch resolves.
+    """
+    merged = load_merged()
+    missing = ["no integration branch resolves: nothing remapped"]
+    unplaced = missing if merged is None else _remap(path, since, merged)
 
     for line in unplaced:
         print(line)
@@ -1960,6 +2174,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--status", action="extend", nargs="+", default=[])
     parser.add_argument("--rewrap", action="store_true")
     parser.add_argument("--remap", action="store_true")
+    parser.add_argument("--check-refs", action="store_true")
     parser.add_argument("--diff-ref")
     args = parser.parse_args(argv)
 
@@ -1974,6 +2189,8 @@ def main(argv: list[str] | None = None) -> int:
         result = rewrap_class_history()
     elif args.remap:
         result = remap_class_history(since=args.since)
+    elif args.check_refs:
+        result = check_refs()
     elif args.diff_ref is not None:
         result = report_rule_diff(args)
     else:

@@ -52,14 +52,18 @@ python ~/.claude/skills/land/gates.py check tidy
 python ~/.claude/skills/land/require_agents.py
 ```
 
-Prettify and codegen go before tidy so they never write a file tidy is editing,
-and before `check tidy` so the check judges the tree they left; nothing records
-tidy here. `repoint_hashes.py` repoints any doc, memory, or `CLASS_HISTORY`
-citation an autosquash or rebase rewrote, so the user never does; its edits join
-the change. It exits 1 only for a citation nothing resolves: resolve that line
-(rewrite it as an `old → new` record, which it keeps, or describe the dropped
-commit) and rerun the setup call. When `require_agents.py` fails, stop and report
-its output (the user-level agent definitions are missing).
+Prettify and codegen go before tidy so they never write a file tidy is editing, and
+before `check tidy` so the check judges the tree they left; nothing records tidy here.
+`repoint_hashes.py` repoints any memory citation an autosquash or rebase rewrote, so the
+user never does; memory lives outside the repository, so there is no repoint commit. In
+the repository it only reports a tracked citation of an unmerged commit, and
+`mistake_scan.py --remap` cites unmerged fixes in `CLASS_HISTORY` by subject, which a
+rebase keeps; it swaps in the hash once the fix is merged. It exits 1 only for a
+citation nothing resolves (a memory hash, a `CLASS_HISTORY` subject matching no single
+commit, or a `CLASS_HISTORY` hash of an unmerged commit): resolve that line (rewrite it
+as an `old → new` record, which it keeps, describe the dropped commit, or cite the
+reworded subject) and rerun the setup call. When `require_agents.py` fails, stop and
+report its output (the user-level agent definitions are missing).
 
 ## Gates
 

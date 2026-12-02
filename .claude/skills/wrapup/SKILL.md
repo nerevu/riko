@@ -88,18 +88,21 @@ current, run both as one call in the turn after the setup call.
   leads a drafted rule adds and removes with `mistake_scan.py --diff-ref HEAD riko
   tests benchmarks`), or a `;` note on its ref / a probe line for its class in
   `mistake_scan.py`'s `CLASS_HISTORY`. Run
-  `python .claude/skills/wrapup/repoint_hashes.py` beside it: it repoints every doc
-  and memory citation (the memory directory is its default `--paths`) a rebase or fold
-  rewrote, then runs `mistake_scan.py --remap`, which does the same for
-  `CLASS_HISTORY` and writes each listed fix's hash over the `uncommitted (MM-DD
-  <what>)` ref that describes it. Place each ref `--remap` prints by hand (a fix folded
-  into a non-`[FIX]` commit), then run `python .claude/skills/tidy/mistake_scan.py
-  --unclassified` and cite each fix it still lists in a class or `NON_BEHAVIORAL`.
+  `python .claude/skills/wrapup/repoint_hashes.py` beside it: it repoints every memory
+  citation (the memory directory is its default `--paths`) a rebase or fold rewrote,
+  reports any tracked doc citing an unmerged commit, then runs `mistake_scan.py
+  --remap`, which fills each `uncommitted (MM-DD <what>)` ref with the fix it
+  describes: the fix's exact subject in angle brackets while it is unmerged
+  (`<[FIX] Honor an empty skip_if field name> (12-02 ...)`), its hash once an
+  integration branch reaches it. Place each ref `--remap` prints by hand (a fix folded
+  into a non-`[FIX]` commit, a subject matching no single commit), then run
+  `python .claude/skills/tidy/mistake_scan.py --unclassified` and cite each fix it
+  still lists in a class or `NON_BEHAVIORAL`.
 - Beside the launch: pending fixups,
   `git log --format='%h %s' HEAD --not --remotes`. Each
   `fixup! <subject>` line names its target by subject. A target may already be
-  pushed, so find it in `git log --format='%h %s' HEAD`, not in that range; the
-  oldest target is the base for step 5's rebase line.
+  pushed, so find it in `git log --format='%h %s' HEAD`, not in that range. Step 5's
+  rebase line starts at the merge point.
 - After tidy: for each owner you expect to touch, the relevant section only:
   `grep -n` for the slice/phase/feature names in `_docs/IMPLEMENTED.md`,
   `_docs/PHASE_CHECKLISTS.md`, the owning gameplan and the planning TOMLs
@@ -328,20 +331,14 @@ never reads them) and list them in the report.
 **Routine** (step 4): build and rehearse a commit plan for wrapup's edits with `/land`'s
 scripts, from the hunk list step 4 printed, following "Commit plan" steps 3–4 in
 `~/.claude/skills/land/SKILL.md` and `.claude/land/land.md` (house tags, 50-character
-subjects, `--out` in the scratchpad, no `--copy`). Split the hunks in two:
+subjects, `--out` in the scratchpad, no `--copy`). The plan's steps are prose edits
+(IMPLEMENTED, gameplan, ROADMAP, a planning TOML with the blocks it regenerates,
+`--remap`'s `CLASS_HISTORY` refs) as one `[DEV]` commit, and a `CHANGES.rst` line as a
+`fixup` of the code commit it describes.
 
-- **Chain steps**: prose edits (IMPLEMENTED, gameplan, ROADMAP, a planning TOML with
-  the blocks it regenerates) as one `[DEV]` commit, and a `CHANGES.rst` line as a
-  `fixup` of the code commit it describes.
-- **Tip step**, a `skip` step in the plan, committed last: every hunk that only writes
-  a commit hash (`--remap`'s `CLASS_HISTORY` refs, `repoint_hashes.py`'s doc
-  citations). A citation must sit in a commit after the one it cites, and an
-  autosquash rewrites every commit past its oldest target, so these are never fixups.
-  After the autosquash, `repoint_hashes.py` points them at the final hashes, then they
-  commit as one new commit at the tip with the subject
-  `[DEV] Repoint cited commit hashes` and no body. That subject is the `fold_subjects`
-  entry in `.claude/land/land.toml`, so the next `/land` offers its hunks as folds into
-  commits newer than the ones they cite; keep the two identical.
+`CLASS_HISTORY` cites an unmerged fix by its subject, which a rebase keeps, and only a
+merged fix by hash, so no citation goes stale and there is no repoint commit; memory
+repoints land outside the repository.
 
 In the same Bash call as the rehearsal, once it passes, build one line from `chain.txt`
 and put it on the clipboard with `pbcopy`, joined with `&&`, omitting each part that has
@@ -369,8 +366,8 @@ fixups: put that chain on the clipboard instead.
 
 Either way, record the clipboard line in the handoff as the pending handover, so a
 session that starts before the user runs it knows to. The next `/land` or `/wrapup`
-repoints any hash a later rewrite stales, in docs and memory alike, so the handoff
-never lists repointing as a user step.
+repoints any memory hash a later rewrite stales, so the handoff never lists repointing
+as a user step.
 
 ## 6. Report
 

@@ -8,6 +8,8 @@ Run after editing the tidy scripts:
 
 from __future__ import annotations
 
+import ast
+import subprocess
 import sys
 from pathlib import Path
 
@@ -374,54 +376,177 @@ def test_status_reads_replay_status_from_the_table(monkeypatch, capsys, sha, exp
     assert capsys.readouterr().out == f"{sha} {expected}\n"
 
 
+SUBJECT_COUNTS = [
+    pytest.param("<[FIX] Fix a, b (fixes #1)> (12-01 a; note)", 1, id="one"),
+    pytest.param("<[FIX] Fix (01-02 x)> (12-01 a, b)", 2, id="dated-subject"),
+    pytest.param("abcd1234 (11-01 a); <[FIX] Fix c; d> (12-01 b)", 2, id="mixed"),
+]
+QUOTED_SUBJECTS = [
+    pytest.param("<[FIX] Yield \"\" from x> (12-01 '' value)", id="both-quotes"),
+    pytest.param("<[FIX] Default x's missing pubDate> (12-01 a)", id="apostrophe"),
+    pytest.param("<[FIX] Keep a \\ path> (12-01 a)", id="backslash"),
+]
+
+
+@pytest.mark.parametrize(("refs", "count"), SUBJECT_COUNTS)
+def test_subject_ref_counts_as_one_item(refs, count):
+    assert mistake_scan.BugClass(refs, "", "").count == count
+
+
+@pytest.mark.parametrize("refs", QUOTED_SUBJECTS)
+def test_rewrap_round_trips_a_subject_ref(refs):
+    wrapped = f"{refs}; {'word ' * 20}end"
+    history = {"close": mistake_scan.BugClass(wrapped, "p", "s")}
+    tree = ast.parse(mistake_scan.build_class_history_source(history))
+    strings = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)]
+    assert strings == ["close", wrapped, "p", "s"]
+
+
+@pytest.fixture
+def repo(tmp_path, monkeypatch):
+    def run(*args: str) -> str:
+        config = ("-c", "user.name=t", "-c", "user.email=t@t")
+        cmd = ("git", *config, "-c", "core.hooksPath=/dev/null", *args)
+        found = subprocess.run(cmd, cwd=tmp_path, check=True, capture_output=True)
+        return found.stdout.decode().strip()
+
+    def commit(name: str, text: str, subject: str) -> str:
+        (tmp_path / name).write_text(text)
+        run("add", "-A")
+        run("commit", "-qm", subject)
+        return run("rev-parse", "HEAD")
+
+    monkeypatch.setattr(mistake_scan, "ROOT", tmp_path)
+    config = tmp_path / ".claude" / "land" / "land.toml"
+    config.parent.mkdir(parents=True)
+    config.write_text('base_branches = ["next", "main"]\n')
+    run("init", "-q", "-b", "topic")
+    commit("a.txt", "a\n", "init")
+    return run, commit
+
+
+def test_status_resolves_a_subject_ref(repo, monkeypatch, capsys):
+    _, commit = repo
+    sha = commit("b.py", "b = 1\n", "[FIX] Fix b, c (fixes #1)")
+    refs = "<[FIX] Fix b, c (fixes #1)> (12-01 b; note)"
+    history = {"parity": mistake_scan.BugClass(refs, "", "")}
+    monkeypatch.setattr(mistake_scan, "CLASS_HISTORY", history)
+    monkeypatch.setattr(mistake_scan, "NON_BEHAVIORAL", ())
+    assert mistake_scan.main(["--status", sha]) == 0
+    assert capsys.readouterr().out == f"{sha} explained: parity\n"
+
+
+REMAP_CASES = [
+    pytest.param("{merged8} (12-01 a)", "{merged8} (12-01 a)", id="merged-hash"),
+    pytest.param(
+        "{branch8} (12-01 a)", "<[FIX] Branch fix> (12-01 a)", id="to-subject"
+    ),
+    pytest.param("<[FIX] Merged fix> (12-01 a)", "{merged8} (12-01 a)", id="to-hash"),
+    pytest.param(
+        "<[FIX] Branch fix> (12-01 a)", "<[FIX] Branch fix> (12-01 a)", id="kept"
+    ),
+    pytest.param("{stale8} (12-01 a)", "<[FIX] Amended fix> (12-01 a)", id="stale"),
+    pytest.param(
+        "uncommitted ({day} `beta_name` fix)",
+        "<[FIX] Branch fix> ({day} `beta_name` fix)",
+        id="fill-subject",
+    ),
+    pytest.param(
+        "uncommitted ({day} `alpha_name` fix)",
+        "{merged8} ({day} `alpha_name` fix)",
+        id="fill-hash",
+    ),
+    pytest.param(
+        "uncommitted ({day} `delta_name` fix)",
+        "uncommitted ({day} `delta_name` fix)",
+        id="no-match",
+    ),
+    pytest.param(
+        "uncommitted (01-01 `beta_name` fix)",
+        "uncommitted (01-01 `beta_name` fix)",
+        id="other-day",
+    ),
+]
+
+
+@pytest.mark.parametrize(("refs", "expected"), REMAP_CASES)
+def test_remap_cites_merged_by_hash_and_unmerged_by_subject(
+    repo, tmp_path, monkeypatch, capsys, refs, expected
+):
+    run, commit = repo
+    base = run("rev-parse", "HEAD")
+    merged = commit("m.py", "alpha_name = 1\n", "[FIX] Merged fix")
+    run("branch", "next")
+    branch = commit("b.py", "beta_name = 1\n", "[FIX] Branch fix")
+    stale = commit("c.py", "gamma = 1\n", "[FIX] Amended fix")
+    (tmp_path / "c.py").write_text("gamma = 2\n")
+    run("commit", "-q", "--amend", "-a", "-m", "[FIX] Amended fix")
+    day = run("log", "-1", "--format=%ad", "--date=format:%m-%d")
+    names = {"merged8": merged[:8], "branch8": branch[:8], "stale8": stale[:8]}
+    path = tmp_path / "scan.py"
+    path.write_text("NON_BEHAVIORAL = (\n)\nCLASS_HISTORY = {\n}\n")
+    history = {"close": mistake_scan.BugClass(refs.format(day=day, **names), "", "")}
+    monkeypatch.setattr(mistake_scan, "CLASS_HISTORY", history)
+    monkeypatch.setattr(mistake_scan, "NON_BEHAVIORAL", ())
+    pending = "uncommitted" in expected
+    assert mistake_scan.remap_class_history(path, since=base) == pending
+    wanted = expected.format(day=day, **names)
+    assert f'BugClass("{wanted}", "", "")' in path.read_text()
+    assert ("uncommitted" in capsys.readouterr().out) == pending
+
+
 @pytest.mark.parametrize(
-    ("refs", "expected", "code"),
+    ("merges", "expected", "code"),
     [
-        pytest.param("aaaa1111 (11-17 a)", "bbbb2222 (11-17 a)", 0, id="rewritten"),
+        pytest.param(True, "{new8}", 0, id="merged-successor"),
+        pytest.param(False, "{old8}", 1, id="unmerged-successor"),
+    ],
+)
+def test_remap_moves_non_behavioral_only_to_a_merged_successor(
+    repo, tmp_path, monkeypatch, capsys, merges, expected, code
+):
+    run, commit = repo
+    old = commit("b.py", "b = 1\n", "[FIX] Typo")
+    (tmp_path / "b.py").write_text("b = 2\n")
+    run("commit", "-q", "--amend", "-a", "-m", "[FIX] Typo")
+    new = run("rev-parse", "HEAD")
+    run("branch", "next", "HEAD" if merges else "HEAD~1")
+    path = tmp_path / "scan.py"
+    path.write_text("NON_BEHAVIORAL = (\n)\nCLASS_HISTORY = {\n}\n")
+    monkeypatch.setattr(mistake_scan, "CLASS_HISTORY", {})
+    monkeypatch.setattr(mistake_scan, "NON_BEHAVIORAL", (old[:8],))
+    assert mistake_scan.remap_class_history(path, since="HEAD~1") == code
+    wanted = expected.format(new8=new[:8], old8=old[:8])
+    assert f'    "{wanted}",\n)' in path.read_text()
+    assert ("is unmerged" in capsys.readouterr().out) is not merges
+
+
+@pytest.mark.parametrize(
+    ("refs", "expected"),
+    [
+        pytest.param("<[FIX] Gone> (12-01 a)", "<[FIX] Gone> matches 0", id="none"),
         pytest.param(
-            "uncommitted (11-19 `fmt` alias)",
-            "cccc3333 (11-19 `fmt` alias)",
-            0,
-            id="fix",
-        ),
-        pytest.param(
-            "uncommitted (11-19 `fmt_name` alias)",
-            "uncommitted (11-19 `fmt_name` alias)",
-            1,
-            id="no-match",
-        ),
-        pytest.param(
-            "uncommitted (11-18 `fmt` alias)",
-            "uncommitted (11-18 `fmt` alias)",
-            1,
-            id="other-day",
+            "<[FIX] Fix spacing> (12-01 a)", "<[FIX] Fix spacing> matches 2", id="two"
         ),
     ],
 )
-def test_remap_rewrites_stale_and_uncommitted_refs(
-    tmp_path, monkeypatch, capsys, refs, expected, code
+def test_check_refs_reports_a_subject_matching_no_single_commit(
+    repo, monkeypatch, capsys, refs, expected
 ):
-    def fake_git(*args: str, check: bool = True) -> str:
-        new, fix = f"{'bbbb2222':0<40}", f"{'cccc3333':0<40}"
-        replies = {
-            "rev-list": f"{new}\n{fix}\n",
-            "-1": "[FIX] Old\n",
-            "merge-base": "dddd4444\n",
-            "--format=%H %s": f"{new} [FIX] Old\n{fix} [FIX] New\n",
-            "describe": "v1.0.0\n",
-            "--format=%h %s": "cccc3333 [FIX] New\n",
-            "--format=%ad": "11-19\n+    fmt = None\n",
-        }
-        return replies.get(args[1], replies.get(args[0], ""))
-
-    path = tmp_path / "scan.py"
-    path.write_text('NON_BEHAVIORAL = (\n    "aaaa1111",\n)\nCLASS_HISTORY = {\n}\n')
-    history = {"close": mistake_scan.BugClass(refs, "p", "s")}
-    monkeypatch.setattr(mistake_scan, "git", fake_git)
+    run, commit = repo
+    commit("b.py", "b = 1\n", "[FIX] Fix spacing")
+    commit("b.py", "b = 2\n", "[FIX] Fix spacing")
+    run("branch", "next")
+    history = {"close": mistake_scan.BugClass(refs, "", "")}
     monkeypatch.setattr(mistake_scan, "CLASS_HISTORY", history)
-    monkeypatch.setattr(mistake_scan, "NON_BEHAVIORAL", ("aaaa1111",))
-    assert mistake_scan.remap_class_history(path) == code
-    source = path.read_text()
-    assert f'BugClass("{expected}", "p", "s")' in source
-    assert '    "bbbb2222",\n)' in source
-    assert ("uncommitted" in capsys.readouterr().out) == bool(code)
+    monkeypatch.setattr(mistake_scan, "NON_BEHAVIORAL", ())
+    assert mistake_scan.main(["--check-refs"]) == 1
+    assert capsys.readouterr().out == f"close: {expected} commits\n"
+
+
+def test_remap_writes_nothing_without_an_integration_branch(repo, tmp_path, capsys):
+    path = tmp_path / "scan.py"
+    path.write_text("unchanged\n")
+    assert mistake_scan.remap_class_history(path) == 1
+    assert path.read_text() == "unchanged\n"
+    assert "no integration branch resolves" in capsys.readouterr().out

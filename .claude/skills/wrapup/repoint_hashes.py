@@ -1,16 +1,19 @@
 """
-Repoints doc citations of commits a rebase or autosquash rewrote.
+Repoints memory citations of commits a rebase or autosquash rewrote.
 
-Purpose: after a rebase, a doc that cites a rewritten commit names a sha HEAD no
-longer reaches. Claude repoints those citations itself, as a skill step, so the user
-never does.
-Inputs: tracked text files under ``_docs/``, ``docs/``, ``CLAUDE.md``,
-``CONTRIBUTING.rst``, ``README.rst``, and ``.claude/skills/``, plus every file under
-``--paths`` (default: the memory directory ``memory_audit.py`` audits; a bare
-``--paths`` scans none). Both skip any ``disposed/``, ``drafts/``, or
-``memory-archive/`` directory and ``_docs/archive/`` (history), and
-``mistake_scan.py``, whose refs ``--remap`` owns. A hex token of 7-40 characters is
-stale when it names a commit HEAD does not reach. Its successor is the first of:
+Purpose: after a rebase, a memory file that cites a rewritten commit names a sha HEAD
+no longer reaches. Claude repoints those citations itself, as a skill step, so the user
+never does. Repository files are only checked: a tracked file citing an unmerged
+commit (one no ``base_branches`` entry of ``.claude/land/land.toml`` reaches) would
+need a rewrite after every rebase, so it is reported instead.
+Inputs: every file under ``--paths`` (default: the memory directory
+``memory_audit.py`` audits; a bare ``--paths`` scans none), which it repoints, plus
+tracked text files under ``_docs/``, ``docs/``, ``CLAUDE.md``, ``CONTRIBUTING.rst``,
+``README.rst``, and ``.claude/skills/``, which it only reports. Both skip any
+``disposed/``, ``drafts/``, or ``memory-archive/`` directory and ``_docs/archive/``
+(history), and ``mistake_scan.py``, whose refs ``--remap`` owns. A hex token of 7-40
+characters is stale when it names a commit HEAD does not reach. Its successor is the
+first of:
 
 - ``subject``: the one commit since the stale commit forked from HEAD with its
   subject, as ``mistake_scan.py``'s ``resolve_successor`` finds it;
@@ -27,20 +30,24 @@ stale when it names a commit HEAD does not reach. Its successor is the first of:
 
 An example in a docstring cites a token that is no commit id, never a real hash, so
 it never goes stale.
-Outputs: one ``path:line old → new (method)`` per repointed token, written in place
-unless ``--dry-run``; then one ``path:line sha: kept (mapping record)`` per stale token
-a line deliberately records as the old side of a mapping (``old → new`` or
-``old -> new``, short words or backticks between), which never changes the exit code;
-then one ``path:line sha: no fallback resolves it`` per token left alone; then one
-``path:line token (missing)`` per citation-shaped token whose git object is missing (a
-backticked 7-12 character hex token with a digit and a letter, outside a mapping
-record's old side; in a ``.py`` file only on a line with a date, ``commit``,
+Outputs: one ``path:line old → new (method)`` per repointed ``--paths`` token, written
+in place unless ``--dry-run``; then one ``path:line sha: kept (mapping record)`` per
+stale token a line deliberately records as the old side of a mapping (``old → new`` or
+``old -> new``, short words or backticks between but no ``;``), which never changes the
+exit code; then one ``path:line sha: no fallback resolves it`` per token left alone;
+then one ``path:line token (missing)`` per citation-shaped token whose git object is
+missing (a backticked 7-12 character hex token with a digit and a letter, outside a
+mapping record's old side; in a ``.py`` file only on a line with a date, ``commit``,
 ``landed``, or ``@``, so docstring examples stay quiet), which it never edits and which
-never changes the exit code. Without
-``--dry-run`` it then runs ``mistake_scan.py --remap`` for ``CLASS_HISTORY`` and prints
-its exit code; ``--remap`` exits 1 for pending ``uncommitted`` refs, which is normal,
-so that code never becomes this script's. Exits 1 only when a stale token is left
-unresolved.
+never changes the exit code; then one ``path:line sha: not merged`` per token of a
+tracked file naming an unmerged commit outside a mapping record's old side, which it
+never edits and which never changes the exit code. Without ``--dry-run`` it then runs
+``mistake_scan.py --remap`` for ``CLASS_HISTORY`` and prints its exit code; ``--remap``
+exits 1 for pending ``uncommitted`` refs, which is normal, so that code never becomes
+this script's. Either way it then runs ``mistake_scan.py --check-refs`` (read-only),
+which prints each ``<subject>`` ref matching no single commit and each sha ref to an
+unmerged commit. Exits 1 when a stale ``--paths`` token is left unresolved or
+``--check-refs`` fails.
 Origin: user ruling 2026-11-25 ("you should always repoint hashes. not me."), run by
 /land step 1 and /wrapup step 1.
 
@@ -69,6 +76,10 @@ from typing import TYPE_CHECKING
 
 from memory_audit import DEFAULT_MEMORY
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tidy"))
+
+from mistake_scan import load_merged
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -82,7 +93,7 @@ CODE_CONTEXT_RE = re.compile(r"\d{4}-\d{2}-\d{2}|\bcommit|\blanded|@", re.IGNORE
 GIT = shutil.which("git") or "git"
 HUNK_RE = re.compile(r"^@@ -\S+ \+(\d+)")
 IMPORT_RE = re.compile(r"import |from \S+ import ")
-MAPPING_RE = re.compile(rf"{_HEX}(?=[^→\n]{{0,20}}?(?:→|->)[^\n]{{0,20}}?{_HEX})")
+MAPPING_RE = re.compile(rf"{_HEX}(?=[^→;\n]{{0,20}}?(?:→|->)[^\n]{{0,20}}?{_HEX})")
 REMAP_SCRIPT = Path(".claude/skills/tidy/mistake_scan.py")
 ROOTS = (
     "_docs",
@@ -110,8 +121,8 @@ def is_skipped(relative: str) -> bool:
     )
 
 
-def load_files(root: Path, extra: list[Path]) -> list[Path]:
-    """Loads the tracked doc files under the default roots plus every extra file."""
+def load_files(root: Path, extra: list[Path]) -> tuple[list[Path], list[Path]]:
+    """Loads the tracked doc files under the default roots and every extra file."""
     listed = git("ls-files", "-z", "--", *ROOTS).split("\0")
     tracked = [root / rel for rel in listed if rel and not is_skipped(rel)]
     extras = [
@@ -120,7 +131,7 @@ def load_files(root: Path, extra: list[Path]) -> list[Path]:
         for path in ([base] if base.is_file() else sorted(base.rglob("*")))
         if path.is_file() and not is_skipped(path.relative_to(base).as_posix())
     ]
-    return [*tracked, *extras]
+    return tracked, [path for path in extras if path not in tracked]
 
 
 def read_texts(files: list[Path]) -> dict[Path, str]:
@@ -192,6 +203,29 @@ def load_missing_citations(texts: dict[Path, str], root: Path) -> list[str]:
         f"{get_shown(path, root)}:{number} {token} (missing)"
         for path, number, token in sites
         if token in missing
+    ]
+
+
+def load_unmerged(texts: dict[Path, str], root: Path) -> list[str]:
+    """
+    Loads each token of ``texts`` naming a commit no integration branch reaches.
+
+    Skips a mapping record's old side; finds none when no integration branch resolves.
+    """
+    merged = load_merged(root, git)
+    sites = [
+        (path, number, match.group())
+        for path, text in texts.items()
+        for number, line in enumerate(text.splitlines(), 1)
+        for match in TOKEN_RE.finditer(line)
+        if match.start() not in get_mapping_starts(line)
+    ]
+    tokens = {token for _, _, token in sites}
+    commits = resolve_commits(tokens) if tokens and merged is not None else {}
+    return [
+        f"{get_shown(path, root)}:{number} {token}: not merged"
+        for path, number, token in sites
+        if token in commits and merged is not None and commits[token] not in merged
     ]
 
 
@@ -425,18 +459,26 @@ def repoint(
 
 
 def run_remap(root: Path, dry_run: bool) -> int:
-    script = root / REMAP_SCRIPT
+    """
+    Runs ``mistake_scan.py --remap`` (unless ``dry_run``), then ``--check-refs``.
 
-    if not script.exists():
-        result = 0
-    elif dry_run:
+    Returns the ``--check-refs`` exit code; the ``--remap`` one is only printed.
+    """
+    script = root / REMAP_SCRIPT
+    result = 0
+    sys.stdout.flush()
+
+    if script.exists() and dry_run:
         print(f"would run: python {REMAP_SCRIPT} --remap")
-        result = 0
-    else:
-        result = subprocess.run(
-            [sys.executable, str(script), "--remap"], check=False
-        ).returncode
-        print(f"mistake_scan.py --remap exited {result}")
+    elif script.exists():
+        remap = [sys.executable, str(script), "--remap"]
+        code = subprocess.run(remap, check=False).returncode
+        print(f"mistake_scan.py --remap exited {code}")
+
+    if script.exists():
+        check = [sys.executable, str(script), "--check-refs"]
+        result = subprocess.run(check, check=False).returncode
+        print(f"mistake_scan.py --check-refs exited {result}")
 
     return result
 
@@ -451,14 +493,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     root = Path(git("rev-parse", "--show-toplevel").strip())
     extra = [path.expanduser().resolve() for path in args.paths]
-    texts = read_texts(load_files(root, extra))
-    moved, kept, unresolved = repoint(texts, root, args.dry_run)
+    tracked, extras = load_files(root, extra)
+    texts, notes = read_texts(tracked), read_texts(extras)
+    moved, kept, unresolved = repoint(notes, root, args.dry_run)
+    missing = load_missing_citations({**texts, **notes}, root)
 
-    for line in [*moved, *kept, *unresolved, *load_missing_citations(texts, root)]:
+    for line in [*moved, *kept, *unresolved, *missing, *load_unmerged(texts, root)]:
         print(line)
 
-    run_remap(root, args.dry_run)
-    return int(bool(unresolved))
+    checked = run_remap(root, args.dry_run)
+    return int(bool(unresolved) or bool(checked))
 
 
 if __name__ == "__main__":

@@ -1,7 +1,6 @@
 lock = "riko-gate.lock"
 source = "riko"
-base_branches = ["next", "main", "origin/next", "origin/main"]
-fold_subjects = ["[DEV] Repoint cited commit hashes"]
+base_branches = ["next", "features", "main", "origin/next", "origin/features", "origin/main"]
 default_unread = [[".claude"]]
 scope_excludes = [
     "uv.lock",

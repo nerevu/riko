@@ -137,9 +137,10 @@ ships with an entry there plus a strict-xfail canary in
   to that class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
   `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from the
   refs, where each item before a `;` in a dated group counts, so a note goes after the
-  `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup swaps in
-  the hash once the user commits; never ask the user to. And when the scanner has a rule
-  for the class, add the pre-fix line as a row in
+  `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup fills it
+  once the user commits: with the fix's subject ref (`<exact subject> (MM-DD <what>)`)
+  while it is unmerged, or with its hash once it is merged; never ask the user to. And
+  when the scanner has a rule for the class, add the pre-fix line as a row in
   `.claude/skills/tidy/test_mistake_scan.py`.
 
   **Find the commit that introduced the bug before placing the fix.** Use
