@@ -6,14 +6,14 @@ Provides pipeline collection tests.
 from collections.abc import Awaitable, Callable, Iterable, Iterator
 from multiprocessing.dummy import Pool as ThreadPool
 from operator import itemgetter
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Any, cast
 
 import pytest
 
 from riko._iterutils import noop
 from riko._pubsub import async_hub, sync_hub
-from riko.bado._backend import run
+from riko.bado._backend import async_sleep, create_task_group, run
 from riko.bado._util import gather_results
 from riko.collections import (
     CONVERSION_FUNCS,
@@ -25,12 +25,13 @@ from riko.collections import (
     Targets,
     export,
 )
-from riko.exceptions import ReceiverUnavailableError
+from riko.exceptions import PubSubError, ReceiverUnavailableError, ReceiveTimeoutError
 from riko.ext.names import ModuleName, normalize_module_name
+from riko.modules.send import async_pipe as async_send
 from riko.paths import get_path
 from riko.types._guards import is_stateful_item
 from riko.types._sentinels import StreamState
-from riko.types._streams import Item, Items
+from riko.types._streams import Item, ItemOrValue, Items
 from riko.types.modules import (
     ItemBuilderConf,
     ParsedParam,
@@ -54,6 +55,58 @@ async def _gather_pubsub(sender: AsyncPipe, *receivers: AsyncPipe) -> list[Items
 
 async def _drain_ghost(sender: AsyncPipe) -> Items:
     return [item async for item in sender]
+
+
+async def _paced_publish(
+    name: str, items: list[Item], interval: float
+) -> list[ItemOrValue]:
+    async def _feed():
+        for item in items:
+            await async_sleep(interval)
+            yield item
+
+    stream = await async_send(_feed(), others=[name])
+    return list(stream)
+
+
+async def _gather_paced_pubsub(
+    name: str, items: list[Item], interval: float, max_wait: float
+) -> tuple[list[Item], list[ItemOrValue]]:
+    receiver = AsyncPipe("receive", conf={"name": name, "max_wait": max_wait})
+    received: list[Item] = []
+    sent: list[ItemOrValue] = []
+
+    async def _collect_receiver() -> None:
+        nonlocal received
+        received = [item async for item in receiver]
+
+    async def _collect_sender() -> None:
+        nonlocal sent
+        sent = await _paced_publish(name, items, interval)
+
+    async with create_task_group() as tg:
+        tg.start_soon(_collect_receiver)
+        tg.start_soon(_collect_sender)
+
+    return received, sent
+
+
+async def _stalled_after_first_item(name: str, max_wait: float) -> None:
+    receiver = AsyncPipe("receive", conf={"name": name, "max_wait": max_wait})
+
+    async def _stall_publisher() -> None:
+        await async_hub.publish([name], {"x": 0}, timeout=1)
+        await async_sleep(max_wait * 4)
+
+    async with create_task_group() as tg:
+        tg.start_soon(_stall_publisher)
+
+        with pytest.raises(ReceiveTimeoutError, match=name) as exc_info:
+            _ = [item async for item in receiver]
+
+        assert exc_info.value.name == name
+        assert not async_hub._slots
+        tg.cancel_scope.cancel()
 
 
 _ENGINES = [
@@ -526,6 +579,64 @@ class TestAsyncCollections(_CollectionTest):
         with pytest.raises(ReceiverUnavailableError):
             run(_drain_ghost, sender)
 
+    @pytest.mark.timeout(10)
+    def test_pubsub_missing_sender_times_out(self):
+        """
+        A receiver subscribed to a name that never gets a publisher fails fast
+        within ``max_wait`` with a typed diagnostic naming the receiver, and
+        cleans up its hub slot so a later run can reuse the channel name.
+        """
+        receiver = AsyncPipe("receive", conf={"name": "reciever", "max_wait": 0.05})
+        started = perf_counter()
+
+        with pytest.raises(ReceiveTimeoutError, match="reciever") as exc_info:
+            run(_drain_ghost, receiver)
+
+        elapsed = perf_counter() - started
+        assert elapsed < 1.0
+        assert isinstance(exc_info.value, PubSubError)
+        assert exc_info.value.name == "reciever"
+        assert receiver.state is PipeState.FAILED
+        assert not async_hub._slots
+
+        fresh_receiver = AsyncPipe("receive", conf={"name": "reciever", **recv_conf})
+        sender = (
+            AsyncPipe("itembuilder", conf=builder_conf)
+            .tokenizer(emit=True)
+            .send(others=["reciever"])
+        )
+        results = run(_gather_pubsub, sender, fresh_receiver)
+        assert list(results[0]) == [
+            {"content": "once is 1x"},
+            {"content": "twice is 2x"},
+            {"content": "thrice is 3x"},
+        ]
+        assert not async_hub._slots
+
+    @pytest.mark.timeout(10)
+    def test_pubsub_receive_resets_idle_timeout(self):
+        """
+        ``max_wait`` is an idle timeout rather than a total subscription
+        lifetime: each received item resets the window, and normal sender
+        completion closes the channel cleanly without raising.
+        """
+        items: list[Item] = [{"x": i} for i in range(4)]
+        received, sent = run(_gather_paced_pubsub, "paced", items, 0.04, 0.1)
+
+        assert received == items
+        assert sent == items
+        assert not async_hub._slots
+
+    @pytest.mark.timeout(10)
+    def test_pubsub_stalled_sender_times_out_after_item(self):
+        """
+        After an item resets the idle window, a subsequent silence longer than
+        ``max_wait`` without channel closure still raises ``ReceiveTimeoutError``
+        and discards the hub slot.
+        """
+        run(_stalled_after_first_item, "stalled", 0.05)
+        assert not async_hub._slots
+
     def test_pstream(self):
         """Tests a parallel asynchronous stream pipeline."""
         result = {}
@@ -581,6 +692,72 @@ class TestCollectionParity(_CollectionTest):
         assert first1 == {"content": "once is 1x"}
         assert first2 == {"content": "once is 1x"}
         assert self.runs == 3
+
+
+@skipif_issync
+class TestReceiveIdleTimeoutParity:
+    """Sync and async receivers share ``max_wait`` idle-timeout semantics."""
+
+    @pytest.mark.timeout(10)
+    def test_active_stream_exceeding_max_wait_completes_in_both_modes(self):
+        items: list[Item] = [{"x": i} for i in range(4)]
+
+        def _paced_sync_source() -> Iterator[Item]:
+            for item in items:
+                sleep(0.04)
+                yield item
+
+        sync_started = perf_counter()
+        sync_receiver = SyncPipe(
+            "receive", conf={"name": "parity", "wait": 0.01, "max_wait": 0.1}
+        )
+        assert next(sync_receiver) == {"state": StreamState.PENDING}
+
+        sync_sender = SyncPipe("send", source=_paced_sync_source(), others=["parity"])
+
+        with ThreadPool(1) as pool:
+            sender_job = pool.apply_async(list, (sync_sender,))
+            sync_items = [x for x in sync_receiver if not is_stateful_item(x)]
+            sync_sent = sender_job.get(timeout=5)
+
+        sync_elapsed = perf_counter() - sync_started
+
+        async_started = perf_counter()
+        async_items, async_sent = run(_gather_paced_pubsub, "parity", items, 0.04, 0.1)
+        async_elapsed = perf_counter() - async_started
+
+        assert sync_items == async_items == items
+        assert sync_sent == async_sent == items
+        assert sync_elapsed > 0.1
+        assert async_elapsed > 0.1
+        assert "parity" not in sync_hub.receivers
+        assert "parity" not in sync_hub.queues
+        assert not async_hub._slots
+
+    @pytest.mark.timeout(10)
+    def test_unfed_receiver_terminates_within_max_wait_in_both_modes(self):
+        sync_started = perf_counter()
+        sync_receiver = SyncPipe(
+            "receive", conf={"name": "unfed", "wait": 0.01, "max_wait": 0.03}
+        )
+        sync_items = [x for x in sync_receiver if not is_stateful_item(x)]
+        sync_elapsed = perf_counter() - sync_started
+
+        async_started = perf_counter()
+        async_receiver = AsyncPipe("receive", conf={"name": "unfed", "max_wait": 0.03})
+
+        with pytest.raises(ReceiveTimeoutError, match="unfed"):
+            run(_drain_ghost, async_receiver)
+
+        async_elapsed = perf_counter() - async_started
+
+        assert sync_items == []
+        assert sync_elapsed < 1.0
+        assert async_elapsed < 1.0
+        assert "unfed" not in sync_hub.receivers
+        assert "unfed" not in sync_hub.queues
+        assert "unfed" not in sync_hub.ids
+        assert not async_hub._slots
 
 
 class TestPoolLifecycle:

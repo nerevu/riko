@@ -122,11 +122,12 @@ async def async_parser(
     """
     Asynchronously collects items the sender pushes.
 
-    There is no timeout, so this waits forever if the sender never runs.
+    Each wait for the next item or channel closure is bounded by ``max_wait``;
+    receiving an item resets the idle timeout window.
 
     Args:
         _: The source stream. Unused; items arrive from the sender.
-        objconf: The pipe configuration, containing `name`.
+        objconf: The pipe configuration, containing ``name`` and ``max_wait``.
         tuples: Iterable of (item, objconf). Unused.
 
         func: Applied to each received item. It gets the kwargs it names, or
@@ -136,12 +137,17 @@ async def async_parser(
     Returns:
         Every item received before the sender finished.
 
+    Raises:
+        ReceiveTimeoutError: If no item or completion arrives within
+            ``max_wait``.
+
     """
     name = objconf.name or "".join(gen_name())
+    timeout = objconf.max_wait
     fkwargs = dfilter(kwargs, ["conf", "assign", "stream"])
     results: list[Item] = []
 
-    async with async_hub.subscribe(name) as receive_stream:
+    async with async_hub.subscribe(name, timeout=timeout) as receive_stream:
         async for item in receive_stream:
             results.append(cast(Item, _apply(func, item, **fkwargs) if func else item))
 
@@ -208,7 +214,7 @@ def parser(
                 break
             elif not is_missing_type(result):
                 yield result
-        elif total_waited >= max_wait:
+        elif max_wait is not None and total_waited >= max_wait:
             sync_hub.close(name)
             break
         else:
@@ -222,7 +228,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     """
     Asynchronously receives items pushed by the send module.
 
-    Collects every item the sender pushes and yields them once the sender finishes.
+    Collects every item the sender pushes and yields them once the sender
+    finishes.
 
     Args:
         items (Items): The source stream. Unused.
@@ -231,6 +238,9 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
             name (str): Receiver identifier the sender targets. A random name
                 is generated when unset (default: "").
+
+            max_wait (int | float): Seconds to wait without an item before
+                raising (default: 5).
 
         context (Context): the execution context
 
@@ -243,9 +253,12 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
     Yields:
         Every item received before the sender finished.
 
+    Raises:
+        ReceiveTimeoutError: If no item or completion arrives within
+            ``max_wait``.
+
     Notes:
-        ``wait``, ``max_wait`` and ``max_len`` apply to the sync pipe only.
-        This path has no timeout.
+        ``wait`` and ``max_len`` apply to the sync pipe only.
 
     """
     return await async_parser(*args, **kwargs)

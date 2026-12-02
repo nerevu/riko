@@ -4,23 +4,24 @@ Tests pipe implementations.
 """
 
 from itertools import count
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from riko._pubsub import async_hub
-from riko.bado._backend import create_task_group
+from riko.bado._backend import async_sleep, create_task_group
 from riko.cast import SortableCastType
-from riko.exceptions import ReceiverUnavailableError
+from riko.exceptions import ReceiverUnavailableError, ReceiveTimeoutError
 from riko.modules.aggregate import pipe as aggregate_pipe
 from riko.modules.join import pipe as join_pipe
+from riko.modules.receive import async_pipe as async_receive
 from riko.modules.receive import pipe as receive_pipe
 from riko.modules.send import async_pipe as async_send
 from riko.modules.send import pipe as send_pipe
 from riko.modules.sort import pipe as sort_pipe
 from riko.modules.udf import pipe as udf_pipe
 from riko.types._streams import Feed, Item, ItemOrValue, Stream
-from riko.types.modules import JoinConf, SendConf, SortConf, SortConfRule
+from riko.types.modules import JoinConf, ReceiveConf, SendConf, SortConf, SortConfRule
 from tests import skipif_issync
 
 
@@ -314,3 +315,63 @@ async def test_async_subscriber_sees_item_before_publisher_completes():
 
     assert first == {"x": "foo", "i": 0}
     assert seen < _SOURCE_LEN
+
+
+@pytest.mark.anyio
+@skipif_issync
+@pytest.mark.timeout(10)
+@pytest.mark.parametrize("max_wait", [0, -0.1])
+async def test_async_receive_nonpositive_max_wait_times_out_when_idle(max_wait):
+    """Non-positive ``max_wait`` fails immediately when no publisher is ready."""
+    conf = ReceiveConf(name="r-nonpos", max_wait=max_wait)
+
+    with pytest.raises(ReceiveTimeoutError, match="r-nonpos") as exc_info:
+        await async_receive(conf=conf)
+
+    assert exc_info.value.name == "r-nonpos"
+    assert not async_hub._slots
+
+
+@pytest.mark.anyio
+@skipif_issync
+@pytest.mark.timeout(10)
+async def test_async_receive_zero_max_wait_accepts_ready_sender_and_close():
+    """
+    A zero ``max_wait`` still accepts an already-waiting publisher item and a
+    subsequent immediate channel closure without spurious timeout.
+    """
+    received: list[ItemOrValue] = []
+
+    async def _publish_once() -> None:
+        await async_hub.publish(["r-zero-ready"], {"x": 1}, timeout=1)
+        await async_hub.complete(["r-zero-ready"])
+
+    async with create_task_group() as tg:
+        tg.start_soon(_publish_once)
+        await async_sleep(0.01)
+        stream = await async_receive(conf=ReceiveConf(name="r-zero-ready", max_wait=0))
+        received = list(stream)
+
+    assert received == [{"x": 1}]
+    assert not async_hub._slots
+
+
+@pytest.mark.anyio
+@skipif_issync
+@pytest.mark.timeout(10)
+async def test_async_receive_none_max_wait_waits_for_delayed_sender():
+    """Explicit ``max_wait=None`` disables the idle deadline until completion."""
+    received: list[ItemOrValue] = []
+
+    async def _delayed_publish() -> None:
+        await async_sleep(0.05)
+        await async_send([{"x": 42}], others=["r-none"])
+
+    async with create_task_group() as tg:
+        tg.start_soon(_delayed_publish)
+        conf = cast(Any, {"name": "r-none", "max_wait": None})
+        stream = await async_receive(conf=conf)
+        received = list(stream)
+
+    assert received == [{"x": 42}]
+    assert not async_hub._slots

@@ -28,7 +28,9 @@ try:
     import anyio
 except ImportError:
     CapacityLimiter: type | None = None
+    EndOfStream: type[Exception] = Exception
     Semaphore: type | None = None
+    WouldBlock: type[Exception] = Exception
     MemoryObjectReceiveStream: Any = None
     MemoryObjectSendStream: Any = None
     NamedTemporaryFile: Any = None
@@ -52,9 +54,11 @@ except ImportError:
 else:
     from anyio import (
         CapacityLimiter,
+        EndOfStream,
         NamedTemporaryFile,
         Path,
         Semaphore,
+        WouldBlock,
         create_memory_object_stream,
         create_task_group,
         fail_after,
@@ -73,11 +77,13 @@ isasync: bool = not issync
 
 __all__ = [
     "CapacityLimiter",
+    "EndOfStream",
     "MemoryObjectReceiveStream",
     "MemoryObjectSendStream",
     "NamedTemporaryFile",
     "Path",
     "Semaphore",
+    "WouldBlock",
     "async_get",
     "async_json",
     "async_partial",

@@ -51,12 +51,19 @@ class DuplicateReceiverError(PubSubError):
         self.name = name
 
 
+class ReceiveTimeoutError(PubSubError):
+    def __init__(self, name: str):
+        super().__init__(f"pub/sub receiver {name!r} timed out waiting for items")
+        self.name = name
+
+
 __all__ = [
     "DuplicateReceiverError",
     "ModuleError",
     "PipelineError",
     "PipelineStateError",
     "PubSubError",
+    "ReceiveTimeoutError",
     "ReceiverUnavailableError",
     "RikoError",
     "UnsupportedModuleError",
