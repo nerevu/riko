@@ -19,6 +19,8 @@ Rules (code, class, what it flags):
     RM201 hash-order  builtin ``hash()``; iterating, materializing, or splatting a
                       set without ``sorted``
     RM301 last-wins   ``json.load(s)`` without ``object_pairs_hook``
+    RM302 last-wins   ``m.get(k) for k in ("a", "b")``: alias keys read in turn, one
+                      silently wins over the other (reject a clash)
     RM401 close       only a ``Generator``/``AsyncGenerator`` is closed (no
                       ``else`` branch closes the rest)
     RM402 close       a user callback's result is discarded (an awaitable never runs)
@@ -61,8 +63,9 @@ Known gaps, found by running the rules on the pre-fix files: RM404 sees only a
 receiver typed in the same function, so a generic value reached through an attribute
 or a local slips past; an empty CSV fails inside meza; the exchangerate timeout rode
 ``Fetch``'s default, so RM801 never saw it (the planned sync/async parity test
-covers it). RM301 covers only the JSON-document surface of "last-wins"; most of that
-class's history is registry and id collisions, now guarded by ``Registry`` and tests.
+covers it). RM301 and RM302 cover only the JSON-document and alias-key-read surfaces of
+"last-wins"; most of that class's history is registry and id collisions, now guarded
+by ``Registry`` and tests.
 ``--since`` merges ``REF...HEAD`` with the working-tree diff, so line numbers can drift
 when uncommitted edits sit above a committed hunk. RM1001 sees only partials in the same
 file, and its lead sits on the ``def`` line, so a fix that only adds ``/`` replays with
@@ -330,10 +333,13 @@ CLASS_HISTORY = {
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
             "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
-            "count/sum missing group read as empty); 231bc811 (12-01 regex empty "
-            "text); 0e50e8a5 (12-01 udf/aggregate falsy func, join empty other); "
-            "ec538f0e (12-02 skip_if empty field); 1d4a595e (12-02 empty subkey "
-            "dynamic; `conf_is_dynamic` presence test, not a falsy test)"
+            "count/sum missing group read as empty); <[FIX] Apply regex rules to an "
+            "empty field> (12-01 regex empty text); <[FIX] Accept falsy callables in "
+            "udf and aggregate> (12-01 udf/aggregate falsy func, join empty other; "
+            "`strict=True` callers, the falsy test is in `require_arg`); <[FIX] Honor "
+            "an empty skip_if field name> (12-02 skip_if empty field); <[FIX] Treat an "
+            "empty subkey as unset> (12-02 empty subkey dynamic; `conf_is_dynamic` "
+            "presence test, not a falsy test)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -353,12 +359,13 @@ CLASS_HISTORY = {
             "both colors; branch behavior, no keyword drift); none RM801-shaped "
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
-            "splitter list branches; branch type, not keywords); 11d44f00 (12-01 async "
-            "empty url)"
+            "splitter list branches; branch type, not keywords); <[FIX] Reject an "
+            "empty URL in async fetching> (12-01 async empty url; a missing guard, no "
+            "pre-fix line)"
         ),
         (
-            "run each sync/async twin on the same input, an error status and a bad "
-            "encoding included, and diff outputs and raises"
+            "run each sync/async twin on the same input, an empty argument, an error "
+            "status, and a bad encoding included, and diff outputs and raises"
         ),
         "raw entry keys that differ between feedparser and fastfeedparser",
     ),
@@ -368,8 +375,8 @@ CLASS_HISTORY = {
             "shadow); 39b93e99 (10-29 duplicate entry points; no JSON load); 05fd5672 "
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
-            "alias over an explicit null `fmt`; not a JSON key); af8ab3c3 (12-01 v1 "
-            "input name and input_key clash)"
+            "alias over an explicit null `fmt`; not a JSON key); <[FIX] Reject "
+            "non-string workflow names> (12-01 v1 input name and input_key clash)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -391,7 +398,8 @@ CLASS_HISTORY = {
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
             "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
-            "count); af8ab3c3 (12-01 non-str output and input names)"
+            "count); <[FIX] Reject non-string workflow names> (12-01 non-str output "
+            "and input names)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -417,9 +425,13 @@ CLASS_HISTORY = {
         (
             "654e3649 (09-30 splitter value peek); 4013ebf1 (10-04 empty source; no "
             "bare next); 7ee178c7 (10-31 empty CSV, regex zero-width, regex $N); "
-            "ed100162 (12-01 empty reduce without an initial)"
+            "ed100162 (12-01 empty reduce without an initial; not a generator, a "
+            "`None` seed)"
         ),
-        "feed an empty source and a zero-width match to every generator",
+        (
+            "feed an empty source and a zero-width match to every generator and every "
+            "reducer or first-item consumer"
+        ),
         _NONE_RECORDED,
     ),
     "frozen": BugClass(
@@ -438,7 +450,9 @@ CLASS_HISTORY = {
             "7ee178c7 (10-31 async fetch timeout; not a default); c6a3838c (11-01 "
             "async cleanup under for; missing bound); 6dba2fe3 (11-17 branch lag; "
             "missing bound); 33c481e4 (11-19 splitter branches collected before the "
-            "count check; missing bound); fe1ffc9e (12-01 ruff format timeout)"
+            "count check; missing bound); <[FIX] Stop waiting on a stalled ruff "
+            "format> (12-01 ruff format timeout; RM602 flags the unchanged `run()` "
+            "line)"
         ),
         "run each wait, read, and pool against a source that never answers",
         (
@@ -1142,6 +1156,28 @@ class Scanner(ast.NodeVisitor):
             message = None
 
         return message
+
+    def visit_GeneratorExp(self, node: ast.GeneratorExp) -> None:
+        if (
+            isinstance(elt := node.elt, ast.Call)
+            and isinstance(elt.func, ast.Attribute)
+            and elt.func.attr == "get"
+            and len(node.generators) == 1
+            and isinstance(keys := node.generators[0].iter, ast.Tuple | ast.List)
+            and len(keys.elts) > 1
+            and all(
+                isinstance(k, ast.Constant) and isinstance(k.value, str)
+                for k in keys.elts
+            )
+        ):
+            self.add(
+                node,
+                "RM302",
+                "last-wins",
+                "reads alias keys in turn, so one silently wins; reject a clash",
+            )
+
+        self.generic_visit(node)
 
     def visit_Call(self, node: ast.Call) -> None:
         name = label(node.func)

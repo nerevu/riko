@@ -70,6 +70,11 @@ RULE_CASES = [
     pytest.param("def f(a, b):\n    g(*a.difference(b))\n", "RM201", id="set-splat"),
     pytest.param("import json\njson.loads('{}')\n", "RM301", id="json-loads"),
     pytest.param(
+        "names = (values.get(key) for key in ('name', 'input_key'))\n",
+        "RM302",
+        id="alias-keys-read-in-turn",
+    ),
+    pytest.param(
         "def f(it):\n    if isinstance(it, Generator):\n        it.close()\n",
         "RM401",
         id="generator-close",
