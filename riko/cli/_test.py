@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 from contextlib import ExitStack
 from os import environ
@@ -16,7 +17,6 @@ import click
 from riko.base._paths import PYPROJECT
 from riko.io._sync import get_temp_path
 
-from ._coverage import load_uncovered_lines
 from ._ratchet import ratchet_ceiling
 
 if TYPE_CHECKING:
@@ -27,7 +27,15 @@ _pytest: str | None = shutil.which("pytest")
 
 
 def _ratchet_coverage(report: Path) -> int:
-    uncovered = load_uncovered_lines(report)
+    """
+    Checks a ``coverage json`` report's unexecuted statements against their ceiling.
+
+    The ceiling counts the statements a full-suite run leaves unexecuted, so losing
+    coverage of existing code and adding untested code both raise it; deleting code
+    never does.
+    """
+    data = json.loads(report.read_text(encoding="utf-8"))
+    uncovered = int(data["totals"]["missing_lines"])
     return ratchet_ceiling(
         PYPROJECT, "coverage", "uncovered", uncovered, "uncovered lines"
     )

@@ -386,7 +386,6 @@ omit = [
     "*/riko/cli/manage.py",
     "*/riko/cli/_build.py",
     "*/riko/cli/_codegen.py",
-    "*/riko/cli/_coverage.py",
     "*/riko/cli/_docs.py",
     "*/riko/cli/_docstyle.py",
     "*/riko/cli/_gen_*.py",

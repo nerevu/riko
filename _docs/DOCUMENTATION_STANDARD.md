@@ -511,7 +511,6 @@ Python). The example imports through the public path, never the private one:
 | `riko/types/_streams.py` | type aliases and `Protocol`s only | no |
 | `riko/base/_exceptions.py` | exceptions only | no |
 | `riko/modules/_inference.py` | none | no |
-| `riko/cli/_coverage.py` | none | no |
 
 A private module without a module example keeps its description (and
 `Attributes:` for module-level constants) and stops there. A module-level example
