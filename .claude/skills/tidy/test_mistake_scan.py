@@ -291,6 +291,19 @@ def test_diff_scope_reports_only_added_lines(tmp_path, monkeypatch, capsys):
     assert "riko/a.py:2:" not in out
 
 
+def test_diff_ref_compares_against_the_committed_scanner(tmp_path, monkeypatch, capsys):
+    def fake_git(*args: str, check: bool = True) -> str:
+        assert args == ("show", "HEAD:.claude/skills/tidy/mistake_scan.py")
+        return Path(mistake_scan.__file__).read_text()
+
+    monkeypatch.setattr(mistake_scan, "git", fake_git)
+    path = tmp_path / "mod.py"
+    path.write_text("def f(limit):\n    return limit\n")
+    assert mistake_scan.main(["--diff-ref", "HEAD", str(path)]) == 0
+    assert capsys.readouterr().out == "# 0 added, 0 removed\n"
+    assert sys.modules["mistake_scan"] is mistake_scan
+
+
 def test_class_history_source_is_what_rewrap_builds():
     source = Path(mistake_scan.__file__).read_text()
     assert mistake_scan.build_class_history_source() in source

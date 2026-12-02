@@ -112,6 +112,11 @@ Inputs:
                    patch holds the most of the note's identifiers (backticked words,
                    ``snake_case`` names, ``name()`` calls); prints each ref it could not
                    place and exits 1 when any is left
+    --diff-ref REF compare this file with its committed copy at ``REF``: run both
+                   over the selected files (every line unless ``--staged``,
+                   ``--since``, or ``--diff-file`` narrows them) and print
+                   ``# N added, M removed``, then each added (``+``) and removed
+                   (``-``) lead; exits 1 when any lead changed
     paths          restrict to these files/directories
 
 Truthiness and frozen-record rules skip ``riko/cli`` (flags and argv, not data).
@@ -135,6 +140,7 @@ Run:
     python .claude/skills/tidy/mistake_scan.py --classes
     python .claude/skills/tidy/mistake_scan.py --unclassified
     python .claude/skills/tidy/mistake_scan.py --remap
+    python .claude/skills/tidy/mistake_scan.py --diff-ref HEAD riko tests benchmarks
 
 Smoke tests: uv run --active pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
 """
@@ -151,12 +157,14 @@ from collections import Counter
 from functools import cache
 from itertools import chain
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 type _Methods = dict[str, ast.FunctionDef | ast.AsyncFunctionDef]
+type _LeadKey = tuple[Path, int, str]
 type ReplayStatus = Literal[
     "non-behavioral", "probe-only", "explained", "unexplained", "uncited"
 ]
@@ -1914,6 +1922,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--status", action="extend", nargs="+", default=[])
     parser.add_argument("--rewrap", action="store_true")
     parser.add_argument("--remap", action="store_true")
+    parser.add_argument("--diff-ref")
     args = parser.parse_args(argv)
 
     if args.classes:
@@ -1927,30 +1936,82 @@ def main(argv: list[str] | None = None) -> int:
         result = rewrap_class_history()
     elif args.remap:
         result = remap_class_history(since=args.since)
+    elif args.diff_ref is not None:
+        result = report_rule_diff(args)
     else:
         result = scan(args)
 
     return result
 
 
-def scan(args: argparse.Namespace) -> int:
-    scope = resolve_scope(args)
-    found: list[tuple[Lead, str]] = []
-
+def gen_leads(
+    args: argparse.Namespace,
+    scope: dict[Path, set[int]] | None,
+    scan_path: Callable[[Path], list[Lead]] = scan_file,
+) -> Iterator[tuple[Lead, str]]:
     for path in gen_files(args):
         if scope is not None and path not in scope:
             continue
 
         lines = path.read_text().splitlines()
 
-        for lead in scan_file(path):
+        for lead in scan_path(path):
             in_scope = scope is None or lead.line in scope[path]
             selected = not args.rule or any(lead.code.startswith(r) for r in args.rule)
 
             if in_scope and selected:
-                found.append(
-                    (lead, lines[lead.line - 1].strip()[:90] if lead.line else "")
-                )
+                yield lead, lines[lead.line - 1].strip()[:90] if lead.line else ""
+
+
+def format_lead(lead: Lead, text: str) -> str:
+    inside = lead.path.is_relative_to(ROOT)
+    where = lead.path.relative_to(ROOT) if inside else lead.path
+    return f"{where}:{lead.line}: {lead.code}: {lead.message} | {text}"
+
+
+def load_scanner(ref: str) -> ModuleType:
+    """
+    Loads this scanner as committed at ``ref``, under a module name of its own.
+
+    The committed copy keeps this file's path, so it scans from the same root, and
+    a distinct name leaves the imported ``mistake_scan`` module untouched.
+    """
+    real = Path(__file__).resolve()
+    source = git("show", f"{ref}:{real.relative_to(ROOT).as_posix()}")
+    module = ModuleType("mistake_scan_at_ref")
+    module.__file__ = str(real)
+    sys.modules[module.__name__] = module
+    exec(compile(source, real, "exec"), module.__dict__)  # noqa: S102
+    return module
+
+
+def report_rule_diff(args: argparse.Namespace) -> int:
+    narrowed = args.staged or args.since is not None or args.diff_file is not None
+    scope = resolve_scope(args) if narrowed else None
+    old_scan = load_scanner(args.diff_ref).scan_file
+
+    def gen_keyed(
+        scan_path: Callable[[Path], list[Lead]],
+    ) -> Iterator[tuple[_LeadKey, tuple[Lead, str]]]:
+        for lead, text in gen_leads(args, scope, scan_path):
+            yield (lead.path, lead.line, lead.code), (lead, text)
+
+    old = dict(gen_keyed(old_scan))
+    new = dict(gen_keyed(scan_file))
+    added = sorted(new.keys() - old.keys())
+    removed = sorted(old.keys() - new.keys())
+    print(f"# {len(added)} added, {len(removed)} removed")
+
+    for mark, keys, leads in (("+", added, new), ("-", removed, old)):
+        for key in keys:
+            print(f"{mark} {format_lead(*leads[key])}")
+
+    return int(bool(added or removed))
+
+
+def scan(args: argparse.Namespace) -> int:
+    scope = resolve_scope(args)
+    found = list(gen_leads(args, scope))
 
     def rank(entry: tuple[Lead, str]) -> tuple[int, str, str, int]:
         lead = entry[0]
@@ -1968,9 +2029,7 @@ def scan(args: argparse.Namespace) -> int:
                 f"{counts[kind]} leads"
             )
 
-        inside = lead.path.is_relative_to(ROOT)
-        where = lead.path.relative_to(ROOT) if inside else lead.path
-        print(f"{where}:{lead.line}: {lead.code}: {lead.message} | {text}")
+        print(format_lead(lead, text))
 
     print(
         f"\n{len(found)} leads "
