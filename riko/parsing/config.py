@@ -215,7 +215,7 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
         for _skip in listize(skip_if):
             if callable(_skip):
                 skip = _skip(item)
-            elif is_mapping(_skip) and (field := _skip["field"]):
+            elif is_mapping(_skip) and (field := _skip["field"]) is not None:
                 value = item.get(field)
 
                 if (text := _skip.get("text")) is None:

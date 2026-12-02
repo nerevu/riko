@@ -1245,6 +1245,13 @@ GET_SKIPS = [
         True,
         id="include-no-match",
     ),
+    pytest.param({"field": ""}, {"x": 1}, True, id="empty-field-missing"),
+    pytest.param(
+        {"field": "", "text": "some"},
+        {"": "Some content"},
+        True,
+        id="empty-field-text-match",
+    ),
 ]
 
 

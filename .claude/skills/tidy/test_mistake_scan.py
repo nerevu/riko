@@ -45,6 +45,12 @@ RULE_CASES = [
         id="if-walrus-value",
     ),
     pytest.param(
+        "def f(_skip):\n    if is_mapping(_skip) and (field := _skip['field']):\n"
+        "        pass\n",
+        "RM102",
+        id="and-walrus-field",
+    ),
+    pytest.param(
         "def f(objconf):\n    return objconf.token_key or TOKEN_KEY\n",
         "RM101",
         id="attribute-or-default",
