@@ -11,11 +11,11 @@ New
 
   - errors: ``RemovedOptionError``, ``InvalidPipelineError``, ``EmptyPipelineError``,
     and ``UnsupportedTargetError``
-  - ``async_chain``, ``alist``, ``materialize``, and ``as_async(cooperative=True)``
-  - ``list_module_metadata``, ``ModuleMetadata.category``, ``get_temp_path``,
-    ``async_get_temp_path``, and ``Formats.JSONL``
+  - ``async_chain``, ``alist``, ``materialize``, and ``as_async(cooperative=…)``
+  - ``list_module_metadata``, ``get_temp_path``, ``async_get_temp_path``, and
+    ``Formats.JSONL``
   - ``input_schemas`` and ``dependencies`` via ``describe_module``
-  - every riko logger is a ``"riko"`` child logger
+  - the ``"riko"`` logger's level and handlers govern every riko module's logging
   - the ``WorkflowLike``, ``WorkflowModule``, and ``WriteMode`` types
   - ``Backends``, ``DocumentShape``, ``Executor``, ``ExecutionSettings``,
     ``OneShotResource``, ``ReusableResource``, and ``UserAgent``
@@ -25,7 +25,7 @@ New
   - build one with ``Pipeline.from_module``
   - chain modules by attribute (``pipeline.sort``), ``pipeline.pipe(name)``,
     ``pipeline | name``, or ``pipeline.map(fn, identity=…)`` (``riko.IdentityMode``)
-  - configure via ``with_context``, ``with_resource``, ``with_input_schemas``, and
+  - configure it with ``with_context``, ``with_resource``, ``with_input_schemas``, and
     ``with_execution``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
@@ -35,8 +35,8 @@ New
 
 - ``Workflow`` graph (``RikoNode``/``PortEdge``/``Endpoint``) that a ``Pipeline`` runs:
 
-  - Build one from a workflow document (``riko.WorkflowDocument``), ``PipeDag``, or
-    ``PipeDef``.
+  - Build one from a ``PipeDag``, ``PipeDef``, or workflow document
+    (``riko.WorkflowDocument``).
   - ``riko.Resource`` injects values via ``pipeline.with_resource``/``Context``.
   - ``run-pipe`` can now run a ``WorkflowDocument``.
   - ``PipeDag`` now wires entry ports and ``modules`` entry names.
@@ -50,6 +50,7 @@ New
   - the ``Dispatcher``, ``SupportsRead``, ``SupportsWrite``, and ``SupportsActions``
     protocols, ``WriteCapabilities``, and ``TargetRegistry``
   - ``auto_close``/``aauto_close`` for closing a stream's sources when iteration ends
+  - the ``ModuleMetadata.category`` property
 
 - ``riko.types``: ``RawWorkflow``, ``PipelineStream``, ``CallOptions``, ``InputSchema``,
   ``InputSchemaLike``, ``RawInputSchema``, ``Limit``, ``CustomUserAgent``, ``Embed``,
@@ -57,14 +58,15 @@ New
 
 - Modules and options:
 
-  - ``ModuleMetadata.provider``, ``list_modules(provider=…)``, and codegen for plugin
-    provider discovery classes.
+  - ``ModuleMetadata.provider``, ``list_modules(provider=…)``, and codegen that reads
+    a plugin's provider from its dotted module name.
   - ``fetchdata`` streams large JSON with the ``perf`` extra.
   - Feed discovery finds JSON Feed links and resolves relative links against the page.
   - ``user_agent`` on the HTTP-fetching modules and ``riko.async_url_open``
   - ``link_type`` on ``feedautodiscovery`` with ``riko.FeedType`` defaults
   - ``verbose`` on ``exchangerate``
-  - ``nativereplace`` on ``regex`` rules for Python replacement syntax
+  - ``nativereplace`` on ``regex`` rules to keep a literal ``$N`` in the replacement
+  - ``default`` on ``sort`` rules and ``isolate`` on ``split``.
 
 - ``RIKO_*`` environment variables that override runtime defaults (see FAQ).
 
@@ -78,7 +80,8 @@ Changes
     from ``inputs``, else from the schema's ``default``, instead of prompting.
   - The run raises when neither ``inputs`` nor ``default`` is present.
   - A ``PipeDef`` no longer requires ``wires`` or a wire/endpoint ``id``.
-  - ``build-workflow`` emits a ``WorkflowDocument`` instead of a ``PipeDef``.
+  - ``build-workflow`` emits a ``WorkflowDocument`` instead of a ``PipeDef``, reads
+    stdin when no path is given, and takes ``--format`` and ``-c``/``--compact``.
   - ``compile-workflow`` takes a ``WorkflowDocument`` instead of a ``PipeDef`` (convert
     ``PipeDef`` with ``build-workflow`` first).
   - ``run-pipe`` prints a riko error as one line instead of a traceback.
@@ -89,8 +92,8 @@ Changes
 
   - an unopenable fetch ``url`` (i.e., 4xx/5xx response)
   - repeated JSON keys (``build-workflow``, ``compile-workflow``)
-  - a ``PipeDef`` or ``PipeDag`` with unknown keys, configuration on the ``_OUTPUT``
-    module, or configuration keys that differ only in case
+  - a ``PipeDef`` or ``PipeDag`` with unknown keys, or a ``PipeDef`` with configuration
+    on the ``_OUTPUT`` module or configuration keys that differ only in case
   - a non-source workflow module's ``pipe()`` called without items
   - two plugins declaring the same ``riko.modules`` entry point
   - a writer or converter option with ``export(items, "list")`` or ``"tuple"``
@@ -123,47 +126,31 @@ Changes
   - The ``processor``/``operator``/``splitter`` decorators' ``parse`` method →
     ``normalize_input`` (``operator.aparse`` → ``anormalize_input``)
   - ``urlparse``'s ``parse_key`` option → ``normalize_key`` (``parse_key`` is ignored)
+  - ``write``'s ``url``/``target`` options → ``dest``/``fmt``
   - ``riko.isasync``/``issync`` → ``is_async``/``is_sync``
-  - The ``processor``/``operator``/``splitter`` decorators' ``isasync`` option and pipe
-    attribute → ``is_async``
+  - The decorators' ``isasync`` option and pipe attribute → ``is_async``
 
-- Modules:
+- Module authoring:
 
-  - ``write``'s ``url``/``target`` options are ignored and now ``dest``/``fmt``
-  - ``sort`` no longer fails when some items lack a numeric field
-  - ``sort`` orders strings numerically when every value is a number or numeric string.
-  - ``split`` streams instead of materializing its source.
-  - A ``split`` branch may read up to ``RIKO_BRANCH_BUFFER`` items behind its siblings,
-    and a run that falls further behind fails.
-  - ``hash`` now gives the same value in every process, whatever ``PYTHONHASHSEED`` is.
-  - ``fetchtext`` drops byte order markers (BOM). Unset ``strip_bom`` to keep them.
-  - ``rename`` with an empty ``newval`` renames the field instead of deleting it.
-  - ``regex`` rules take ``seriesmatch`` in place of ``multi``
-  - consecutive ``regex`` ``seriesmatch=False`` rules run in one pass.
-  - ``subelement`` yields a ``None`` token for a path whose value is ``None``.
-  - ``fetchpage`` with ``detag`` decodes character references (``&amp;`` becomes ``&``),
-    so a word containing one is no longer split in two.
-  - ``datebuilder`` emits a JSON-friendly date dict instead of ``struct_time``.
-  - Ambiguous abbreviations resolve to one fixed zone (e.g., ``IST`` is Europe/Dublin).
-  - sync ``udf`` with an awaitable ``func`` return raises ``InvalidPipelineError``
-    instead of yielding the coroutine object.
-  - Ones that assign a stream of results (e.g., ``tokenizer`` with ``emit=False``) now
-    always assign a list. Pass ``count="first"`` to assign only the first result.
-  - A processor result of ``None`` is now assigned as a null field. With
-    ``count="first"``, an empty result still leaves the item unchanged.
-  - ``exchangerate`` raises on a response with no ``rates`` or a non-finite or
-    non-positive rate instead of emitting ``0``, NaN, or a negative value.
-  - URL fetchers like ``exchangerate`` time out after ``RIKO_FETCH_TIMEOUT`` seconds.
-  - ``fetchdata`` yields nothing for an empty HTML file.
-  - An async operator's ``async_pipe`` returns an async iterator: drop the ``await``.
-  - Async processor and splitter results also work with ``async for``.
-  - An async processor reads a sync iterable lazily, so unbounded inputs don't hang.
+  - Registering a module under a built-in or entry-point name requires ``replace=True``.
+  - ``ModuleDefinition`` is now keyword only. Calling positionally raises ``TypeError``.
+  - ``ModuleDefinition(module=…)`` → ``ModuleDefinition.from_module(module, name=…)``
+  - The ``ModuleDefinition.module`` attribute is gone.
+  - ``ModuleDefinition.name`` falls back to the pipe's name
+  - Pass ``from_module(name=…)`` when an entry point key differs from its module's name
+  - ``get_module_metadata(…)`` returns ``None`` for an unknown module instead of raising
+  - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
+  - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
+  - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async
+    iterator (``async def`` generator), as must each branch a splitter returns. A run
+    raises ``TypeError`` otherwise.
+  - Pipes now parse ``conf`` on every call. Use ``pipe.prepare(conf=…)`` to parse once.
 
 - Types:
 
   - ``riko.types.Feed`` is now ``Items | AsyncItems``.
   - ``PipeTuples`` is ``SyncPipeTuples | AsyncPipeTuples``.
-  - ``Item`` values may be nested items or lists of items.
+  - ``Item`` values may nest items or lists of items to any depth.
 
 - I/O and async:
 
@@ -172,25 +159,38 @@ Changes
   - ``riko.async_map``'s ``limit`` is keyword-only
   - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
     take ``inf``, not ``0``, for no limit/timeout.
-  - ``async_map_stream`` raises ``TypeError`` for a boolean, fractional, or infinite
-    ``limit`` or ``buffer`` instead of failing later or running a single worker.
+  - ``async_map_stream``'s ``limit`` and ``buffer`` must be integers: a boolean,
+    fractional, or infinite value raises ``TypeError``.
 
-- Module authoring:
+- Modules:
 
-  - Registering a module under a built-in or entry-point name requires ``replace=True``.
-  - ``ModuleDefinition(module=…)`` → ``ModuleDefinition.from_module(module, name=…)``
-  - The ``ModuleDefinition.module`` attribute is gone.
-  - ``ModuleDefinition.name`` falls back to the pipe's name
-  - Pass ``from_module(name=…)`` when an entry point key differs from its module's name
-  - ``get_module_metadata(…)`` returns ``None`` for an unknown module instead of raising
-  - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
-  - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
-  - A processor with no return annotation whose source cannot be read, e.g., one defined
-    with ``exec``, warns that each result gets a new identity.
-  - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async
-    iterator (``async def`` generator), as must each branch a splitter returns. A run
-    raises ``TypeError`` otherwise.
-  - Pipes now parse ``conf`` on every call. Use ``pipe.prepare(conf=…)`` to parse once.
+  - ``sort`` orders strings numerically when every value is a number or numeric string.
+  - ``split`` streams instead of materializing its source.
+  - A ``split`` branch may read up to ``RIKO_BRANCH_BUFFER`` items behind its siblings,
+    and a run that falls further behind fails.
+  - ``hash`` now gives the same value in every process, whatever ``PYTHONHASHSEED`` is.
+  - ``fetchtext`` drops byte order markers (BOM). Unset ``strip_bom`` to keep them.
+  - ``rename`` with an empty ``newval`` renames the field instead of deleting it.
+  - Consecutive ``regex`` rules with ``seriesmatch=False`` now run in one pass.
+  - ``subelement`` yields a ``None`` token for a path whose value is ``None``.
+  - In a dotted field path, e.g., ``author.name``, ``-1`` no longer reads a list's last
+    element; and a trailing ``.``, e.g., ``author.``, is no longer ignored.
+  - Of overlapping ``itembuilder`` keys (``author``, ``author.name``), the later wins.
+  - ``datebuilder`` emits a JSON-friendly date dict instead of ``struct_time``.
+  - Ambiguous timezone abbreviations always resolve to one zone, e.g., ``IST`` to
+    Europe/Dublin, never Asia/Kolkata.
+  - Sync ``udf`` with a ``func`` that returns an awaitable raises
+    ``InvalidPipelineError`` instead of yielding the coroutine object.
+  - Processors that assign a stream of results (e.g., ``tokenizer`` with ``emit=False``)
+    now always assign a list. Pass ``count="first"`` to assign only the first result.
+  - A processor result of ``None`` is now assigned as a null field.
+  - ``exchangerate`` raises on a response with no ``rates``, a non-finite rate, or
+    non-positive rate instead of emitting ``0``, NaN, or a negative value.
+  - URL fetchers like ``exchangerate`` time out after ``RIKO_FETCH_TIMEOUT`` seconds.
+  - ``fetchdata`` yields nothing for an empty HTML file.
+  - An async operator's ``async_pipe`` returns an async iterator: drop the ``await``.
+  - Async processor and splitter results also work with ``async for``.
+  - An async processor reads a sync iterable lazily, so unbounded inputs don't hang.
 
 Removed
 ~~~~~~~
@@ -211,16 +211,17 @@ Removed
 
 - Old → replacement:
 
-  - the ``riko`` submodules ``autorss``, ``cast``, ``collections``, ``compile``,
+  - ``riko`` submodules: ``autorss``, ``cast``, ``collections``, ``compile``,
     ``context``, ``currencies``, ``dates``, ``dotdict``, ``locations``, ``parsers``,
     ``paths``, ``pprint2``, ``topsort``, ``bado.io``, ``ext.names``, and
     ``types.compile`` → private; except ``CastType`` and ``SortableCastType`` → ``riko``
     and ``types.compile``'s ``PipeDag``, ``PipeDef``, and ``DagModule`` → ``riko.types``
-  - the ``riko.ext`` submodules ``config``, ``decorators``, ``protocols``, and
-    ``registry`` → ``riko.ext``, except ``protocols``' ``AsyncItems`` → ``riko.types``
-    and ``reset_registry`` → ``temporary_registrations()``
+  - ``riko.ext`` submodules: ``config``, ``decorators``, ``protocols``, and ``registry``
+    → ``riko.ext``; except ``AsyncItems``, ``AsyncStream``, ``Feed``, and ``Stream`` →
+    ``riko.types`` and ``reset_registry`` → ``temporary_registrations()``
   - ``riko.modules``' re-exports of ``processor``, ``operator``, and ``splitter``, and
     ``riko.types``' of ``DynamicConf`` → ``riko.ext``
+  - ``riko.modules.list_modules`` → ``riko.list_modules``
   - ``riko.bado``'s ``async_url_open``/``async_write``/``get_async_temp_file`` →
     ``riko`` or ``riko.io`` (the last as ``async_get_temp_file``)
   - ``list_modules(show_metadata=True)`` → ``list_module_metadata``
@@ -233,38 +234,41 @@ Removed
 
   - Passing a decoration option (e.g., ``skip_if``, ``ftype``, ``ptype``) to a module
     call now raises ``TypeError``. Set it in the decorator instead.
-  - ``regex``'s ``offset`` rule key and ``multi`` conf key, both now ignored. Set
-    ``default`` on the conf keyed by field (``{"default": {field: value}}``).
+  - ``regex``'s ``offset`` rule key and ``multi`` conf key, both now ignored, and its
+    rule ``default`` key, which now raises ``TypeError``. Set ``default`` on the conf
+    by field, e.g., ``{"default": {field: value}}``.
 
 Fixes
 ~~~~~
 
 - Defects that earlier 2026 releases introduced in:
 
-  - riko's errors, async runs and async I/O, and writing and exporting
-  - ``DotDict``, field assignment, configuration lookups, and dates
-  - module decorators and their options, and plugin module loading and registration
-  - ``loop``, ``exchangerate``, and ``fetchtable`` modules and ``filter`` comparisons
-  - JSON and feed parsing, HTTP fetching and feed discovery, and URL and path resolution
+  - riko's errors, async runs and async I/O, compiling, writing, and exporting
+  - item fields, field assignment, configuration lookups, and dates
+  - module decorators and their options, and required module arguments
+  - plugin module loading and registration
+  - ``loop``, ``exchangerate``, ``fetchtable``, ``regex``, and ``sort`` modules
+  - the ``filter`` module's comparisons
+  - JSON and feed parsing, fetching and feed discovery, and URL and path resolution
 
 - Dates:
 
   - Now parses feed entry dates ``feedparser`` can't, e.g., ``May 1, 2012 9:01:00 EST``.
-  - Timezone abbreviations cover standard and daylight names, and prefer US zones when
-    ambiguous (e.g., ``CST`` is Central Standard Time).
+  - Timezone abbreviations no longer depend on the month riko is imported: daylight
+    names (e.g., ``CDT``, ``EDT``) resolve and ``CST`` is always US Central.
   - ``filter``'s ``after``/``before`` rules now warn and ignore out-of-range timestamps.
-    ``datebuilder`` and ``cast_datetime`` now raise ``ValueError`` for them.
 
 - Fetching:
 
-  - Correctly handles: UTF-16 text, text without ``\n`` endings, and empty text
+  - Correctly handles: UTF-16 text and empty text
   - Now closes its response after a failure
   - ``fetchdata`` yields a dict for text-only XML roots
-  - sync ``fetchpage`` returns the text after ``start`` when ``end`` isn't found.
-  - async ``fetchpage`` returns ``""`` if ``start`` isn't found or ``end`` directly
-    follows it
+  - ``fetchpage`` returns ``""`` when ``end`` directly follows ``start``, and async
+    ``fetchpage`` also when ``start`` isn't found
   - ``csv`` yields nothing for an empty CSV file
-  - ``async_url_open`` and ``exchangerate`` recognize file names starting with ``http``
+  - ``async_url_open`` recognizes file names starting with ``http``
+  - ``fetchpage`` with ``detag`` decodes character references, e.g., ``&amp;`` -> ``&``,
+    and no longer splits a word containing one
 
 - Modules:
 
@@ -281,27 +285,19 @@ Fixes
       number, instead of returning ``a``'s value.
 
   - A pipe with no module is now named after its function instead of crashing.
-  - ``DotDict`` now reads and sets an empty-string key.
-  - ``rename`` now renames instead of copying (or, with an omitted ``newval``, deletes),
-    a field named by a dotted path.
+  - ``strconcat`` now resolves a ``terminal`` reference in a ``part`` list to that
+    terminal's next value instead of joining the reference itself as text.
   - ``typecast`` to ``int`` yields its default for ``"inf"`` and out-of-range values.
   - ``filter`` resolves relative dates like ``"today"`` per evaluation, so they advance.
   - A ``sort`` rule without a ``type`` no longer raises ``TypeError`` when some items
     lack the field and the rest hold dates.
-  - A sync ``loop`` now closes each embed's results instead of leaving them open.
-  - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` now matches items on
-    their ``""`` field. Before, they ignored the key and merged every item with every
-    ``other`` item.
-  - ``count``, ``sum``, ``tokenizer``, and ``subelement`` now honor a field named
-    ``""`` (``count_key``, ``group_key``, ``token_key``) instead of ignoring it.
+  - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` matches items on
+    their ``""`` field instead of raising ``IndexError``.
+  - ``count`` and ``sum`` now honor a ``""`` group field instead of ignoring it.
+  - ``subelement`` now honors a ``""`` group field instead of raising ``IndexError``.
   - ``count`` and ``sum`` warn and skip items without a value for their group field
     instead of grouping them with ``""``.
   - ``sum`` warns and skips a missing or non-numeric value instead of raising.
-  - A ``regex`` rule whose ``field`` is ``None`` raises ``TypeError`` instead of
-    silently changing nothing.
-  - Module discovery raises ``TypeError`` for a registered module whose sync and async
-    pipes disagree about their metadata, as it does for a built-in, instead of silently
-    leaving it out.
   - ``strtransform`` now warns and keeps the value instead of raising when a string
     transform follows ``count`` or ``find``.
   - ``join``'s ``lower`` and ``filter``'s ``contains``/``doesnotcontain`` options are
@@ -654,8 +650,8 @@ New
 
 - Added ``reset_registry()`` to ``riko.ext.registry``. Added the ``registered_names``
   and ``catalog_names`` methods to ``riko.ext.ModuleRegistry`` for listing registered
-  and entry-point names. ``resolve(…)`` returns a module's pipe and ``definition(…)``
-  its ``ModuleDefinition``.
+  and entry-point names. ``resolve(…)`` returns a module's pipe, ``definition(…)`` its
+  ``ModuleDefinition``, and ``ModuleDefinition.get_pipe(…)`` its sync/async pipe.
 
 - Added to ``riko.ext.names`` the ``riko.ext.ModuleName`` ``StrEnum`` for module-name
   discovery, plus ``normalize_module_name`` and the ``ModuleNameLike`` alias. A user-
@@ -1598,7 +1594,8 @@ v0.44.0 (2017-04-01)
 Changes
 ~~~~~~~
 
-- Removed the ``lib`` directory and parse timezones.
+- Moved ``currencies`` and ``locations`` from ``riko.lib`` to ``riko``
+- Removed the rest of the ``lib`` directory, and parse timezones.
 
 v0.43.1 (2017-03-24)
 --------------------
