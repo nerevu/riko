@@ -40,6 +40,11 @@ RULE_CASES = [
         id="if-attribute",
     ),
     pytest.param(
+        "def f(previous):\n    if not (word := previous.text):\n        pass\n",
+        "RM102",
+        id="if-walrus-value",
+    ),
+    pytest.param(
         "def f(objconf):\n    return objconf.token_key or TOKEN_KEY\n",
         "RM101",
         id="attribute-or-default",
@@ -142,6 +147,19 @@ RULE_CASES = [
 CLEAN_CASES = [
     pytest.param("def f(limit):\n    return limit or 0\n", id="empty-default"),
     pytest.param("def f(is_ok):\n    if is_ok:\n        pass\n", id="predicate"),
+    pytest.param(
+        "def f(node):\n    if (is_ok := node.is_ok):\n        pass\n",
+        id="walrus-predicate",
+    ),
+    pytest.param(
+        "def f(node):\n    if (things := node.value):\n        pass\n",
+        id="walrus-collection-name",
+    ),
+    pytest.param(
+        "def f(item, fields):\n    if extra := set(item).difference(fields):\n"
+        "        pass\n",
+        id="walrus-collection-builder",
+    ),
     pytest.param("def f(it):\n    yield next(it, None)\n", id="next-default"),
     pytest.param(
         "class C:\n    def __hash__(self):\n        return hash(1)\n", id="dunder-hash"

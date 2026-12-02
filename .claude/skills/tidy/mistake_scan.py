@@ -13,8 +13,8 @@ Rules (code, class, what it flags):
                       ``x and f(x)`` that guards a value (or a lambda parameter)
                       and then reuses it
     RM102 truthiness  ``if x:`` / ``if not x:`` / a comprehension ``if x`` on a
-                      value-like name; ``bool(x)`` or ``not x`` on one inside an
-                      expression
+                      value-like name (bound by a walrus included); ``bool(x)`` or
+                      ``not x`` on one inside an expression
     RM103 stopiter    one-argument ``next(it)`` in a generator, outside ``try``
     RM201 hash-order  builtin ``hash()``; iterating, materializing, or splatting a
                       set without ``sorted``
@@ -237,6 +237,10 @@ MUTABLE_TYPES = {
     "bytearray",
 }
 SET_OPS = (ast.BitOr, ast.BitAnd, ast.Sub, ast.BitXor)
+COLLECTION_BUILDERS = frozenset(
+    {"sorted", "list", "set", "frozenset", "tuple", "dict", "difference", "union"}
+    | {"intersection", "symmetric_difference"}
+)
 OVERFLOW_CATCHES = {"OverflowError", "ArithmeticError", "Exception", "BaseException"}
 BOUNDED_ENV_READERS = {"_env_int", "_env_bound"}
 TEST_PARENTS = (ast.If, ast.While, ast.IfExp, ast.Assert)
@@ -1013,6 +1017,13 @@ class Scanner(ast.NodeVisitor):
         if isinstance(target, ast.BoolOp):
             for value in target.values:
                 self._check_test(node, value)
+        elif isinstance(target, ast.NamedExpr):
+            value = target.value
+            func = value.func if isinstance(value, ast.Call) else None
+            name = getattr(func, "id", None) or getattr(func, "attr", None)
+
+            if name not in COLLECTION_BUILDERS:
+                self._check_test(node, target.target)
         elif (
             is_value_like(target)
             and not isinstance(target, ast.Call)
