@@ -11,6 +11,7 @@ from datetime import date
 from importlib import import_module
 from importlib.resources import files
 from keyword import iskeyword
+from subprocess import TimeoutExpired
 from types import BuiltinFunctionType, FunctionType
 from typing import TYPE_CHECKING, Any
 
@@ -646,6 +647,19 @@ class TestCompileWorkflow:
         )
         source = compile_workflow(flow, "pipe_parsed")
         assert _load(source, "pipe_parsed", tmp_path).flow == flow
+
+    def test_a_stuck_formatter_leaves_the_source_unformatted(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ):
+        """A formatter that outlasts its time limit gives way to unformatted source."""
+
+        def stuck(args: list[str], **kwargs: Any) -> None:
+            raise TimeoutExpired(args, kwargs["timeout"])
+
+        monkeypatch.setattr("riko.base._strutils.run", stuck)
+        flow = Pipeline.from_module("hash").workflow
+        source = compile_workflow(flow, "pipe_stuck")
+        assert _load(source, "pipe_stuck", tmp_path).flow == flow
 
 
 class TestPythonise:

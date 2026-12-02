@@ -28,6 +28,7 @@ OUTPUT_MODULE = "output"
 SUBPIPE_TYPE = "pipe"
 BUILTIN_PROVIDER = "riko"
 LINE_LENGTH = 88
+RUFF_FORMAT_TIMEOUT = 30
 SINK_NAMES: frozenset[str] = frozenset({OUTPUT_MODULE, "write"})
 PIPE_ID_PREFIXES: tuple[str, ...] = ("pipe_", "pipe:")
 ASYNC_DOCTEST_MARKERS: tuple[str, ...] = ("async", "bado")

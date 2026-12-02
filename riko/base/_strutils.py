@@ -4,9 +4,11 @@
 from __future__ import annotations
 
 from functools import reduce
-from subprocess import CalledProcessError, run
+from subprocess import CalledProcessError, TimeoutExpired, run
 from textwrap import wrap
 from typing import TYPE_CHECKING
+
+from ._config import RUFF_FORMAT_TIMEOUT
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -186,8 +188,8 @@ def ruff_format(code: str) -> str:
         code: Python source to format.
 
     Returns:
-        Ruff's formatted source, or the original source when Ruff is unavailable
-        or formatting fails.
+        Ruff's formatted source, or the original source when Ruff is unavailable,
+        formatting fails, or Ruff takes longer than ``RUFF_FORMAT_TIMEOUT`` seconds.
 
     Examples:
         >>> ruff_format("x = 1\\n")
@@ -201,8 +203,9 @@ def ruff_format(code: str) -> str:
             capture_output=True,
             text=True,
             check=True,
+            timeout=RUFF_FORMAT_TIMEOUT,
         )
-    except (OSError, CalledProcessError):
+    except (OSError, CalledProcessError, TimeoutExpired):
         formatted = code
     else:
         formatted = result.stdout or code

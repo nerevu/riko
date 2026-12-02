@@ -90,6 +90,16 @@ RULE_CASES = [
     ),
     pytest.param("def f(timeout=0):\n    pass\n", "RM601", id="timeout-zero"),
     pytest.param(
+        "import subprocess\nsubprocess.run(['git', 'status'], check=True)\n",
+        "RM602",
+        id="subprocess-no-timeout",
+    ),
+    pytest.param(
+        "from subprocess import run\n\ndef fmt(args):\n    run(args, check=True)\n",
+        "RM602",
+        id="imported-run-no-timeout",
+    ),
+    pytest.param(
         "@define(frozen=True)\nclass C:\n    modes: frozenset[str]\n",
         "RM701",
         id="frozen-no-converter",
@@ -205,6 +215,11 @@ CLEAN_CASES = [
         "        source, 'RIKO_CONCURRENCY_LIMIT', defaults.limit, minimum=1\n    )\n",
         id="env-int-bounded",
     ),
+    pytest.param(
+        "import subprocess\nsubprocess.run(['git', 'status'], timeout=60)\n",
+        id="subprocess-timeout",
+    ),
+    pytest.param("def f(args):\n    run(args)\n", id="unimported-run"),
 ]
 
 
@@ -222,6 +237,14 @@ def test_each_rule_flags_its_origin_shape(tmp_path, source, code):
 @pytest.mark.parametrize("source", CLEAN_CASES)
 def test_reviewed_and_safe_shapes_stay_quiet(tmp_path, source):
     assert not _codes(tmp_path, source)
+
+
+@pytest.mark.parametrize("folder", ["riko/cli", ".claude/skills/tidy", "benchmarks"])
+def test_tooling_subprocess_calls_need_no_timeout(tmp_path, folder):
+    path = tmp_path / folder / "mod.py"
+    path.parent.mkdir(parents=True)
+    path.write_text("from subprocess import run\n\ndef fmt(args):\n    run(args)\n")
+    assert "RM602" not in {lead.code for lead in mistake_scan.scan_file(path)}
 
 
 def test_diff_scope_reports_only_added_lines(tmp_path, monkeypatch, capsys):

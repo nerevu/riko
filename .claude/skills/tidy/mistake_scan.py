@@ -31,6 +31,10 @@ Rules (code, class, what it flags):
                       decoder)
     RM502 find-slice  a ``.find()``/``.rfind()`` result sliced with no ``-1`` check
     RM601 unbounded   a ``timeout``/``grace`` parameter defaulting to ``0`` or ``inf``
+    RM602 unbounded   a ``subprocess`` ``run``/``call``/``check_call``/``check_output``
+                      call (module-qualified or imported by name) with no
+                      ``timeout=`` (a hung child blocks forever); ``riko/cli``,
+                      ``.claude/skills``, and ``benchmarks`` tooling is skipped
     RM701 frozen      a frozen record field typed set/list/dict, or typed frozen with
                       no ``converter=``
     RM801 parity      sync/async twins (``x``/``ax``, ``_x``/``_ax``) passing
@@ -185,6 +189,7 @@ BOOLISH = re.compile(
     r"(^|_)(flag|enabled|ok|done|closed|closing|found|seen|verbose|debug|test|async|binary|native|strict|emit|multi|reverse|recursive|lazy|dry|keepends|mode|seed)$|_is_|_has_|(match|ed|ing)$",
     re.IGNORECASE,
 )
+SUBPROCESS_WAITS = frozenset({"run", "call", "check_call", "check_output"})
 EMPTY_DEFAULTS = {
     "''",
     '""',
@@ -313,8 +318,8 @@ CLASS_HISTORY = {
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
             "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
-            "count/sum missing group read as empty); 0ab9e770 (12-01 regex empty "
-            "text); 3d649b3b (12-01 udf/aggregate falsy func, join empty other)"
+            "count/sum missing group read as empty); 231bc811 (12-01 regex empty "
+            "text); 0e50e8a5 (12-01 udf/aggregate falsy func, join empty other)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -334,7 +339,7 @@ CLASS_HISTORY = {
             "both colors; branch behavior, no keyword drift); none RM801-shaped "
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
-            "splitter list branches; branch type, not keywords); 2e72224e (12-01 async "
+            "splitter list branches; branch type, not keywords); 11d44f00 (12-01 async "
             "empty url)"
         ),
         (
@@ -349,7 +354,7 @@ CLASS_HISTORY = {
             "shadow); 39b93e99 (10-29 duplicate entry points; no JSON load); 05fd5672 "
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
-            "alias over an explicit null `fmt`; not a JSON key); 8cb83fe6 (12-01 v1 "
+            "alias over an explicit null `fmt`; not a JSON key); af8ab3c3 (12-01 v1 "
             "input name and input_key clash)"
         ),
         (
@@ -372,7 +377,7 @@ CLASS_HISTORY = {
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
             "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
-            "count); 8cb83fe6 (12-01 non-str output and input names)"
+            "count); af8ab3c3 (12-01 non-str output and input names)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -419,7 +424,7 @@ CLASS_HISTORY = {
             "7ee178c7 (10-31 async fetch timeout; not a default); c6a3838c (11-01 "
             "async cleanup under for; missing bound); 6dba2fe3 (11-17 branch lag; "
             "missing bound); 33c481e4 (11-19 splitter branches collected before the "
-            "count check; missing bound)"
+            "count check; missing bound); fe1ffc9e (12-01 ruff format timeout)"
         ),
         "run each wait, read, and pool against a source that never answers",
         (
@@ -818,6 +823,19 @@ class Scanner(ast.NodeVisitor):
         self.try_depth = 0
         self.aclosing_depth = 0
         self.tooling = "cli" in path.parts and "riko" in path.parts
+        self.skills = ".claude" in path.parts and "skills" in path.parts
+        self.benchmarks = "benchmarks" in path.parts
+        self.subprocess_names: set[str] = set()
+
+    def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+        if node.module == "subprocess":
+            self.subprocess_names.update(
+                alias.asname or alias.name
+                for alias in node.names
+                if alias.name in SUBPROCESS_WAITS
+            )
+
+        self.generic_visit(node)
 
     def add(self, node: ast.AST, code: str, kind: str, message: str) -> None:
         self.leads.append(
@@ -1120,6 +1138,22 @@ class Scanner(ast.NodeVisitor):
                 "RM301",
                 "last-wins",
                 f"{name}() keeps the last of duplicate keys; pass object_pairs_hook",
+            )
+        elif (
+            name.removeprefix("subprocess.") in SUBPROCESS_WAITS
+            and name.startswith("subprocess.")
+            or name in self.subprocess_names
+        ) and not (
+            self.tooling
+            or self.skills
+            or self.benchmarks
+            or any(kw.arg in {"timeout", None} for kw in node.keywords)
+        ):
+            self.add(
+                node,
+                "RM602",
+                "unbounded",
+                f"{name}() has no timeout=; a hung child blocks forever",
             )
         elif (
             name == "bool"
