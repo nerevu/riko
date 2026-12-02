@@ -234,7 +234,11 @@ mappings (case-insensitively) and lists or tuples (an all-digit path indexes), w
 constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
 other path at a list or tuple warns and leaves it unchanged) and every other write is
 literal; `match_key` returns the stored spelling for every mapping kind. Configuration
-(typed values, terminal references, subkeys) is interpreted only by `resolve_conf`.
+(typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
+`type`/`value`, `terminal`, and `subkey` keys match case-insensitively through
+`casefold_keys` (`riko/base/_funcutils.py`), which execution planning and workflow
+loading share; `prepare` merges conf over the module defaults case-insensitively (last
+key wins) into plain data, and rejects a non-string key with `TypeError`.
 `alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
 (a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
 live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the

@@ -323,7 +323,9 @@ CLASS_HISTORY = {
             "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
             "count/sum missing group read as empty); 231bc811 (12-01 regex empty "
-            "text); 0e50e8a5 (12-01 udf/aggregate falsy func, join empty other)"
+            "text); 0e50e8a5 (12-01 udf/aggregate falsy func, join empty other); "
+            "ec538f0e (12-02 skip_if empty field); 1d4a595e (12-02 empty subkey "
+            "dynamic; `conf_is_dynamic` presence test, not a falsy test)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (

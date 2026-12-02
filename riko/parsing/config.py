@@ -16,11 +16,12 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from time import struct_time
 from typing import TYPE_CHECKING
 
 from riko.base._exceptions import InvalidPipelineError
+from riko.base._funcutils import casefold_keys
 from riko.base._guards import is_dataclass_inst, is_mapping
 from riko.base._logging import get_logger
 from riko.base._recordutils import serialize_dataclass
@@ -50,6 +51,12 @@ SKIP_SWITCH: dict[str, Callable[[str, str], bool]] = {
 }
 
 
+def _get_subkey(conf: Mapping[str, object]) -> str | None:
+    """Gets the item field a configuration value reads, or ``None`` if unset."""
+    subkey = conf.get("subkey")
+    return subkey if isinstance(subkey, str) and subkey != "" else None
+
+
 def conf_is_dynamic(conf: object, **terminals: object) -> bool:
     """
     Reports whether configuration requires per-item parsing.
@@ -61,7 +68,7 @@ def conf_is_dynamic(conf: object, **terminals: object) -> bool:
         terminals: Named input streams that terminal references may resolve to.
 
     Returns:
-        ``True`` when ``conf`` contains a subkey or a terminal reference that
+        ``True`` when ``conf`` contains a non-empty subkey or a terminal reference that
         depends on an input item, otherwise ``False``.
 
     Examples:
@@ -74,7 +81,9 @@ def conf_is_dynamic(conf: object, **terminals: object) -> bool:
     is_dynamic = False
 
     if is_mapping(conf):
-        if "subkey" in conf or is_terminal_ref(conf, **terminals):
+        folded = casefold_keys(conf)
+
+        if _get_subkey(folded) is not None or is_terminal_ref(folded, **terminals):
             is_dynamic = True
         else:
             is_dynamic = any(conf_is_dynamic(arg, **terminals) for arg in conf.values())
@@ -111,7 +120,8 @@ def resolve_conf[VT](
 
     Reads subkeys from ``item``, takes the next value of each referenced named input
     stream, and casts typed values. Resolves plain mappings and sequences recursively.
-    Resolves mapping keys lowercased.
+    Lowercases mapping keys; and matches the ``type``, ``value``, ``terminal``, and
+    ``subkey`` keys case-insensitively.
 
     Keyword Args:
         item: Input item used to resolve subkey references.
@@ -159,18 +169,20 @@ def resolve_conf[VT](
         value = conf
 
     if is_mapping(value):
-        if isinstance(subkey := value.get("subkey"), str) and subkey:
+        folded = casefold_keys(value)
+
+        if (subkey := _get_subkey(folded)) is not None:
             parsed = DotDict.dictize(item).get(subkey) if is_mapping(item) else None
-        elif is_terminal_ref(value, **terminals):
-            name = replacer(value[TERMINAL_KEY], "")
+        elif is_terminal_ref(folded, **terminals):
+            name = replacer(folded[TERMINAL_KEY], "")
 
             if (stream := terminals.get(name)) is None:
                 parsed = None
             else:
                 streamed = require_instance(Iterator, stream, f"terminal {name!r}")
                 parsed = next(streamed, None)
-        elif is_type_value(value):
-            parsed = _cast_conf_arg(value)
+        elif is_type_value(folded):
+            parsed = _cast_conf_arg(folded)
         else:
             parsed = {str(k).lower(): resolve(v) for k, v in value.items()}
     elif isinstance(value, (str, struct_time)) or not isinstance(value, Sequence):

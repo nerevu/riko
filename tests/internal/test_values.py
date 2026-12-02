@@ -109,7 +109,7 @@ from riko.io._sync import Fetch
 from riko.modules._sortutils import def_itemgetter
 from riko.parsing import documents
 from riko.parsing._dotdict import DotDict, match_key
-from riko.parsing.config import get_skip, resolve_conf
+from riko.parsing.config import conf_is_dynamic, get_skip, resolve_conf
 from riko.parsing.documents import XML_PARSER, any2dict
 from riko.rss.feeds import augment_entries, resolve_date
 from riko.types import _workflow as workflow_types
@@ -573,12 +573,22 @@ RESOLVED_CONFS = [
     ),
 ]
 
+EMPTY_SUBKEY_CONFS = [
+    pytest.param({"type": "text", "subkey": "", "value": "x"}, id="empty-subkey"),
+    pytest.param({"s": {"type": "text", "subkey": ""}}, id="nested-empty-subkey"),
+]
+
 
 class TestResolveConf:
     @pytest.mark.parametrize(("item", "conf", "streams", "expected"), RESOLVED_CONFS)
     def test_resolves_conf(self, item, conf, streams, expected):
         terminals = {name: iter(values) for name, values in streams.items()}
         assert resolve_conf(item, conf=conf, **terminals) == expected
+
+    @pytest.mark.parametrize("conf", EMPTY_SUBKEY_CONFS)
+    def test_an_empty_subkey_is_static(self, conf):
+        assert not conf_is_dynamic(conf)
+        assert resolve_conf({"": "y"}, conf=conf) == resolve_conf(None, conf=conf)
 
     def test_each_call_parses_afresh(self):
         conf = {"field": {"type": "text", "value": "x"}}
