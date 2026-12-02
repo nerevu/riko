@@ -143,10 +143,11 @@ Never hand-edit generated files.
 ### Lint
 
 `<manage> lint --all` already runs Ruff, rumdl, the RST, docs, docstring, terms,
-literals, deps, bindings, tests, basenames, qualified-any, helpers, and ownership
-checks, actionlint, YAML, and every import contract, so do not rerun `--docs`,
-`--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-`--basenames`, `--qualified-any`, `--helpers`, or `--ownership` separately. It does
+literals, deps, bindings, tests, basenames, qualified-any, helpers, ownership,
+pylint, and module-lines checks, actionlint, YAML, and every import contract, so do
+not rerun `--docs`, `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`,
+`--tests`, `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, `--pylint`,
+or `--module-lines` separately. It does
 **not** run the type gates. When a ratcheted check that prints its sites as
 `path:line:` (the `--tests` ceilings) trips, pipe that check's output to
 `python $G scope lint --new-sites -`.

@@ -27,7 +27,8 @@ them in the report, cite them:
 | scanner sections and thresholds; mover modes | headers of `.claude/skills/tidy/overlap_scan.py` and `move_tests.py` |
 
 `manage lint --tests` already enforces indexing, `Test<Subject>` classes, no
-top-level tests, no private imports in `public/`, size advice, bounds on the
+top-level tests, no private imports in `public/`, size advice, the longest-file
+ceiling, bounds on the
 ladder and below their outer bound (helpers included), no marker equal to the
 backstop, `subprocess` timeouts, async tests that await, no tracked-doc reads,
 and ceilings on inline multi-line tables and id-less rows. Don't report

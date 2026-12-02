@@ -54,7 +54,12 @@ from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_ownership import ADD_MESSAGE, gen_ownership_lines
 from riko.cli._lint_relative_imports import _iter_issues as relative_issues
 from riko.cli._logging import exception_hook, resolve_log_level
-from riko.cli._ratchet import build_ceiling_text, ratchet_ceiling
+from riko.cli._ratchet import (
+    build_ceiling_text,
+    ratchet_ceiling,
+    ratchet_longest,
+    report_warning,
+)
 from riko.cli._upgrade import _pin_hooks
 from riko.cli.manage import manager
 from riko.cli.runpipe import run_target
@@ -77,8 +82,12 @@ _DATED = "chains = 8\nchains-lowered = 2026-10-27\n"
 _LOWERED = f"{_DATED}{_WINDOW}"
 _DATETIME = "chains = 8\nchains-lowered = 2026-10-01T10:00:00\n"
 _UNWINDOWED = "chains = 9\nchains-lowered = 2026-01-01\n"
+_STALE_FLOOR = f"chains = 5\nchains-lowered = 2026-10-19\n{_WINDOW}"
+_FLOORED = f"chains = 5\nchains-lowered = 2026-10-27\n{_WINDOW}"
 _HOLDS = "9 uses hold the ceiling of 9."
 _HOLDS_ZERO = "0 uses hold the ceiling of 0."
+_HOLDS_FLOOR = "3 uses hold the ceiling of 5."
+_RECORDED_FLOOR = "3 uses; recorded the ceiling as 5 on 2026-10-27."
 _HELD = "9 uses have held the ceiling of 9 since 2026-10-19, over 7 days; lower it."
 _RECORDED = "8 uses; recorded the ceiling as 8 on 2026-10-27."
 
@@ -128,6 +137,8 @@ _ALL_LINTS = [
     "qualified-any",
     "helpers",
     "ownership",
+    "pylint",
+    "module-lines",
     "actions",
     "yaml",
     "imports",
@@ -152,6 +163,8 @@ _PATCHED_LINTS = (
     ("_lint_qualified_any", "qualified-any"),
     ("_lint_helpers", "helpers"),
     ("_lint_ownership", "ownership"),
+    ("_lint_pylint", "pylint"),
+    ("_lint_module_lines", "module-lines"),
     ("_lint_types", "types"),
     ("_verify_types", "verify-types"),
     ("twine_check", "dist"),
@@ -471,6 +484,8 @@ LINT_SELECTORS = [
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
     pytest.param(["--qualified-any"], ["qualified-any"], id="qualified-any"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
+    pytest.param(["--pylint"], ["pylint"], id="pylint"),
+    pytest.param(["--module-lines"], ["module-lines"], id="module-lines"),
     pytest.param(["--bounds"], ["bounds"], id="bounds"),
 ]
 SPACED_WHERE = [
@@ -715,20 +730,47 @@ CEILING_TEXT_CASES = [
 
 
 STALE_CASES = [
-    pytest.param(_FRESH, 9, False, _FRESH, _HOLDS, id="fresh"),
-    pytest.param(_STALE, 9, False, _STALE, f"Warning: {_HELD}", id="stale"),
-    pytest.param(_STALE, 9, True, _STALE, f"::warning::{_HELD}", id="stale-ci"),
-    pytest.param(_STALE_ZERO, 0, False, _STALE_ZERO, _HOLDS_ZERO, id="stale-at-zero"),
-    pytest.param(_STALE, 8, False, _LOWERED, _RECORDED, id="lowering-resets"),
-    pytest.param(_STALE, 8, True, _LOWERED, _CI_DISCARDS, id="ci-discards"),
-    pytest.param("chains = 8\n", 8, False, _DATED, _RECORDED, id="undated-sets-clock"),
-    pytest.param(_DATETIME, 8, False, _DATED, _RECORDED, id="datetime-restarts-clock"),
-    pytest.param(_UNWINDOWED, 9, False, _UNWINDOWED, _HOLDS, id="no-window"),
+    pytest.param(_FRESH, 9, 0, False, _FRESH, _HOLDS, id="fresh"),
+    pytest.param(_STALE, 9, 0, False, _STALE, f"Warning: {_HELD}", id="stale"),
+    pytest.param(_STALE, 9, 0, True, _STALE, f"::warning::{_HELD}", id="stale-ci"),
+    pytest.param(_STALE_ZERO, 0, 0, False, _STALE_ZERO, _HOLDS_ZERO, id="at-zero"),
+    pytest.param(_STALE, 3, 5, False, _FLOORED, _RECORDED_FLOOR, id="lowers-to-floor"),
+    pytest.param(_STALE_FLOOR, 3, 5, False, _STALE_FLOOR, _HOLDS_FLOOR, id="at-floor"),
+    pytest.param(_STALE, 8, 0, False, _LOWERED, _RECORDED, id="lowering-resets"),
+    pytest.param(_STALE, 8, 0, True, _LOWERED, _CI_DISCARDS, id="ci-discards"),
+    pytest.param("chains = 8\n", 8, 0, False, _DATED, _RECORDED, id="undated-clock"),
+    pytest.param(_DATETIME, 8, 0, False, _DATED, _RECORDED, id="datetime-clock"),
+    pytest.param(_UNWINDOWED, 9, 0, False, _UNWINDOWED, _HOLDS, id="no-window"),
+]
+WARNING_CASES = [
+    pytest.param(False, "Warning: long\n", id="local"),
+    pytest.param(True, "::warning::long\n", id="ci"),
+]
+LONGEST_CASES = [
+    pytest.param({}, 0, "lines = 5\n", id="empty-records-floor"),
+    pytest.param({"a.py": 3, "b.py": 7}, 0, "lines = 7\n", id="longest-sets-ceiling"),
+    pytest.param({"a.py": 9}, 1, "lines = 8\n", id="longer-fails"),
 ]
 
 
 class TestCeilingRatchet:
     """The shared ``pyproject.toml`` ceiling a ratchet records."""
+
+    @pytest.mark.parametrize(("ci", "expected"), WARNING_CASES)
+    def test_warnings_become_annotations_on_ci(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        ci: bool,
+        expected: str,
+    ) -> None:
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
+        if ci:
+            monkeypatch.setenv("GITHUB_ACTIONS", "true")
+
+        report_warning("long")
+        assert capsys.readouterr().out == expected
 
     @pytest.mark.parametrize(("text", "expected"), CEILING_TEXT_CASES)
     def test_ceiling_text_sets_only_the_named_key(
@@ -736,7 +778,9 @@ class TestCeilingRatchet:
     ) -> None:
         assert build_ceiling_text(text, "helpers", "chains", 4) == expected
 
-    @pytest.mark.parametrize(("text", "count", "ci", "expected", "report"), STALE_CASES)
+    @pytest.mark.parametrize(
+        ("text", "count", "floor", "ci", "expected", "report"), STALE_CASES
+    )
     def test_ratchet_reports_ceiling_age(
         self,
         tmp_path: Path,
@@ -744,6 +788,7 @@ class TestCeilingRatchet:
         capsys: pytest.CaptureFixture[str],
         text: str,
         count: int,
+        floor: int,
         ci: bool,
         expected: str,
         report: str,
@@ -756,11 +801,29 @@ class TestCeilingRatchet:
             monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
         code = ratchet_ceiling(
-            pyproject, "helpers", "chains", count, "uses", today=_TODAY
+            pyproject, "helpers", "chains", count, "uses", floor=floor, today=_TODAY
         )
         assert code == 0
         assert pyproject.read_text() == f"{_HELPERS}{expected}"
         assert capsys.readouterr().out == f"{report}\n"
+
+    @pytest.mark.parametrize(("counts", "code", "expected"), LONGEST_CASES)
+    def test_longest_file_sets_the_lines_ceiling(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        counts: dict[str, int],
+        code: int,
+        expected: str,
+    ) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        recorded = "lines = 8\n" if code else ""
+        pyproject.write_text(f"[tool.riko.files]\n{recorded}")
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+        lengths = {tmp_path / name: count for name, count in counts.items()}
+        args = (pyproject, "files", lengths, "lines")
+        assert ratchet_longest(*args, floor=5, today=_TODAY) == code
+        assert pyproject.read_text().startswith(f"[tool.riko.files]\n{expected}")
 
 
 class TestConsoleScripts:

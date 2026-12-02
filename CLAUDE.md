@@ -368,11 +368,12 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
   `manage lint --all` runs the whole standard suite (Ruff, rumdl, RST, `--docs`,
   `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-  `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, actionlint, YAML, and
-  all import contracts), so none of those need a separate run. Type verification with
-  basedpyright (`--check-types`/`--verify-types`), pylint strict mode, distribution
-  checks, and the networked dependency-bounds check (`--bounds`, also run by
-  `manage upgrade`) remain explicit heavyweight checks.
+  `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, `--pylint`,
+  `--module-lines`, actionlint, YAML, and all import contracts), so none of those
+  need a separate run. Type verification with basedpyright
+  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and
+  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`)
+  remain explicit heavyweight checks.
 - **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
   bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
   suite at the declared dependency floors.

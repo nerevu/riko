@@ -162,7 +162,9 @@ Enforcement:
   generated tier index (`manage codegen --tests` regenerates it), a subject owned by two
   files, a top-level `test_*` function, a private name imported in `public/`, a
   history-named file (`test_regressions.py`), a helper module inside a tier, or a stray
-  folder; it prints size advice without failing. It also fails on a test bound off the
+  folder; it prints size advice without failing, and fails when the longest tier test
+  file exceeds its `[tool.riko.tests]` ceiling, which ratchets down to 2000 lines. It
+  also fails on a test bound off the
   ladder in `tests/__init__.py` (a `timeout` marker, a `fail_after`/`move_on_after`
   bound, a `wait`/`join`/`result` timeout, and the `timeout`/`faulthandler_timeout`
   globals, `faulthandler_timeout` below `timeout`), an inner bound not below the test's

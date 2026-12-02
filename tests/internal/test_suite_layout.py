@@ -493,6 +493,7 @@ class TestTestsLint:
         monkeypatch.setattr(_lint, "gen_layout_issues", lambda *_: [issue])
         monkeypatch.setattr(_lint, "gen_inline_tables", lambda _: iter(()))
         monkeypatch.setattr(_lint, "gen_rows_without_id", lambda _: iter(()))
+        monkeypatch.setattr(_lint, "ratchet_longest", lambda *_, **_kw: 0)
 
         assert str(issue) == line
         assert _lint._lint_tests() == code

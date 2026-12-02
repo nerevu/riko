@@ -298,6 +298,15 @@ sync when source is moved between package groups.
   cross-module private use, such as the execution and tee internals shared between
   sibling modules, carries `# pyright: ignore[reportPrivateUsage]`, and
   `reportUnnecessaryTypeIgnoreComment` fails one that goes stale.
+- **Pylint and file-length checks.** Pylint's whole-package run stays explicit
+  (`manage lint --strict`, not gated). `manage lint --pylint` (in `--all`) enables only
+  the messages Ruff and basedpyright lack and the package passes clean
+  (`_PYLINT_MESSAGES` in `riko/cli/_lint.py`). `duplicate-code` stays out of it: the
+  repeats it finds are deliberate (facade `__all__` lists, generated configs, sync/async
+  twins). `manage lint --module-lines` ratchets the longest package module down to
+  pylint's `max-module-lines` (also its warning level), and `--tests` ratchets the
+  longest tier test file down to `SPLIT_LINES`; both go through `ratchet_longest` in
+  `riko/cli/_ratchet.py`, whose `floor` stops a ceiling going stale once it is reached.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never

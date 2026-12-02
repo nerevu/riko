@@ -157,7 +157,9 @@ The common development commands are:
       - ``--bindings``: a ``Workflow`` bound to ``workflow`` rather than ``flow`` in
         code or doctests.
       - ``--tests``: stale generated tier indexes, tests outside a ``Test<Subject>``
-        class, a subject owned by two files, and misplaced files.
+        class, a subject owned by two files, misplaced files, and the longest test
+        file above its ceiling in ``pyproject.toml``, which ratchets down to the
+        2000-line split size.
       - ``--basenames``: two package modules sharing a file name.
       - ``--qualified-any``: an ``Any`` in ``riko/`` reached through a module
         attribute (``typing.Any``, ``t.Any``), which basedpyright does not report.
@@ -168,6 +170,13 @@ The common development commands are:
       - ``--ownership``: a stream the execution layer builds whose result reaches no
         owner, a run registration outside the run's registrars, or an ``_Owned``
         wrapper.
+      - ``--pylint``: the pylint messages ruff and basedpyright lack: an ``except``
+        naming an exception beside its parent class and ``float("inf")`` or
+        ``float("nan")`` in place of ``math.inf`` or ``math.nan``.
+      - ``--module-lines``: the longest package module above its ceiling in
+        ``pyproject.toml``, which ratchets down to pylint's ``max-module-lines``
+        (a lower count lowers the ceiling), plus a warning for each module over
+        that level.
 
     - Runs all standard checks, including all import-contract ones, with ``--all``.
     - Checks type completeness, strict pylint, and distribution via

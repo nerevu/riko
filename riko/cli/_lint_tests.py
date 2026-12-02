@@ -749,6 +749,23 @@ def gen_layout_issues(tests_dir: Path, backstop: Seconds) -> Iterator[LayoutIssu
             yield from _gen_tier_issues(tests_dir / tier, backstop)
 
 
+def gen_sized_files(tests_dir: Path) -> Iterator[Path]:
+    """
+    Generates the tier test files that the split and merge sizes apply to.
+
+    Args:
+        tests_dir: The suite's root folder (``tests``).
+
+    Yields:
+        Each tier's ``test_*.py`` file, except those named in ``SIZE_EXEMPT``.
+
+    """
+    for tier in TIERS:
+        for path in sorted((tests_dir / tier).glob("test_*.py")):
+            if path.name not in SIZE_EXEMPT:
+                yield path
+
+
 def _gen_tier_trees(tests_dir: Path) -> Iterator[tuple[Path, ast.Module]]:
     """Generates each tier test file with its syntax tree."""
     for path in chain.from_iterable(
