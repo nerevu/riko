@@ -94,7 +94,7 @@ module groups its rules by field name with it) moved to casefold in the same cha
 rule grouping keeps matching DotDict lookups. Data-value comparisons (the `join`
 module's `lower` option, `filter`'s `contains`/`doesnotcontain`) already casefold
 (2026-11-30). The former strict xfail
-`tests/internal/test_values.py::TestDotDict::test_key_lookup_is_caseless` is now a
+`tests/internal/test_parsing.py::TestDotDict::test_key_lookup_is_caseless` is now a
 regression test (R4L.build).
 
 `resolve_conf()` (`riko/parsing/config.py`) should handle:
@@ -227,7 +227,7 @@ and collapsed it to `"<b>hi</b>"`, so any processor run over the entry rewrote t
 on output, whether or not it touched it. The "literal DotDict access" boundary above
 fixed this in R4L.build; the former strict xfail
 `TestDotDict::test_typed_value_shaped_business_data_reads_literally` in
-`tests/internal/test_values.py` is now its regression test.
+`tests/internal/test_parsing.py` is now its regression test.
 
 ### Known instance: keys made only of dots alias the empty key
 
@@ -240,7 +240,7 @@ read literally.
 R4L.build replaced the key grammar with a plain `path.split(".")` (`"."` is the path
 `("", "")`, `"a."` is `("a", "")`) and stores every key literally; the former strict
 xfail `TestDotDict::test_dot_only_key_keeps_the_empty_key` in
-`tests/internal/test_values.py` is now its regression test.
+`tests/internal/test_parsing.py` is now its regression test.
 
 ### Known instance: a path past a scalar returns the scalar
 
@@ -256,7 +256,7 @@ owes. R4L.build fixed all three (a path past a scalar is missing, and `[]`, `in`
 `TestDotDict::test_get_does_not_read_through_a_scalar`,
 `TestDotDict::test_getitem_does_not_read_through_a_scalar`, and
 `TestDotDict::test_contains_does_not_read_through_a_scalar` in
-`tests/internal/test_values.py` are now their regression tests.
+`tests/internal/test_parsing.py` are now their regression tests.
 
 ### Known instance: keys that differ only in case resolve to different duplicates
 
@@ -267,7 +267,7 @@ that differ only in case the last one wins, as in Python's `dict`; streamed JSON
 buffering the whole object. The two branches therefore read `{"X": …, "x": …}`
 differently. Accepted as a documented difference: the characterization rows
 `TestAny2dict::test_case_duplicate_keys_pick_a_branch_specific_value` in
-`tests/internal/test_values.py` pin each branch's current pick so a change in either
+`tests/internal/test_parsing.py` pin each branch's current pick so a change in either
 shows up. Exact duplicate keys in fetched JSON (`any2dict`, `cast` with `JSON`,
 `exchangerate`) keep the last value on both branches, as `json.loads` does; only
 workflow documents reject them (audit 2026-11-01, accepted: the streamed branch cannot
@@ -283,7 +283,7 @@ kept only the first item, `filter` and `subelement` yielded nothing, `sort` was 
 R4L.build reads the stored key first and indexes only a list or tuple with an
 all-ASCII-digit segment; the former strict xfail
 `TestDotDict::test_numeric_string_key_reads_literally` in
-`tests/internal/test_values.py` is now its regression test.
+`tests/internal/test_parsing.py` is now its regression test.
 
 ### Known instance: data-derived keys containing dots nest on module output
 

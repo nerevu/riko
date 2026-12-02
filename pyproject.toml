@@ -417,7 +417,7 @@ lines-lowered = 2026-12-02
 
 [tool.riko.tests]
 # `manage lint --tests` ceiling: the longest tier test file's line count
-lines = 2129
+lines = 2000
 lines-lowered = 2026-12-02
 
 [tool.riko.ratchet]

@@ -112,7 +112,7 @@ tree, watch it fail, then fix. They belong to the layer that owns the unit under
 | `fetchtable` reads a real `.xlsx` and `.sqlite` fixture, sync **and** async | functional | R9 |
 | `fetchdata` detects the format of `…/export.json?token=x` | internal | R10 |
 | ~~a tz-aware `struct_time` (`+03:00`) produces the matching epoch~~ — **landed** as `tests/internal/test_values.py::TestDatetimeToDatedict::test_keeps_the_moment_offset_and_zone`; `utime` now builds an aware datetime + `.timestamp()` (correctness-audit R11, utime half) | internal | R11 |
-| ~~`get_skip({"content": "none available"}, {"field": "content"})` follows field-presence semantics~~ — **landed** in `tests/internal/test_values.py::TestGetSkip`; absent `text` no longer coerced to `"None"` (correctness-audit R12) | internal | R12 |
+| ~~`get_skip({"content": "none available"}, {"field": "content"})` follows field-presence semantics~~ — **landed** in `tests/internal/test_parsing.py::TestGetSkip`; absent `text` no longer coerced to `"None"` (correctness-audit R12) | internal | R12 |
 | ~~`listize=True` turns `0`/`False`/`""` into one-element lists~~ — **landed** as `tests/internal/test_modules.py::TestPrepare`; `build_conf` branches on the option, not truthiness (correctness-audit R13) | internal | R13 |
 | a stalled async iterator is actually interrupted by `timeout` | internal | R14 |
 | the same bytes decode identically across sync HTTP, async HTTP and async local file | functional | R15 |
@@ -481,12 +481,12 @@ lands:
   `tests/internal/test_codegen.py::TestPythonise::test_pythonise_yields_valid_identifiers`
   (module-enums.md; re-homed from the deleted `test_compile.py` at v1-cutover step 5,
   2026-10-03).
-- **R9** —
-  `tests/public/test_modules.py::TestFetchtable::test_fetchtable_reads_sqlite_fixture` —
-  the sqlite half proves the binary-as-text defect (no xlsx writer in the env; the xlsx
-  and async halves stay owned) (connectors.md).
+- **R9** — `TestFetchtable::test_fetchtable_reads_sqlite_fixture` in
+  `tests/public/test_fetch_modules.py` — the sqlite half proves the binary-as-text
+  defect (no xlsx writer in the env; the xlsx and async halves stay owned)
+  (connectors.md).
 - **R10** —
-  `tests/public/test_modules.py::TestFetchdata::test_query_string_does_not_defeat_extension`
+  `tests/public/test_fetch_modules.py::TestFetchdata::test_query_string_does_not_defeat_extension`
   (connectors.md).
 - **R14** —
   `tests/internal/test_modules.py::TestAsyncTimeoutIterator::test_timeout_interrupts_a_stalled_source`,

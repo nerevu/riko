@@ -38,6 +38,7 @@ Index (file, then the subjects it owns, in file order):
                               Objectify, GetString, CsvParser, Filter, ExchangeRate,
                               AsyncSend, AsyncReceive, AsyncTimeoutIterator,
                               GenAssignments
+    test_parsing.py           DotDict, GetSkip, ResolveConf, Any2dict, XmlParser
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun
     test_planning.py          PlanningData, GenSections, PlanFile,
@@ -55,11 +56,10 @@ Index (file, then the subjects it owns, in file order):
     test_tee.py               Tee
     test_upstream.py          Meza
     test_values.py            CanonicalBytes, Digest, IdentityAccumulator, Metadata,
-                              ItemEnvelope, FeedResult, ReprCache, ResolveConf,
-                              CastDatetime, CastValue, OverloadTypes, ResolveCastType,
-                              DefItemgetter, Fromdict, ParseDateString,
-                              ResolveAwareDatetime, DatetimeToDatedict, DotDict,
-                              GetSkip, Any2dict, XmlParser, AugmentEntries, ResolveDate,
+                              ItemEnvelope, FeedResult, ReprCache, CastDatetime,
+                              CastValue, OverloadTypes, ResolveCastType, DefItemgetter,
+                              Fromdict, ParseDateString, ResolveAwareDatetime,
+                              DatetimeToDatedict, AugmentEntries, ResolveDate,
                               GenNonNull, Graph, WorkflowIndex, LoadSettings,
                               IsinstanceStrict, GetSyncCloser, GetAsyncCloser,
                               RequireGuards, RequireFromForm, RequireEnum,

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._workflow_pipes import workflow
+from riko.types._frozendict import freeze
 from riko.types.modules import ItemBuilderConf, TokenizerRawConf
 
 if TYPE_CHECKING:
@@ -28,6 +29,10 @@ LOOKAHEAD = 2
 PARENTS = [{"title": "a b"}, {"title": "c d"}]
 TOKENIZER_CONF = TokenizerRawConf({"delimiter": {"type": "text", "value": " "}})
 HASHED = Pipeline().hash(options={"assign": "h"})
+HASH = Pipeline.from_module("hash")
+HASH_UNORDERED = HASH.with_execution(concurrency=2, ordered=False)
+SRC = [{"content": "a"}, {"content": "b"}, {"content": "c"}]
+CONTENT_ROWS = freeze([{"content": str(index)} for index in range(20)])
 
 
 def tokenized(value: str = "a,b,c", *, hashed: bool = False) -> Pipeline:

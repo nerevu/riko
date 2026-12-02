@@ -1483,10 +1483,10 @@ pub/sub and split (`TestPipelineSubscriptions`, `TestSplit`; bound the drain in
 `TestPipelineSubscriptions::test_idle_drain_returns_promptly` below its elapsed-time
 assertion when it flips, since today only the global backstop ends a blocked drain),
 concurrent fan-in (`TestAsyncPipelineFanInParallel`, marked `FANIN_PENDING` in
-`tests/public/test_pipeline.py`; it rides R7.fan-in with the max-to-sum thread-demand
-change), and callable nodes (`TestPipelineMap`) — has flipped, with two documented
-exceptions: per-item gating (`skip_if`), whose successor is still undecided, and
-decorated functions on `|`
+`tests/public/test_pipeline_execution.py`; it rides R7.fan-in with the max-to-sum
+thread-demand change), and callable nodes (`TestPipelineMap`) — has flipped, with two
+documented exceptions: per-item gating (`skip_if`), whose successor is still undecided,
+and decorated functions on `|`
 (`TestPipelineChaining::test_or_composes_a_decorated_processor`), which needs R2B's
 `version=`. Write execution (`TestPipelineWrite`) is R5C and is **not** a parity item.
 [release-readiness.md §9.1](release-readiness.md#91-merge-gate-features--main) points
@@ -1526,7 +1526,7 @@ Deliver:
   `is_terminal_ref` and its `TERMINAL_KEY` beside `Terminal` in `riko/types/modules.py`;
 - module output written literally and module paths written through `set`/`delete`,
   turning the former strict xfails into regression tests:
-  `tests/internal/test_values.py`
+  `tests/internal/test_parsing.py`
   (`TestDotDict::test_typed_value_shaped_business_data_reads_literally`,
   `test_dot_only_key_keeps_the_empty_key`, `test_get_does_not_read_through_a_scalar`,
   `test_getitem_does_not_read_through_a_scalar`,
@@ -2718,10 +2718,10 @@ Deliver:
   ceiling, with bounded per-source buffers (execution-semantics §8.2), restoring what
   `SyncCollection(parallel=True)` did for multi-source fetching; until then a fan-in
   pulls its branches one at a time while per-item work inside each branch is concurrent
-  (tripwires: `TestAsyncPipelineFanInParallel` in `tests/public/test_pipeline.py`);
-  concurrent pulling also changes the async node-thread budget:
-  `ExecutionPlan.get_thread_demand` scores a sync-only node as one plus the **max** of
-  its inputs because it reads them one at a time (pinned by
+  (tripwires: `TestAsyncPipelineFanInParallel` in
+  `tests/public/test_pipeline_execution.py`); concurrent pulling also changes the async
+  node-thread budget: `ExecutionPlan.get_thread_demand` scores a sync-only node as one
+  plus the **max** of its inputs because it reads them one at a time (pinned by
   `test_async_interleaved_fan_in_fits_its_thread_budget`), so pulling branches together
   makes that a **sum**, and that test changes with it; `union`/`join`
   (`sequential_inputs`) likewise score the max of their inputs (pinned by
