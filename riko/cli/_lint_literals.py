@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_EXCLUDED_NAMES = frozenset({"_lint_literals.py", "test_cli.py"})
+_EXCLUDED_NAMES = frozenset({"_lint_literals.py", "test_cli.py", "test_docs_lint.py"})
 
 
 class LiteralRule(NamedTuple):
