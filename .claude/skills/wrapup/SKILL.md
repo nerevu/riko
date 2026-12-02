@@ -268,7 +268,8 @@ The preamble also carries a **Docket** list: the next three items of work across
 whole tree, in order, each with its owner (gameplan section, handoff section, or tracker
 row) and the test or xfail it flips. Derive it from the evidence, not recollection: open
 next actions in the handoff sections first, then the generated next-up block
-(`<!-- planning-next -->`) in `_docs/gameplans/implementation-sequence.md`. Below it,
+(`<!-- planning-next -->`) in `_docs/gameplans/implementation-sequence.md`, taken in row
+order from row 1; never skip a row that a later row is scheduled after. Below it,
 a **Suggested command** line: the one prompt to paste after `/clear` that starts docket
 item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file, function,
 or test named).

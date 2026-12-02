@@ -276,13 +276,8 @@ Close with:
   cuts.
 - **Scope covered**, and anything skipped.
 - **Triage handoff**: each finding marked phase-owned (tripwire / gameplan row),
-  local, or needs a decision. Triage is always the next step. When there are
-  more than about 10 findings or this session's context is past half full,
-  write every finding in full (title, file:line evidence, the consequence, how
-  it was verified, likely route) to `findings.md` in a fresh `mktemp -d` folder,
-  print its absolute path, and recommend `/clear` and then `/triage <path>`, so
-  triage re-checks the findings without this session's framing and without a
-  compaction partway through; otherwise recommend `/triage` here.
+  local, or needs a decision. Triage is always the next step (see **Next step**
+  below).
 - **Slice plan for the fix**: broken tests first, then layout moves, then
   dedup/folds, then rules or lints. Each slice is verified by a sorted collect-id
   diff against a clean HEAD worktree (only the stated deletions differ), a bare
@@ -300,3 +295,16 @@ Close with:
   the script each suggests. Save each candidate's draft (or the agent's own script) in
   `.claude/skills/drafts/` with a header docstring (purpose, inputs, outputs, origin
   date), and cite that path in the report and handoff.
+
+**Next step.** Unless you are an agent running this task for another skill, end
+by naming triage as the next step and where to run it. When the report has more
+than about 10 findings or this session's context is past half full, write every
+finding in full (title, file:line evidence, the failure, how it was verified,
+likely route) to `findings.md` in a fresh `mktemp -d` folder, print its absolute
+path, and, if the project has a `/triage` skill,
+recommend `/clear` and then `/triage <path>`: triage in the session
+that produced the findings tends to defend them instead of re-checking them,
+and its reads of gameplans and memories on top of the audit risk a compaction
+partway through. Otherwise recommend `/triage` in this session.
+If the project has no `/triage` skill, list the findings for the user to fix
+instead.

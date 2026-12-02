@@ -155,6 +155,12 @@ ships with an entry there plus a strict-xfail canary in
   Only a bug from a commit at or before the merge point gets a new fix commit with the
   ref and CHANGES line above.
 
+  Code that exists only in the uncommitted working tree is **in-flight**: the user's
+  phase work, not yet committed. A fix there folds into that work, with no fixup,
+  CHANGES line, `CLASS_HISTORY` ref, or tripwire. To tell in-flight from committed, run
+  `bash .claude/skills/triage/inflight.sh FILE NAME...`. A name with `HEAD=0` and
+  `added_lines` above 0 is in-flight.
+
 - **Phase-owned** — a pending phase's goal or exit criteria cover it: do NOT
   fix. Leave a strict-xfail tripwire instead (below) and record the finding
   against the owner in its gameplan if it isn't already captured there.

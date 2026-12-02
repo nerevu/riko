@@ -104,3 +104,12 @@ def test_context_stops_after_the_first_references(tmp_path, monkeypatch):
     assert "      >   20| old()" in lines
     assert "      >   21| old()" not in lines
     assert lines[-1] == "    (… 3 more without context)"
+
+
+@pytest.mark.usefixtures("repo")
+def test_grep_references_keeps_a_lone_carriage_return_inside_its_hit(tmp_path):
+    (tmp_path / "docs" / "cr.rst").write_bytes(b"``fetch``\rthen ``fetch`` again\n")
+    hits = neighborhood.grep_references("fetch", ("docs",))
+
+    assert "docs/cr.rst:1:``fetch``\rthen ``fetch`` again" in hits
+    assert all(hit.startswith(("docs/cr.rst:", "docs/use.rst:")) for hit in hits)
