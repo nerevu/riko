@@ -31,10 +31,11 @@ Index (file, then the subjects it owns, in file order):
                               AsyncUrlOpen, Reencode, ExportConverters, ChunkContent,
                               CapabilityFlags, ConverterPath, Csv, WriteJsonl,
                               WriteFramed, SessionLifecycle, WriteExecution, WriteSink
+    test_loop.py              Loop
     test_modules.py           BareDecorator, ParserSignature, NormalizeInput, Splitter,
                               AsyncOperatorLaziness, OperatorInputClose,
                               SyncPipeAsyncInput, ReturnInference, ModuleMetadata,
-                              WrapperMeta, Loop, AsyncProcessor, AsyncOperator, Prepare,
+                              WrapperMeta, AsyncProcessor, AsyncOperator, Prepare,
                               Objectify, GetString, CsvParser, Filter, ExchangeRate,
                               AsyncSend, AsyncReceive, AsyncTimeoutIterator,
                               GenAssignments

@@ -403,7 +403,7 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 284
+uncovered = 282
 uncovered-lowered = 2026-12-02
 
 [tool.riko.helpers]

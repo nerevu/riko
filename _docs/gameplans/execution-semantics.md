@@ -363,7 +363,7 @@ or, abandoned, at execution exit
 and a sync `loop` closes each embed's per-item results once it is done with them, an
 async-only embed's on the portal, or on the event loop when an async run hosts the sync
 `loop` on a worker thread
-(`tests/internal/test_modules.py::TestLoop::test_closing_the_loop_closes_the_running_child`,
+(`tests/internal/test_loop.py::TestLoop::test_closing_the_loop_closes_the_running_child`,
 `tests/internal/test_execution_plan.py::TestAdaptEmbed::test_run_closes_an_async_only_embed_stream_once_the_loop_closes`,
 `tests/internal/test_execution_plan.py::TestAsyncAdaptEmbed::test_arun_closes_an_async_only_embed_stream_once_the_loop_closes`).
 Bare operator wrappers never close their caller's input (triage 2026-11-14): the wrapper
