@@ -46,7 +46,7 @@ at call sites.
   `riko/base/_api_surface.py`. Surrounding prose stays hand-maintained.
 - **Verb tables** — `riko/cli/_gen_verbs.py` (`manage codegen --verbs`) rewrites the
   marked blocks in `CONTRIBUTING.rst` (`verbs`/`verb-pairs`, grid tables) and
-  `CLAUDE.md` (the compact `verb-rules`/`verb-pairs`, Markdown) from
+  `CLAUDE.md` (the compact `verb-rules`, Markdown) from
   `riko/base/_verbs.py`, which `manage lint --docstrings` also reads to match each
   summary's verb to its function name; `manage lint --docs` flags stale blocks.
   Surrounding prose stays hand-maintained.

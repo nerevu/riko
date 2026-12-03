@@ -38,7 +38,7 @@ _RST_WIDTHS: dict[str, tuple[int, ...]] = {
 
 VERB_DOCS: dict[Path, tuple[TableFormat, frozenset[str]]] = {
     ROOT_DIR / "CONTRIBUTING.rst": ("rst", frozenset({"verbs", "verb-pairs"})),
-    ROOT_DIR / "CLAUDE.md": ("md", frozenset({"verb-rules", "verb-pairs"})),
+    ROOT_DIR / "CLAUDE.md": ("md", frozenset({"verb-rules"})),
 }
 
 VERB_PATTERNS: dict[TableFormat, Pattern[str]] = {
