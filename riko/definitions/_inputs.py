@@ -352,7 +352,7 @@ def resolve_input_references(value: JSONValue, inputs: Inputs) -> JSONValue:
 
     Returns:
         A copy of ``value`` with each ``{"input": name}`` mapping replaced by
-        ``inputs[name]``. A list stays a list and a tuple stays a tuple.
+        ``inputs[name]``.
 
     Examples:
         >>> conf = {"url": {"input": "feed"}, "limit": 2}
