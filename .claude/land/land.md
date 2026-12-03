@@ -83,7 +83,9 @@ uv run --active ruff check <files>
 ### Tidy and the gate run
 
 Tidy runs `.claude/skills/tidy/SKILL.md` over the change in a fresh `implementer`
-subagent (`model: "opus"`), never as an in-loop grep pass. Prettify runs in the
+subagent (`model: "sonnet"`), never as an in-loop grep pass. Tidy is the one agent
+on Sonnet: its rules are mechanical, the gates check its edits, and it hands judgment
+calls back instead of deciding them. Prettify runs in the
 setup call before it; lint and both type gates run in the background beside it.
 
 - When `check tidy` exits 0, skip the agent (tidy already ran on this tree, in any

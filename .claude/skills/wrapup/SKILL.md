@@ -56,8 +56,9 @@ straight to the docs lint, and step 5 hands over as before. When `check tidy` ex
 tidy already ran on this exact tree (in this or another session): skip the agent and
 report "tidy current". When `require_agents.py` fails, stop and report its output.
 Otherwise, in the next response, launch one fresh `implementer` agent with
-`model: "opus"` (not a fork — it needs only the diff, not this session's context; pin
-the model so it never inherits a Fable session's) with: "Follow
+`model: "sonnet"` (not a fork — it needs only the diff, not this session's context; pin
+the model so it never inherits a Fable session's; see `.claude/land/land.md` for why
+tidy runs on Sonnet) with: "Follow
 `.claude/skills/tidy/SKILL.md` in the repo at the current working directory; `/wrapup`
 is the caller; run `python ~/.claude/skills/land/gates.py scope tidy --leads` as your
 first call after reading the skill. You cannot ask the user: apply mechanical fixes, and
