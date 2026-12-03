@@ -7,8 +7,9 @@ Each ceiling is one integer key in a ``[tool.riko.<table>]`` table, with a
 ``<key>-lowered`` date beside it. A count above its ceiling fails. A count below it
 lowers the ceiling and records the date. The count can only ever ratchet down, and
 never below the caller's floor. A ceiling above its floor that holds longer than
-``[tool.riko.ratchet] stale-days`` draws a warning. Under GitHub Actions each warning
-is a workflow annotation.
+``[tool.riko.ratchet] stale-days`` draws a warning. A non-strict ceiling only warns:
+a higher count is reported but never recorded, so only a new low restarts its clock.
+Under GitHub Actions each warning is a workflow annotation.
 """
 
 from __future__ import annotations
@@ -186,6 +187,7 @@ def ratchet_ceiling(
     *,
     floor: int = 0,
     today: date | None = None,
+    strict: bool = True,
 ) -> int:
     """
     Checks ``count`` against its recorded ceiling, lowering the ceiling on a gain.
@@ -204,9 +206,12 @@ def ratchet_ceiling(
     Keyword Args:
         floor: The lowest the ceiling ratchets to (default: 0).
         today: The day of the measurement (default: the current date).
+        strict: Whether a count above the ceiling fails; when ``False`` it is only
+            reported, and the ceiling stays the lowest count reached (default:
+            ``True``).
 
     Returns:
-        ``1`` when ``count`` exceeds the ceiling, else ``0``.
+        ``1`` when ``count`` exceeds the ceiling and ``strict`` is set, else ``0``.
 
     """
     text = pyproject.read_text(encoding="utf-8")
@@ -218,7 +223,12 @@ def ratchet_ceiling(
     ratcheted = max(min(ceiling, count), floor)
     ci = bool(environ.get("GITHUB_ACTIONS"))
 
-    if count > ceiling:
+    if lowered is None or stale_days is None:
+        stale = False
+    else:
+        stale = ceiling > floor and (day - lowered).days > stale_days
+
+    if count > ceiling and (strict or not stale):
         message = f"{count} {noun} exceed the recorded ceiling of {ceiling}."
         warn = False
     elif recorded is None or ratcheted < recorded or lowered is None:
@@ -233,11 +243,9 @@ def ratchet_ceiling(
             message += " run the ratchet locally and commit pyproject.toml."
 
         warn = ci
-    elif (
-        ceiling > floor and stale_days is not None and (day - lowered).days > stale_days
-    ):
+    elif stale:
         message = (
-            f"{count} {noun} have held the ceiling of {ceiling} since {lowered}, "
+            f"{count} {noun}; the ceiling of {ceiling} has held since {lowered}, "
             f"over {stale_days} days; lower it."
         )
         warn = True
@@ -246,7 +254,7 @@ def ratchet_ceiling(
         warn = False
 
     _report(message, warn=warn, ci=ci)
-    return 1 if count > ceiling else 0
+    return 1 if count > ceiling and strict else 0
 
 
 def load_line_counts(*paths: Path) -> dict[Path, int]:

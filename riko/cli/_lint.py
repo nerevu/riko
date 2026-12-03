@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import ast
+import re
 import shutil
 import tomllib
 from contextlib import suppress
@@ -56,6 +57,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 _WORKFLOW_DIR = ROOT_DIR / ".github" / "workflows"
+_BASELINE = ROOT_DIR / ".basedpyright" / "baseline.json"
+_KEPT_CAST = re.compile(r"#\s*noqa:.*\bTID251\b")
 _TYPING_MODULES = frozenset({"typing", "typing_extensions"})
 _PYLINT_MESSAGES = ("overlapping-except", "consider-math-not-float")
 _PYLINT_PLUGINS = (
@@ -282,6 +285,19 @@ def _lint_qualified_any() -> int:
     return 1 if found else 0
 
 
+def _lint_escapes() -> int:
+    """Checks how long the baselined ``Any`` annotations and kept casts have held."""
+    texts = (path.read_text(encoding="utf-8") for path in PACKAGE_DIR.rglob("*.py"))
+    casts = sum(len(_KEPT_CAST.findall(text)) for text in texts)
+    entries = _BASELINE.read_text(encoding="utf-8").count('"code":')
+    any_count = ("any", entries, "baselined Any annotations")
+    counts = (any_count, ("casts", casts, "kept casts"))
+    codes = [
+        ratchet_ceiling(PYPROJECT, "escapes", *count, strict=False) for count in counts
+    ]
+    return max(codes)
+
+
 def _lint_helpers() -> int:
     """Checks the package's single-use helpers against their ceiling and keep-list."""
     keep = frozenset((PACKAGE_DIR.parent / path, name) for path, name in KEPT_HELPERS)
@@ -498,6 +514,11 @@ def _check_command() -> None:
     "--helpers", help="Check single-use helpers against their ceiling", is_flag=True
 )
 @click.option(
+    "--escapes",
+    help="Warn when baselined Any annotations and kept casts stop shrinking",
+    is_flag=True,
+)
+@click.option(
     "--ownership", help="Check execution streams reach an owner", is_flag=True
 )
 @click.option(
@@ -539,6 +560,7 @@ def _lint_command(
     basenames: bool = False,
     qualified_any: bool = False,
     helpers: bool = False,
+    escapes: bool = False,
     ownership: bool = False,
     pylint_: bool = False,
     module_lines: bool = False,
@@ -567,6 +589,7 @@ def _lint_command(
                 basenames,
                 qualified_any,
                 helpers,
+                escapes,
                 ownership,
                 pylint_,
                 module_lines,
@@ -588,6 +611,7 @@ def _lint_command(
             (basenames or all_, _lint_basenames),
             (qualified_any or all_, _lint_qualified_any),
             (helpers or all_, _lint_helpers),
+            (escapes or all_, _lint_escapes),
             (ownership or all_, partial(_lint_ownership, *where)),
             (pylint_ or all_, _lint_pylint),
             (module_lines or all_, _lint_module_lines),

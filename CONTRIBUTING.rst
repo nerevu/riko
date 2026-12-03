@@ -167,6 +167,9 @@ The common development commands are:
         that are themselves the only caller of another such helper, above their
         ceiling in ``pyproject.toml`` (a lower count lowers the ceiling), plus any
         kept-by-ruling helper that is no longer a single-use helper.
+      - ``--escapes``: warns, without failing, when the
+        ``.basedpyright/baseline.json`` entries or the ``# noqa: TID251`` casts in
+        ``riko/`` have not shrunk for longer than ``[tool.riko.ratchet] stale-days``.
       - ``--ownership``: a stream the execution layer builds whose result reaches no
         owner, a run registration outside the run's registrars, or an ``_Owned``
         wrapper.

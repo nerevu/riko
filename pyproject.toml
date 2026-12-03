@@ -406,6 +406,14 @@ omit = [
 uncovered = 282
 uncovered-lowered = 2026-12-02
 
+[tool.riko.escapes]
+# `manage lint --escapes` ceilings: .basedpyright/baseline.json entries and
+# `# noqa: TID251` casts in riko/
+any = 121
+any-lowered = 2026-12-02
+casts = 54
+casts-lowered = 2026-12-02
+
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
 chains = 5

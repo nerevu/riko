@@ -88,8 +88,12 @@ _HOLDS = "9 uses hold the ceiling of 9."
 _HOLDS_ZERO = "0 uses hold the ceiling of 0."
 _HOLDS_FLOOR = "3 uses hold the ceiling of 5."
 _RECORDED_FLOOR = "3 uses; recorded the ceiling as 5 on 2026-10-27."
-_HELD = "9 uses have held the ceiling of 9 since 2026-10-19, over 7 days; lower it."
+_HELD = "9 uses; the ceiling of 9 has held since 2026-10-19, over 7 days; lower it."
 _RECORDED = "8 uses; recorded the ceiling as 8 on 2026-10-27."
+_ABOVE = "10 uses exceed the recorded ceiling of 9."
+_HELD_ABOVE = (
+    "10 uses; the ceiling of 9 has held since 2026-10-19, over 7 days; lower it."
+)
 
 _DISCARDED = (
     " CI discards this change; run the ratchet locally and commit pyproject.toml."
@@ -136,6 +140,7 @@ _ALL_LINTS = [
     "basenames",
     "qualified-any",
     "helpers",
+    "escapes",
     "ownership",
     "pylint",
     "module-lines",
@@ -162,6 +167,7 @@ _PATCHED_LINTS = (
     ("_lint_basenames", "basenames"),
     ("_lint_qualified_any", "qualified-any"),
     ("_lint_helpers", "helpers"),
+    ("_lint_escapes", "escapes"),
     ("_lint_ownership", "ownership"),
     ("_lint_pylint", "pylint"),
     ("_lint_module_lines", "module-lines"),
@@ -482,6 +488,7 @@ LINT_SELECTORS = [
     ),
     pytest.param(["--check-types", "--strict"], ["types", "strict"], id="types-strict"),
     pytest.param(["--helpers"], ["helpers"], id="helpers"),
+    pytest.param(["--escapes"], ["escapes"], id="escapes"),
     pytest.param(["--qualified-any"], ["qualified-any"], id="qualified-any"),
     pytest.param(["--ownership"], ["ownership"], id="ownership"),
     pytest.param(["--pylint"], ["pylint"], id="pylint"),
@@ -746,6 +753,10 @@ WARNING_CASES = [
     pytest.param(False, "Warning: long\n", id="local"),
     pytest.param(True, "::warning::long\n", id="ci"),
 ]
+RISE_CASES = [
+    pytest.param(_FRESH, _ABOVE, id="fresh"),
+    pytest.param(_STALE, f"Warning: {_HELD_ABOVE}", id="stale"),
+]
 LONGEST_CASES = [
     pytest.param({}, 0, "lines = 5\n", id="empty-records-floor"),
     pytest.param({"a.py": 3, "b.py": 7}, 0, "lines = 7\n", id="longest-sets-ceiling"),
@@ -756,6 +767,10 @@ LONGEST_CASES = [
 class TestCeilingRatchet:
     """The shared ``pyproject.toml`` ceiling a ratchet records."""
 
+    @pytest.fixture(autouse=True)
+    def _local(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+
     @pytest.mark.parametrize(("ci", "expected"), WARNING_CASES)
     def test_warnings_become_annotations_on_ci(
         self,
@@ -764,8 +779,6 @@ class TestCeilingRatchet:
         ci: bool,
         expected: str,
     ) -> None:
-        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-
         if ci:
             monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
@@ -795,8 +808,6 @@ class TestCeilingRatchet:
     ) -> None:
         pyproject = tmp_path / "pyproject.toml"
         pyproject.write_text(f"{_HELPERS}{text}")
-        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
-
         if ci:
             monkeypatch.setenv("GITHUB_ACTIONS", "true")
 
@@ -807,19 +818,24 @@ class TestCeilingRatchet:
         assert pyproject.read_text() == f"{_HELPERS}{expected}"
         assert capsys.readouterr().out == f"{report}\n"
 
+    @pytest.mark.parametrize(("text", "report"), RISE_CASES)
+    def test_non_strict_rise_reports_without_recording(
+        self, tmp_path: Path, capsys: pytest.CaptureFixture[str], text: str, report: str
+    ) -> None:
+        pyproject = tmp_path / "pyproject.toml"
+        pyproject.write_text(f"{_HELPERS}{text}")
+        args = (pyproject, "helpers", "chains", 10, "uses")
+        assert ratchet_ceiling(*args, today=_TODAY, strict=False) == 0
+        assert pyproject.read_text() == f"{_HELPERS}{text}"
+        assert capsys.readouterr().out == f"{report}\n"
+
     @pytest.mark.parametrize(("counts", "code", "expected"), LONGEST_CASES)
     def test_longest_file_sets_the_lines_ceiling(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        counts: dict[str, int],
-        code: int,
-        expected: str,
+        self, tmp_path: Path, counts: dict[str, int], code: int, expected: str
     ) -> None:
         pyproject = tmp_path / "pyproject.toml"
         recorded = "lines = 8\n" if code else ""
         pyproject.write_text(f"[tool.riko.files]\n{recorded}")
-        monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
         lengths = {tmp_path / name: count for name, count in counts.items()}
         args = (pyproject, "files", lengths, "lines")
         assert ratchet_longest(*args, floor=5, today=_TODAY) == code

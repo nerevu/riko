@@ -368,7 +368,7 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
   `manage lint --all` runs the whole standard suite (Ruff, rumdl, RST, `--docs`,
   `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-  `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, `--pylint`,
+  `--basenames`, `--qualified-any`, `--helpers`, `--escapes`, `--ownership`, `--pylint`,
   `--module-lines`, actionlint, YAML, and all import contracts), so none of those
   need a separate run. Type verification with basedpyright
   (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and

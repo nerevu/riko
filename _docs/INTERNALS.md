@@ -307,6 +307,13 @@ sync when source is moved between package groups.
   pylint's `max-module-lines` (also its warning level), and `--tests` ratchets the
   longest tier test file down to `SPLIT_LINES`; both go through `ratchet_longest` in
   `riko/cli/_ratchet.py`, whose `floor` stops a ceiling going stale once it is reached.
+- **Escape-baseline timer.** basedpyright's `.basedpyright/baseline.json` and the
+  `# noqa: TID251` casts gate each site; `manage lint --escapes` (in `--all`) only adds
+  staleness: it records their counts in `[tool.riko.escapes]` through
+  `ratchet_ceiling(strict=False)`: the recorded count is the lowest reached, only a
+  new low restarts the clock, a higher count is reported without failing, and no new
+  low within `stale-days` warns.
+  Deliberate `reportPrivateUsage` ignores have no clock.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never
