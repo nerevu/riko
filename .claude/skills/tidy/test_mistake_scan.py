@@ -24,6 +24,8 @@ RULE_CASES = [
     pytest.param(
         "def f(newval):\n    if newval:\n        pass\n", "RM102", id="if-value"
     ),
+    pytest.param("def f(path):\n    if path:\n        pass\n", "RM102", id="if-path"),
+    pytest.param("def f(keys):\n    if keys:\n        pass\n", "RM102", id="if-plural"),
     pytest.param(
         "def f(item, field, rule):\n    value = item.get(field)\n"
         "    return bool(value) if rule.get('include') else not value\n",
@@ -160,6 +162,11 @@ RULE_CASES = [
 CLEAN_CASES = [
     pytest.param("def f(limit):\n    return limit or 0\n", id="empty-default"),
     pytest.param("def f(is_ok):\n    if is_ok:\n        pass\n", id="predicate"),
+    pytest.param("def f(*path):\n    if path:\n        pass\n", id="if-variadic-path"),
+    pytest.param("def f(*path):\n    return not path\n", id="not-variadic-path"),
+    pytest.param(
+        "def f(descends):\n    if descends:\n        pass\n", id="contains-trigger-word"
+    ),
     pytest.param(
         "def f(node):\n    if (is_ok := node.is_ok):\n        pass\n",
         id="walrus-predicate",

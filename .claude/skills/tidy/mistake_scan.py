@@ -721,7 +721,9 @@ def is_value_like(node: ast.AST) -> bool:
             not PREDICATE.search(last)
             and not BOOLISH.search(last)
             and not last.isupper()
-            and bool(VALUE_NAME.search(last))
+            and any(
+                VALUE_NAME.fullmatch(word.removesuffix("s")) for word in last.split("_")
+            )
         )
     else:
         result = False
@@ -923,6 +925,14 @@ class Scanner(ast.NodeVisitor):
 
         return names
 
+    def _is_variadic(self, node: ast.AST) -> bool:
+        """Checks whether a name is the enclosing function's ``*args`` parameter."""
+        func = self.function
+        vararg = None if func is None else func.args.vararg
+        return (
+            isinstance(node, ast.Name) and vararg is not None and vararg.arg == node.id
+        )
+
     def _owner(self, node: ast.AST, func: ast.AST) -> bool:
         return getattr(node, "_rm_func", None) is func
 
@@ -1044,6 +1054,7 @@ class Scanner(ast.NodeVisitor):
             isinstance(node.op, ast.Not)
             and is_value_like(node.operand)
             and not isinstance(node.operand, ast.Call)
+            and not self._is_variadic(node.operand)
             and not self.tooling
             and not _is_in_test(node)
         ):
@@ -1076,6 +1087,7 @@ class Scanner(ast.NodeVisitor):
         elif (
             is_value_like(target)
             and not isinstance(target, ast.Call)
+            and not self._is_variadic(target)
             and not self.tooling
         ):
             self.add(
