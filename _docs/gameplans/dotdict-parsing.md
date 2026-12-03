@@ -131,6 +131,25 @@ regression test (R4L.build).
 * **Casefolded store.** `DotDict` stays a `CaseInsensitiveDict` subclass (the
   `is_mapping` fast path depends on it) but keys its store by `casefold()`;
   `group_by(ignore_case=True)` and streamed JSON paths casefold with it.
+  * Follow-up: the conf keys `type`/`value`, `terminal`, and `subkey` match
+    case-insensitively through one helper, `casefold_keys` in
+    `riko/base/_funcutils.py`, which `resolve_conf`, `conf_is_dynamic`, the execution
+    planner, and workflow loading all call. Two later slices follow from it:
+    * R4L.base-move: move `DotDict` (with `match_key`) from `riko/parsing/_dotdict.py`
+      to `riko/base/_dotdict.py`. It no longer interprets configuration; its runtime
+      dependencies are only `requests`' `CaseInsensitiveDict` (which
+      `riko/base/_guards.py` already imports) and `riko.base` modules, and its
+      `riko.types` imports are under `TYPE_CHECKING`. About 34 files cite the current
+      path. Once it lives in `base`, the execution planner and workflow loading can use
+      it, and `casefold_keys` can give way to `DotDict`.
+    * R4L.fast-construction: use a plain-dict `_store` in place of the `OrderedDict`
+      inherited from `CaseInsensitiveDict`, plus a fast path for a plain `dict` input
+      with no keyword arguments. Prototype timings, in µs per call: 2-key 1.05 → 0.40,
+      5-key 1.43 → 0.59, against 0.36 and 0.51 for the key-casefolding comprehension.
+      Nothing in `riko/parsing/_dotdict.py` uses `OrderedDict` features and
+      `DotDict.__eq__` compares plain dicts, so ignores order, but the `requests`
+      stubs declare `_store` as `OrderedDict`, so the change needs a type override.
+      Every `DotDict` gets about 2.5× faster to build.
 * **Non-recursive value type.** `DotDict[VT]` keeps a plain `VT`; nested levels are
   stored as given and read back as the stored object, which leaves two casts in
   `riko/parsing/_dotdict.py` (ten before).

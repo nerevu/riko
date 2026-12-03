@@ -150,6 +150,8 @@ slices = [
     "planning-data.microsoft-tomls",
   ], started = 2026-12-01, landed = 2026-12-01, issues = [60] },
   { id = "merge", scheduled_after = ["M1"] },
+  { id = "fast-construction" },
+  { id = "base-move" },
   { id = "add", lands_with = ["R4L.merge"] },
   { id = "migrate", lands_with = ["R4L.merge"] },
   { id = "delete", lands_with = ["R4L.merge"] },
@@ -157,7 +159,7 @@ slices = [
 
 [phases.R4E]
 area = "config"
-blocked_by = ["R4L"]
+blocked_by = ["R4L.merge"]
 scheduled_after = ["M1"]
 decisions = [
   { id = "conf-reader" },
@@ -273,6 +275,7 @@ slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 area = "feed-native"
 slices = [
   { id = "adjacent-colors", landed = 2026-11-22 },
+  { id = "decorators-split", scheduled_after = ["R4L.build"] },
   { id = "walk-defects", lands_with = ["R7.fan-in"] },
   { id = "parity-batch", scheduled_after = ["M2"] },
   { id = "parser-protocol" },

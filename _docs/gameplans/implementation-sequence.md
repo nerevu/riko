@@ -183,8 +183,8 @@ flowchart TD
         n_R10["R10 · Feed-native cleanup and parity proof"]
     end
     subgraph a_config["Module configuration"]
-        n_R4L["R4L · DotDict literal access"]
         n_R4E["R4E · Module configuration contracts"]
+        n_R4L["R4L · DotDict literal access"]
     end
     subgraph a_state["Cache, effects & state"]
         n_R5C["R5C · Write and action effects"]
@@ -239,13 +239,14 @@ flowchart TD
     n_P11 --> n_P14
     n_R7 --> n_M1
     n_R7 -.-> n_R4L
-    n_M1 -.-> n_R4L
     n_M1 -.-> n_R4E
+    n_M1 -.-> n_R4L
     n_M1 --> n_M2
-    n_R4L --> n_R4E
-    n_R4L --> n_M2
     n_R4E -.-> n_R5C
     n_R4E --> n_M2
+    n_R4L --> n_R4E
+    n_R4L --> n_M2
+    n_R4L -.-> n_R10
     n_R5C --> n_M2
     n_R5C --> n_P9
     n_R5C --> n_R6
@@ -306,8 +307,8 @@ flowchart TD
     class n_P11 planned
     class n_R7 in_progress
     class n_M1 in_progress
-    class n_R4L in_progress
     class n_R4E planned
+    class n_R4L in_progress
     class n_R5C planned
     class n_M2 planned
     class n_P9 planned
@@ -1509,6 +1510,16 @@ migration batch on either side.
 
 **R4L.merge: Merge after M1.** The merge that closes the phase's exit items.
 
+**R4L.fast-construction: Faster `DotDict` construction.** Replace the `OrderedDict`
+store inherited from `CaseInsensitiveDict` with a plain dict and add a fast path for a
+plain `dict` input, so every `DotDict` builds about 2.5× faster; the measurements and
+the type override it needs are in [dotdict-parsing.md](dotdict-parsing.md) under
+"Casefolded store".
+
+**R4L.base-move: `DotDict` moves to `base`.** Move `DotDict` and `match_key` from
+`riko/parsing/_dotdict.py` to `riko/base/_dotdict.py`, so the execution planner and
+workflow loading can use it and `casefold_keys` can give way to `DotDict`.
+
 [dotdict-parsing.md](dotdict-parsing.md) owns the design (its "Recommended boundary",
 phases 1–3, and "Decisions"); this slot owns scope and order. Before R4L.build,
 `DotDict.get` interpreted stored business data as configuration — typed-value strings,
@@ -1559,8 +1570,9 @@ classification.
 
 **M1: after the parity merge.** Scheduled 2026-10-04 after the v1-parity merge.
 
-**R4L: literal data access first.** Strict conf validation builds on literal data
-access rather than under it, and both phases edit `riko/parsing/config.py`.
+**R4L.merge: literal data access first.** Strict conf validation builds on literal data
+access rather than under it, and both phases edit `riko/parsing/config.py`; it waits for
+the R4L merge, not for R4L's later `DotDict` follow-ups.
 
 [extensibility.md](extensibility.md) §1
 owns the module contract ("generate configuration JSON Schema from typed configs";
@@ -3151,9 +3163,14 @@ parser-protocol change (one selected input view, named inputs in their own mappi
 have its design and compatibility boundary frozen, since `riko-msp` targets it; only the
 shim deletions land in R10 proper.
 
+**R10.decorators-split: Split the module decorators.** `riko/modules/_decorators.py`
+outgrew the `manage lint --module-lines` ceiling, which R4L.build's fixes raised to the
+file's length (2179 lines). Split it by concern so the ceiling comes back down; it is
+scheduled right after R4L.build so it runs next rather than waiting for R10.cleanup.
+
 **R10.cleanup: Shim deletions and the final parity proof.** R10 keeps the shim
-deletions, the `riko/modules/_decorators.py` split, and the final parity proof; the
-bullets below stay as the design record for the items scheduled earlier.
+deletions and the final parity proof; the bullets below stay as the design record for
+the items scheduled earlier.
 
 R10 therefore owns:
 
