@@ -272,8 +272,10 @@ a `normalize`; substituting a default the caller supplies or chooses
 
 ## Project Quirks
 
-- **uv** — use the active environment form (`uv run --active ...`) when the current
-  shell venv should win over the default `.venv`.
+- **uv** — run commands as `uv run --active --no-sync ...`: `--active` uses the
+  current shell venv instead of creating a repo `.venv`, and `--no-sync` skips the
+  re-sync (and editable rebuild) uv otherwise does on every call. Refresh the venv
+  explicitly with `uv sync --active --group dev --all-extras`.
 - **Python 3.12+** — `requires-python = ">=3.12"`; use PEP 695 type params and
   modern union syntax.
 - **Doctests are tests** — configured pytest testpaths include source/docs/examples.
