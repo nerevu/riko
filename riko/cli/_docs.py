@@ -151,7 +151,7 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _CURRENT_STATE_DOCS = (*_CITING_DOCS, ROOT_DIR / "README.rst")
 _TODO = re.compile(r"^\s*TODO\b")
 _EARLIER_LABEL = re.compile(r"^Earlier notes call it (?P<label>[^.]+)\.$", re.MULTILINE)
-_OLD_LABEL = r"[A-Z]{1,3}\d+(?:\.\d+)?"
+_OLD_LABEL = r"[A-Z]{1,3}-?\d+[a-z]?(?:\.\d+)?"
 _OLD_LABEL_RUN = rf"{_OLD_LABEL}(?:\s*(?:,|/|–|-|and)\s*{_OLD_LABEL})*"
 
 _TARGET = re.compile(
@@ -762,6 +762,8 @@ def gen_label_stragglers(
         [(1, 'C2')]
         >>> list(gen_label_stragglers("Per extensibility §E3.1", "extensibility", "E3"))
         [(1, 'E3.1')]
+        >>> list(gen_label_stragglers("Per feeds M3a and HG-2", "feeds", "M3a", "HG-2"))
+        [(1, 'M3a'), (1, 'HG-2')]
 
     """
     known = frozenset(labels)

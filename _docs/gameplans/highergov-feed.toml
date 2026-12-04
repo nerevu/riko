@@ -1,0 +1,43 @@
+# slices
+
+[[slices]]
+id = "acceptance-fixtures"
+
+[[slices]]
+id = "callable-nodes"
+
+[[slices]]
+id = "schema-drift-core"
+blocked_by = ["highergov-feed.acceptance-fixtures"]
+
+[[slices]]
+id = "source-schema-adapters"
+blocked_by = ["highergov-feed.schema-drift-core"]
+
+[[slices]]
+id = "integration"
+blocked_by = ["highergov-feed.callable-nodes", "highergov-feed.source-schema-adapters"]
+
+[[slices]]
+id = "drift-sentinel"
+blocked_by = ["highergov-feed.source-schema-adapters"]
+
+[[slices]]
+id = "execution-hardening"
+blocked_by = ["highergov-feed.integration"]
+
+[[slices]]
+id = "row-stream-csv"
+blocked_by = ["highergov-feed.integration", "highergov-feed.schema-drift-core"]
+
+[[slices]]
+id = "feed-native-integration"
+blocked_by = [
+  "highergov-feed.integration",
+  "feed-native-streaming.source-normalization",
+  "feed-native-streaming.timeout",
+]
+
+[[slices]]
+id = "shared-projections"
+blocked_by = ["highergov-feed.feed-native-integration"]

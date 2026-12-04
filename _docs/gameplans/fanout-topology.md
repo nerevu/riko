@@ -793,8 +793,8 @@ place of the global hub. The tracker first named this contract
 R7's object-first publish/subscribe slice.
 
 **P11.poll: Source polling.** `Pipeline.poll` recurrence is specified in
-[feed-monitoring.md](feed-monitoring.md) and stays unscheduled until that plan moves its
-slices into planning data.
+[feed-monitoring.md](feed-monitoring.md) and stays unscheduled; its `periodic-polling`
+slice delivers it.
 
 ## 17. Definition of done
 

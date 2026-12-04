@@ -131,7 +131,7 @@ Do not add to core:
 * another generic retry, checkpoint store, state store, or operation-wait
   implementation.
 
-## 5. M0 — finite observation contract
+## 5. Finite observation contract
 
 One observation is bounded and returns a rich result:
 
@@ -165,7 +165,7 @@ A resumable change-feed source may instead keep emitting changes during one sour
 iteration. It still uses the same `FeedState` / `StateStore` commit rule and does not
 create a second state model.
 
-## 6. M1 — periodic source and bounded iterations
+## 6. Periodic source and bounded iterations
 
 Applications that own a long-lived process use the common polling vocabulary:
 
@@ -200,7 +200,7 @@ common execution bridge.
 Change-feed delivery cadence is source-specific. A source that can wait for changes does
 not need an artificial fixed polling interval merely to fit this API.
 
-## 7. M2 — bootstrap and backfill policy
+## 7. Bootstrap and backfill policy
 
 First observation behavior is explicit:
 
@@ -231,7 +231,7 @@ establishes state without replaying prior changes. The source owns how that posi
 obtained; the shared `FeedState` / `StateStore` lifecycle owns when it becomes
 committed.
 
-## 8. M3 — source position is a FeedState payload
+## 8. Source position is a FeedState payload
 
 The previous standalone `SourceCheckpoint` type is superseded by the shared state model.
 Source position answers **where should acquisition resume?**, but the source owns the
@@ -315,7 +315,7 @@ Completion is established only after successful traversal, never when a lazy
 snapshot membership: an incremental poll finishes successfully without representing
 the whole selection (gameplan audit triage 2026-11-05).
 
-## 9. M3a — resumable change-feed contract
+## 9. Resumable change-feed contract
 
 A change feed is a source that emits source-observed changes together with a resumable
 position. It is not assumed to be a complete event log. Its resume position is an
@@ -468,7 +468,7 @@ the source contract guarantees complete membership for that selection and the
 observation finished successfully, every required page included. Stable membership
 filters such as a tenant or project selection may define the snapshot boundary (for
 REST sources the carrier is `source_filter`,
-[rest-incremental.md § 12](rest-incremental.md#12-r6a--source-side-filter-pushdown);
+[rest-incremental.md § 12](rest-incremental.md#12-source-side-filter-pushdown);
 other sources use their own source-selection configuration, with no new generic scope
 field); cursor-based or incremental filters such as `updated_since` establish no
 complete membership and cannot support absence-derived deletions. Entity match keys
@@ -524,7 +524,7 @@ Hydration is an ordinary connector/source capability and may fail independently 
 receiving the change notification. Its retry/caching behavior follows the normal
 connector/runtime contracts.
 
-## 10. M4 — one StateStore, heterogeneous state
+## 10. One StateStore, heterogeneous state
 
 Do not define separate `CheckpointStore` and monitoring `StateStore` protocols. One
 non-generic store holds heterogeneous typed records through phantom-generic keys:
@@ -571,7 +571,7 @@ For a batch/change-feed response that contains a source-issued terminal cursor, 
 cursor is only a **candidate** until all required records/changes through that boundary
 complete the configured durable handoff.
 
-## 11. M5 — exact deduplication
+## 11. Exact deduplication
 
 Deduplication answers: **has this logical record/change already been observed?**
 
@@ -605,7 +605,7 @@ the same.
 `uniq` remains the finite-stream deterministic operator. Monitored dedupe owns
 cross-poll or cross-resume history.
 
-## 12. M6 — approximate membership
+## 12. Approximate membership
 
 Approximate duplicate suppression is optional and explicit:
 
@@ -627,7 +627,7 @@ Rules:
 Near-duplicate content similarity such as Simhash/Nilsimsa belongs to
 `enrichment-modules.md`, not exact logical identity.
 
-## 13. M7 — change detection
+## 13. Change detection
 
 Change detection answers: **has a known entity changed in selected business fields?**
 
@@ -643,7 +643,7 @@ identity. A change feed may emit a new source version even when the business fie
 selected by `changed()` are identical; conversely, a snapshot source may derive a
 business change without any source-native change event.
 
-## 14. M8 — write-if-changed composition
+## 14. Write-if-changed composition
 
 Source/observation state is not remote sink state.
 
@@ -661,7 +661,7 @@ fingerprint/lineage belongs to `artifact-conversion.md`. Monitoring may produce 
 changed event but does not own the remote-write contract. Side-effecting writes use the
 execution-derived idempotency key where the destination can honor it.
 
-## 15. M9 — bounded windows and anomaly vocabulary
+## 15. Bounded windows and anomaly vocabulary
 
 Small local windows support lightweight anomaly detection:
 
@@ -709,7 +709,7 @@ require a separate explicit contract.
 Window/alert persistence uses the same stateful-owner and `StateStore` rules when state
 must survive executions.
 
-### 15.1 M9a — pluggable anomaly scorers
+### 15.1 Pluggable anomaly scorers
 
 Besides the built-in methods, `anomaly(method=...)` accepts a registered scorer supplied
 as a declared `Resource`. The scorer is execution-owned, never mutable state on
@@ -723,7 +723,7 @@ Rules:
   callables in serialized configuration;
 * the scorer records its algorithm, package, and version plus its state version in
   metadata;
-* M12 dry-run evaluates without advancing learned state, and its explanation includes
+* dry-run (§ 18) evaluates without advancing learned state, and its explanation includes
   the scorer identity and state version;
 * learning never silently changes behavior across a model-version boundary (the "no
   silent production changes" rule of `ai-inference.md` § 18);
@@ -733,7 +733,7 @@ River [1] is the first optional adapter and ships outside core, as an optional e
 an ecosystem package. A broader `riko-ml` package is deferred until several integrations
 need shared model-lifecycle contracts (see the research note).
 
-## 16. M10 — alert rule and firing state
+## 16. Alert rule and firing state
 
 Monitoring needs rule identity/history, not only a threshold function:
 
@@ -769,7 +769,7 @@ last_event_id
 Disable/re-enable preserves rule history. Persistent rule state is a typed `FeedState`
 payload under the rule/stateful owner's `StateKey`, not a separate store schema.
 
-## 17. M11 — actions are ordinary sinks/fan-out
+## 17. Actions are ordinary sinks/fan-out
 
 Do not hard-code notification clients into anomaly operators:
 
@@ -791,7 +791,7 @@ Monitoring decides **what happened**; delivery adapters decide **how to notify**
 Deletion changes are also ordinary records/events for routing purposes; there is no
 special hard-coded deletion sink.
 
-## 18. M12 — dry-run and explainability
+## 18. Dry-run and explainability
 
 Monitoring/rule testing supports no-side-effect execution:
 
@@ -976,24 +976,121 @@ Required tests include:
 
 ## 24. Phases
 
-```text
-M0   finite FeedResult observation contract
-M1   Pipeline.poll + bounded recurrence
-M2   bootstrap/backfill policy
-M3   source-position FeedState payloads + opaque cursor rule
-M3a  Change + ChangeFeedSemantics + tombstones/replay identity
-M4   StateStore integration/capability validation
-M5   exact dedupe with change-identity guidance
-M6   optional approximate membership
-M7   changed
-M8   write-if-changed composition boundary
-M9   bounded windows + anomaly vocabulary
-M9a  pluggable anomaly scorers (Resource-supplied, StateStore-backed learned state)
-M10  alert rule/firing state
-M11  publish/subscription action composition
-M12  dry-run/explainability
-M13  RSS/Atom monitoring helper
-```
+<!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
+| Slice | Lands with | Status |
+| --- | --- | --- |
+| [finite-observation · Finite observation contract](#24-phases) |  | Planned |
+| [periodic-polling · Periodic polling and bounded recurrence](#24-phases) |  | Planned |
+| [bootstrap · Bootstrap and backfill policy](#24-phases) |  | Planned |
+| [source-position · Source-position state and the opaque-cursor rule](#24-phases) |  | Planned |
+| [change-feeds · Resumable change-feed contract](#24-phases) |  | Planned |
+| [state-store · StateStore integration and capability validation](#24-phases) |  | Planned |
+| [exact-dedupe · Exact deduplication](#24-phases) |  | Planned |
+| [approximate-membership · Approximate membership](#24-phases) |  | Planned |
+| [change-detection · Change detection](#24-phases) |  | Planned |
+| [write-if-changed · Write-if-changed composition](#24-phases) |  | Planned |
+| [anomaly-windows · Bounded windows and anomaly vocabulary](#24-phases) |  | Planned |
+| [anomaly-scorers · Pluggable anomaly scorers](#24-phases) |  | Planned |
+| [alert-rules · Alert rules and firing state](#24-phases) |  | Planned |
+| [alert-actions · Alert actions through publish and subscribe](#24-phases) |  | Planned |
+| [dry-run · Dry-run and explainability](#24-phases) |  | Planned |
+| [rss-helper · RSS and Atom monitoring helper](#24-phases) |  | Planned |
+<!-- /planning-slices -->
+
+**finite-observation: Finite observation contract.** One bounded observation returns a
+`FeedResult` whose final source state becomes committable only after its items complete,
+and a recurring monitor composes those observations.
+
+Earlier notes call it M0.
+
+**periodic-polling: Periodic polling and bounded recurrence.** `Pipeline.poll` with a
+cancellation-aware fixed delay, deterministic bounded iteration for tests and the CLI,
+and no private event loop.
+
+Earlier notes call it M1.
+
+**bootstrap: Bootstrap and backfill policy.** The explicit `all`, `latest`, `none`, and
+`count` first-observation behaviors, plus a timestamp lower bound where the source
+supports one.
+
+Earlier notes call it M2.
+
+**source-position: Source-position state and the opaque-cursor rule.** Source position
+as a `FeedState` checkpoint payload, observation metadata kept apart from content
+change, the four observation outcomes, and opaque cursors stored without
+interpretation.
+
+Earlier notes call it M3.
+
+**change-feeds: Resumable change-feed contract.** The provider-neutral `Change` envelope
+and `ChangeFeedSemantics`, with tombstones, replay identity, and change identity kept
+apart from entity identity.
+
+Earlier notes call it M3a.
+
+**state-store: StateStore integration and capability validation.** Monitoring state on
+the one CAS-only `StateStore`, with backend capabilities and `validate_state` checking
+payload compatibility.
+
+Earlier notes call it M4.
+
+**exact-dedupe: Exact deduplication.** `dedupe` with bounded retention, cross-poll
+history in `StateStore`, and change identity preferred over entity identity for change
+feeds.
+
+Earlier notes call it M5.
+
+**approximate-membership: Approximate membership.** Optional, explicit Bloom-style
+dedupe that reports its capacity and error rate and never silently replaces exact
+state.
+
+Earlier notes call it M6.
+
+**change-detection: Change detection.** `changed` reports whether selected business
+fields of a known entity changed, independent of cursor advancement and source change
+events.
+
+Earlier notes call it M7.
+
+**write-if-changed: Write-if-changed composition.** Composes a changed event with a
+provider sink's `if_changed` write policy and artifact fingerprints, without owning the
+remote-write contract.
+
+Earlier notes call it M8.
+
+**anomaly-windows: Bounded windows and anomaly vocabulary.** Count and duration windows
+with deterministic threshold, z-score, EWMA, quantile, and change-point methods, and no
+ML dependency in core.
+
+Earlier notes call it M9.
+
+**anomaly-scorers: Pluggable anomaly scorers.** Scorers supplied as declared resources,
+with learned state as a versioned `FeedState` payload in `StateStore`; River is the
+first optional adapter.
+
+Earlier notes call it M9a.
+
+**alert-rules: Alert rules and firing state.** `AlertRule` identity with
+`every_match`, `transition`, and `cooldown` firing, and rule history kept as typed
+state across disable and re-enable.
+
+Earlier notes call it M10.
+
+**alert-actions: Alert actions through publish and subscribe.** Alerts route through
+ordinary `publish`/`subscribe` sinks and fan-out rather than built-in notification
+clients.
+
+Earlier notes call it M11.
+
+**dry-run: Dry-run and explainability.** No-side-effect monitoring that advances no
+state, invokes no notification sink, and explains each rule decision.
+
+Earlier notes call it M12.
+
+**rss-helper: RSS and Atom monitoring helper.** A convenience helper over the generic
+primitives, with feed-aware identity defaults, that returns an ordinary `Pipeline`.
+
+Earlier notes call it M13.
 
 ## 25. Definition of done
 

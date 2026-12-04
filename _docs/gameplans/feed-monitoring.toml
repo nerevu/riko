@@ -1,0 +1,71 @@
+# slices
+
+[[slices]]
+id = "finite-observation"
+
+[[slices]]
+id = "periodic-polling"
+blocked_by = ["feed-monitoring.finite-observation"]
+
+[[slices]]
+id = "bootstrap"
+blocked_by = ["feed-monitoring.finite-observation"]
+
+[[slices]]
+id = "source-position"
+blocked_by = ["feed-monitoring.finite-observation"]
+
+[[slices]]
+id = "change-feeds"
+blocked_by = ["feed-monitoring.source-position"]
+
+[[slices]]
+id = "state-store"
+blocked_by = ["feed-monitoring.source-position", "R6"]
+
+[[slices]]
+id = "exact-dedupe"
+blocked_by = ["feed-monitoring.state-store"]
+
+[[slices]]
+id = "approximate-membership"
+blocked_by = ["feed-monitoring.exact-dedupe"]
+
+[[slices]]
+id = "change-detection"
+blocked_by = ["feed-monitoring.state-store"]
+
+[[slices]]
+id = "write-if-changed"
+blocked_by = [
+  "feed-monitoring.change-detection",
+  "provider-integrations.batch-writes",
+  "artifact-conversion.artifact-lineage",
+]
+
+[[slices]]
+id = "anomaly-windows"
+
+[[slices]]
+id = "anomaly-scorers"
+blocked_by = ["feed-monitoring.anomaly-windows", "feed-monitoring.state-store"]
+
+[[slices]]
+id = "alert-rules"
+blocked_by = ["feed-monitoring.state-store"]
+
+[[slices]]
+id = "alert-actions"
+blocked_by = ["feed-monitoring.alert-rules", "R7.pubsub"]
+
+[[slices]]
+id = "dry-run"
+blocked_by = ["feed-monitoring.alert-rules"]
+
+[[slices]]
+id = "rss-helper"
+blocked_by = [
+  "feed-monitoring.periodic-polling",
+  "feed-monitoring.bootstrap",
+  "feed-monitoring.exact-dedupe",
+]

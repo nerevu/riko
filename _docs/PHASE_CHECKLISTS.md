@@ -102,13 +102,13 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R4C · Callable nodes](gameplans/implementation-sequence.md#r4c-callable-nodes) | Complete | 2026-11-03 | R4D, M1 (callable nodes) |
 | [R4D · Workflow input schemas](gameplans/implementation-sequence.md#r4d-workflow-input-schemas) | Complete | 2026-11-10 | R5A, M1 (workflow input schemas) |
 | [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | R7 (the final provenance envelope), M1 (the per-item envelope), R5C, feed-native-streaming |
-| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | M1 (local pub/sub, split, and fan-in), before R4L (no execution code), agents, connectors, extensibility, before planning-data, twisted-protocol-servers |
+| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | M1 (local pub/sub, split, and fan-in), before R4L (no execution code), agents, connectors, extensibility, before planning-data, feed-monitoring, twisted-protocol-servers |
 | [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), M2, extensibility |
 | [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | In progress |  | R4E (literal data access first), M2, before R10, before planning-data |
 | [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), P9, R6 (effects before durability), artifact-conversion, connectors |
 | [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency) |
 | [R5B · Cache replay](gameplans/implementation-sequence.md#r5b-cache-replay) | Planned |  | M5 (the finalized CacheNode contract) |
-| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), R11 (durable state for provider writes), agents, connectors, extensibility, mcp |
+| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), R11 (durable state for provider writes), agents, connectors, extensibility, mcp, feed-monitoring, rest-incremental |
 | [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | R10, agents |
 | [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10, enrichment-modules |
 | [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), R11 (only after the core contracts are stable) |

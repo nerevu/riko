@@ -379,7 +379,7 @@ slices = [
   { id = "step-1", started = 2026-11-25, landed = 2026-11-27 },
   { id = "microsoft-tomls", scheduled_after = ["R7.definition"], started = 2026-12-01, landed = 2026-12-01 },
   { id = "issue-links", started = 2026-12-02, landed = 2026-12-02 },
-  { id = "provider-tomls", scheduled_after = ["R4L.build"] },
+  { id = "provider-tomls", scheduled_after = ["R4L.build"], started = 2026-12-04, landed = 2026-12-04 },
   { id = "runtime-tomls", scheduled_after = ["R7.fan-in"] },
   { id = "data-tomls", scheduled_after = ["R7.pubsub"] },
   { id = "release-tomls", scheduled_after = ["R7.output-types"] },

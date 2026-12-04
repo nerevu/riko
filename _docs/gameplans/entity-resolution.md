@@ -49,7 +49,7 @@ This plan owns:
 
 This plan does **not** own:
 
-* exact dedupe — `uniq` and `feed-monitoring.md` M5 keep it;
+* exact dedupe — `uniq` and `feed-monitoring.exact-dedupe` keep it;
 * the near-duplicate `simhash` module — `enrichment-modules.md` § 8 keeps the module; it
   is a single-field, single-stream specialization and may report its match through
   this plan's result shape when it flags a duplicate;
