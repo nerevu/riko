@@ -147,14 +147,16 @@ ships with an entry there plus a strict-xfail canary in
 - **Local repair** — no phase owns the behavior, or the owning phase has already landed:
   fix now at the root cause, add a regression test (a row in the subject's existing
   table when one has the same shape; see `tests/__init__.py`), add a `docs/CHANGES.rst`
-  line if user-observable. No prose journaling. Prove each new test fails on the old
-  code with `python .claude/skills/triage/fail_first.py --ref <commit before the fix>`
-  followed by `-- <test files> -k <selectors>` (it never touches the working tree); a
-  test that passes there either guards something else or does not probe the bug. When
-  the fix is uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of
-  `--ref`: it snapshots the working tree with those files swapped back. Name the fix's
-  class from `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref
-  to that class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
+  line only if the defect shipped in the last release (CHANGES is written against that
+  release; a fix for a defect introduced since gets no bullet). No prose journaling.
+  Prove each new test fails on the old code with
+  `python .claude/skills/triage/fail_first.py --ref <commit before the fix>` followed by
+  `-- <test files> -k <selectors>` (it never touches the working tree); a test that
+  passes there either guards something else or does not probe the bug. When the fix is
+  uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of `--ref`: it
+  snapshots the working tree with those files swapped back. Name the fix's class from
+  `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref to that
+  class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
   `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from the
   refs, where each item before a `;` in a dated group counts, so a note goes after the
   `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup fills it
@@ -174,7 +176,7 @@ ships with an entry there plus a strict-xfail canary in
   - name the introducing commit in the disposition so `/land` targets it.
 
   Only a bug from a commit at or before the merge point gets a new fix commit with the
-  ref and CHANGES line above.
+  ref above, plus the CHANGES line when the bug shipped in the last release.
 
   Code that exists only in the uncommitted working tree is **in-flight**: the user's
   phase work, not yet committed. A fix there folds into that work, with no fixup,
