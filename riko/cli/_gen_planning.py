@@ -82,31 +82,14 @@ _CLASS_DEFS = (
     "classDef proposed stroke-dasharray:5 5",
 )
 
-PLANNING_DOCS: dict[Path, frozenset[str]] = {
+_FIXED_DOCS: dict[Path, frozenset[str]] = {
     TRACKER_PATH: frozenset({"track-r", "track-p"}),
     SEQUENCE_PATH: frozenset({"graph", "next", "lanes", "decisions"}),
-    GAMEPLANS_DIR / "agent-scenarios.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "agents.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "ai-inference.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "artifact-conversion.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "autopilot-provisioning.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "azure-automation.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "cli.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "connectors.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "database-transforms.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "enrichment-modules.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "extensibility.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "feed-native-streaming.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "mcp.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "microsoft-administration.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "operations-as-code.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "provider-integrations.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "twisted-protocol-servers.md": frozenset({"slices"}),
-    GAMEPLANS_DIR / "v1-cutover.md": frozenset({"slices"}),
 }
+_SLICE_KEYS = frozenset({"slices"})
 
 PLANNING_PATTERN = build_block_pattern(
-    chain.from_iterable(PLANNING_DOCS.values()), prefix=_PREFIX
+    chain(*_FIXED_DOCS.values(), _SLICE_KEYS), prefix=_PREFIX
 )
 PLANNING_MARKERS = build_marker_pattern(_PREFIX)
 
@@ -385,6 +368,24 @@ def generate_planning_blocks(text: str, data: PlanningData, doc: str) -> str:
     return generate_blocks(text, PLANNING_PATTERN, render, _NOTE, prefix=_PREFIX)
 
 
+def get_planning_docs(data: PlanningData) -> dict[Path, frozenset[str]]:
+    """
+    Gets each planning document with the block keys it holds.
+
+    The tracker and the implementation sequence hold fixed blocks; every plan file that
+    lists top-level slices holds a slices block in its Markdown file.
+
+    Args:
+        data: The planning data.
+
+    Returns:
+        Each document's path and its block keys.
+
+    """
+    slice_docs = {GAMEPLANS_DIR / doc: _SLICE_KEYS for doc in sorted(data.slice_docs)}
+    return {**_FIXED_DOCS, **slice_docs}
+
+
 def gen_planning_offenders(data: PlanningData) -> Iterator[str]:
     """
     Finds planning blocks that are unknown, missing, or drift from the planning data.
@@ -396,7 +397,7 @@ def gen_planning_offenders(data: PlanningData) -> Iterator[str]:
         One message per offending document.
 
     """
-    for path, keys in PLANNING_DOCS.items():
+    for path, keys in get_planning_docs(data).items():
         doc = relpath(path, GAMEPLANS_DIR)
         regenerate = partial(generate_planning_blocks, data=data, doc=doc)
         yield from gen_block_offenders(
@@ -648,7 +649,8 @@ def main() -> int:
     for problem in problems:
         print(problem)
 
-    present = [path for path in PLANNING_DOCS if path.exists() and not problems]
+    docs = get_planning_docs(data)
+    present = [path for path in docs if path.exists() and not problems]
 
     for path in present:
         text = path.read_text()

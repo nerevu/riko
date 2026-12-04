@@ -62,11 +62,12 @@ at call sites.
   read without network). `UserAgent.RANDOM` draws from both. The drift guard in
   `tests/internal/test_codegen.py` skips when `fake-useragent` is not installed.
 - **Planning blocks** — `riko/cli/_gen_planning.py` (`manage codegen --planning`)
-  rewrites the `<!-- planning-* -->` blocks in `PLANNING_DOCS`: the R/P tracker tables
-  in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph, next-up, lanes, and decisions in
-  `_docs/gameplans/implementation-sequence.md`, and the slice table in each other
-  gameplan listed there (`_docs/gameplans/feed-native-streaming.md`). Its source is the
-  planning model from `riko/cli/_planning.py` (`load_planning`), which joins the facts
+  rewrites the `<!-- planning-* -->` blocks in the documents `get_planning_docs`
+  returns: the R/P tracker tables in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph,
+  next-up, lanes, and decisions in `_docs/gameplans/implementation-sequence.md`, and
+  the slice table in each gameplan whose TOML lists top-level slices
+  (`_docs/gameplans/feed-native-streaming.md`). Its source is the planning model
+  from `riko/cli/_planning.py` (`load_planning`), which joins the facts
   in `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders,
   areas, lanes, decisions) to the titles and prose in their Markdown homes
   (`### <id>: name` headings, whose summary is the first sentence of the paragraph right

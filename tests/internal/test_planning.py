@@ -646,6 +646,10 @@ class TestPlanningData:
         waiting = [data.get_waiting(f"X2.{key}") for key in "abc"]
         assert waiting == [("X1",), ("X1",), ()]
 
+    def test_slice_docs_are_the_plans_with_top_level_slices(self):
+        tomls = {"plan": {"phases": {"X1": {}}}, "feeds": {"slices": [{"id": "a"}]}}
+        assert PlanningData.from_documents(tomls, {}).slice_docs == {"feeds.md"}
+
     @pytest.mark.parametrize(("phases", "milestones", "refs"), NEXT_SLICES)
     def test_next_slices_rank_by_the_milestone_they_feed(
         self, phases, milestones, refs

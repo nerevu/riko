@@ -996,6 +996,11 @@ class PlanningData:
         return by_id
 
     @cached_property
+    def slice_docs(self) -> frozenset[str]:
+        """Each slice-listing plan's Markdown file, relative to the plans directory."""
+        return frozenset(f"{plan.id}.md" for plan in self.plans if plan.slices)
+
+    @cached_property
     def slices(self) -> Mapping[str, Slice]:
         """Every slice, implicit ones included, keyed by ref."""
         slices: dict[str, Slice] = {}
