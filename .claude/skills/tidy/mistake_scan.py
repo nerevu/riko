@@ -695,7 +695,8 @@ CLASS_HISTORY = {
     "conflated-equality": BugClass(
         (
             "<[FIX] Keep 1 and True apart in definitions> (12-03 split/union and "
-            "schema composition merged 1 and True)"
+            "schema composition merged 1 and True); <[FIX] Key uniq's window by "
+            "canonical identity> (12-03 uniq keys by canonical identity)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "

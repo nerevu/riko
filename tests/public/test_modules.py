@@ -642,6 +642,11 @@ class TestHash:
 
 
 class TestUniq:
+    def test_values_of_different_types_stay_distinct(self):
+        items = [{"k": k} for k in [0, False, "", 1, True, 1.0]]
+        stream = uniq_pipe(items, conf={"uniq_key": "k"})
+        assert [item.get("k") for item in stream] == [0, False, "", 1, True, 1.0]
+
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,

@@ -176,6 +176,7 @@ Changes
   - An async operator's ``async_pipe`` returns an async iterator: drop the ``await``.
   - Async processor and splitter results also work with ``async for``.
   - An async processor reads a sync iterable lazily, so unbounded inputs don't hang.
+  - ``uniq`` now tells ``False``/``True`` from ``0``/``1``, and ``1.0`` from ``1``.
 
 Removed
 ~~~~~~~

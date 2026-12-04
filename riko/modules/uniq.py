@@ -4,7 +4,8 @@ Filters out non unique items from a stream according to a specified field.
 
 Deduplication is windowed, not global: only the last ``limit`` values are remembered. A
 duplicate that falls outside the window is yielded again. The sync pipe is lazy, and its
-memory is bounded by ``limit``. The async pipe reads its whole source upfront.
+memory is bounded by ``limit``. The async pipe reads its whole source upfront. Values
+match only when their types match too, so ``0``, ``False``, and ``0.0`` are all unique.
 
 Examples:
     Basic usage::
@@ -26,6 +27,7 @@ from __future__ import annotations
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
+from riko.base._canonical import canonical_key
 from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
@@ -86,10 +88,10 @@ def parser(
     seen = deque(maxlen=objconf.limit)
 
     for item in stream:
-        value = item.get(objconf.uniq_key)
+        key = canonical_key(item.get(objconf.uniq_key))
 
-        if value not in seen:
-            seen.append(value)
+        if key not in seen:
+            seen.append(key)
             yield item
 
 
