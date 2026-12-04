@@ -469,7 +469,10 @@ CLASS_HISTORY = {
             "e937e766 (10-05 deep-frozen definitions); fe0ef32a (10-14 DotDict nested "
             "writes; not a record field); 1906d375 (10-21 definition snapshots; no "
             "frozen record pre-fix); 7ee178c7 (10-31 WriteCapabilities); 6dba2fe3 "
-            "(11-17 Tee _Read; introduced in the same commit)"
+            "(11-17 Tee _Read; introduced in the same commit); <[FIX] Snapshot "
+            "compiled input schemas> (12-03 CompiledInputSchemas caller dict); <[FIX] "
+            "Freeze ModuleMetadata's given subtypes> (12-03 ModuleMetadata subtypes; "
+            "alias-typed fields, scanner miss)"
         ),
         "mutate the list/dict/set a caller passed in and check the record is unchanged",
         "the shared `objconf`'s mutability (pending its configuration redesign)",

@@ -14,6 +14,8 @@ from typing import (
     TypeGuard,
 )
 
+from attrs import define, field
+
 from riko.base._config import BUILTIN_PROVIDER, SINK_NAMES
 from riko.base._require_guards import require_from_form
 from riko.base._strutils import replacer
@@ -224,7 +226,7 @@ def get_module_provider(name: str) -> str:
     return prefix if dot else BUILTIN_PROVIDER
 
 
-@dataclass(frozen=True, slots=True)
+@define(frozen=True, slots=True, kw_only=True)
 class ModuleMetadata:
     """
     The discovery facts a module declares: its kind, capabilities, and pipes.
@@ -258,7 +260,7 @@ class ModuleMetadata:
     name: str
     type: ModuleType
     subtype: ModuleSubtype
-    subtypes: ModuleSubtypes
+    subtypes: ModuleSubtypes = field(converter=frozenset)
     pollable: bool
     loopable: bool
     has_sync: bool

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import dataclasses
 import importlib.util
 import json
 from importlib import import_module
@@ -13,6 +12,7 @@ from subprocess import TimeoutExpired
 from types import BuiltinFunctionType, FunctionType
 from typing import TYPE_CHECKING, Any
 
+import attrs
 import pytest
 
 import riko
@@ -482,7 +482,7 @@ class TestModuleCategory:
 
     def test_sink_name_is_classified_as_sink(self):
         md = next(md for md in gen_module_catalog() if md.name == "fetch")
-        renamed = dataclasses.replace(md, name="write")
+        renamed = attrs.evolve(md, name="write")
         assert renamed.category == "sink"
 
     @pytest.mark.xfail(

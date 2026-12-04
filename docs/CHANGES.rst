@@ -129,6 +129,7 @@ Changes
   - ``ModuleDefinition.name`` falls back to the pipe's name
   - Pass ``from_module(name=…)`` when an entry point key differs from its module's name
   - ``get_module_metadata(…)`` returns ``None`` for an unknown module instead of raising
+  - ``ModuleMetadata`` is now keyword-only.
   - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
   - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
   - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async

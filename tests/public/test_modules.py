@@ -72,6 +72,7 @@ from riko.types.modules import (
     InputConf,
     ItemBuilderConf,
     JoinConf,
+    ModuleMetadata,
     ReceiveConf,
     RegexConf,
     RegexConfRule,
@@ -95,6 +96,7 @@ if TYPE_CHECKING:
 
     from riko.types._streams import AsyncStream, Item
     from riko.types._wrappers import AsyncModuleWrapper
+    from riko.types.modules import ModuleSubtype
 
 _ACME = "acme.mod"
 
@@ -1218,6 +1220,22 @@ class TestModuleMetadata:
         assert metadata.has_sync
         assert metadata.has_async
         assert metadata.provider == "riko"
+
+    def test_direct_metadata_freezes_subtypes(self):
+        subtypes: set[ModuleSubtype] = {"aggregator", "composer"}
+        metadata = ModuleMetadata(
+            name="count",
+            type="operator",
+            subtype="aggregator",
+            subtypes=subtypes,
+            pollable=False,
+            loopable=False,
+            has_sync=True,
+            has_async=True,
+        )
+        subtypes.add("transformer")
+        assert metadata.subtypes == frozenset({"aggregator", "composer"})
+        assert isinstance(metadata.subtypes, frozenset)
 
     @pytest.mark.parametrize(("name", "loopable"), LOOPABLE_MODULES)
     def test_loopable_metadata(self, name: str, loopable: bool):
