@@ -10,10 +10,11 @@ Index (file, then the subjects it owns, in file order):
                                   Fetchtable, Xpathfetchpage
     test_modules.py               Input, Filter, Datebuilder, Itembuilder,
                                   Rssitembuilder, Rename, Regex, Subelement, Tokenizer,
-                                  Hash, Slugify, Strtransform, Join, Sort, Count, Sum,
-                                  Receive, Send, AsyncAggregate, Udf, RequiredOperands,
-                                  ListModules, ModuleMetadata, Processor, AsyncOperator,
-                                  EnumMemberName, GenerateModuleNames
+                                  Hash, Uniq, Slugify, Strtransform, Join, Sort, Count,
+                                  Sum, Receive, Send, AsyncAggregate, Udf,
+                                  RequiredOperands, ListModules, ModuleMetadata,
+                                  Processor, AsyncOperator, EnumMemberName,
+                                  GenerateModuleNames
     test_pipeline.py              PipelineConstruction, PipelineChaining,
                                   ModuleNameEnum, PipelineIteration, OutputParity,
                                   PipelineReiteration, Close, AsyncSourceAdapter,

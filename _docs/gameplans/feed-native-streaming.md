@@ -321,7 +321,12 @@ Earlier notes call it S0.
 
 **lazy-operators: Feed-native truncate, filter, union, and uniq.** The pass-through
 operators `truncate`, `filter`, `union`, and `uniq` become Feed-native, reading and
-yielding `_ItemEnvelope`s directly (identity and design notes below).
+yielding `_ItemEnvelope`s directly (identity and design notes below). The rewrite also
+switches `uniq`'s `limit` window from the last `limit` yielded keys to the last `limit`
+seen keys, so a suppressed repeat refreshes its key. That changes v0.77.3 behavior and
+needs a CHANGES line when it lands. Its tripwire is
+`tests/public/test_modules.py::TestUniq::test_a_suppressed_repeat_keeps_its_key_in_the_window`
+(strict xfail), which flips when the rewrite lands.
 
 Earlier notes call it S1.
 

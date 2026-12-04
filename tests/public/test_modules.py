@@ -62,6 +62,7 @@ from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
 from riko.modules.tokenizer import pipe as tokenizer
 from riko.modules.udf import pipe as udf_pipe
+from riko.modules.uniq import pipe as uniq_pipe
 from riko.runtime._module_registry import register_module
 from riko.runtime._registrations import temporary_registrations
 from riko.types._enums import CastType, SortableCastType
@@ -85,6 +86,7 @@ from riko.types.modules import (
     SubelementConf,
     SumConf,
     TokenizerConf,
+    UniqConf,
 )
 from tests import async_test, get_values
 from tests._execution import build_pipe_wrapper, build_sync_definition
@@ -637,6 +639,20 @@ class TestHash:
     def test_hash_is_the_same_under_every_hash_seed(self, hash_seed_probes):
         """Two interpreters with different hash seeds produce the same hash."""
         assert {probes["hash"] for probes in hash_seed_probes.values()} == {913045020}
+
+
+class TestUniq:
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="a recently-seen window that a suppressed repeat refreshes is not yet "
+        "implemented",
+    )
+    def test_a_suppressed_repeat_keeps_its_key_in_the_window(self):
+        items = [{"k": k} for k in "ABACA"]
+        conf: UniqConf = {"uniq_key": "k", "limit": 2}
+        stream = uniq_pipe(items, conf=conf)
+        assert [item.get("k") for item in stream] == ["A", "B", "C"]
 
 
 SLUGIFY_CASES = [
