@@ -219,7 +219,12 @@ class Pipeline(PipelineDefinition[T_co]):
                 when the pipeline is self-starting (default: None).
 
         Returns:
-            A run that closes when its block exits.
+            A run that starts when its block is entered, and closes when it exits.
+
+        Raises:
+            InvalidPipelineError: On entering the block, if the workflow cannot be
+                planned, or no ``seed`` is given and the pipeline does not start with a
+                source module.
 
         Examples:
             >>> pipeline = Pipeline.from_module("sort", conf={"rule": {"field": "x"}})
@@ -231,7 +236,7 @@ class Pipeline(PipelineDefinition[T_co]):
             {'x': 1}
 
         """
-        return _PipelineRun(self(seed))
+        return _PipelineRun(_PipelineStream(self, dispatcher, seed))
 
     def map[R](
         self,

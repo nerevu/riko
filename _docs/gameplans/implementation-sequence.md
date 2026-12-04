@@ -2924,6 +2924,25 @@ applied. The Subscription runtime that replaces the module owns release on close
 (tripwire
 `tests/public/test_modules.py::TestReceive::test_receive_closed_early_releases_its_channel`).
 
+**R7.seed-handoff: The execution owns the seed before planning.** A pipeline run
+takes its seed only once its execution starts, after the workflow is planned. When
+planning fails, nothing owns the seed, so `run_pipeline`/`arun_pipeline` close it
+through the shared seed closers before re-raising: a special case that exists only
+because planning runs first. Hand the seed to the execution before planning instead, so
+one owner closes it on every path, and retire the planning-failure close. Until then, a
+sync run that cannot be planned still leaks a seed whose only close is async (see
+R7.async-seed-close).
+
+**R7.async-seed-close: A sync run closes an unread async-only seed.** Entering
+`Pipeline.open` starts the run, so its execution (and the portal that runs async closes)
+exists before the first read, and every exit closes the seed once. A plain sync call
+that is closed before its first read (`Pipeline()(seed).close()`) never starts an
+execution, so a seed whose only close is async has no portal to close on and is left
+open. The same holds for a sync run that cannot be planned. Close it through a portal
+the stream starts for that one close, or start the run on the close itself, reusing the
+existing close-once helpers. Tripwire:
+`TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed`.
+
 **R7.add: Execution-owned publish and subscribe.** Publish/subscribe/split use
 execution-owned topology, buffering, task ownership, and lifetime.
 

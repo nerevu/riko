@@ -3,27 +3,83 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import (
+    AsyncExitStack,
+    ExitStack,
+    asynccontextmanager,
+    contextmanager,
+    nullcontext,
+)
+from enum import Enum, auto
 from typing import TYPE_CHECKING, Never, Self
 
 from attrs import define, field
 
-from riko.bado._util import maybe_aclosing
+from riko.bado._util import maybe_aclosing, maybe_closing
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import warn_unclosed
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
+from riko.types._streams import is_item_or_iterable
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncGenerator, Generator
     from types import NotImplementedType
 
     from riko.definitions._pipeline_definition import PipelineDefinition
-    from riko.types._streams import AsyncStreamOf, InputLike, PipelineStream
+    from riko.types._streams import AsyncStreamOf, InputLike, StreamOf
     from riko.types._wrappers import Dispatcher
 
-_SUBJECT = "pipeline run"
+_SUBJ = "pipeline run"
+
+
+class _RunState(Enum):
+    """The states of a pipeline stream's run."""
+
+    PENDING = auto()
+    OPEN = auto()
+    READING = auto()
+    CLOSED = auto()
+
+
+@contextmanager
+def _open_run[T](
+    definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
+) -> Generator[StreamOf[T]]:
+    """Sync executes a definition and yields the stream it runs."""
+    try:
+        plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
+    except BaseException:
+        with maybe_closing(seed) if is_item_or_iterable(seed) else nullcontext():
+            raise
+
+    with SyncExecution(definition.context, settings=definition.settings) as execution:
+        stream = execution.run(plan, seed=seed)
+
+        with maybe_closing(stream):
+            yield stream
+
+
+@asynccontextmanager
+async def _aopen_run[T](
+    definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
+) -> AsyncGenerator[AsyncStreamOf[T]]:
+    """Async executes a definition and yields the stream it runs."""
+    try:
+        plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
+    except BaseException:
+        async with maybe_aclosing(seed) if is_item_or_iterable(seed) else nullcontext():
+            raise
+
+    execution = AsyncExecution(definition.context, settings=definition.settings)
+
+    async with execution:
+        stream = await execution.arun(plan, seed=seed)
+
+        async with maybe_aclosing(stream):
+            yield stream
 
 
 def run_pipeline[T](
@@ -55,7 +111,7 @@ def run_pipeline[T](
     Raises:
         InvalidPipelineError: If the definition's workflow cannot be planned, a declared
             input is missing or invalid, or no ``seed`` is given and the definition is
-            not self-starting.
+            not self-starting. Closes a seed the run never took.
 
     Examples:
         >>> from riko.definitions._pipeline_definition import PipelineDefinition
@@ -66,11 +122,8 @@ def run_pipeline[T](
         [{'count': 1}]
 
     """
-    plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
-    execution = SyncExecution(definition.context, settings=definition.settings)
-
-    with execution:
-        yield from execution.run(plan, seed=seed)
+    with _open_run(definition, dispatcher, seed) as stream:
+        yield from stream
 
 
 async def arun_pipeline[T](
@@ -103,7 +156,7 @@ async def arun_pipeline[T](
     Raises:
         InvalidPipelineError: If the definition's workflow cannot be planned, a declared
             input is missing or invalid, or no ``seed`` is given and the definition is
-            not self-starting.
+            not self-starting. Closes a seed the run never took.
 
     Examples:
         >>> from riko import alist, run
@@ -117,15 +170,9 @@ async def arun_pipeline[T](
         [{'count': 1}]
 
     """
-    plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
-    execution = AsyncExecution(definition.context, settings=definition.settings)
-
-    async with execution:
-        stream = await execution.arun(plan, seed=seed)
-
-        async with maybe_aclosing(stream):
-            async for item in stream:
-                yield item
+    async with _aopen_run(definition, dispatcher, seed) as stream:
+        async for item in stream:
+            yield item
 
 
 @define(eq=False)
@@ -135,7 +182,7 @@ class _PipelineStream[T]:
 
     The stream is its own (a)sync iterator: once consumed or closed, another ``for``
     loop yields nothing and ``next(stream, default)`` returns ``default``. A stream that
-    started but was neither consumed nor closed warns when it is garbage collected.
+    started but was neither consumed nor closed warns during garbage collection.
 
     Attributes:
         definition: The pipeline definition to run.
@@ -155,31 +202,89 @@ class _PipelineStream[T]:
     definition: PipelineDefinition[T]
     dispatcher: Dispatcher
     seed: InputLike | None = None
-    _iteration: Generator[T, None] | AsyncGenerator[T, None] | None = field(
-        default=None, init=False
-    )
-    _started: bool = field(default=False, init=False)
-    _finished: bool = field(default=False, init=False)
+    _stack: ExitStack | AsyncExitStack | None = field(default=None, init=False)
+    _stream: StreamOf[T] | AsyncStreamOf[T] | None = field(default=None, init=False)
+    _state: _RunState = field(default=_RunState.PENDING, init=False)
 
-    def _require_sync(self) -> Generator[T, None]:
-        if isinstance(self._iteration, AsyncGenerator):
-            state, action = "asynchronous", "synchronously iterate"
-            raise PipelineStateError(state, action, subject=_SUBJECT)
-        elif self._iteration is None:
-            definition, seed = self.definition, self.seed
-            self._iteration = run_pipeline(definition, self.dispatcher, seed=seed)
+    def _require_sync(self) -> ExitStack:
+        if isinstance(self._stack, AsyncExitStack):
+            action = "synchronously iterate"
+            raise PipelineStateError("asynchronous", action, subject=_SUBJ)
+        elif self._stack is None:
+            self._stack = ExitStack()
 
-        return self._iteration
+        return self._stack
 
-    def _require_async(self) -> AsyncGenerator[T, None]:
-        if isinstance(self._iteration, Generator):
-            state, action = "synchronous", "asynchronously iterate"
-            raise PipelineStateError(state, action, subject=_SUBJECT)
-        elif self._iteration is None:
-            definition, seed = self.definition, self.seed
-            self._iteration = arun_pipeline(definition, self.dispatcher, seed=seed)
+    def _require_async(self) -> AsyncExitStack:
+        if isinstance(self._stack, ExitStack):
+            action = "asynchronously iterate"
+            raise PipelineStateError("synchronous", action, subject=_SUBJ)
+        elif self._stack is None:
+            self._stack = AsyncExitStack()
 
-        return self._iteration
+        return self._stack
+
+    def start(self) -> Self:
+        """
+        Synchronously starts the execution with its seed.
+
+        Starting again does nothing.
+
+        Returns:
+            This stream.
+
+        Raises:
+            PipelineStateError: If the stream is iterated asynchronously.
+            InvalidPipelineError: If the workflow cannot be planned or has an invalid
+                seed.
+
+        """
+        stack = self._require_sync()
+
+        if self._state is _RunState.PENDING:
+            self._state = _RunState.READING
+            run = _open_run(self.definition, self.dispatcher, self.seed)
+
+            try:
+                self._stream = stack.enter_context(run)
+            except BaseException:
+                self._state = _RunState.CLOSED
+                raise
+
+            self._state = _RunState.OPEN
+
+        return self
+
+    async def astart(self) -> Self:
+        """
+        Asynchronously starts the execution with its seed.
+
+        Starting again does nothing.
+
+        Returns:
+            This stream.
+
+        Raises:
+            PipelineStateError: If the stream is iterated synchronously.
+            InvalidPipelineError: If the workflow cannot be planned or has an invalid
+                seed.
+
+        """
+        stack = self._require_async()
+
+        if self._state is _RunState.PENDING:
+            self._state = _RunState.READING
+            run = _aopen_run(self.definition, self.dispatcher, self.seed)
+
+            try:
+                self._stream = await stack.enter_async_context(run)
+            except BaseException:
+                self._state = _RunState.CLOSED
+                raise
+
+            self._state = _RunState.OPEN
+
+        return self
 
     def __or__(self, other: object) -> NotImplementedType:
         """
@@ -227,7 +332,7 @@ class _PipelineStream[T]:
             PipelineStateError: If the stream is iterated asynchronously.
 
         """
-        if not self._finished:
+        if self._state is not _RunState.CLOSED:
             self._require_sync()
 
         return self
@@ -241,43 +346,69 @@ class _PipelineStream[T]:
 
         Raises:
             StopIteration: When the run is consumed or closed, and on every later call.
-            PipelineStateError: If the stream is iterated asynchronously.
+            PipelineStateError: If the stream is iterated asynchronously, or another
+                read or start is in progress.
 
         """
-        if self._finished:
+        if self._state is _RunState.CLOSED:
             raise StopIteration
 
-        stream = self._require_sync()
-        self._started = True
+        stack = self._require_sync()
+        stream = self.start()._stream
+
+        if self._state is _RunState.READING or not isinstance(stream, Iterator):
+            raise PipelineStateError("reading", "read", subject=_SUBJ)
+
+        self._state = _RunState.READING
 
         try:
             item = next(stream)
-        except BaseException:
-            self._finished = True
+        except StopIteration:
+            self._state = _RunState.CLOSED
+            stack.close()
+            raise
+        except BaseException as error:
+            self._state = _RunState.CLOSED
+
+            if stack.__exit__(type(error), error, error.__traceback__):
+                raise StopIteration from None
+
             raise
 
+        self._state = _RunState.OPEN
         return item
+
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
+        """Closes the run and exits its execution with the block's error."""
+        stack, state = self._stack, self._state
+        error = GeneratorExit() if error is None else error
+
+        if isinstance(stack, AsyncExitStack) and state is not _RunState.CLOSED:
+            action = "synchronously close"
+            raise PipelineStateError("asynchronous", action, subject=_SUBJ)
+        elif state is _RunState.READING:
+            raise PipelineStateError("reading", "close", subject=_SUBJ)
+
+        try:
+            if isinstance(stack, ExitStack):
+                stack.__exit__(type(error), error, error.__traceback__)
+        finally:
+            self._state = _RunState.CLOSED
+
+        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
+            with maybe_closing(seed):
+                pass
 
     def close(self) -> None:
         """
         Stops the run and releases its resources (closing again does nothing).
 
         Raises:
-            PipelineStateError: If the stream is being iterated asynchronously. Use
-                ``aclose`` instead.
+            PipelineStateError: If the stream is being iterated asynchronously (use
+                ``aclose`` instead), or a read or start is in progress.
 
         """
-        if isinstance(self._iteration, AsyncGenerator):
-            if not self._finished:
-                state, action = "asynchronous", "synchronously close"
-                raise PipelineStateError(state, action, subject=_SUBJECT)
-        elif self._iteration is not None:
-            try:
-                self._iteration.close()
-            finally:
-                self._finished = True
-
-        self._finished = True
+        self.__exit__(None, None, None)
 
     def __aiter__(self) -> Self:
         """
@@ -290,7 +421,7 @@ class _PipelineStream[T]:
             PipelineStateError: If the stream is iterated synchronously.
 
         """
-        if not self._finished:
+        if self._state is not _RunState.CLOSED:
             self._require_async()
 
         return self
@@ -306,32 +437,70 @@ class _PipelineStream[T]:
             StopAsyncIteration: When the run is consumed or closed, and on every later
                 call.
 
-            PipelineStateError: If the stream is iterated synchronously.
+            PipelineStateError: If the stream is iterated synchronously, or another read
+                or start is in progress.
 
         """
-        if self._finished:
+        if self._state is _RunState.CLOSED:
             raise StopAsyncIteration
 
-        stream = self._require_async()
-        self._started = True
+        stack = self._require_async()
+        stream = (await self.astart())._stream
+
+        if self._state is _RunState.READING or not isinstance(stream, AsyncIterator):
+            raise PipelineStateError("reading", "read", subject=_SUBJ)
+
+        self._state = _RunState.READING
 
         try:
             item = await anext(stream)
-        except BaseException:
-            self._finished = True
+        except StopAsyncIteration:
+            self._state = _RunState.CLOSED
+            await stack.aclose()
+            raise
+        except BaseException as error:
+            self._state = _RunState.CLOSED
+
+            if await stack.__aexit__(type(error), error, error.__traceback__):
+                raise StopAsyncIteration from None
+
             raise
 
+        self._state = _RunState.OPEN
         return item
 
-    async def aclose(self) -> None:
-        """Stops the run and releases its resources (closing again does nothing)."""
+    async def __aexit__(
+        self, kind: object, error: BaseException | None, *_: object
+    ) -> None:
+        """Closes the run and exits its execution with the block's error."""
+        stack, state = self._stack, self._state
+        error = GeneratorExit() if error is None else error
+        exc = (type(error), error, error.__traceback__)
+
+        if state is _RunState.READING:
+            raise PipelineStateError("reading", "close", subject=_SUBJ)
+
         try:
-            if isinstance(self._iteration, AsyncGenerator):
-                await self._iteration.aclose()
-            elif self._iteration is not None:
-                self._iteration.close()
+            if isinstance(stack, AsyncExitStack):
+                await stack.__aexit__(*exc)
+            elif isinstance(stack, ExitStack):
+                stack.__exit__(*exc)
         finally:
-            self._finished = True
+            self._state = _RunState.CLOSED
+
+        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
+            async with maybe_aclosing(seed):
+                pass
+
+    async def aclose(self) -> None:
+        """
+        Stops the run and releases its resources (closing again does nothing).
+
+        Raises:
+            PipelineStateError: If a read or start is in progress.
+
+        """
+        await self.__aexit__(None, None, None)
 
     def __enter__(self) -> Never:
         """
@@ -344,9 +513,6 @@ class _PipelineStream[T]:
         msg = "a pipeline stream is not a context manager. "
         raise TypeError(msg + "Use `with pipeline.open(items)`, which returns one")
 
-    def __exit__(self, *exc: object) -> None:
-        """Does nothing; ``__enter__`` always raises."""
-
     async def __aenter__(self) -> Never:
         """
         Refuses ``async with`` since a stream is not an async context manager.
@@ -358,19 +524,14 @@ class _PipelineStream[T]:
         msg = "a pipeline stream is not an async context manager. Use "
         raise TypeError(msg + "`async with pipeline.open(items)`, which returns one")
 
-    async def __aexit__(self, *exc: object) -> None:
-        """Does nothing; ``__aenter__`` always raises."""
-
     def __del__(self) -> None:
         """Warns when a started run is garbage collected before it finishes."""
-        if getattr(self, "_started", False) and not getattr(self, "_finished", True):
-            msg = f"unclosed {_SUBJECT}. Iterate it to the end, close it, or iterate "
-            msg += "it inside `with pipeline.open(items)`."
-
-            try:
-                warn_unclosed(self, msg)
-            except (TypeError, AttributeError):  # globals are None at exit
-                pass
+        try:
+            if getattr(self, "_state", None) in (_RunState.OPEN, _RunState.READING):
+                msg = f"unclosed {_SUBJ}. Iterate it to the end, close it, or iterate"
+                warn_unclosed(self, msg + " it inside `with pipeline.open(items)`.")
+        except (TypeError, AttributeError):  # globals are None at exit
+            pass
 
 
 @define(eq=False)
@@ -379,7 +540,8 @@ class _PipelineRun[T]:
     A context manager over one pipeline run that closes the run on exit.
 
     ``with`` yields a synchronous iterator and ``async with`` an asynchronous one.
-    Leaving the block closes the run in the task that opened it.
+    Entering the block starts the run. Its execution takes the seed before the first
+    read. Leaving the block closes the run in the task that opened it.
 
     Attributes:
         stream: The run's stream.
@@ -397,7 +559,7 @@ class _PipelineRun[T]:
 
     """
 
-    stream: PipelineStream[T]
+    stream: _PipelineStream[T]
 
     def __enter__(self) -> Iterator[T]:
         """
@@ -406,12 +568,16 @@ class _PipelineRun[T]:
         Returns:
             An iterator over the pipeline's items.
 
-        """
-        return iter(self.stream)
+        Raises:
+            InvalidPipelineError: If the workflow cannot be planned or has an invalid
+                seed.
 
-    def __exit__(self, *exc: object) -> None:
-        """Closes the run."""
-        self.stream.close()
+        """
+        return self.stream.start()
+
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
+        """Closes the run, passing on the block's error."""
+        self.stream.__exit__(kind, error)
 
     async def __aenter__(self) -> AsyncStreamOf[T]:
         """
@@ -420,12 +586,18 @@ class _PipelineRun[T]:
         Returns:
             An async iterator over the pipeline's items.
 
-        """
-        return aiter(self.stream)
+        Raises:
+            InvalidPipelineError: If the workflow cannot be planned or has an invalid
+                seed.
 
-    async def __aexit__(self, *exc: object) -> None:
-        """Closes the run."""
-        await self.stream.aclose()
+        """
+        return await self.stream.astart()
+
+    async def __aexit__(
+        self, kind: object, error: BaseException | None, *_: object
+    ) -> None:
+        """Closes the run, passing on the block's error."""
+        await self.stream.__aexit__(kind, error)
 
 
 __all__ = ["arun_pipeline", "run_pipeline"]

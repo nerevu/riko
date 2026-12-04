@@ -474,8 +474,7 @@ class aauto_close[T]:  # noqa: N801
 
         try:
             if started and has_open_resource(values, *ignored):
-                msg = "unclosed aauto_close stream. Exhaust or close it."
-                warn_unclosed(self, msg)
+                warn_unclosed(self, "unclosed aauto_close stream. Exhaust or close it.")
         except (TypeError, AttributeError):  # globals are None at exit
             pass
 

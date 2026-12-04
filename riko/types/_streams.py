@@ -14,14 +14,16 @@ from collections.abc import (
 )
 from typing import TYPE_CHECKING, Protocol, TypedDict, TypeGuard
 
-from typing_extensions import TypeVar
+from typing_extensions import TypeIs, TypeVar
 
-from riko.base._guards import is_mapping
+from riko.base._guards import is_awaitable, is_mapping
 from riko.base._sentinels import StreamState
 
 from ._geo import AnyLocation
 
 if TYPE_CHECKING:
+    from types import TracebackType
+
     from riko.parsing._dotdict import DotDict
 
     from ._rss import RSSEntry
@@ -44,6 +46,9 @@ type Item = (
 type ItemOrValue = Item | RikoValue
 type ItemValue = ItemOrValue | list[ItemOrValue]
 type ItemLike = Item | Mapping[str, ItemValue]
+type ItemValueLike = ItemLike | ItemValue
+
+T_co = TypeVar("T_co", covariant=True, default=Item)
 
 # Sync
 type StreamOf[T] = Iterator[T]
@@ -71,12 +76,27 @@ type AsyncItemGenerator = AsyncGenerator[Item, None]
 
 # Both
 type AnyIterable[T] = Iterable[T] | AsyncIterable[T]
+type ItemOrIterable = ItemLike | AnyIterable[ItemValueLike]
 type Feed = AnyIterable[Item]
-type InputLike = (
-    ItemLike
-    | AnyIterable[ItemLike | ItemValue]
-    | Awaitable[ItemLike | AnyIterable[ItemLike | ItemValue]]
-)
+type InputLike = ItemOrIterable | Awaitable[ItemOrIterable]
+
+
+def is_item_or_iterable(val: InputLike | None) -> TypeIs[ItemOrIterable]:
+    """
+    Checks whether ``val`` is an item or an iterable (not an awaitable).
+
+    Args:
+        val: An Item, iterable, or awaitable.
+
+    Returns:
+        Whether ``val`` is an item or an iterable of items.
+
+    Examples:
+        >>> is_item_or_iterable([{"x": 1}]), is_item_or_iterable(None)
+        (True, False)
+
+    """
+    return val is not None and not is_awaitable(val)
 
 
 # Item/value
@@ -187,9 +207,6 @@ def require_any_stream[T](
     return value
 
 
-T_co = TypeVar("T_co", covariant=True, default=Item)
-
-
 class PipelineStream(Protocol[T_co]):
     """
     One single-use pipeline run that can be iterated with ``for`` or ``async for``.
@@ -225,6 +242,18 @@ class PipelineRun(Protocol[T_co]):
     """
 
     def __enter__(self) -> Iterator[T_co]: ...
-    def __exit__(self, *exc: object) -> None: ...
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+        /,
+    ) -> None: ...
     async def __aenter__(self) -> AsyncStreamOf[T_co]: ...
-    async def __aexit__(self, *exc: object) -> None: ...
+    async def __aexit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+        /,
+    ) -> None: ...

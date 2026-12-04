@@ -15,7 +15,6 @@ Examples:
 from __future__ import annotations
 
 import typing
-from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack, overload
@@ -33,6 +32,7 @@ from riko.base._guards import (
     is_awaitable,
     require_value,
 )
+from riko.base._iterutils import raise_failures
 from riko.base._logging import get_logger
 from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, MissingType
@@ -55,6 +55,8 @@ if TYPE_CHECKING:
     from anyio.abc import TaskGroup
 
     from riko.types._enums import UserAgentLike
+    from riko.types._io import Closable
+    from riko.types._streams import AnyIterable
     from riko.types._wrappers import AsyncFunc, Func
 
     from ._backend import HTTPXResponse
@@ -458,20 +460,21 @@ async def amap_values[K, V, R](
     return {key: await func(value) for key, value in item.items()}
 
 
-class maybe_closing[T]:  # noqa: N801
+class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
     """
     Closes ``value`` on exit when it has a ``close`` method.
 
-    Unlike :func:`contextlib.closing`, a value with no closer (such as a plain
-    iterator) passes through untouched. Callers needn't check first. Entering returns
-    ``value``.
+    Unlike :func:`contextlib.closing`, a value with no closer (such as a plain iterator)
+    passes through untouched. Callers needn't check first. Entering returns ``value``.
+    When the block raises and closing fails too, the block's error propagates with the
+    close failure noted on it.
 
     Args:
         value: The value to close on exit.
 
     Raises:
         InvalidPipelineError: If ``value`` can only close asynchronously, or its
-            ``close`` returns an awaitable, since there is no event loop to await it on.
+            ``close`` returns an awaitable.
 
     Examples:
         >>> def gen():
@@ -501,23 +504,29 @@ class maybe_closing[T]:  # noqa: N801
     def __enter__(self) -> T:
         return self.value
 
-    def __exit__(self, *exc: object) -> None:
-        closer = get_sync_closer(self.value)
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
+        closer, result = get_sync_closer(self.value), None
 
-        if closer is not None and (result := closer()) is not None:
+        try:
+            result = None if closer is None else closer()
+        except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
+            raise_failures("closing the stream", failure, primary=error)
+
+        if result is not None:
             require_value(result, ASYNC_CLEANUP_MSG)
 
 
-class maybe_aclosing[T: AsyncIterator[object]]:  # noqa: N801
+class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
     """
     Closes ``stream`` on exit when it has an ``aclose`` or ``close`` method.
 
     Unlike :func:`contextlib.aclosing`, a stream with no closer (such as a plain async
     iterator) passes through untouched. Callers needn't check first. Entering returns
-    ``stream``.
+    ``stream``. When the block raises and closing fails too, the block's error
+    propagates with the close failure noted on it.
 
     Args:
-        stream: The async iterator to close on exit.
+        stream: The value to close on exit, such as an async iterator or a file handle.
 
     Examples:
         >>> from riko import run
@@ -546,6 +555,11 @@ class maybe_aclosing[T: AsyncIterator[object]]:  # noqa: N801
     async def __aenter__(self) -> T:
         return self.stream
 
-    async def __aexit__(self, *exc: object) -> None:
+    async def __aexit__(
+        self, kind: object, error: BaseException | None, *_: object
+    ) -> None:
         if (closer := resolve_closer(self.stream, is_async=True)) is not None:
-            await maybe_async(closer)
+            try:
+                await maybe_async(closer)
+            except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
+                raise_failures("closing the stream", failure, primary=error)

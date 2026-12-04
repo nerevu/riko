@@ -5,18 +5,28 @@ from __future__ import annotations
 
 import gc
 import warnings
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from math import inf
 from operator import methodcaller
 from pickle import dumps, loads  # noqa: S403
+from threading import Event as ThreadEvent
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from conftest import QUIET_LEAKS
-from riko.bado._backend import async_sleep, checkpoint, fail_after, run
+from riko.bado._backend import (
+    Event,
+    async_sleep,
+    checkpoint,
+    create_task_group,
+    fail_after,
+    run,
+)
 from riko.bado.itertools import alist, as_async, async_map
 from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT
 from riko.base._config import settings as config
@@ -120,6 +130,7 @@ _STRR_ASSIGN = methodcaller(
 _SMOKE = pytest.mark.smoke
 _IN_FLIGHT = DEF_CONCURRENCY_LIMIT + 4
 _CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
+_CLEANUP_NOTE = "also failed: RuntimeError('cleanup failed')"
 _A, _BB, _CCC = {"content": "a"}, {"content": "bb"}, {"content": "ccc"}
 _ASSIGNED = [_A, _BB, {"content": "CCC"}]
 
@@ -146,6 +157,23 @@ PREDICATE_PENDING = pytest.mark.xfail(
 )
 
 READER = "settings_resource_reader"
+
+
+def _swallow_read_errors() -> Generator[int]:
+    """Yields a resource that swallows a run's failed read."""
+    with suppress(ValueError):
+        yield 7
+
+
+def _fail_read(_item: Item, db: int) -> Item:
+    raise ValueError(f"read failed with {db}")
+
+
+SWALLOWING = (
+    Pipeline()
+    .map(_fail_read, resources=["db"])
+    .with_resource("db", _swallow_read_errors)
+)
 
 
 def boom():
@@ -634,6 +662,20 @@ def probe_log():
         yield log
 
 
+# A second reader's call while the first awaits an item, or while the first read is
+# still starting the run and taking the seed: a read or a close.
+OVERLAPPING_CALLS = [
+    pytest.param(next, False, id="read"),
+    pytest.param(methodcaller("close"), False, id="close"),
+    pytest.param(methodcaller("close"), True, id="close-while-starting"),
+]
+AOVERLAPPING_CALLS = [
+    pytest.param(anext, False, id="read"),
+    pytest.param(methodcaller("aclose"), False, id="close"),
+    pytest.param(methodcaller("aclose"), True, id="close-while-starting"),
+]
+
+
 CLOSING_SEEDS = [
     pytest.param(gen_closing_seed, id="generator"),
     pytest.param(ClosingAsyncIterator, id="async-iterator"),
@@ -709,8 +751,86 @@ class TestClose:
         assert get_values(lefts, "content") == ["a", "b", "c"]
         assert get_values(rights, "content") == ["c", "b", "a"]
 
+    @pytest.mark.parametrize(("call", "starting"), OVERLAPPING_CALLS)
+    def test_a_rejected_overlapping_call_leaves_the_reader_its_items(
+        self, call, starting
+    ):
+        started, gate, closed = ThreadEvent(), ThreadEvent(), []
+
+        def wait():
+            started.set()
+            gate.wait(1)
+
+        def gen_seed():
+            wait()
+            yield {"x": 1}
+            yield {"x": 2}
+
+        class Seed:
+            def __iter__(self):
+                if starting:
+                    wait()
+
+                return gen_seed()
+
+            def close(self):
+                closed.append("closed")
+
+        stream = Pipeline()(Seed())
+
+        with ThreadPoolExecutor(1) as executor:
+            first = executor.submit(next, stream)
+            assert started.wait(1)
+
+            with pytest.raises(PipelineStateError, match="in state 'reading'"):
+                call(stream)
+
+            gate.set()
+            assert [first.result(1), *stream] == [{"x": 1}, {"x": 2}]
+
+        assert closed == ["closed"]
+
 
 class TestAsyncClose:
+    @async_test
+    @pytest.mark.parametrize(("call", "starting"), AOVERLAPPING_CALLS)
+    async def test_a_rejected_overlapping_call_leaves_the_reader_its_items(
+        self, call, starting
+    ):
+        started, gate, closed = Event(), Event(), []
+
+        async def wait():
+            started.set()
+            await gate.wait()
+
+        class Seed(ClosingAsyncIterator):
+            async def __anext__(self):
+                await wait()
+                return await super().__anext__()
+
+        async def resolve_seed():
+            if starting:
+                await wait()
+
+            return Seed(closed)
+
+        stream = Pipeline()(resolve_seed())
+
+        async def interrupt():
+            await started.wait()
+
+            with pytest.raises(PipelineStateError, match="in state 'reading'"):
+                await call(stream)
+
+            gate.set()
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(interrupt)
+                assert [item async for item in stream] == [{"x": 1}, {"x": 2}]
+
+        assert closed == ["closed"]
+
     @async_test
     async def test_close_before_the_first_item_never_runs_the_source(self):
         with fail_after(1):
@@ -1554,12 +1674,6 @@ async def _afail_in_open(pipeline: Pipeline, seed: Items) -> None:
         raise ValueError("body")
 
 
-def _gen_contexts(error: BaseException | None) -> Generator[BaseException]:
-    while error is not None:
-        yield error
-        error = error.__context__
-
-
 FAILING_CLEANUPS = [
     pytest.param(
         Pipeline()
@@ -1645,12 +1759,15 @@ class TestPipelineStream:
         with _CLEANUP_FAILED:
             _first_in_open(pipeline, seed())
 
+    def test_a_resource_that_swallows_a_read_error_ends_the_run(self):
+        assert list(SWALLOWING(SRC)) == []
+
     @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    def test_a_failed_cleanup_replaces_the_with_block_error(self, pipeline, seed):
-        with pytest.raises(RuntimeError, match="cleanup failed") as info:
+    def test_a_failed_cleanup_is_noted_on_the_with_block_error(self, pipeline, seed):
+        with pytest.raises(ValueError, match="body") as info:
             _fail_in_open(pipeline, seed())
 
-        assert ValueError in map(type, _gen_contexts(info.value))
+        assert [note.endswith(_CLEANUP_NOTE) for note in info.value.__notes__] == [True]
 
     def test_with_on_a_stream_points_at_open(self):
         stream = Pipeline()(SRC)
@@ -1730,13 +1847,19 @@ class TestAsyncPipelineStream:
             async with pipeline.open(seed()) as stream:
                 assert await anext(stream)
 
+    @async_test
+    async def test_a_resource_that_swallows_an_async_read_error_ends_the_run(self):
+        assert [item async for item in SWALLOWING(SRC)] == []
+
     @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
     @async_test
-    async def test_a_failed_cleanup_replaces_the_async_with_block_error(
+    async def test_a_failed_cleanup_is_noted_on_the_async_with_block_error(
         self, pipeline, seed
     ):
-        with _CLEANUP_FAILED:
+        with pytest.raises(ValueError, match="body") as info:
             await _afail_in_open(pipeline, seed())
+
+        assert [note.endswith(_CLEANUP_NOTE) for note in info.value.__notes__] == [True]
 
     @async_test
     async def test_async_with_on_a_stream_points_at_open(self):

@@ -244,6 +244,10 @@ slices = [
   { id = "add", lands_with = ["R7.fan-in", "R7.pubsub"] },
   { id = "migrate", lands_with = ["R7.pubsub", "R7.output-types"] },
   { id = "delete", lands_with = ["R7.pubsub"] },
+  { id = "seed-handoff", scheduled_after = ["R7.fan-in"] },
+  { id = "async-seed-close", scheduled_after = ["R7.seed-handoff"], flips = [
+    "tests/internal/test_plan_closes.py::TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed",
+  ] },
 ]
 decisions = [
   { id = "task-group", settled = 2026-11-14 },

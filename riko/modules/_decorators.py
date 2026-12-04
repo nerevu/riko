@@ -1045,14 +1045,14 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
         )
 
         if looped or handled:
-            result = processed = embed_stream
+            processed = embed_stream
         else:
             parser = self.parser
             sync_pipe = typing.cast("SyncOperatorParser[ItemOrValue, object]", parser)  # noqa: TID251
             result = sync_pipe(orig_stream, casted.extraction, tuples, **pkwargs)
-            processed = self._finish(result)
+            processed = auto_close(self._finish(result), result)
 
-        with maybe_closing(result):
+        with maybe_closing(processed):
             yield from processed
 
     async def _agen(

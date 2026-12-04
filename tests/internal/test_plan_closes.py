@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncGenerator
 from contextlib import aclosing, suppress
 from functools import partial
+from itertools import islice
 from threading import Event as ThreadEvent
 from time import perf_counter
 from typing import TYPE_CHECKING, Self, cast
@@ -14,7 +15,7 @@ import pytest
 from riko.bado._backend import CancelScope, async_sleep, fail_after
 from riko.bado._util import maybe_async, syncify
 from riko.bado.itertools import aauto_close, as_async
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import InvalidPipelineError, UnsupportedModuleError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
@@ -25,6 +26,7 @@ from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
 from riko.modules._decorators import splitter
 from riko.modules.split import async_pipe as async_split
+from riko.runtime._pipeline import Pipeline
 from riko.types._workflow import Endpoint
 from tests import X_ROWS, async_test, skipif_sync
 from tests._execution import (
@@ -55,6 +57,7 @@ from tests._execution import (
     gen_closing_seed,
     mark_async_loopable,
     mark_loopable,
+    registered_modules,
     run_items,
     tag_source,
 )
@@ -69,6 +72,7 @@ if TYPE_CHECKING:
         AsyncItemGenerator,
         AsyncStream,
         Cascade,
+        InputLike,
         Item,
         Stream,
     )
@@ -781,6 +785,99 @@ SOURCE_READERS = [
 ]
 
 
+class _AbortError(Exception):
+    """Raised inside a run's block to leave it by an exception."""
+
+
+def _closing_source(closed: list[str]):
+    @tag_source
+    def closesrc(_items=None, **_):
+        return ClosingIterator(closed)
+
+    return build_sync_definition(closesrc, name="closesrc")
+
+
+# A pipeline run's seed (or source) and what is closed when the run ends unread and
+# read: the seed's own close, then the iterator the run took from it.
+_SEED_KINDS = [
+    pytest.param(ClosingIterator, _CLOSED, _CLOSED, id="cursor"),
+    pytest.param(_ClosingCursorHandle, ["handle"], _BOTH, id="closing-cursor-handle"),
+    pytest.param(_CursorHandle, [], _CLOSED, id="cursor-handle"),
+    pytest.param(_TwoItems, [], [], id="plain"),
+    pytest.param(None, [], _CLOSED, id="source"),
+]
+_ASYNC_ONLY_SEED_KINDS = [
+    pytest.param(
+        ClosingAsyncIterator, _CLOSED, _CLOSED, id="async-cursor", marks=skipif_sync
+    ),
+    pytest.param(
+        _ClosingAsyncCursorHandle,
+        ["handle"],
+        _BOTH,
+        id="closing-async-cursor-handle",
+        marks=skipif_sync,
+    ),
+    pytest.param(
+        _AsyncCursorHandle, [], _CLOSED, id="async-cursor-handle", marks=skipif_sync
+    ),
+    pytest.param(
+        AsyncCloseAsyncIterator,
+        _CLOSED,
+        _CLOSED,
+        id="async-close-cursor",
+        marks=skipif_sync,
+    ),
+]
+_ASYNC_SEED_KINDS = [*_SEED_KINDS, *_ASYNC_ONLY_SEED_KINDS]
+# The seeds a run that cannot be planned still closes: those with a close of their own
+_CLOSING_SEED_KINDS = [param for param in _SEED_KINDS if param.values[1]]
+_ASYNC_CLOSING_SEED_KINDS = [param for param in _ASYNC_SEED_KINDS if param.values[1]]
+_ASYNC_ONLY_SEEDS = {param.values[0] for param in _ASYNC_ONLY_SEED_KINDS}
+# How the run is started: a context manager, a direct call, a composed pipeline, or a
+# bare iteration (unseeded only). Every started stream is closed when the block ends.
+# Entering ``open`` starts the run, so its execution takes the seed before any read.
+_RUN_ENTRIES = ["open", "call", "composed", "iter"]
+_RUN_COUNTS = {"composed": 2}
+_PULLS = [
+    pytest.param(0, id="unread"),
+    pytest.param(1, id="read-once"),
+    pytest.param(None, id="drained"),
+]
+
+
+def _require_entry(entry: str, make: object, pulls: int | None = None) -> None:
+    if (entry == "iter" and make is not None) or (entry == "composed" and make is None):
+        pytest.skip("a bare iteration is unseeded and a composed run is seeded")
+
+    if pulls == 0 and entry != "open" and make in _ASYNC_ONLY_SEEDS:
+        pytest.skip("closing an unread async-only seed from a sync run is a tripwire")
+
+
+def _is_started(entry: str, pulls: int | None) -> bool:
+    return pulls != 0 or entry == "open"
+
+
+async def _apull(stream: AsyncStream, pulls: int | None) -> list[Item]:
+    if pulls is None:
+        items = [item async for item in stream]
+    else:
+        items = [await anext(stream) for _ in range(pulls)]
+
+    return items
+
+
+def _start_run(entry: str, pipeline: Pipeline[Item], seed: InputLike | None):
+    match entry:
+        case "call":
+            stream = pipeline(seed)
+        case "composed":
+            stream = seed | pipeline | Pipeline()
+        case _:
+            stream = pipeline()
+
+    return stream
+
+
 class TestPlanClose:
     @pytest.mark.parametrize(("make_seed", "expected"), RUN_CLOSING_SEEDS)
     def test_run_closes_a_seed_once_on_exit(self, make_seed, expected) -> None:
@@ -1076,6 +1173,84 @@ class TestPlanClose:
             pytest.raises(InvalidPipelineError, match="only close is async"),
         ):
             execution.run(plan, seed=seed)
+
+    @pytest.mark.parametrize("entry", _RUN_ENTRIES)
+    @pytest.mark.parametrize("pulls", _PULLS)
+    @pytest.mark.parametrize("fails", [False, True], ids=["exit", "raise"])
+    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_SEED_KINDS)
+    def test_pipeline_run_closes_its_seed_once_however_it_ends(
+        self, monkeypatch, make, unread, read, pulls, fails, entry
+    ) -> None:
+        _require_entry(entry, make, pulls)
+        closed: list[str] = []
+        unwind = SyncExecution._unwind
+        exits: list[bool] = []
+
+        def count(self, *args):
+            exits.append(True)
+            return unwind(self, *args)
+
+        monkeypatch.setattr(SyncExecution, "_unwind", count)
+        seed = None if make is None else make(closed)
+        items: list[Item] = []
+
+        with registered_modules(_closing_source(closed)), suppress(_AbortError):
+            pipeline = Pipeline.from_module("closesrc") if make is None else Pipeline()
+
+            if entry == "open":
+                with pipeline.open(seed) as stream:
+                    items += list(stream) if pulls is None else islice(stream, pulls)
+
+                    if fails:
+                        raise _AbortError
+            else:
+                stream = _start_run(entry, pipeline, seed)
+
+                try:
+                    items += list(stream) if pulls is None else islice(stream, pulls)
+
+                    if fails:
+                        raise _AbortError
+                finally:
+                    stream.close()
+
+        assert len(items) == (2 if pulls is None else pulls)
+        assert getattr(seed, "index", len(items)) == len(items)
+        started = _is_started(entry, pulls)
+        assert closed == (read if started else unread)
+        assert len(exits) == (_RUN_COUNTS.get(entry, 1) if started else 0)
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=InvalidPipelineError,
+        reason=(
+            "closing an unread async-only seed from a sync run is not yet implemented"
+        ),
+    )
+    def test_closing_an_unread_run_closes_its_async_only_seed(self) -> None:
+        closed: list[str] = []
+        Pipeline()(AsyncCloseAsyncIterator(closed)).close()
+        assert closed == _CLOSED
+
+    @pytest.mark.parametrize("entry", ["open", "call"])
+    @pytest.mark.parametrize(("make", "unread", "read"), _CLOSING_SEED_KINDS)
+    def test_a_run_that_cannot_be_planned_closes_its_seed_unread(
+        self, make, unread, read, entry
+    ) -> None:
+        closed: list[str] = []
+        seed = make(closed)
+        pipeline = Pipeline.from_module("nosuchmodule_xyz")
+
+        if entry == "open":
+            start = pipeline.open(seed).__enter__
+        else:
+            start = partial(next, pipeline(seed))
+
+        with pytest.raises(UnsupportedModuleError):
+            start()
+
+        assert closed == unread
+        assert getattr(seed, "index", 0) == 0
 
 
 class TestAsyncPlanClose:
@@ -1594,3 +1769,71 @@ class TestAsyncPlanClose:
                     assert await anext(items) == {"x": 2}
 
         assert perf_counter() - start < 0.25
+
+    @pytest.mark.parametrize("entry", _RUN_ENTRIES)
+    @pytest.mark.parametrize("pulls", _PULLS)
+    @pytest.mark.parametrize("fails", [False, True], ids=["exit", "raise"])
+    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_SEED_KINDS)
+    @async_test
+    async def test_pipeline_run_closes_its_seed_once_however_it_ends(
+        self, monkeypatch, make, unread, read, pulls, fails, entry
+    ) -> None:
+        _require_entry(entry, make)
+        closed: list[str] = []
+        unwind = AsyncExecution._aunwind
+        exits: list[bool] = []
+
+        async def count(self, *args):
+            exits.append(True)
+            return await unwind(self, *args)
+
+        monkeypatch.setattr(AsyncExecution, "_aunwind", count)
+        seed = None if make is None else make(closed)
+        items: list[Item] = []
+
+        with registered_modules(_closing_source(closed)), suppress(_AbortError):
+            pipeline = Pipeline.from_module("closesrc") if make is None else Pipeline()
+
+            if entry == "open":
+                async with pipeline.open(seed) as stream:
+                    items += await _apull(stream, pulls)
+
+                    if fails:
+                        raise _AbortError
+            else:
+                stream = _start_run(entry, pipeline, seed)
+
+                try:
+                    items += await _apull(stream, pulls)
+
+                    if fails:
+                        raise _AbortError
+                finally:
+                    await stream.aclose()
+
+        assert len(items) == (2 if pulls is None else pulls)
+        assert getattr(seed, "index", len(items)) == len(items)
+        started = _is_started(entry, pulls)
+        assert closed == (read if started else unread)
+        assert len(exits) == (_RUN_COUNTS.get(entry, 1) if started else 0)
+
+    @pytest.mark.parametrize("entry", ["open", "call"])
+    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_CLOSING_SEED_KINDS)
+    @async_test
+    async def test_a_run_that_cannot_be_planned_closes_its_seed_unread(
+        self, make, unread, read, entry
+    ) -> None:
+        closed: list[str] = []
+        seed = make(closed)
+        pipeline = Pipeline.from_module("nosuchmodule_xyz")
+
+        if entry == "open":
+            start = pipeline.open(seed).__aenter__
+        else:
+            start = partial(anext, aiter(pipeline(seed)))
+
+        with pytest.raises(UnsupportedModuleError):
+            await start()
+
+        assert closed == unread
+        assert getattr(seed, "index", 0) == 0

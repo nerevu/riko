@@ -139,15 +139,17 @@ close-on-iteration), never `async with`. `auto_close`/`aauto_close` are twin clo
 classes that look up each value's closer once, when built. `auto_close` refuses a value
 whose only close is async unless it is given a `bridge` that runs the close on an event
 loop (an async run's sync splitter passes `syncify`, as its take runs on a worker), and
-`maybe_closing` refuses the same value. A close before the first read still releases
-the file; one read from, then collected unclosed, closes (the async one cannot await)
-and warns `ResourceWarning` only when a value it closes is a resource
-(`has_open_resource`: anything with `close`/`aclose` other than a generator or another
-wrapper), as an abandoned generator stays silent. The processor/operator wrappers close
-the parser's output with `maybe_closing` (the async processor and operator wrap their
-result in `auto_close`, and `async_flatten` closes the batch it is reading), so closing
-a pipe's output early reaches the file, sync or async, without a finalizer warning. They
-never close their input: a source the caller still holds stays open (see
+`maybe_closing` refuses the same value. A close before the first read still releases the
+file; one read from, then collected unclosed, closes (the async one cannot await) and
+warns `ResourceWarning` only when a value it closes is a resource (`has_open_resource`:
+anything with `close`/`aclose` other than a generator or another wrapper), as an
+abandoned generator stays silent. When a `maybe_closing` block fails and the close fails
+too, the block's error propagates with the close failure noted on it (`raise_failures`).
+The sync processor closes the parser's output with `maybe_closing`; the sync and async
+operators and the async processor wrap their result in `auto_close` and close the stream
+built from it, and `async_flatten` closes the batch it is reading, so closing a pipe's
+output early reaches the file, sync or async, without a finalizer warning. They never
+close their input: a source the caller still holds stays open (see
 `feed-native-streaming.md` § 11). Incremental `httpx.stream()` body reads and
 `AsyncClient` reuse are **Partial** (not implemented). Sync `Fetch` differs — its
 non-memoized path streams `r.raw` incrementally.
@@ -279,11 +281,17 @@ replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON
 so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
 conveniences have no replacement yet.
 
-A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, one
-`_finished` flag) behaves like an exhausted Python generator (2026-10-26): another `for`
-yields nothing and `next(stream, default)` returns the default. Only mixing sync and
-async iteration raises `PipelineStateError`. Pinned by `TestPipelineStream` in
-`tests/public/test_pipeline.py`.
+A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, a
+`_RunState` of unstarted/open/reading/closed) behaves like an exhausted Python generator
+(2026-10-26): another `for` yields nothing and `next(stream, default)` returns the
+default. Mixing sync and async iteration raises `PipelineStateError`, and so does a read
+or close while another read is in progress (2026-12-03). A run enters the
+`_open_run`/`_aopen_run` context managers through an `ExitStack`/`AsyncExitStack`; they
+close the seed when planning fails, and a run closed before its first read closes its
+seed too. `open()` starts the run on entering the block and passes the block's error to
+the stack, so a failed cleanup is noted on that error. Pinned by `TestPipelineStream` in
+`tests/public/test_pipeline.py` and the close matrix in
+`tests/internal/test_plan_closes.py`.
 
 ### Feed reuse
 

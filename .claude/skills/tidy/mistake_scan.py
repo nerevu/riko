@@ -336,7 +336,17 @@ CLASS_HISTORY = {
             "(11-25 auto_close source whose iterator is a separate object; no close "
             "call); 6f4187b9 (11-25 auto_close skipped an async-only close silently); "
             "6f4187b9 (11-26 maybe_closing async-only); 7e6c124f (11-27 auto_close "
-            "repeated value; scanner miss, probe only)"
+            "repeated value; scanner miss, probe only); <[FIX] Close a pipeline run's "
+            "seed however it ends> (12-03 seed close before the first read; not "
+            "line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
+            "(12-03 rejected overlapping read ended the active reader; a close-once "
+            "guard, not a close call); <[FIX] Close a pipeline run's seed however it "
+            "ends> (12-03 seed close on open entry; lazy generator body never started, "
+            "not line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
+            "(12-03 seed close on planning failure; raise before the owning with, not "
+            "line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
+            "(12-03 close failure noted on the with-block error; exception-chaining "
+            "choice, no static shape)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
