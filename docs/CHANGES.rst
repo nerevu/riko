@@ -85,7 +85,7 @@ Changes
 
 - riko now raises on invalid input instead of ignoring it or yielding nothing:
 
-  - an unopenable fetch ``url`` (i.e., 4xx/5xx response)
+  - an unopenable fetch ``url``, e.g., a missing file or a 4xx/5xx response
   - repeated JSON keys (``build-workflow``, ``compile-workflow``)
   - a ``PipeDef`` or ``PipeDag`` with unknown keys, or a ``PipeDef`` with configuration
     on the ``_OUTPUT`` module or configuration keys that differ only in case
