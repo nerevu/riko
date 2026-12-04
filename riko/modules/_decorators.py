@@ -481,7 +481,7 @@ class Module[B: bool]:
         """
         emit, assign = options.get("emit"), options.get("assign")
         def_emit = self._opts.get("emit") if emit is None else emit
-        def_assign = self._opts.get("assign", "") if assign is None else assign
+        def_assign = self._opts.get("assign") if assign is None else assign
         opts: DecorationOptions = DecorationOptions(self._opts)
         opts.setdefault("objectify", self._opts.get("ptype") != BasicCastType.NONE)
 
@@ -489,12 +489,12 @@ class Module[B: bool]:
 
         if self.module_type == "operator":
             _emit = is_mapping if def_emit is None else def_emit
-            _assign = def_assign or module_name
+            _assign = module_name if def_assign is None else def_assign
         else:
             is_source = self._opts.get("ftype") == BasicCastType.NONE
             _emit = (is_source or is_mapping) if def_emit is None else def_emit
             assignment = "content" if is_source else module_name
-            _assign = def_assign or assignment
+            _assign = assignment if def_assign is None else def_assign
 
         given = conf or {}
 
@@ -504,7 +504,7 @@ class Module[B: bool]:
 
         _conf = require_conf((DotDict(self.defaults) | given).asdict())
 
-        if _emit and assign and not callable(_emit):
+        if _emit and assign is not None and not callable(_emit):
             msg = f"Assign is set to {assign} for {module_name} but will be "
             logger.warning(msg + "overridden since emit is True.")
 

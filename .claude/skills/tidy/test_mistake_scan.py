@@ -60,6 +60,11 @@ RULE_CASES = [
         id="attribute-or-default",
     ),
     pytest.param(
+        "def f(def_assign, module_name):\n    _assign = def_assign or module_name\n",
+        "RM101",
+        id="assign-or-module-name",
+    ),
+    pytest.param(
         "def f(key, content):\n    yield {key: content} if key else content\n",
         "RM102",
         id="ternary-key",

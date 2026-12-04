@@ -367,7 +367,8 @@ CLASS_HISTORY = {
             "empty subkey as unset> (12-02 empty subkey dynamic; `conf_is_dynamic` "
             "presence test, not a falsy test); <[FIX] Default rssitembuilder's missing "
             "pubDate> (12-02 rssitembuilder pubDate read as None; setdefault keeps a "
-            "present None)"
+            "present None); <[FIX] Treat an empty assign as a field name> (12-03 empty "
+            "assign fallback)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (

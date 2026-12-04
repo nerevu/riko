@@ -196,7 +196,7 @@ def gen_assignments(
 
     if is_missing_type(value):
         yield item
-    elif assign:
+    elif assign is not None:
         if item and value_is_iterator:
             yield build_with_value(item, assign, list(value))
         elif value_is_iterator:

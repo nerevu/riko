@@ -1333,6 +1333,11 @@ PROCESSOR_FOLD_CASES = [
         [{"title": "a b c", "w": {"content": "a"}}],
         id="assign-first",
     ),
+    pytest.param(
+        {"count": "first", "assign": "", "emit": False},
+        [{"title": "a b c", "": {"content": "a"}}],
+        id="assign-empty",
+    ),
 ]
 
 
