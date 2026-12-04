@@ -14,7 +14,6 @@ an attribute named ``workflow`` counts as a ``Workflow``.
 from __future__ import annotations
 
 import ast
-import re
 from doctest import DocTestParser
 from itertools import chain
 from typing import TYPE_CHECKING, NamedTuple
@@ -28,7 +27,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_WORKFLOW_TYPE = re.compile(r"\b(?:Workflow|WorkflowLike)\b")
+_WORKFLOW_TYPES = frozenset({"Workflow", "WorkflowLike"})
+_UNION_TYPES = frozenset({"Optional", "Union"})
 
 _WORKFLOW_BUILDERS = frozenset(
     {
@@ -70,9 +70,29 @@ class BindingIssue(NamedTuple):
 
 
 def _names_workflow(annotation: ast.expr | None) -> bool:
-    """Detects an annotation that names ``Workflow`` or ``WorkflowLike``."""
-    text = "" if annotation is None else ast.unparse(annotation)
-    return bool(_WORKFLOW_TYPE.search(text))
+    """
+    Detects an annotation whose value is a ``Workflow`` or ``WorkflowLike``.
+
+    The type counts as the whole annotation or as a union arm (``X | None``,
+    ``Optional[X]``, ``Union[X, Y]``), never inside a container or callable type
+    such as ``list[Workflow]`` or ``Callable[..., Workflow]``.
+    """
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            names = name in _WORKFLOW_TYPES
+        case ast.Constant(value=str() as text):
+            names = _names_workflow(ast.parse(text, mode="eval").body)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            names = _names_workflow(left) or _names_workflow(right)
+        case ast.Subscript(
+            value=ast.Name(id=name) | ast.Attribute(attr=name), slice=arms
+        ) if name in _UNION_TYPES:
+            elts = arms.elts if isinstance(arms, ast.Tuple) else [arms]
+            names = any(map(_names_workflow, elts))
+        case _:
+            names = False
+
+    return names
 
 
 def _get_workflow_helpers(tree: ast.Module) -> frozenset[str]:

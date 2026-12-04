@@ -576,6 +576,16 @@ BINDING_CASES = [
     pytest.param("def f(workflow: Workflow): ...\n", [1], id="param"),
     pytest.param("def f(workflow: WorkflowLike | None): ...\n", [1], id="like-param"),
     pytest.param("def f(workflow: RawWorkflow): ...\n", [], id="raw-param"),
+    pytest.param("def f(workflow: list[Workflow]): ...\n", [], id="container-param"),
+    pytest.param(
+        "def f(workflow: Callable[..., Workflow]): ...\n", [], id="callable-param"
+    ),
+    pytest.param(
+        "def f(workflow: Optional[Workflow]): ...\n", [1], id="optional-param"
+    ),
+    pytest.param(
+        "def f() -> list[Workflow]: ...\nworkflow = f()\n", [], id="container-helper"
+    ),
     pytest.param("workflow = Workflow.parse(dag)\n", [1], id="parsed-local"),
     pytest.param("workflow = pipeline.workflow\n", [1], id="attribute-local"),
     pytest.param("workflow = load(dag)\n", [], id="unknown-call"),
