@@ -428,7 +428,8 @@ CLASS_HISTORY = {
             "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
             "count); <[FIX] Reject non-string workflow names> (12-01 non-str output "
-            "and input names)"
+            "and input names); <[FIX] List valid categories for a bad NameEntry> "
+            "(12-03 NameEntry custom category bare KeyError)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "

@@ -1637,6 +1637,10 @@ class TestGenerateModuleNames:
         with pytest.raises(ValueError, match="'foo-bar' and 'foo_bar'"):
             generate_module_names(first, second)
 
+    def test_unknown_category_fails(self):
+        with pytest.raises(ValueError, match=r"'utility'\. Use one of 'source'"):
+            NameEntry("myop", "utility")  # pyright: ignore[reportArgumentType]
+
     @pytest.mark.parametrize(
         ("name", "category", "class_name"), PROVIDER_CLASS_COLLISIONS
     )
