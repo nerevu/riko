@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from datetime import UTC, date, timedelta, timezone, tzinfo
 from datetime import datetime as dt
 from functools import lru_cache
@@ -72,7 +73,7 @@ def parse_date_string(value: str) -> dt:
     result = _parse_date_cached(value)
 
     if isinstance(result, BaseException):
-        raise result
+        raise copy(result)
 
     return result
 

@@ -495,7 +495,9 @@ CLASS_HISTORY = {
             "missing bound); 33c481e4 (11-19 splitter branches collected before the "
             "count check; missing bound); <[FIX] Stop waiting on a stalled ruff "
             "format> (12-01 ruff format timeout; RM602 flags the unchanged `run()` "
-            "line)"
+            "line); <[FIX] Raise a fresh copy of a cached date error> (12-03 date "
+            "cache raises a fresh copy; a cached exception re-raised grows its "
+            "traceback, no static shape)"
         ),
         "run each wait, read, and pool against a source that never answers",
         (

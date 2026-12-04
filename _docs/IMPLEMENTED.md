@@ -729,14 +729,16 @@ most cached calls do), bypassing values that cannot be encoded, so the reversibl
 `_from_hashable` reconstruction machinery was removed. `_parse_date_cached`
 (`riko/coercion/_dates.py`) is bounded by `settings.parsed_date_cache_size`
 (`RIKO_PARSED_DATE_CACHE_SIZE`): it is fed one entry per distinct item date, so an
-unbounded cache grew with the stream. A `Workflow` compiles each input schema once per
-instance (its `_compiled_input_schemas` view, a `CompiledInputSchemas` record, public
-via `riko.ext`) and runs its validation once per instance (the cached `is_valid`), so a
-plan's build, input resolution, and `with_inputs` revalidation compile each schema once.
-`NonNullHashable`/`Hashable` (`riko/types/_scalars.py`) are the aligned static
-contracts. `Context(identity_encoder=...)` backend selection is deferred (R3-adjacent);
-the stdlib encoder is the reference. Tests: `tests/internal/test_values.py` (golden
-canonical bytes + golden digests + rule matrix) plus module doctests.
+unbounded cache grew with the stream. A failed parse is cached as its error, and each
+hit raises a fresh copy, so tracebacks and notes never accumulate on the cached object.
+A `Workflow` compiles each input schema once per instance (its `_compiled_input_schemas`
+view, a `CompiledInputSchemas` record, public via `riko.ext`) and runs its validation
+once per instance (the cached `is_valid`), so a plan's build, input resolution, and
+`with_inputs` revalidation compile each schema once. `NonNullHashable`/`Hashable`
+(`riko/types/_scalars.py`) are the aligned static contracts.
+`Context(identity_encoder=...)` backend selection is deferred (R3-adjacent); the stdlib
+encoder is the reference. Tests: `tests/internal/test_values.py` (golden canonical
+bytes + golden digests + rule matrix) plus module doctests.
 
 ## `Workflow` v2 model
 

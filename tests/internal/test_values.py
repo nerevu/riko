@@ -19,6 +19,7 @@ from math import inf
 from operator import add
 from pathlib import PurePosixPath, PureWindowsPath
 from time import struct_time
+from traceback import walk_tb
 from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
@@ -35,6 +36,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from attrs import define
+from dateutil.parser import ParserError
 from dateutil.relativedelta import relativedelta
 from feedparser import FeedParserDict
 
@@ -733,6 +735,19 @@ class TestFromdict:
 
 
 class TestParseDateString:
+    def test_a_repeated_failure_raises_a_fresh_error(self):
+        errors, depths = [], []
+
+        for _ in range(2):
+            with pytest.raises(ParserError) as info:
+                parse_date_string("not a date")
+
+            errors.append(info.value)
+            depths.append(len(list(walk_tb(info.value.__traceback__))))
+
+        assert errors[0] is not errors[1]
+        assert depths[1] <= depths[0]
+
     def test_parsed_date_cache_is_bounded(self):
         _parse_date_cached.cache_clear()
         maxsize = _parse_date_cached.cache_info().maxsize

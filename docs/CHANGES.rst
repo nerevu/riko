@@ -239,6 +239,7 @@ Fixes
   - Timezone abbreviations no longer depend on the month riko is imported: daylight
     names (e.g., ``CDT``, ``EDT``) resolve and ``CST`` is always US Central.
   - ``filter``'s ``after``/``before`` rules now warn and ignore out-of-range timestamps.
+  - Repeatedly parsing the same unparseable date string no longer leaks memory.
 
 - Fetching:
 
