@@ -1101,6 +1101,12 @@ class TestPrepare:
         pieces, _ = build_conf(conf, {}, {"extract": "N"})
         assert pieces == 1
 
+    def test_the_conf_parser_reads_uppercase_conf_keys(self):
+        conf = cast("Conf", {"x": {"SUBKEY": "n"}, "Y": {"Type": "int", "Value": "2"}})
+        prepared = processor().prepare("m", conf=conf)
+        assert prepared.is_dynamic
+        assert prepared.parsers.conf_parser({"n": "3"}) == {"x": "3", "y": 2}
+
     @pytest.mark.parametrize("conf", PICKLED_CONFS)
     def test_a_pickled_prepared_module_rebuilds_its_callables(self, conf):
         prepared = processor(ftype="text").prepare("m", conf=cast("Conf", conf))

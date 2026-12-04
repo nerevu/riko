@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from ._funcutils import casefold_keys
 from ._guards import is_known_sequence, is_mapping
 from ._logging import get_logger
 from ._sentinels import MISSING, MissingType, is_missing_type
@@ -425,7 +424,8 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         """
         if is_mapping(other):
             mine = {folded: v for folded, (_, v) in self._store.items()}
-            result = mine == casefold_keys(other)
+            fold = lambda k: k.casefold() if isinstance(k, str) else k
+            result = mine == {fold(k): v for k, v in other.items()}
         else:
             result = NotImplemented
 

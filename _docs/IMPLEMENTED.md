@@ -247,10 +247,13 @@ answers `dict` first, rejects common non-mapping types by exact type through
 `_NON_MAPPING_TYPES`, and only then pays the `CaseInsensitiveDict`/`Mapping` ABC
 check (2026-12-04: test-suite mean 278 → 210 ns per call). Configuration
 (typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
-`type`/`value`, `terminal`, and `subkey` keys match case-insensitively through
-`casefold_keys` (`riko/base/_funcutils.py`), which execution planning and workflow
-loading share; `prepare` merges conf over the module defaults case-insensitively (last
-key wins) into plain data, and rejects a non-string key with `TypeError`.
+keys are lowercased once per prepared module by `normalize_conf`
+(`riko/parsing/config.py`), whose `NormalizedConf` result is the only type
+`resolve_conf` and `conf_is_dynamic` accept; execution planning and workflow loading
+read conf through `DotDict`, and `parse_pipedef` rejects non-string conf keys with
+`InvalidPipelineError`; `prepare` merges conf over the module defaults
+case-insensitively (last key wins) into plain data, and rejects a non-string key with
+`TypeError`.
 `alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
 (a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
 live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the

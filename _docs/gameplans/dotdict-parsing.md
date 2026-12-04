@@ -131,27 +131,39 @@ regression test (R4L.build).
 * **Casefolded store.** `DotDict` stays a `CaseInsensitiveDict` subclass (the
   `is_mapping` fast path depends on it) but keys its store by `casefold()`;
   `group_by(ignore_case=True)` and streamed JSON paths casefold with it.
-  * Follow-up: the conf keys `type`/`value`, `terminal`, and `subkey` match
+  * Follow-up: the conf keys `type`/`value`, `terminal`, and `subkey` matched
     case-insensitively through one helper, `casefold_keys` in
     `riko/base/_funcutils.py`, which `resolve_conf`, `conf_is_dynamic`, the execution
-    planner, and workflow loading all call. Two later slices follow from it:
+    planner, and workflow loading all called. Two later slices followed from it:
     * R4L.base-move (landed 2026-12-04): `DotDict` and `match_key` live in
       `riko/base/_dotdict.py`. They interpret no configuration, their runtime
       dependencies are `requests`' `CaseInsensitiveDict` and `riko.base` modules, and
       their `riko.types` imports are under `TYPE_CHECKING`, so execution planning and
       workflow loading may now import them. The move changed no behavior;
       `casefold_keys` stays until R4L.casefold-retire.
-    * R4L.casefold-retire: retire `casefold_keys`. A `DotDict` can't match a plain
-      folded `dict` per item: for one 2-key conf mapping, the reads `resolve_conf`
-      makes (build, `get("subkey")`, `"terminal" in`, `is_type_value`) cost 0.51 µs
-      through `casefold_keys`, 2.03 µs through `DotDict`, and 1.52 µs with inlined
-      `get`/`__contains__` fast paths (2026-12-04), because every `DotDict` read is a
-      Python call. So the callers that run once (`conf_is_dynamic`, the execution
-      planner's reference scan, workflow migration) switch to `DotDict`, and
-      `resolve_conf` stops folding per item: configuration is folded once when a
-      module is prepared, a choice to weigh with R4E.conf-reader. `DotDict.__eq__`
-      keeps its own fold, since comparing against non-string keys must return
-      `False` rather than raise.
+    * R4L.casefold-retire (landed 2026-12-04): `casefold_keys` is gone. A `DotDict`
+      can't match a plain folded `dict` per item: for one 2-key conf mapping, the
+      reads `resolve_conf` makes (build, `get("subkey")`, `"terminal" in`,
+      `is_type_value`) cost 0.51 µs through `casefold_keys`, 2.03 µs through
+      `DotDict`, and 1.52 µs with inlined `get`/`__contains__` fast paths
+      (2026-12-04), because every `DotDict` read is a Python call. So conf keys are
+      lowercased once when a module is prepared, by `normalize_conf` in
+      `riko/parsing/config.py` (`PreparedModule.normalized_conf`), and
+      `conf_is_dynamic` and `resolve_conf` take only its `NormalizedConf` result
+      (a `NewType`, so the type checker rejects raw conf) and read it with no
+      per-item folding. Code that reads conf case-insensitively uses `DotDict` (the
+      execution planner's reference scan, migration's `_get_conf_value`); code that
+      produces canonical keys lowercases them (`normalize_conf`, the input `type`
+      in `migrate_input_conf`), since `DotDict.asdict` keeps the given spelling.
+      `parse_pipedef` rejects non-string conf keys. The transform is `str.lower`,
+      not `casefold`: `build_conf`'s defaults merge and `Objectify` lowercase, so
+      casefolding would stop a `Straße` conf key from overriding a `straße` default.
+      A dynamic per-item conf parse went from 12.4 to 5.4 µs (prepare plus the first
+      item: 14.3 → 15.2 µs). `DotDict.__eq__` keeps an inline `casefold` (its store
+      is casefolded), since comparing against non-string keys must return `False`
+      rather than raise. The typed entry over a private recursion adds one
+      single-use helper chain (`resolve_conf -> _resolve -> _cast_conf_arg`), so the
+      helpers ceiling went from 5 to 6 (user ruling 2026-12-04).
     * R4L.fast-construction (landed 2026-12-04): `_store` is a plain `dict` built in
       one step by `_build_store` (`None`, exact `dict` inline, `DotDict` store copy,
       one `is_mapping`, iterable of pairs, then a `keys()` object as `dict.update`

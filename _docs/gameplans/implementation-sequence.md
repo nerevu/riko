@@ -1521,10 +1521,12 @@ under "Casefolded store".
 `riko/parsing/_dotdict.py` to `riko/base/_dotdict.py`, so the execution planner and
 workflow loading can use it; no behavior changes.
 
-**R4L.casefold-retire: `casefold_keys` gives way to `DotDict`.** The run-once
-configuration readers use `DotDict`, and `resolve_conf` reads configuration folded once
-at prepare time instead of folding per item; the measurements behind the split are in
-[dotdict-parsing.md](dotdict-parsing.md) under "Casefolded store".
+**R4L.casefold-retire: `casefold_keys` gives way to `DotDict`.** Retired
+`casefold_keys`: the run-once configuration readers (execution planning, workflow
+migration) read conf through `DotDict`, and `normalize_conf` lowercases configuration
+keys once at prepare time, so `resolve_conf` no longer folds per item; the measurements
+behind the split are in [dotdict-parsing.md](dotdict-parsing.md) under "Casefolded
+store".
 
 [dotdict-parsing.md](dotdict-parsing.md) owns the design (its "Recommended boundary",
 phases 1–3, and "Decisions"); this slot owns scope and order. Before R4L.build,
@@ -1802,7 +1804,9 @@ path consumes it, and parsers receive a plain `Objectify`, never the annotated c
 R4E either derives the declared contract from that annotation (making `get_conf_type`
 the contract reader) or keeps the contract on `ModuleDefinition` alone and deprecates
 `get_conf_type`. Keeping both is the second carrier the exit forbids. Do not wire the
-runtime to instantiate `get_conf_type(parser)` ahead of this decision.
+runtime to instantiate `get_conf_type(parser)` ahead of this decision. Conf keys should
+match a module's declared names by casefold and reach it in the declared spelling; until
+then `normalize_conf` lowercases them.
 
 **R4E.conf-immutability: Prepared-conf immutability.** Triaged 2026-10-13:
 `PreparedModule`

@@ -2,12 +2,15 @@
 Configuration parsing and per-item resolution helpers.
 
 Examples:
-    >>> from riko.parsing.config import resolve_conf
+    >>> from riko.parsing.config import normalize_conf, resolve_conf
     >>>
-    >>> resolve_conf(conf={"type": "text", "value": "hello"})
+    >>> resolve_conf(conf=normalize_conf({"type": "text", "value": "hello"}))
     'hello'
 
 Attributes:
+    NormalizedConf: Configuration as ``normalize_conf`` builds it. The only form
+        ``resolve_conf`` and ``conf_is_dynamic`` take.
+
     SKIP_SWITCH: Text predicates used by ``get_skip`` configuration rules.
 
 """
@@ -18,12 +21,13 @@ import re
 import typing
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from time import struct_time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NewType
 
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import casefold_keys
+from riko.base._funcutils import map_values
 from riko.base._guards import is_dataclass_inst, is_mapping
+from riko.base._iterutils import gen_nested_mappings
 from riko.base._logging import get_logger
 from riko.base._recordutils import serialize_dataclass
 from riko.base._require_guards import require_instance
@@ -38,10 +42,11 @@ if TYPE_CHECKING:
 
     from riko.types._options import SkipIf
     from riko.types._streams import Item, ItemOrValue, ItemValue
-    from riko.types.modules import ConfArg
+    from riko.types.modules import AnyModuleConf, ConfArg
 
 logger: Logger = get_logger(__name__)
 
+NormalizedConf = NewType("NormalizedConf", Mapping[str, object])
 
 SKIP_SWITCH: dict[str, Callable[[str, str], bool]] = {
     "contains": lambda text, value: text.lower() in value.lower(),
@@ -56,12 +61,43 @@ def _get_subkey(conf: Mapping[str, object]) -> str | None:
     return subkey if isinstance(subkey, str) and subkey != "" else None
 
 
-def conf_is_dynamic(conf: object, **terminals: object) -> bool:
+def _normalize(value: object) -> object:
+    """Normalizes a nested configuration value, recursing into mappings and lists."""
+    if is_dataclass_inst(value):
+        normalized = normalize_conf(serialize_dataclass(value, compact=False))
+    elif is_mapping(value):
+        normalized = normalize_conf(value)
+    elif isinstance(value, (str, struct_time)) or not isinstance(value, Sequence):
+        normalized = value
+    else:
+        normalized = [_normalize(c) for c in value]
+
+    return normalized
+
+
+def normalize_conf(conf: Mapping[str, object]) -> NormalizedConf:
+    """
+    Normalizes configuration into the form ``resolve_conf`` reads.
+
+    Serializes dataclasses, lowercases mapping keys (the last colliding key, if any,
+    wins), and turns sequences into lists.
+
+    Examples:
+        >>> normalize_conf({"URL": {"Type": "text", "Value": {"Key": 1}}, "N": (1,)})
+        {'url': {'type': 'text', 'value': {'Key': 1}}, 'n': [1]}
+
+    """
+    lowered = {str(k).lower(): v for k, v in conf.items()}
+    is_arg = is_type_value(lowered)
+    return NormalizedConf(lowered if is_arg else map_values(_normalize, lowered))
+
+
+def conf_is_dynamic(conf: NormalizedConf, **terminals: object) -> bool:
     """
     Reports whether configuration requires per-item parsing.
 
     Args:
-        conf: Configuration value to inspect recursively.
+        conf: Normalized configuration to inspect.
 
     Keyword Args:
         terminals: Named input streams that terminal references may resolve to.
@@ -71,25 +107,16 @@ def conf_is_dynamic(conf: object, **terminals: object) -> bool:
         depends on an input item, otherwise ``False``.
 
     Examples:
-        >>> conf_is_dynamic({'type': 'text', 'value': 'hello'})
+        >>> conf_is_dynamic(normalize_conf({'type': 'text', 'value': 'hello'}))
         False
-        >>> conf_is_dynamic({'type': 'text', 'subkey': 'title'})
+        >>> conf_is_dynamic(normalize_conf({'type': 'text', 'subkey': 'title'}))
         True
 
     """
-    is_dynamic = False
-
-    if is_mapping(conf):
-        folded = casefold_keys(conf)
-
-        if _get_subkey(folded) is not None or is_terminal_ref(folded, **terminals):
-            is_dynamic = True
-        else:
-            is_dynamic = any(conf_is_dynamic(arg, **terminals) for arg in conf.values())
-    elif isinstance(conf, Sequence) and not isinstance(conf, str):
-        is_dynamic = any(conf_is_dynamic(arg, **terminals) for arg in conf)
-
-    return is_dynamic
+    return any(
+        _get_subkey(found) is not None or is_terminal_ref(found, **terminals)
+        for found in gen_nested_mappings(conf)
+    )
 
 
 def _cast_conf_arg(arg: ConfArg) -> object:
@@ -111,20 +138,43 @@ def _cast_conf_arg(arg: ConfArg) -> object:
     return casted
 
 
-def resolve_conf[VT](
-    item: Item | None = None, conf: VT | None = None, **terminals: object
-) -> VT | None:
+def _resolve(item: Item | None, value: object, **terminals: object) -> object:
+    """Resolves a normalized configuration value against an item, recursively."""
+    if is_mapping(value):
+        if (subkey := _get_subkey(value)) is not None:
+            parsed = DotDict.dictize(item).get(subkey) if is_mapping(item) else None
+        elif is_terminal_ref(value, **terminals):
+            name = replacer(value[TERMINAL_KEY], "")
+
+            if (stream := terminals.get(name)) is None:
+                parsed = None
+            else:
+                streamed = require_instance(Iterator, stream, f"terminal {name!r}")
+                parsed = next(streamed, None)
+        elif is_type_value(value):
+            parsed = _cast_conf_arg(value)
+        else:
+            parsed = {k: _resolve(item, v, **terminals) for k, v in value.items()}
+    elif isinstance(value, list):
+        parsed = [_resolve(item, c, **terminals) for c in value]
+    else:
+        parsed = value
+
+    return parsed
+
+
+def resolve_conf(
+    item: Item | None = None, conf: NormalizedConf | None = None, **terminals: object
+) -> AnyModuleConf | None:
     """
     Resolves configuration against an item.
 
     Reads subkeys from ``item``, takes the next value of each referenced named input
     stream, and casts typed values. Resolves plain mappings and sequences recursively.
-    Lowercases mapping keys; and matches the ``type``, ``value``, ``terminal``, and
-    ``subkey`` keys case-insensitively.
 
     Keyword Args:
         item: Input item used to resolve subkey references.
-        conf: Configuration value to resolve recursively.
+        conf: Normalized configuration to resolve.
         terminals: Named input streams that terminal references resolve to.
 
     Returns:
@@ -149,47 +199,17 @@ def resolve_conf[VT](
         ...     "PARAM": params
         ... }
         >>> item = {"title": "the title"}
-        >>> parsed = resolve_conf(item, conf=conf)
+        >>> parsed = resolve_conf(item, conf=normalize_conf(conf))
         >>> parsed["count"], parsed["base"]
         ('all', 'http://example.com')
         >>> parsed["param"]
         [{'key': 'q', 'value': 'the title'}, {'key': 'v', 'value': '1.0'}]
-        >>> resolve_conf(conf={'type': 'text', 'value': 'hello'})
+        >>> resolve_conf(conf=normalize_conf({'type': 'text', 'value': 'hello'}))
         'hello'
 
     """
-
-    def resolve(value: object):
-        return resolve_conf(item, value, **terminals)
-
-    if is_dataclass_inst(conf):
-        value: object = serialize_dataclass(conf, compact=False)
-    else:
-        value = conf
-
-    if is_mapping(value):
-        folded = casefold_keys(value)
-
-        if (subkey := _get_subkey(folded)) is not None:
-            parsed = DotDict.dictize(item).get(subkey) if is_mapping(item) else None
-        elif is_terminal_ref(folded, **terminals):
-            name = replacer(folded[TERMINAL_KEY], "")
-
-            if (stream := terminals.get(name)) is None:
-                parsed = None
-            else:
-                streamed = require_instance(Iterator, stream, f"terminal {name!r}")
-                parsed = next(streamed, None)
-        elif is_type_value(folded):
-            parsed = _cast_conf_arg(folded)
-        else:
-            parsed = {str(k).lower(): resolve(v) for k, v in value.items()}
-    elif isinstance(value, (str, struct_time)) or not isinstance(value, Sequence):
-        parsed = value
-    else:
-        parsed = [resolve(c) for c in value]
-
-    return typing.cast("VT | None", parsed)  # noqa: TID251
+    parsed = _resolve(item, conf, **terminals)
+    return typing.cast("AnyModuleConf | None", parsed)  # noqa: TID251
 
 
 def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> bool:
