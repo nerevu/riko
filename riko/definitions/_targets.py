@@ -80,8 +80,8 @@ def resolve_format(dest: PathLike | None, fmt: FmtLike | None) -> Formats:
     """
     Resolves a serialization format from an explicit ``fmt``.
 
-    An explicit ``fmt`` wins. Otherwise the dest's lowercased extension is used.
-    Anything else falls back to ``"json"``.
+    An explicit ``fmt`` wins. Otherwise uses ``dest``'s lowercased extension. Falls back
+    to ``"json"`` when ``dest`` has no extension.
 
     Args:
         dest: The destination path, or ``None``.
@@ -91,7 +91,7 @@ def resolve_format(dest: PathLike | None, fmt: FmtLike | None) -> Formats:
         The resolved format name.
 
     Raises:
-        ValueError: When the resolved format is not a known Formats.
+        ValueError: When ``fmt`` or ``dest``'s extension names no known format.
 
     Examples:
         >>> resolve_format("out.jsonl", None)

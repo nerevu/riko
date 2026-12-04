@@ -71,12 +71,9 @@ NESTED_DOTDICT_WRITES = [
 ]
 
 
-SKIPPED_TARGETS = [
-    pytest.param({"fmt": "bogus"}, id="bogus"),
-    pytest.param({"fmt": "list"}, id="list"),
-    pytest.param({"fmt": "tuple"}, id="tuple"),
-    pytest.param({"fmt": "json", "dest": None}, id="missing-dest"),
-]
+SKIPPED_TARGETS = [pytest.param({"fmt": "json", "dest": None}, id="missing-dest")]
+
+INVALID_FORMATS = ["bogus", "list", "tuple"]
 
 
 def _skipped_conf(path, conf) -> WriteConf:
@@ -167,6 +164,30 @@ class TestWrite:
         assert [item async for item in result] == ITEMS
         assert not path.exists()
 
+    @pytest.mark.parametrize("fmt", INVALID_FORMATS)
+    def test_sync_invalid_fmt_fails(self, tmp_path, fmt):
+        path = tmp_path / "out"
+
+        with pytest.raises(ValueError, match=f"Invalid Formats: '{fmt}'"):
+            list(pipe(ITEMS, conf=WriteConf({"dest": path, "fmt": fmt})))
+
+        assert not path.exists()
+
+    @pytest.mark.parametrize("fmt", INVALID_FORMATS)
+    @async_test
+    async def test_async_invalid_fmt_fails(self, tmp_path, fmt):
+        path = tmp_path / "out"
+
+        with pytest.raises(ValueError, match=f"Invalid Formats: '{fmt}'"):
+            _ = [
+                item
+                async for item in async_pipe(
+                    ITEMS, conf=WriteConf({"dest": path, "fmt": fmt})
+                )
+            ]
+
+        assert not path.exists()
+
     def test_sync_csv_extension(self, tmp_path):
         path = tmp_path / "out.csv"
         list(pipe(ITEMS, conf=WriteConf({"dest": path})))
@@ -184,11 +205,14 @@ class TestWrite:
         list(pipe(ITEMS, conf=WriteConf({"dest": path, "fmt": "json"})))
         assert path.read_bytes() == JSON_BYTES
 
-    def test_unknown_extension_fails(self, tmp_path, caplog):
+    def test_unknown_extension_fails(self, tmp_path):
         path = tmp_path / "out.dat"
-        list(pipe(ITEMS, conf=WriteConf({"dest": path})))
-        assert not path.exists()
-        assert any("Invalid Formats: 'dat'" in r.message for r in caplog.records)
+        path.write_bytes(b"stale")
+
+        with pytest.raises(ValueError, match="Invalid Formats: 'dat'"):
+            list(pipe(ITEMS, conf=WriteConf({"dest": path})))
+
+        assert path.read_bytes() == b"stale"
 
 
 class TestPipelineWriteDefinition:

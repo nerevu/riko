@@ -92,6 +92,7 @@ Changes
   - a non-source workflow module's ``pipe()`` called without items
   - two plugins declaring the same ``riko.modules`` entry point
   - a writer or converter option with ``export(items, "list")`` or ``"tuple"``
+  - ``write`` with an unknown ``fmt``, or an extensionless ``dest`` without ``fmt``
   - an unknown ``@processor``/``@operator``/``@splitter`` option at decoration time
   - a workflow that reads a non-existing output port
 
