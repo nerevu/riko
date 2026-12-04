@@ -35,9 +35,13 @@ class AuthorDetail(TypedDict, total=False):
     email: str
 
 
+class EntryAuthor(TypedDict):
+    name: str | None
+    uri: str | None
+
+
 class CommonRSSEntry(TypedDict, total=False):
     link: str
-    author: str | None
     title: str | None
     description: str | None
     content: list[EntryContent]
@@ -65,12 +69,12 @@ class FasterFeedParserRSSEntry(CommonRSSEntry, total=False):
 class ParserRSSEntry(FeedParserRSSEntry, FasterFeedParserRSSEntry, total=False):
     """A feed entry as either supported feed parser returns it."""
 
+    author: str | None
+
 
 YahooRSSEntry = TypedDict(
     "YahooRSSEntry",
     {
-        "author.name": str | None,
-        "author.uri": str | None,
         "dc:creator": str | None,
         "y:id": str | None,
         "y:published": str | struct_time | None,
@@ -79,8 +83,10 @@ YahooRSSEntry = TypedDict(
 )
 
 
-class AugmentedRSSEntry(ParserRSSEntry, ExpandedRSSEntry, YahooRSSEntry):
+class AugmentedRSSEntry(ExpandedRSSEntry, FasterFeedParserRSSEntry, YahooRSSEntry):
     """A parsed feed entry with the Yahoo! Pipes fields and date aliases filled in."""
+
+    author: EntryAuthor
 
 
 class ParsedFeed(Protocol):

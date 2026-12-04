@@ -4,14 +4,8 @@ Python stream processing engine modeled after Yahoo! Pipes.
 
 This file is the router: purpose, the current package hierarchy, API tiers,
 cross-cutting invariants, coding style, and project quirks. Long-form detail lives
-in `_docs/`:
-
-- `_docs/KEY_PATHS.md` — per-package/per-file roles + local "don't-revert" invariants
-- `_docs/INTERNALS.md` — codegen, discovery/export surfaces, import tooling, tooling
-  gotchas
-- `_docs/DOCUMENTATION_STANDARD.md` — **read before writing docstrings/doctests**
-- `_docs/PHASE_CHECKLISTS.md` — live status (start here; generated from
-  `_docs/gameplans/*.toml`); `_docs/ROADMAP.md` — authority/router index
+in `_docs/` (see the Docs Map); read `_docs/DOCUMENTATION_STANDARD.md` before writing
+docstrings or doctests, and start status questions at `_docs/PHASE_CHECKLISTS.md`.
 
 ## Key Paths
 
@@ -22,9 +16,9 @@ is `_docs/gameplans/dependency-layers.md`; detailed file ownership is
 | Path | Role |
 |---|---|
 | `riko/__init__.py` | stable application facade; implementations live below it |
-| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, sentinels, exceptions, private API declarations |
+| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, canonical identity encoding, sentinels, exceptions, private API declarations |
 | `riko/types/` | static contracts: streams/items, configs, options, compiler/pipeline/resource/I/O types, enums/wrappers |
-| `riko/coercion/` | casts, `DynamicConf`, **generated** objconf classes, objectification, canonical-identity helpers |
+| `riko/coercion/` | casts, `DynamicConf`, **generated** objconf classes, objectification |
 | `riko/bado/` | stable async backend/iterator API; transport/file I/O is in `riko/io/` |
 | `riko/definitions/` | immutable/declarative module, resource, target, write, and Workflow v2 graph contracts, plus workflow loading/saving (normalize, migrate, serialize); the `Context` (`_context.py`) and `Resource` (`_resource_definition.py`) definitions live here |
 | `riko/io/` | sync/async URL/file I/O, serialization, re-encoding |
@@ -36,43 +30,8 @@ is `_docs/gameplans/dependency-layers.md`; detailed file ownership is
 | `riko/ext/` | supported extension-author facade + extension codegen/name helpers; shares the `modules` architecture layer |
 | `riko/cli/` | CLI commands, private generators, docs checks, and import-contract linters; `manage.py` stays a thin composer |
 
-Important concrete locations:
-
-- `export`/`Formats`/`list_formats`: `riko/runtime/_export.py`
-- graph index for validation and execution planning: `WorkflowIndex` in
-  `riko/types/_workflow.py`, built by `Workflow.index`
-- v2 code generator behind `compile_workflow`/`compile-workflow`:
-  `riko/runtime/_compile.py`
-- workflow loading/saving: `Workflow.parse`/`load`/`serialize` in
-  `riko/definitions/_workflow_definition.py`, over the data-returning
-  `_normalize.py`/`_migrate.py`/`_serialize.py`; the CLI front door
-  `riko/cli/_document.py` keeps only `read_document`/`require_workflow`
-- pub/sub: `riko/runtime/_pubsub/`
-- executions: `riko/execution/_execution.py` (base) +
-  `_sync_execution.py`/`_async_execution.py`; the frozen `ExecutionPlan` and its
-  `from_workflow` constructor are in `riko/execution/_prepared.py`; the pipeline runners
-  are `riko/runtime/_run.py`
-- stored workflows: the `workflow` decorator and `build_workflow_pipes` in
-  `riko/runtime/_workflow_pipes.py`, the stores in `_workflow_stores.py`, the
-  `WorkflowResolver` in `_workflow_resolver.py`
-- pipelines: composition on `PipelineDefinition` in
-  `riko/definitions/_pipeline_definition.py`; the node/edge families in
-  `riko/definitions/_nodes.py`; the runnable `Pipeline` subclass in
-  `riko/runtime/_pipeline.py`
-- context/resource definitions: `riko/definitions/_context.py` +
-  `_resource_definition.py`; their lifecycle plan: `Resource._plan`; owned-value
-  closers: `resolve_closer`/`require_closer` in `riko/types/_io.py`, closed through
-  `run_bridged`/`maybe_async` in `riko/bado/_util.py`
-- declarative write model: `riko/definitions/_write.py` + `_targets.py`
-- async I/O: `riko/io/_async.py`
-- exceptions/API declarations: `riko/base/_exceptions.py` (public facade
-  `riko/exceptions.py`) + `_api_surface.py`
-- generated config objects: `riko/coercion/_configs.py`
-- generated discovery/id files: `riko/modules/_names.py` + `riko/types/_module_ids.py`
-- planning data: the model `load_planning`/`PlanningData` in `riko/cli/_planning.py`
-  (TOML facts joined to Markdown prose), the `planning-*` block renderers and the
-  `--json` export in `_gen_planning.py`, the forward-track adapter in
-  `_gen_forward_track.py`, the shared marked-block helper in `_gen_blocks.py`
+Concrete file locations (export, compiler, executions, stores, pipelines, planning
+data, ...) are in `_docs/KEY_PATHS.md`.
 
 ## Dependency Direction
 
@@ -135,15 +94,8 @@ marked blocks in `_docs/API_SURFACE.md` are generated from that source.
 
 ## Async Backend
 
-`riko.bado` is the stable async backend/iterator namespace. Its private backend
-facade is `riko/bado/_backend.py`; when the async extra is unavailable the package
-falls back to its empty/sync-only behavior. There is no Twisted backend and no
-`RIKO_ASYNC_BACKEND` environment switch.
-
-Async transport/file operations are separate: `async_url_open`, `async_write`, and
-`async_get_temp_file`/`async_get_temp_path` live in `riko/io/_async.py`, beside their
-sync twins `get_temp_file`/`get_temp_path` in `riko/io/_sync.py`; all are promoted to
-the stable `riko` surface.
+`riko.bado` is the stable AnyIO-only async namespace and falls back to sync-only
+behavior without the async extra; async transport/file I/O lives in `riko/io/_async.py`.
 
 ## Cross-cutting invariants
 
@@ -155,11 +107,12 @@ new permanent bullet here.
   data is not the same as a present falsy value.
 - **One canonical identity system** — durable identity (checkpoints, generation,
   idempotency, fingerprints) uses the shared canonical encoding layer in
-  `riko/coercion/_canonical.py` (`canonicalize`/`canonical_bytes`/`digest`), never
+  `riko/base/_canonical.py` (`canonicalize`/`canonical_bytes`/`digest`), never
   Python's randomized `hash()` or an ad-hoc encoder (`freeze*` names are reserved for
   immutability, e.g. `freeze`/`json_freeze`). It distinguishes types Python conflates
   and raises on unsupported/cyclic values; process-local caches may bypass instead of
-  raising.
+  raising. Definition fields holding user values compare through its never-raising
+  `canonical_key` (attrs `eq=canonical_key`), so `1` and `True` stay unequal.
 - **Immutable prepare** — `Module.prepare()` returns a frozen `PreparedModule` with no
   mutable call cache; call-site options cannot leak across items/concurrent invocations.
   A node is prepared once per execution plan
@@ -209,14 +162,9 @@ new permanent bullet here.
   only a bare `Workflow` (`flow = pipeline.workflow`). Don't copy `flow = ...` from
   older text; rename it. Examples never rebind a name: each step gets its own. A
   `PipelineDefinition` is `definition` (or a step name), never `pipeline`.
-  The rule runs both ways: a `Workflow` value is `flow` — every parameter, local,
-  module-level, and doctest binding (`compile_workflow(flow, ...)`), never `workflow`,
-  which is the decorator that tags a hand-written workflow module's pipe
-  (`@workflow(subtype="source")`). So a workflow module binds its `Workflow` as `flow`
-  (generated modules included). Instance fields (`pipeline.workflow`,
-  `ExecutionPlan.workflow`), the `from_workflow` name, and the `workflow=` keywords
-  that set those fields (constructors, `evolve`) keep their names; `manage lint
-  --bindings` enforces it. A `RawWorkflow` mapping is `raw` (unenforced).
+  The rule runs both ways: a `Workflow` binding is `flow`, never `workflow` (the
+  decorator's name); `manage lint --bindings` enforces it and knows the exempt
+  fields and keywords. A `RawWorkflow` mapping is `raw` (unenforced).
 - **Workflow forms go by their type names** — `Workflow`, `RawWorkflow`,
   `WorkflowDocument` ("workflow document" on first use), `PipeDef` ("pipe definition"
   on first use), `PipeDag`; old JSON is a "serialized `PipeDef`". Full rule and
@@ -296,8 +244,9 @@ new permanent bullet here.
 
 Rows are in decision order: take the first verb whose rule fits, and start the
 docstring summary with its word (`manage lint --docstrings` enforces the match). The
-tables are generated from `riko/base/_verbs.py` (`manage codegen --verbs`); the full
-table with each verb's meaning, raises, returns, and example is in `CONTRIBUTING.rst`.
+table is generated from `riko/base/_verbs.py` (`manage codegen --verbs`); the full
+table with each verb's meaning, raises, returns, and example, and the commonly
+confused verb pairs, are in `CONTRIBUTING.rst`.
 
 <!-- verb-rules: Generated by `manage codegen --verbs`. Do not edit manually. -->
 | Verb | Summary starts with | Rule |
@@ -311,17 +260,6 @@ table with each verb's meaning, raises, returns, and example is in `CONTRIBUTING
 | `build` | Builds | Creates a new artifact from semantic components; dependencies should be explicit |
 | `get` | Gets | **MUST NOT** acquire external or ambient state; does not canonicalize or construct a substantial artifact |
 <!-- /verb-rules -->
-
-<!-- verb-pairs: Generated by `manage codegen --verbs`. Do not edit manually. -->
-| Mistaken pair | Test |
-| --- | --- |
-| `get` / `load` | Does it read external or ambient state? Then `load`. |
-| `validate` / `require` | Does it return the checked value, or guard a precondition before an action? Then `require`; `validate` checks a contract and returns `None`. |
-| `require` / `resolve` | Does absence get a fallback? Then `resolve`; `require` raises instead. |
-| `resolve` / `normalize` | Does the contract fix the default (`normalize`), or does the caller supply it (`resolve`)? |
-| `parse` / `normalize` | Is the output a different type than the input? Then `parse`. |
-| `build` / `get` | Is the result a substantial new artifact? Then `build`. |
-<!-- /verb-pairs -->
 
 A function doing two of these is named for the guarantee callers rely on; its summary
 may describe the inner step (`require_from_keys` builds a guard that requires). The
@@ -366,13 +304,11 @@ a `normalize`; substituting a default the caller supplies or chooses
   `WorkflowDocument`s plus hand-maintained typed probes.
   Details: `_docs/INTERNALS.md`.
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
-  `manage lint --all` runs the whole standard suite (Ruff, rumdl, RST, `--docs`,
-  `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-  `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, actionlint, YAML, and
-  all import contracts), so none of those need a separate run. Type verification with
-  basedpyright (`--check-types`/`--verify-types`), pylint strict mode, distribution
-  checks, and the networked dependency-bounds check (`--bounds`, also run by
-  `manage upgrade`) remain explicit heavyweight checks.
+  `manage lint --all` runs the whole standard suite, every selector and import
+  contract included, so none needs a separate run. Type verification with basedpyright
+  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and
+  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`)
+  remain explicit heavyweight checks.
 - **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
   bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
   suite at the declared dependency floors.
@@ -410,12 +346,7 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **Bug-class table** — `python .claude/skills/tidy/mistake_scan.py --classes` ranks the
   defect classes past fixes repaired, with each class's scanner rule or audit probe;
   audits rank risk areas from it, fixes record their class in it.
-- **Tunable knobs live in `riko/base/_config.py`** — static project policy
-  (`SINK_NAMES`; `SUBPIPE_TYPE`; the legacy port/output tokens
-  `INPUT_PORT`/`OUTPUT_PORT`/`OTHER_PORT`/`OUTPUT_MODULE` shared by `_normalize`/
-  `_migrate`; `DEFAULT_OUTPUT`, the default workflow output's name; `LINE_LENGTH`,
-  the 88-column width the generators and tidy scans share)
-  plus a frozen `Settings` with `RIKO_*` env overrides (`load_settings`; a malformed
-  value logs a warning and falls back to the default). Existing names
-  (`DEF_CONCURRENCY_LIMIT`, `TIMEOUT`, `EXCHANGE_API`, …) re-source from `settings`; add
-  operator-tunable defaults here, not as scattered literals.
+- **Tunable knobs live in `riko/base/_config.py`** — static project policy plus a
+  frozen `Settings` with `RIKO_*` env overrides (a malformed value logs a warning and
+  falls back to the default); add operator-tunable defaults there, not as scattered
+  literals. Its constants are listed in `_docs/KEY_PATHS.md`.

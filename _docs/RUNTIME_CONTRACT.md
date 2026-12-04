@@ -122,16 +122,22 @@ deleted at v1-cutover step 4, 2026-10-02.)
 
 This describes the shipped API only. A seed may itself be one-shot; riko does not
 recreate it, so a second run takes a fresh seed. A seed closes when the run is done
-reading it or when the execution exits, whichever is first.
+reading it or when the execution exits, whichever is first; a run closed before its
+first read closes its seed then. Entering `Pipeline.open()` starts the run, so leaving
+the block without reading still closes the seed, and a self-starting source is opened on
+entry even when the block reads nothing.
 
 ## 6. Async execution and backpressure
 
-Async mapping uses **bounded worker concurrency**: never one task per input item, never
-whole-source materialization, never unbounded result buffering. Order-preserving
-streaming ships via `async_map_stream` / `async_map_ordered_stream`
-(`riko/bado/itertools.py`). Their `limit` is a fixed worker count and must be at least
-1; the eager `async_map` also rejects `limit=0` and takes `math.inf` for no limit.
-Legitimate `None` results are preserved.
+The streaming async maps, `async_map_stream` / `async_map_ordered_stream`
+(`riko/bado/itertools.py`), use **bounded worker concurrency**: never one task per
+input item, never whole-source materialization, never unbounded result buffering.
+`async_map_stream` yields results in completion order; `async_map_ordered_stream`
+keeps source order. Their `limit` is a fixed worker count and must be at least 1. The
+eager `async_map` is for bounded sources: it reads the whole source upfront, caps the
+number of concurrent calls with a limiter, and returns the results as a list in source
+order. It also rejects `limit=0` and takes `math.inf` for no limit. Legitimate `None`
+results are preserved.
 
 ## 7. Timeout
 

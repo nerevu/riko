@@ -4,7 +4,8 @@ Filters out non unique items from a stream according to a specified field.
 
 Deduplication is windowed, not global: only the last ``limit`` values are remembered. A
 duplicate that falls outside the window is yielded again. The sync pipe is lazy, and its
-memory is bounded by ``limit``. The async pipe reads its whole source upfront.
+memory is bounded by ``limit``. The async pipe reads its whole source upfront. Values
+match only when their types match too, so ``0``, ``False``, and ``0.0`` are all unique.
 
 Examples:
     Basic usage::
@@ -26,6 +27,7 @@ from __future__ import annotations
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
+from riko.base._canonical import canonical_key
 from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
@@ -48,7 +50,7 @@ def parser(
     stream: Stream, objconf: UniqObjconf, tuples: PipeTuples, **kwargs: object
 ) -> Stream:
     """
-    Filters the stream to items whose ``uniq_key`` value was not seen recently.
+    Filters the stream to items whose ``uniq_key`` value was not yielded recently.
 
     Args:
         stream: The input stream. Note: this shares the `tuples` iterator, so consuming
@@ -61,7 +63,9 @@ def parser(
             as well.
 
     Yields:
-        Each item whose ``uniq_key`` value is not among the last ``limit`` seen.
+        Each item whose ``uniq_key`` value is not among the last ``limit`` values
+        already yielded. A suppressed repeat does not refresh its value's place in that
+        window.
 
     Examples:
         >>> from itertools import repeat
@@ -74,15 +78,20 @@ def parser(
         >>> tuples = zip(stream, repeat(objconf))
         >>> list(parser(stream, objconf, tuples, **kwargs))
         [{'x': 0, 'mod': 0}, {'x': 1, 'mod': 1}]
+        >>> objconf = Objectify({"uniq_key": "k", "limit": 2})
+        >>> stream = ({"k": k} for k in "ABACA")
+        >>> tuples = zip(stream, repeat(objconf))
+        >>> [item["k"] for item in parser(stream, objconf, tuples)]
+        ['A', 'B', 'C', 'A']
 
     """
     seen = deque(maxlen=objconf.limit)
 
     for item in stream:
-        value = item.get(objconf.uniq_key)
+        key = canonical_key(item.get(objconf.uniq_key))
 
-        if value not in seen:
-            seen.append(value)
+        if key not in seen:
+            seen.append(key)
             yield item
 
 
@@ -101,7 +110,7 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
             uniq_key (str): Field which should be unique (default: "content").
 
-            limit (int): Number of recently seen values to remember. A duplicate
+            limit (int): Number of recently yielded values to remember. A duplicate
                 that falls outside this window is yielded again (default: 1024).
 
         context (Context): the run environment
@@ -143,7 +152,7 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
             uniq_key (str): Field which should be unique (default: "content").
 
-            limit (int): Number of recently seen values to remember. A duplicate
+            limit (int): Number of recently yielded values to remember. A duplicate
                 that falls outside this window is yielded again (default: 1024).
 
         context (Context): the run environment

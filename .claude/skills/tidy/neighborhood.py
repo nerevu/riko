@@ -122,10 +122,10 @@ def grep_references(name: str, roots: tuple[str, ...]) -> list[str]:
     found = subprocess.run(
         [GIT, "grep", "-nw", "--untracked", "-e", name, "--", *present],
         capture_output=True,
-        text=True,
         check=False,
     )
-    return found.stdout.splitlines()
+    text = found.stdout.decode(errors="replace")
+    return [line for line in text.split("\n") if line]
 
 
 def is_definition_of(name: str, hit: str) -> bool:

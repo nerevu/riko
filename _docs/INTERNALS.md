@@ -46,7 +46,7 @@ at call sites.
   `riko/base/_api_surface.py`. Surrounding prose stays hand-maintained.
 - **Verb tables** — `riko/cli/_gen_verbs.py` (`manage codegen --verbs`) rewrites the
   marked blocks in `CONTRIBUTING.rst` (`verbs`/`verb-pairs`, grid tables) and
-  `CLAUDE.md` (the compact `verb-rules`/`verb-pairs`, Markdown) from
+  `CLAUDE.md` (the compact `verb-rules`, Markdown) from
   `riko/base/_verbs.py`, which `manage lint --docstrings` also reads to match each
   summary's verb to its function name; `manage lint --docs` flags stale blocks.
   Surrounding prose stays hand-maintained.
@@ -298,6 +298,22 @@ sync when source is moved between package groups.
   cross-module private use, such as the execution and tee internals shared between
   sibling modules, carries `# pyright: ignore[reportPrivateUsage]`, and
   `reportUnnecessaryTypeIgnoreComment` fails one that goes stale.
+- **Pylint and file-length checks.** Pylint's whole-package run stays explicit
+  (`manage lint --strict`, not gated). `manage lint --pylint` (in `--all`) enables only
+  the messages Ruff and basedpyright lack and the package passes clean
+  (`_PYLINT_MESSAGES` in `riko/cli/_lint.py`). `duplicate-code` stays out of it: the
+  repeats it finds are deliberate (facade `__all__` lists, generated configs, sync/async
+  twins). `manage lint --module-lines` ratchets the longest package module down to
+  pylint's `max-module-lines` (also its warning level), and `--tests` ratchets the
+  longest tier test file down to `SPLIT_LINES`; both go through `ratchet_longest` in
+  `riko/cli/_ratchet.py`, whose `floor` stops a ceiling going stale once it is reached.
+- **Escape-baseline timer.** basedpyright's `.basedpyright/baseline.json` and the
+  `# noqa: TID251` casts gate each site; `manage lint --escapes` (in `--all`) only adds
+  staleness: it records their counts in `[tool.riko.escapes]` through
+  `ratchet_ceiling(strict=False)`: the recorded count is the lowest reached, only a
+  new low restarts the clock, a higher count is reported without failing, and no new
+  low within `stale-days` warns.
+  Deliberate `reportPrivateUsage` ignores have no clock.
 - **Single-use helper ratchet.** `manage lint --helpers` (`riko/cli/_lint_helpers.py`)
   finds each `A -> B -> C` chain under `riko/` whose `B` and `C` are called once: one
   calling function each, never imported by another module, and, for a method, never
@@ -386,11 +402,12 @@ sync when source is moved between package groups.
   line saying the file was deleted, retired, removed, dropped, merged, or superseded is
   exempt (`gen_stale_test_citations`/`gen_stale_path_citations` in `riko/cli/_docs.py`).
   The same documents' `path::Class[::test]` and `Class::test` citations must name a
-  current test class or test, and a bare backticked `test_*` name (a `[param-id]`
-  suffix allowed) must be carried by a current test or test file
-  (`gen_stale_test_symbol_citations` over `gen_test_symbols`); one whose file is
-  missing is left to the file check, and a citation must sit on one line to be
-  checked. Likewise, a `` `name` (`riko/…py`) `` or
+  current test class or test, and a bare backticked `test_*` name (a `[param-id]` suffix
+  allowed) must be carried by a current test or test file
+  (`gen_stale_test_symbol_citations` over `gen_test_symbols`). A symbol followed by
+  `` in `tests/<tier>/test_*.py` `` must live in that file, not just somewhere. One
+  whose file is missing is left to the file check, and a citation must sit on one line
+  to be checked. Likewise, a `` `name` (`riko/…py`) `` or
   `` `Class.member` (`riko/…py`) `` pair in the `riko/*.py` citation documents must name
   something that file binds at top level, imports included, or that its top-level class
   binds (`gen_stale_source_symbol_citations` over `gen_source_symbols`). To cite a
@@ -429,13 +446,14 @@ sync when source is moved between package groups.
   that context-local hub state between cases.
 - **`DotDict`.** The implementation lives in `riko/parsing/_dotdict.py`; fast paths
   for simple keys should remain simple rather than routing everything through
-  dotted-path parsing. A nested write (`d["a.b"] = v`, a dotted `update`, `delete`)
-  walks the item in place and copies only the mappings on the key's path
-  (`detach_nested`), so it never edits the caller's nested dicts or re-reads sibling
-  fields, and its cost grows with the sizes of the mappings on that path rather than
-  with the item's top-level keys. The single-key set and the plain-dict `update`
-  loop call `CaseInsensitiveDict.__setitem__` directly: routing them through
-  `raw_set` doubles their cost.
+  dotted-path parsing. A read checks the casefolded store first and walks a dotted path
+  only when no key has the whole name. Item assignment and `update` are literal and
+  write the store directly (`update` copies a plain dict's or another `DotDict`'s
+  entries in one store update). Only `set`/`delete` write a dotted path: they copy the
+  mappings on the path and nothing else, so they never edit the caller's nested dicts
+  or re-read sibling fields, and their cost grows with the sizes of the mappings on that
+  path rather than with the item's top-level keys. `DotDict` interprets no
+  configuration; `resolve_conf` (`riko/parsing/config.py`) does.
 - **`meza` resolves from PyPI releases only.** riko declares a `meza>=` floor and no
   git source, so the lockfile and a user's install see the same meza; a riko change
   that needs unreleased meza waits for a meza release (`exclude-newer-package` admits
@@ -485,9 +503,16 @@ sync when source is moved between package groups.
   **Fixes**, **Dev**, so everything that breaks an upgrade sits together. Every section
   follows one subject order: core model (`Pipeline`, `Workflow`, `Context`); workflow
   formats and CLI; module authoring (decorators, `ModuleDefinition`, registry,
-  `riko.ext`); types (`riko.types`); I/O and async (`riko.io`, `riko.bado`); individual
-  modules' behavior; settings. Within a subject the most user-impacting bullet leads,
-  and a bullet that depends on another comes after it.
+  `riko.ext`); I/O and async (`riko.io`, `riko.bado`); individual modules' behavior;
+  settings. Within a subject the most user-impacting bullet leads, and a bullet that
+  depends on another comes after it.
+- **No type entries.** A name that only ever appears in annotations (type aliases,
+  `TypedDict`s, annotation-only `Protocol`s, and other `riko.types` names) gets no
+  changelog line in any section: not in New, not as a Changes delta, and not as a
+  "→ `riko.types`" pointer in a Removed list. A name users write in code that runs
+  (constructing it, passing one of its members, subclassing or implementing it) is a
+  concrete class and keeps its line: `ModuleMetadata`, enums such as `CastType` and
+  `Formats`, and protocols extension authors implement such as `SupportsRead`.
 - **Define once, in reading order.** A term the release introduces gets its gloss (and
   its `riko.` prefix) at its first mention anywhere in the release section, and the bare
   ``name`` after that. The leading bullet is written so it needs no term defined later.

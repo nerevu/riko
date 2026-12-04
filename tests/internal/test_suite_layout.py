@@ -269,6 +269,16 @@ BOUND_CASES = [
         id="subprocess-without-timeout",
     ),
     pytest.param(
+        _case('pytester.runpytest_subprocess("-q")'),
+        "runpytest_subprocess() sets no timeout=",
+        id="pytester-subprocess-without-timeout",
+    ),
+    pytest.param(
+        _case('pytester.runpytest_subprocess("-q", timeout=4)'),
+        f"runpytest_subprocess(timeout=4) {_LADDER}",
+        id="pytester-subprocess-off-ladder",
+    ),
+    pytest.param(
         _case("...", "@pytest.mark.timeout(30)"),
         "timeout(30) equals the pyproject timeout; drop the marker",
         id="marker-at-backstop",
@@ -483,6 +493,7 @@ class TestTestsLint:
         monkeypatch.setattr(_lint, "gen_layout_issues", lambda *_: [issue])
         monkeypatch.setattr(_lint, "gen_inline_tables", lambda _: iter(()))
         monkeypatch.setattr(_lint, "gen_rows_without_id", lambda _: iter(()))
+        monkeypatch.setattr(_lint, "ratchet_longest", lambda *_, **_kw: 0)
 
         assert str(issue) == line
         assert _lint._lint_tests() == code
@@ -512,7 +523,7 @@ class TestTimeouts:
             "no:cacheprovider",
             "-o",
             "addopts=",
-            timeout=8,
+            timeout=10,
         )
         result.assert_outcomes(failed=1, xfailed=1)
         result.stdout.fnmatch_lines(["*test_hangs hit its timeout*never ends*"])

@@ -78,9 +78,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Literal, overload
 
 from riko.base._exceptions import InvalidPipelineError, UnsupportedWorkflowError
-from riko.base._funcutils import compose
 from riko.base._graph import get_cycle
-from riko.base._strutils import pythonise
 from riko.definitions._module_definition import ModuleDefinition
 from riko.types._pipedef import PipeId, is_pipe_id
 from riko.types._workflow import ResolvedWorkflow
@@ -110,10 +108,15 @@ if TYPE_CHECKING:
     from ._workflow_stores import DocumentStore, ModuleStore
 
 
+def _normalize_pipe_id(name: str) -> PipeId:
+    """Normalizes a ``pipe:<id>`` alias to its ``pipe_<id>`` name."""
+    unaliased = name.removeprefix("pipe:")
+    return PipeId(name if unaliased == name else f"pipe_{unaliased}")
+
+
 def _gen_stored_names(names: Iterable[str]) -> Iterator[PipeId]:
     """Gets the stored workflows' ``pipe_<id>`` names among ``names``."""
-    composed = compose(PipeId, pythonise)
-    yield from (composed(name) for name in names if is_pipe_id(name))
+    yield from map(_normalize_pipe_id, filter(is_pipe_id, names))
 
 
 def _gen_dependencies(resolved_flow: ResolvedWorkflow | None) -> Iterator[PipeId]:
@@ -358,7 +361,7 @@ class WorkflowResolver:
         stored workflow whose pipe declares no dependencies ends the chain.
 
         Each dependency's own ``pipe_<id>`` names come from the first store holding it.
-        Search precedence is ``ModuleStore``, then ``DocumentStore``. A
+        ``ModuleStore`` takes precedence over ``DocumentStore``. I.e., a
         ``DocumentStore`` entry that shadows a ``ModuleStore`` entry is never read.
 
         Args:
@@ -434,7 +437,7 @@ class WorkflowResolver:
             >>> resolver.load("pipe_other")
 
         """
-        pipe_id = pythonise(name)
+        pipe_id = _normalize_pipe_id(name)
         store = self._module_store
         resolved_flow = None if store is None else store.load(pipe_id)
 
@@ -500,7 +503,7 @@ class WorkflowResolver:
 
         """
         kwargs = {"is_async": is_async, "builtin": False}
-        pipe = require_interface(pythonise(name), loader=self.load, **kwargs)
+        pipe = require_interface(_normalize_pipe_id(name), loader=self.load, **kwargs)
 
         if is_subpipe(pipe):
             tagged = pipe
@@ -550,7 +553,8 @@ class WorkflowResolver:
             ['pipe']
 
         """
-        return load_interfaces(pythonise(name), builtin=False, loader=self.load)
+        pipe_id = _normalize_pipe_id(name)
+        return load_interfaces(pipe_id, builtin=False, loader=self.load)
 
     def load_workflow(self, name: str, *, directory: Path | None = None) -> Workflow:
         """
@@ -588,7 +592,7 @@ class WorkflowResolver:
             ('forever',)
 
         """
-        pipe_id = pythonise(name)
+        pipe_id = _normalize_pipe_id(name)
         store = self._document_store if directory is None else DirectoryStore(directory)
 
         if store is None:

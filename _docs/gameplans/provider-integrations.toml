@@ -1,0 +1,74 @@
+# slices
+
+[[slices]]
+id = "provider-specs"
+lands_with = ["R11.read-only"]
+
+[[slices]]
+id = "auth-lifecycle"
+lands_with = ["R11.read-only"]
+
+[[slices]]
+id = "resource-operations"
+lands_with = ["R11.remaining"]
+
+[[slices]]
+id = "response-caching"
+blocked_by = ["provider-integrations.provider-specs"]
+
+[[slices]]
+id = "batch-writes"
+lands_with = ["R11.remaining"]
+
+[[slices]]
+id = "identity-mapping"
+blocked_by = [
+  "provider-integrations.resource-operations",
+  "provider-integrations.batch-writes",
+]
+
+[[slices]]
+id = "multi-provider-enrichment"
+blocked_by = [
+  "provider-integrations.resource-operations",
+  "provider-integrations.response-caching",
+]
+
+[[slices]]
+id = "browser-fallback"
+blocked_by = ["provider-integrations.provider-specs"]
+
+[[slices]]
+id = "webhook-events"
+blocked_by = ["provider-integrations.provider-specs"]
+
+[[slices]]
+id = "operation-waiting"
+blocked_by = [
+  "provider-integrations.provider-specs",
+  "provider-integrations.webhook-events",
+]
+
+[[slices]]
+id = "capability-projection"
+blocked_by = ["provider-integrations.resource-operations", "mcp.capability-catalog"]
+
+[[slices]]
+id = "sensitivity-metadata"
+blocked_by = ["provider-integrations.capability-projection"]
+
+[[slices]]
+id = "asset-discovery"
+blocked_by = ["provider-integrations.provider-specs"]
+
+[[slices]]
+id = "deployment-hooks"
+blocked_by = ["provider-integrations.provider-specs"]
+
+[[slices]]
+id = "social-sources"
+blocked_by = [
+  "provider-integrations.provider-specs",
+  "provider-integrations.webhook-events",
+]
+issues = [93]

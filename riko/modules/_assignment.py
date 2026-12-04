@@ -25,7 +25,9 @@ if TYPE_CHECKING:
     from riko.types._streams import (
         AsyncStream,
         Item,
+        ItemLike,
         ItemOrValue,
+        ItemValue,
         Stream,
         StreamOrValueStream,
         ValueStream,
@@ -148,6 +150,13 @@ def build_assignment(
     return one, result
 
 
+def build_with_value(item: ItemLike, path: str, value: ItemValue) -> DotDict[ItemValue]:
+    """Builds a copy of ``item`` with ``value`` set at the dotted ``path``."""
+    assigned: DotDict[ItemValue] = DotDict(item)
+    assigned.set(path, value)
+    return assigned
+
+
 @overload
 def gen_assignments(
     item: DotDict[RikoValue],
@@ -187,14 +196,13 @@ def gen_assignments(
 
     if is_missing_type(value):
         yield item
-    elif assign:
+    elif assign is not None:
         if item and value_is_iterator:
-            yield item | {assign: list(value)}
+            yield build_with_value(item, assign, list(value))
         elif value_is_iterator:
-            for v in value:
-                yield DotDict({assign: v})
+            yield from (DotDict.from_paths([(assign, v)]) for v in value)
         else:
-            yield item | {assign: value}
+            yield build_with_value(item, assign, value)
     elif value_is_iterator:
         yield from map(DotDict.dictize, value)
     else:

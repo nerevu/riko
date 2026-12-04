@@ -33,7 +33,7 @@ from typing_extensions import TypeForm
 
 from ._exceptions import InvalidPipelineError
 from ._funcutils import resolve_default
-from ._guards import is_mapping, require_mapping
+from ._guards import is_callable, is_mapping, require_mapping
 from ._iterutils import gen_instances, sort_stably
 from ._recordutils import field_names, required_attrs_keys
 from ._typing import gen_union_members
@@ -760,6 +760,62 @@ def require_instances[K, T](
 require_str = partial(require_instance, str)
 
 
+@overload
+def require_callable[F: Callable[..., object]](
+    value: F | None,
+    what: str | None = "value",
+    *,
+    error: type[Exception] = InvalidPipelineError,
+    **_,
+) -> F: ...
+@overload
+def require_callable(
+    value: object,
+    what: str | None = "value",
+    *,
+    error: type[Exception] = InvalidPipelineError,
+    **_,
+) -> Func[object]: ...
+def require_callable(
+    value: object,
+    what: str | None = "value",
+    *,
+    error: type[Exception] = InvalidPipelineError,
+    **_,
+) -> Func[object]:
+    """
+    Requires ``value`` to be callable.
+
+    A callable whose truth value is false passes, since only calling it matters.
+
+    Args:
+        value: The value to check.
+
+    Keyword Args:
+        what: The name used in the error message.
+        error: The exception raised when ``value`` isn't callable.
+
+    Returns:
+        ``value`` typed as a callable.
+
+    Raises:
+        error: If ``value`` isn't callable.
+
+    Examples:
+        >>> require_callable(len, "func")
+        <built-in function len>
+        >>> require_callable(0, "func")
+        Traceback (most recent call last):
+        ...
+        riko.exceptions.InvalidPipelineError: ...func must be callable, not int
+
+    """
+    if not is_callable(value):
+        raise error(f"{what} must be callable, not {type(value).__name__}")
+
+    return value
+
+
 def require_nonblank_str(
     value: object,
     what: str | None = "value",
@@ -1191,6 +1247,37 @@ def require_arg[T](value: T | None, name: str, module: str, strict: bool = False
         raise TypeError(f"the {module!r} module requires the {name!r} keyword argument")
 
     return value
+
+
+def require_callable_arg[F: Callable[..., object]](
+    value: F | None, name: str, module: str
+) -> F:
+    """
+    Requires a module's keyword argument to be given and callable.
+
+    A callable whose truth value is false passes, since only calling it matters.
+
+    Args:
+        value: The supplied argument value, or ``None`` when omitted.
+        name: The argument being validated, used in the error message.
+        module: The module name, used in the error message.
+
+    Returns:
+        The value, narrowed to a callable.
+
+    Raises:
+        TypeError: If ``value`` is ``None`` or isn't callable.
+
+    Examples:
+        >>> require_callable_arg(len, "func", "udf")
+        <built-in function len>
+        >>> require_callable_arg(0, "func", "udf")
+        Traceback (most recent call last):
+            ...
+        TypeError: func must be callable, not int
+
+    """
+    return require_callable(require_arg(value, name, module), name, error=TypeError)
 
 
 def require_non_null[T](

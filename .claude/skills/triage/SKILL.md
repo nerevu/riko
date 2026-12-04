@@ -9,7 +9,23 @@ description: Decide the disposition of a riko defect or audit finding BEFORE fix
 The finding is: $ARGUMENTS
 
 When the argument is a path to a findings file (the `findings.md` an audit
-wrote for a fresh session), read the findings from it.
+wrote for a fresh session), read the findings from it. Before launching any
+agent, check for `<path>.claim` beside it, in the same Bash call as the read:
+
+- **No claim:** write one line, `started <ISO time> session <this
+  session's transcript id>`, to `<path>.claim`, then go on. Never delete a
+  claim file.
+- **A `started` line with no `done` line after it:** another session is
+  triaging the file, or it stopped partway. Stop without launching an agent,
+  and ask with AskUserQuestion. Name the claiming session and its start time.
+  Offer two options: wait for that session (Recommended), or take the file
+  over, which means appending a new `started` line.
+- **A `done` line:** the file is already triaged. Report when it finished and
+  stop.
+
+When the report is written, append `done <ISO time> session <id>` to the
+claim. To answer "has this file been triaged?", read its `.claim` first and
+the session handoff second, since the handoff only changes at /wrapup.
 
 riko's gameplans are executable policy: a defect whose correct fix is owned by
 a planned phase must NOT be fixed ahead of that phase — an early fix builds an
@@ -70,7 +86,11 @@ agent sees none of the conversation, so its brief carries:
 - last, the self-check: "If you pass about 10 minutes or 100k tokens and the
   remaining work is mechanical and repeated, stop at a consistent point, and
   report what is done, what is left, and the helper script that would speed up
-  the rest. Run `date` at the start and between work items."
+  the rest. Run `date` at the start and between work items. Count your tool
+  turns: past <N> turns (8 per finding, at most 40), stop after the finding
+  in hand whatever the work left, and report the rest as not triaged." Fill in
+  `<N>` from the finding count. You can't see your token count, but you can
+  count turns.
 
 The main loop keeps the rest: writing the disposition list as visible text,
 the AskUserQuestion round, launching the implementer agent (see "Apply the
@@ -127,19 +147,22 @@ ships with an entry there plus a strict-xfail canary in
 - **Local repair** — no phase owns the behavior, or the owning phase has already landed:
   fix now at the root cause, add a regression test (a row in the subject's existing
   table when one has the same shape; see `tests/__init__.py`), add a `docs/CHANGES.rst`
-  line if user-observable. No prose journaling. Prove each new test fails on the old
-  code with `python .claude/skills/triage/fail_first.py --ref <commit before the fix>`
-  followed by `-- <test files> -k <selectors>` (it never touches the working tree); a
-  test that passes there either guards something else or does not probe the bug. When
-  the fix is uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of
-  `--ref`: it snapshots the working tree with those files swapped back. Name the fix's
-  class from `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref
-  to that class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
+  line only if the defect shipped in the last release (CHANGES is written against that
+  release; a fix for a defect introduced since gets no bullet). No prose journaling.
+  Prove each new test fails on the old code with
+  `python .claude/skills/triage/fail_first.py --ref <commit before the fix>` followed by
+  `-- <test files> -k <selectors>` (it never touches the working tree); a test that
+  passes there either guards something else or does not probe the bug. When the fix is
+  uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of `--ref`: it
+  snapshots the working tree with those files swapped back. Name the fix's class from
+  `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref to that
+  class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
   `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from the
   refs, where each item before a `;` in a dated group counts, so a note goes after the
-  `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup swaps in
-  the hash once the user commits; never ask the user to. And when the scanner has a rule
-  for the class, add the pre-fix line as a row in
+  `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup fills it
+  once the user commits: with the fix's subject ref (`<exact subject> (MM-DD <what>)`)
+  while it is unmerged, or with its hash once it is merged; never ask the user to. And
+  when the scanner has a rule for the class, add the pre-fix line as a row in
   `.claude/skills/tidy/test_mistake_scan.py`.
 
   **Find the commit that introduced the bug before placing the fix.** Use
@@ -153,7 +176,13 @@ ships with an entry there plus a strict-xfail canary in
   - name the introducing commit in the disposition so `/land` targets it.
 
   Only a bug from a commit at or before the merge point gets a new fix commit with the
-  ref and CHANGES line above.
+  ref above, plus the CHANGES line when the bug shipped in the last release.
+
+  Code that exists only in the uncommitted working tree is **in-flight**: the user's
+  phase work, not yet committed. A fix there folds into that work, with no fixup,
+  CHANGES line, `CLASS_HISTORY` ref, or tripwire. To tell in-flight from committed, run
+  `bash .claude/skills/triage/inflight.sh FILE NAME...`. A name with `HEAD=0` and
+  `added_lines` above 0 is in-flight.
 
 - **Phase-owned** — a pending phase's goal or exit criteria cover it: do NOT
   fix. Leave a strict-xfail tripwire instead (below) and record the finding
@@ -220,6 +249,8 @@ itself. Run `python ~/.claude/skills/land/require_agents.py` (on failure, stop
 and report its output), then launch one fresh `implementer` agent with
 `model: "opus"` and a self-contained brief:
 
+- as its opening line, "Follow `.claude/skills/triage/SKILL.md` §3 'Apply the
+  decided dispositions in one agent'", so `skill_cost.py` attributes the run;
 - the decided disposition list verbatim (finding → disposition → deciding
   gameplan line → artifact);
 - the exact files and tests to touch;
@@ -228,7 +259,9 @@ and report its output), then launch one fresh `implementer` agent with
 - the rules: apply mechanical fixes; batch independent edits and targeted
   test runs into single turns; and when a repair turns out to touch a caller,
   gate, skill, or check the disposition did not list, stop and report it
-  rather than decide, so the main loop can ask again.
+  rather than decide, so the main loop can ask again;
+- last, the self-check from the search agent's brief, with a limit of 10 turns
+  per disposition and at most 60.
 
 Wait for its report, re-run the fail-first proof and the targeted tests once,
 and only then report. The main loop's context is several times larger than a
@@ -256,6 +289,17 @@ phase cannot land without tripping it:
   gameplan path, which are banned from shipped text (`manage lint --terms` flags
   them). The phase code goes in the gameplan note, which names the tripwire's test
   id so a future session finds the contract.
+- When the finding is a GitHub issue, its number goes in the owning slice's `issues`
+  list in that gameplan's TOML; the gameplan note keeps the rationale and the
+  tripwire id but not "GitHub issue #N". When the owning gameplan has no TOML yet,
+  say so in the disposition. The tripwire's test id also goes in that slice's
+  `flips` list, so `/land`'s `issue_leads.py` can suggest `(closes #N)` when the
+  test passes. When an umbrella issue splits across several owners, write a
+  `/sync-issues --create` proposal (the `/sync-issues` skill documents the format)
+  to a fresh `mktemp -d` folder, with one sub-issue per owned item and the declined
+  items in the parent's `comment`. End the report with the one next command,
+  `/sync-issues --create` followed by the proposal's real absolute path, the same
+  handoff an audit makes when it prints `/triage` with its findings path.
 - Place it in the existing test module for that area; follow the placements
   already used for tripwires in `tests/internal/`.
 - `raises=` names the exception the probe fails with today (`AssertionError` for a
@@ -269,8 +313,26 @@ phase cannot land without tripping it:
 
 For each finding: the disposition (local / owned-by-`<phase>` / contradicts),
 the evidence line in the gameplan that decides it, and the artifact produced
-(fix + regression test, or tripwire + gameplan note). List anything left
-undecided with what's needed to decide it.
+(fix + regression test, or tripwire + gameplan note).
+
+Don't end on a list of undecided items. If it ends that way, the user feeds
+the list back as a new `/triage`, and every leftover then pays for another
+search agent and implementer. Before reporting, settle each item still open,
+whether it's a question for the user, a cost found during the apply, or a
+finding the agent stopped short of, using the same rule as "Same session as
+the audit, or a fresh one":
+
+- **Few items, context well below half full:** ask them now with
+  AskUserQuestion (the "Present the dispositions" rules apply). Apply the
+  answers through the same implementer, resumed with SendMessage, or through
+  one new implementer when it has finished. Then report.
+- **Otherwise:** write each item in full (title, file:line evidence, what is
+  known, what decides it) to `findings.md` in a fresh `mktemp -d` folder. End
+  the report by telling the user to run `/clear` and then
+  `/triage <absolute path>`, as the one next command.
+
+An item that is undiagnosed goes to /diagnose instead, and the report names
+it. A finding that the turn limit cut off counts as open, not as triaged.
 
 When the findings came from a pre-merge review of a phase branch (one of the three
 external GPT audits: branch design, branch behavior, whole repository; or
@@ -279,3 +341,7 @@ branch, from this session plus the handoff's **Pre-merge reviews** line, each wi
 its date and the audited sha, and the next step. Name the GPT audits still to run or
 triage; once all three are triaged, remind the user to run `/deep-repo-audit` before
 merging; once that is triaged too, the merge is next. Triage never launches a review.
+A `/sync-issues --create` command, when there is one, still comes last, after
+the pre-merge status. When leftovers went to a fresh session, `/triage <path>`
+is the one next command. The pending `/sync-issues --create` line then goes at
+the end of `findings.md`, so the fresh triage hands it on.

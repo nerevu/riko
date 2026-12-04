@@ -28,7 +28,7 @@ from functools import cached_property
 from itertools import islice
 from typing import TYPE_CHECKING
 
-from attrs import define
+from attrs import define, field
 from fastjsonschema import JsonSchemaDefinitionException, JsonSchemaValueException
 from fastjsonschema import compile as fjs_compile
 
@@ -36,12 +36,17 @@ from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
 from riko.base._guards import is_known_sequence, is_mapping, require_mapping
 from riko.base._iterutils import gen_nested_mappings
+from riko.base._require_guards import require_str
 from riko.types._frozendict import (
     FrozenDict,
     FrozenInputs,
     FrozenInputSchema,
+    FrozenInputSchemas,
+    InputSchemasLike,
     JSONValue,
+    freeze,
     json_freeze,
+    mapping_converter,
     normalize_mapping,
     thaw,
 )
@@ -51,7 +56,7 @@ from riko.types._wrappers import Func
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from riko.types._frozendict import InputSchema, InputSchemaLike, InputSchemas
+    from riko.types._frozendict import InputSchema, InputSchemaLike
     from riko.types.modules import MaybeFrozenConf
 
     from ._workflow_definition import Inputs, RawValues
@@ -81,6 +86,21 @@ _META_SCHEMA: dict[str, object] = {
 }
 
 _META_VALIDATOR = fjs_compile(_META_SCHEMA)
+
+
+def _input_schemas_freezer(value: InputSchemasLike) -> FrozenInputSchemas:
+    """Requires string input names and mapping schemas, and freezes them."""
+    what = "Workflow 'input_schemas'"
+    schemas = {
+        require_str(k, f"{what} input name"): require_mapping(v, f"{what} {k!r}")
+        for k, v in value.items()
+    }
+    return freeze(schemas, mapping_value_func=json_freeze)
+
+
+input_schemas_converter = mapping_converter(
+    _input_schemas_freezer, InputSchemasLike, what="Workflow 'input_schemas'"
+)
 
 
 def _admit_null(raw: object) -> object:
@@ -172,7 +192,7 @@ class CompiledInputSchemas:
 
     """
 
-    schemas: InputSchemas
+    schemas: FrozenInputSchemas = field(converter=input_schemas_converter)
 
     @cached_property
     def compiled(self) -> FrozenDict[str, CompiledSchema]:
@@ -352,7 +372,7 @@ def resolve_input_references(value: JSONValue, inputs: Inputs) -> JSONValue:
 
     Returns:
         A copy of ``value`` with each ``{"input": name}`` mapping replaced by
-        ``inputs[name]``. A list stays a list and a tuple stays a tuple.
+        ``inputs[name]``.
 
     Examples:
         >>> conf = {"url": {"input": "feed"}, "limit": 2}

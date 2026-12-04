@@ -72,7 +72,7 @@ seam cleanup at R10.
 | `split` | A/B | execution-owned bounded branch channels | R7 |
 | legacy `write` | A/B | reuse bounded writer mechanics behind `WriteNode`, then remove module | R5C |
 | `forever` | B | native async repeat/source | R10 if not earlier |
-| `loop` | B | `async for` over the input, running the embed per item as it arrives (today it reads the whole async input first, so an endless source never yields; tripwire `tests/internal/test_modules.py::TestAsyncLoop::test_async_loop_yields_from_an_endless_source`) | R10 if not earlier |
+| `loop` | B | `async for` over the input, running the embed per item as it arrives (today it reads the whole async input first, so an endless source never yields; tripwire `tests/internal/test_loop.py::TestAsyncLoop::test_async_loop_yields_from_an_endless_source`) | R10 if not earlier |
 | `join` | B/C | incremental/hash strategy where semantics permit | R10 if not earlier |
 | `sort` | C | collect then sort | intentionally eager |
 | `reverse` | C | collect then reverse | intentionally eager |
@@ -321,7 +321,12 @@ Earlier notes call it S0.
 
 **lazy-operators: Feed-native truncate, filter, union, and uniq.** The pass-through
 operators `truncate`, `filter`, `union`, and `uniq` become Feed-native, reading and
-yielding `_ItemEnvelope`s directly (identity and design notes below).
+yielding `_ItemEnvelope`s directly (identity and design notes below). The rewrite also
+switches `uniq`'s `limit` window from the last `limit` yielded keys to the last `limit`
+seen keys, so a suppressed repeat refreshes its key. That changes v0.77.3 behavior and
+needs a CHANGES line when it lands. Its tripwire is
+`tests/public/test_modules.py::TestUniq::test_a_suppressed_repeat_keeps_its_key_in_the_window`
+(strict xfail), which flips when the rewrite lands.
 
 Earlier notes call it S1.
 

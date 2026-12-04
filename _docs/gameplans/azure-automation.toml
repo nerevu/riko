@@ -29,7 +29,11 @@ blocked_by = ["azure-automation.powershell-runner", "azure-automation.graph-adap
 
 [[slices]]
 id = "operation-handles"
-blocked_by = ["azure-automation.graph-adapter", "azure-automation.arm-adapter"]
+blocked_by = [
+  "azure-automation.graph-adapter",
+  "azure-automation.arm-adapter",
+  "provider-integrations.operation-waiting",
+]
 
 [[slices]]
 id = "capability-projection"

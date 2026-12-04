@@ -3,11 +3,8 @@
 
 from __future__ import annotations
 
-import gc
 import re
-import sqlite3
-from collections.abc import AsyncIterator, Generator, Iterator, Mapping
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Generator, Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from functools import partial
@@ -18,12 +15,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from riko.bado._backend import HTTPStatusError, create_task_group, fail_after
+from riko.bado._backend import create_task_group, fail_after
 from riko.bado._util import maybe_aclosing
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
 from riko.base._exceptions import InvalidPipelineError, RemovedOptionError
-from riko.base._paths import get_path
 from riko.coercion._dates import datetime_to_datedict
 from riko.coercion._dynamic_conf import DynamicConf
 from riko.definitions._context import Context
@@ -44,19 +40,17 @@ from riko.modules.aggregate import async_pipe as async_aggregate_pipe
 from riko.modules.aggregate import pipe as aggregate_pipe
 from riko.modules.count import pipe as count_pipe
 from riko.modules.datebuilder import pipe as datebuilder_pipe
-from riko.modules.fetchdata import async_pipe as async_fetchdata_pipe
-from riko.modules.fetchdata import pipe as fetchdata_pipe
-from riko.modules.fetchtext import async_pipe as async_fetchtext_pipe
-from riko.modules.fetchtext import pipe as fetchtext_pipe
 from riko.modules.filter import pipe as filter_pipe
 from riko.modules.hash import pipe as hash_pipe
 from riko.modules.input import pipe as input_pipe
+from riko.modules.itembuilder import pipe as itembuilder_pipe
 from riko.modules.join import pipe as join_pipe
 from riko.modules.receive import async_pipe as async_receive_pipe
 from riko.modules.receive import pipe as receive_pipe
 from riko.modules.regex import async_pipe as async_regex
 from riko.modules.regex import pipe as regex
 from riko.modules.rename import pipe as rename
+from riko.modules.rssitembuilder import pipe as rssitembuilder_pipe
 from riko.modules.send import async_pipe as async_send_pipe
 from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
@@ -68,28 +62,18 @@ from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
 from riko.modules.tokenizer import pipe as tokenizer
 from riko.modules.udf import pipe as udf_pipe
-from riko.modules.xpathfetchpage import pipe as xpathfetchpage
+from riko.modules.uniq import pipe as uniq_pipe
 from riko.runtime._module_registry import register_module
-from riko.runtime._pipeline import Pipeline
 from riko.runtime._registrations import temporary_registrations
 from riko.types._enums import CastType, SortableCastType
 from riko.types.modules import (
-    ConfArg,
     CountConf,
-    CsvConf,
-    ExchangeRateConf,
-    FeedAutoDiscoveryConf,
-    FetchConf,
-    FetchDataConf,
-    FetchDataRawConf,
-    FetchPageConf,
-    FetchSiteFeedConf,
-    FetchTableConf,
-    FetchTextConf,
     FilterConf,
     FilterConfRule,
     InputConf,
+    ItemBuilderConf,
     JoinConf,
+    ModuleMetadata,
     ReceiveConf,
     RegexConf,
     RegexConfRule,
@@ -102,21 +86,19 @@ from riko.types.modules import (
     SubelementConf,
     SumConf,
     TokenizerConf,
-    XpathFetchPageConf,
+    UniqConf,
 )
 from tests import async_test, get_values
 from tests._execution import build_pipe_wrapper, build_sync_definition
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
-from tests._loopback import loopback_url
-from tests._streams import PullLog
+from tests._streams import PullLog, gen_capped_count
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Callable
-    from pathlib import Path
+    from collections.abc import AsyncIterable, Iterable
 
     from riko.types._streams import AsyncStream, Item
     from riko.types._wrappers import AsyncModuleWrapper
-    from riko.types.modules import Conf
+    from riko.types.modules import ModuleSubtype
 
 _ACME = "acme.mod"
 
@@ -138,28 +120,20 @@ _EARLIER_OFFSET_DATEDICT = datetime_to_datedict(
 )
 
 _LATER_UTC_DATEDICT = datetime_to_datedict(datetime(2014, 12, 3, 2, tzinfo=UTC))
-_FEED_URL = "FEED_URL"
-_CSV = "a,b\n1,2\n"
-_HTML = "<html><head><title>T</title></head><body><p>A</p></body></html>"
-_FX = '{"rates": {"USD": 1, "GBP": 0.5}}'
-_RSS = "<rss version='2.0'><channel><item><title>A</title></item></channel></rss>"
-_LINK = f'<link rel="alternate" type="application/rss+xml" href="{_FEED_URL}">'
-_SITE = f"<html><head>{_LINK}</head></html>"
 
-_FEEDS_PAGE = (
-    '<link type="application/rss+xml" href="http://x/rss">'
-    '<link type="application/atom+xml" href="http://x/atom">'
-)
 
 _NESTED = {"a": {"b": 1, "c": 2}}
+_TYPED_SHAPED = {"type": "text/html", "value": "<b>"}
 _FALLBACK = {"content": "fallback"}
 _ZY = {"match": "z", "replace": "y"}
+
 _COUNT_THEN_UPPER = StrTransformConf(
     rule=[
         StrTransformConfRule(transform="count", args="l"),
         StrTransformConfRule(transform="upper"),
     ]
 )
+
 _NON_STRING_WARNING = "Cannot apply upper to the non-string 2"
 _EMPTY_KEYED = [{"": "a", "i": 0}]
 _EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
@@ -178,20 +152,10 @@ _V_GROUPED_BY_X = SumConf(sum_key="v", group_key="x")
 _V = SumConf(sum_key="v")
 _VALID_TOTAL = [{"sum": Decimal("3.5")}]
 _ONE_BAD = ["sum skipped 1 missing or non-numeric 'v' value"]
+_REQUIRED = "requires the '{}' keyword"
+_NOT_CALLABLE = "func must be callable, not int"
 
-FETCH_MODULES = [
-    "fetch",
-    "fetchdata",
-    "fetchpage",
-    "fetchsitefeed",
-    "fetchtable",
-    "fetchtext",
-]
 
-MISSING_URL = "file:///nonexistent.xml"
-JSON = b'{"items": [{"title": "A"}, {"title": "B"}]}'
-XML = b"<root><items><title>A</title></items><items><title>B</title></items></root>"
-USER_AGENT = "custom/1.0"
 AB_ROWS = ({"content": "a"}, {"content": "b"})
 STRING_FIELDS = [{"i": 0, "x": "web"}, {"i": 1}, {"i": 2, "x": None}]
 
@@ -228,363 +192,6 @@ class TestInput:
             {"prompt": "How old are you?", "type": CastType.INT, "test": True}
         )
         assert next(input_pipe(conf=conf)) == 0
-
-
-@contextmanager
-def _served_conf(
-    body: str | bytes, path: str, build: Callable[[str], Conf], seen: list[str]
-) -> Generator[Conf]:
-    """Serves ``body`` (and a feed it links to) and yields a module conf for it."""
-    with loopback_url(_RSS, path="linked.xml", seen=seen) as feed_url:
-        page = body.replace(_FEED_URL, feed_url) if isinstance(body, str) else body
-
-        with loopback_url(page, path=path, seen=seen) as url:
-            yield build(url)
-
-
-USER_AGENT_MODULES = [
-    pytest.param(
-        "csv",
-        _CSV,
-        "data.csv",
-        lambda url: CsvConf(url=url, user_agent=USER_AGENT),
-        id="csv",
-    ),
-    pytest.param(
-        "exchangerate",
-        _FX,
-        "fx.json",
-        lambda url: ExchangeRateConf(url=url, memoize=False, user_agent=USER_AGENT),
-        id="exchangerate",
-    ),
-    pytest.param(
-        "feedautodiscovery",
-        _SITE,
-        "site.html",
-        lambda url: FeedAutoDiscoveryConf(url=url, user_agent=USER_AGENT),
-        id="feedautodiscovery",
-    ),
-    pytest.param(
-        "fetch",
-        _RSS,
-        "feed.xml",
-        lambda url: FetchConf(url=url, user_agent=USER_AGENT),
-        id="fetch",
-    ),
-    pytest.param(
-        "fetchdata",
-        JSON,
-        "data.json",
-        lambda url: FetchDataConf(url=url, path="items", user_agent=USER_AGENT),
-        id="fetchdata",
-    ),
-    pytest.param(
-        "fetchpage",
-        _HTML,
-        "page.html",
-        lambda url: FetchPageConf(url=url, user_agent=USER_AGENT),
-        id="fetchpage",
-    ),
-    pytest.param(
-        "fetchsitefeed",
-        _SITE,
-        "site.html",
-        lambda url: FetchSiteFeedConf(url=url, user_agent=USER_AGENT),
-        id="fetchsitefeed",
-    ),
-    pytest.param(
-        "fetchtable",
-        _CSV,
-        "data.csv",
-        lambda url: FetchTableConf(url=url, user_agent=USER_AGENT),
-        id="fetchtable",
-    ),
-    pytest.param(
-        "fetchtext",
-        "line\n",
-        "data.txt",
-        lambda url: FetchTextConf(url=url, user_agent=USER_AGENT),
-        id="fetchtext",
-    ),
-    pytest.param(
-        "xpathfetchpage",
-        _HTML,
-        "p.html",
-        lambda url: XpathFetchPageConf(url=url, xpath="//p", user_agent=USER_AGENT),
-        id="xpathfetchpage",
-    ),
-]
-
-URL_GUARDED_MODULES = [
-    param for param in USER_AGENT_MODULES if param.id != "exchangerate"
-]
-
-
-class TestFetchModules:
-    @pytest.mark.simulated_network
-    @pytest.mark.parametrize(("name", "body", "path", "build"), USER_AGENT_MODULES)
-    def test_the_configured_user_agent_is_sent(self, name, body, path, build):
-        seen: list[str] = []
-
-        with _served_conf(body, path, build, seen) as served:
-            pipeline = Pipeline.from_module(name, conf=served)
-            assert list(pipeline([{"content": "GBP"}]))
-
-        assert set(seen) == {USER_AGENT}
-
-    @pytest.mark.simulated_network
-    @pytest.mark.parametrize(("name", "body", "path", "build"), USER_AGENT_MODULES)
-    @async_test
-    async def test_the_configured_user_agent_is_sent_asynchronously(
-        self, name, body, path, build
-    ):
-        seen: list[str] = []
-
-        with _served_conf(body, path, build, seen) as served:
-            pipeline = Pipeline.from_module(name, conf=served)
-            assert await alist(pipeline([{"content": "GBP"}]))
-
-        assert set(seen) == {USER_AGENT}
-
-    @async_test
-    async def test_async_fetchpage_decodes_with_the_configured_encoding(self, tmp_path):
-        """An async read honors ``encoding`` as the sync read does (latin-1 page)."""
-        path = tmp_path / "latin1.html"
-        path.write_bytes("<title>café</title>".encode("latin-1"))
-        conf = FetchPageConf(
-            {
-                "url": str(path),
-                "start": "<title>",
-                "end": "</title>",
-                "encoding": "latin-1",
-            }
-        )
-        pipeline = Pipeline.from_module("fetchpage", conf=conf)
-        assert list(pipeline) == await alist(pipeline) == ["café"]
-
-    @pytest.mark.parametrize(("name", "body", "path", "build"), URL_GUARDED_MODULES)
-    def test_an_empty_url_names_the_conf_key(self, name, body, path, build):
-        pipeline = Pipeline.from_module(name, conf=build(""))
-
-        with pytest.raises(TypeError, match="requires the 'url' conf key"):
-            list(pipeline)
-
-    @pytest.mark.parametrize(("name", "body", "path", "build"), URL_GUARDED_MODULES)
-    @async_test
-    async def test_an_empty_url_names_the_conf_key_asynchronously(
-        self, name, body, path, build
-    ):
-        pipeline = Pipeline.from_module(name, conf=build(""))
-
-        with pytest.raises(TypeError, match="requires the 'url' conf key"):
-            await alist(pipeline)
-
-    @pytest.mark.simulated_network
-    @async_test
-    async def test_an_error_page_raises_asynchronously(self):
-        """A 404 page's title is an error, not an item, as in the sync run."""
-        body = b"<title>Not Found</title>"
-
-        with loopback_url(body, status=404, path="missing.html") as url:
-            conf = FetchPageConf({"url": url, "start": "<title>", "end": "</title>"})
-            pipeline = Pipeline.from_module("fetchpage", conf=conf)
-
-            with pytest.raises(HTTPStatusError):
-                await alist(pipeline)
-
-    def test_a_direct_call_rejects_an_unresolved_input_reference(self):
-        conf = FetchDataRawConf(url=ConfArg(type="url", value={"input": "u"}))
-
-        with pytest.raises(InvalidPipelineError, match="unresolved input reference"):
-            next(fetchdata_pipe(conf=conf))
-
-    @pytest.mark.parametrize("name", FETCH_MODULES)
-    def test_an_unopenable_url_raises(self, name):
-        pipeline = Pipeline.from_module(name, conf={"url": MISSING_URL})
-
-        with pytest.raises(OSError, match="No such file"):
-            list(pipeline)
-
-    @pytest.mark.parametrize("name", FETCH_MODULES)
-    @async_test
-    async def test_an_unopenable_url_raises_asynchronously(self, name):
-        pipeline = Pipeline.from_module(name, conf={"url": MISSING_URL})
-
-        with pytest.raises(OSError, match="No such file"):
-            await alist(pipeline)
-
-
-async def _titles(conf):
-    stream = async_fetchdata_pipe(conf=conf)
-    return [item.get("title") async for item in stream]
-
-
-class TestFetchdata:
-    """``fetchdata`` infers the parser for extensionless URLs and local documents."""
-
-    @pytest.mark.parametrize(
-        ("content", "content_type"), [(JSON, "application/json"), (XML, "text/xml")]
-    )
-    @pytest.mark.simulated_network
-    @async_test
-    async def test_file_contents(self, content, content_type):
-        with loopback_url(content, content_type=content_type, path="data") as url:
-            result = await _titles({"url": url, "path": "items"})
-
-        assert result == ["A", "B"]
-
-    @async_test
-    async def test_without_a_path_yields_the_whole_document(self, tmp_path):
-        path = tmp_path / "data.json"
-        path.write_bytes(JSON)
-        stream = async_fetchdata_pipe(conf={"url": path.as_uri()})
-        items = [item async for item in stream]
-        assert items == list(fetchdata_pipe(conf={"url": path.as_uri()}))
-        assert items
-
-    def test_minified_xml_parses(self, tmp_path):
-        path = tmp_path / "data.xml"
-        path.write_bytes(XML)
-        items = fetchdata_pipe(conf={"url": path.as_uri(), "path": "items"})
-        assert get_values(items, "title") == ["A", "B"]
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=TypeError,
-        reason="splitext keeps the query string in the extension ('json?token=abc'), "
-        "so the JSON parser is never selected",
-    )
-    @pytest.mark.simulated_network
-    @async_test
-    async def test_query_string_does_not_defeat_extension(self):
-        """Detect URL formats from extensions even when queries are present."""
-        path = "export.json?token=abc"
-
-        with loopback_url(JSON, content_type="application/json", path=path) as url:
-            result = await _titles({"url": url, "path": "items"})
-
-        assert result == ["A", "B"]
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=UnicodeDecodeError,
-        reason="encoding precedence is not yet implemented: XML is decoded with the "
-        "configured encoding instead of the encoding its declaration names",
-    )
-    def test_declared_encoding_is_honored(self, tmp_path):
-        path = tmp_path / "latin1.xml"
-        declaration = '<?xml version="1.0" encoding="ISO-8859-1"?>'
-        text = f"{declaration}<r><items><t>café</t></items></r>"
-        path.write_bytes(text.encode("latin-1"))
-        items = fetchdata_pipe(conf={"url": path.as_uri(), "path": "items"})
-        assert get_values(items, "t") == ["café"]
-
-
-FEED_PREFERENCES = [
-    pytest.param({}, ["http://x/rss", "http://x/atom"], id="default"),
-    pytest.param({"link_type": "atom+xml"}, ["http://x/atom"], id="narrowed"),
-    pytest.param(
-        {"link_type": ["atom+xml", "rss+xml"], "sort": True},
-        ["http://x/atom", "http://x/rss"],
-        id="reordered-sort",
-    ),
-]
-
-
-class TestFeedautodiscovery:
-    @pytest.mark.parametrize(("options", "expected"), FEED_PREFERENCES)
-    @async_test
-    async def test_conf_link_type_selects_and_orders_feeds(
-        self, tmp_path, options, expected
-    ):
-        path = tmp_path / "page.html"
-        path.write_text(_FEEDS_PAGE)
-        conf = FeedAutoDiscoveryConf(url=path.as_uri(), **options)
-        pipeline = Pipeline.from_module("feedautodiscovery", conf=conf)
-        links = get_values(pipeline, "link")
-        assert links == get_values(await alist(pipeline), "link") == expected
-
-
-BOM_LINES = [
-    pytest.param({}, "hello", id="stripped"),
-    pytest.param({"strip_bom": False}, "\ufeffhello", id="kept"),
-]
-
-
-class TestFetchtext:
-    @pytest.mark.parametrize(("options", "expected"), BOM_LINES)
-    def test_bom_on_the_first_line(self, tmp_path, options, expected):
-        path = tmp_path / "bom.txt"
-        path.write_bytes("\ufeffhello\nworld\n".encode())
-        conf = {"url": str(path)} | options
-        assert list(fetchtext_pipe(conf=conf)) == [expected, "world"]
-
-    @pytest.mark.parametrize(("options", "expected"), BOM_LINES)
-    @async_test
-    async def test_async_bom_on_the_first_line(self, tmp_path, options, expected):
-        path = tmp_path / "bom.txt"
-        path.write_bytes("\ufeffhello\nworld\n".encode())
-        conf = {"url": str(path)} | options
-        assert [line async for line in async_fetchtext_pipe(conf=conf)] == [
-            expected,
-            "world",
-        ]
-
-
-@pytest.fixture
-def sqlite_path(tmp_path: Path) -> Path:
-    path = tmp_path / "cars.sqlite"
-    connection = sqlite3.connect(path)
-
-    try:
-        connection.execute("CREATE TABLE t(make TEXT, mileage INT)")
-        connection.execute("INSERT INTO t VALUES ('ford', 7213)")
-        connection.commit()
-    finally:
-        connection.close()
-
-    return path
-
-
-class TestFetchtable:
-    @pytest.mark.xfail(
-        strict=True,
-        raises=(TypeError, UnicodeDecodeError),
-        reason="binary tabular connectors are not yet implemented: fetchtable forwards "
-        "the csv-only delimiter option to the sqlite reader (TypeError) and opens "
-        "the binary source as text (UnicodeDecodeError); xlsx follows the same path",
-    )
-    @pytest.mark.filterwarnings("ignore::ResourceWarning")
-    def test_fetchtable_reads_sqlite_fixture(self, sqlite_path: Path):
-        """Ensure binary tabular sources open in binary mode and yield rows."""
-        pipeline = Pipeline.from_module("fetchtable", conf={"url": str(sqlite_path)})
-        item, failure = None, None
-
-        try:
-            item = pipeline.first()
-        except (TypeError, UnicodeDecodeError) as error:
-            failure = type(error)(*error.args)
-
-        # The failed read leaks its file handle; drop the traceback that pins it and
-        # collect here so the warning fires under this test's filter, not after it ends.
-        if failure is not None:
-            gc.collect()
-            raise failure
-
-        assert isinstance(item, Mapping)
-        assert item.get("make") == "ford"
-
-
-class TestXpathfetchpage:
-    def test_xpathfetchpage_strips_xhtml_namespace_from_nested_keys(self):
-        conf = XpathFetchPageConf(
-            {"url": get_path("users.jyu.fi.html"), "xpath": "/html/body/p/a"}
-        )
-
-        assert next(xpathfetchpage(conf=conf)) == {
-            "href": "http://www.w3.org/",
-            "img": {"src": "http://www.w3.org/Icons/w3c_home", "alt": "W3C"},
-        }
 
 
 # Numeric operands compare numerically; anything else, including a mixed pair and
@@ -645,39 +252,76 @@ class TestDatebuilder:
             next(datebuilder_pipe({"content": content}))
 
 
-# Each row: the input item, the rule's ``field`` and ``newval``, and the output.
+class TestItembuilder:
+    def test_keys_keep_their_spelling(self):
+        conf = ItemBuilderConf(attrs=[{"key": "Title", "value": "x"}])
+        assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
+
+
+class TestRssitembuilder:
+    def test_a_missing_pubdate_subkey_dates_the_item_now(self):
+        conf = DynamicConf({"title": "x", "pubDate": {"subkey": "missing"}})
+        assert dict(next(rssitembuilder_pipe({}, conf=conf)))["pubDate"]
+
+
+# Each row: the input item, the rule's ``field`` and ``newval``, and the output;
+# an absent field, a falsy value, and an empty ``newval`` key included.
 RENAME_LOOKUPS = [
     pytest.param(_NESTED, "a.b", "x", {"a": {"c": 2}, "x": 1}, id="dotted-rename"),
     pytest.param({"a": 1}, "A", "x", {"x": 1}, id="case-variant-rename"),
     pytest.param(_NESTED, "a.b", None, {"a": {"c": 2}}, id="dotted-delete"),
+    pytest.param(
+        {"Title": "x"}, "Title", "new.name", {"new": {"name": "x"}}, id="dotted-newval"
+    ),
+    pytest.param(
+        {"content": "a", "summary": _TYPED_SHAPED},
+        "content",
+        "x",
+        {"summary": _TYPED_SHAPED, "x": "a"},
+        id="typed-shaped-field-untouched",
+    ),
+    pytest.param({"title": "hi"}, "content", "greeting", {"title": "hi"}, id="absent"),
+    pytest.param({"content": ""}, "content", "greeting", {"greeting": ""}, id="falsy"),
+    pytest.param({"content": "hi"}, "content", "", {"": "hi"}, id="empty-key"),
+    pytest.param(
+        {"rows": [{"name": "A"}, {"name": "B"}]},
+        "rows.0.name",
+        "first",
+        {"rows": [{}, {"name": "B"}], "first": "A"},
+        id="list-index-rename",
+    ),
+    pytest.param(
+        {"rows": [{"name": "A"}, {"name": "B"}]},
+        "rows.0",
+        "first",
+        {"rows": [{"name": "B"}], "first": {"name": "A"}},
+        id="list-element-rename",
+    ),
 ]
 
 
 class TestRename:
     @pytest.mark.parametrize(("item", "field", "newval", "expected"), RENAME_LOOKUPS)
     def test_rename_moves_the_field_it_reads(self, item, field, newval, expected):
-        """A dotted or case-variant ``field`` is removed from where it was read."""
+        """
+        A present ``field`` moves to ``newval``; an absent one changes nothing.
+
+        A dotted or case-variant ``field`` is removed from where it was read, a present
+        falsy value still moves, and an empty ``newval`` renames to the empty key while
+        ``None`` deletes.
+        """
         conf = RenameConf({"rule": RenameConfRule(field=field, newval=newval)})
         assert dict(next(rename(item, conf=conf))) == expected
-
-    def test_rename_skips_absent_field(self):
-        """A rename rule naming an absent field leaves the item untouched."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="greeting")})
-        assert next(rename({"title": "hi"}, conf=conf)) == {"title": "hi"}
-
-    def test_rename_renames_present_falsy_field(self):
-        """A present-but-falsy value is still renamed (absent ≠ present-``None``)."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="greeting")})
-        assert next(rename({"content": ""}, conf=conf)) == {"greeting": ""}
-
-    def test_rename_to_the_empty_key(self):
-        """An empty ``newval`` renames to the empty key; an omitted one deletes."""
-        conf = RenameConf({"rule": RenameConfRule(field="content", newval="")})
-        assert dict(next(rename({"content": "hi"}, conf=conf))) == {"": "hi"}
 
 
 _rule = partial(RegexConfRule, field="content")
 _parallel = partial(_rule, seriesmatch=False)
+
+# Each row: a field path into ``rows`` and the rows the rewrite leaves.
+REGEX_LIST_PATHS = [
+    pytest.param("rows.0.name", [{"name": "Z"}, {"name": "B"}], id="list-index"),
+    pytest.param("rows.name", [{"name": "A"}, {"name": "B"}], id="list-projection"),
+]
 
 # Each row: the rules, the conf's per-field ``default``, the input, and the output.
 REGEX_CASES = [
@@ -816,6 +460,19 @@ REGEX_CASES = [
         id="default-unused-when-a-parallel-rule-matched",
     ),
     pytest.param(
+        [_rule(match="^$", replace="X")], {}, "", "X", id="whole-anchor-on-empty"
+    ),
+    pytest.param(
+        [_rule(match="^", replace="!")], {}, "", "!", id="start-anchor-on-empty"
+    ),
+    pytest.param(
+        [_rule(match="^$", replace="X")],
+        _FALLBACK,
+        "",
+        "X",
+        id="default-unused-when-empty-text-matches",
+    ),
+    pytest.param(
         [_rule(match="z", replace="y")],
         {"title": "fallback"},
         "abc",
@@ -832,6 +489,31 @@ REGEX_CASES = [
         "a",
         "d",
         id="case-variant-field-spellings",
+    ),
+]
+
+# Each row: the rules, the item, and the rewritten item (spelled as the item stores it).
+REGEX_FIELD_LOOKUPS = [
+    pytest.param(
+        [_rule(field="Straße", match="a", replace="b")],
+        {"STRASSE": "a"},
+        {"STRASSE": "b"},
+        id="casefolded-field",
+    ),
+    pytest.param(
+        [
+            _parallel(field="Straße", match="a", replace="b"),
+            _parallel(field="STRASSE", match="b", replace="c"),
+        ],
+        {"STRASSE": "ab"},
+        {"STRASSE": "bc"},
+        id="casefolded-fields-share-a-pass",
+    ),
+    pytest.param(
+        [_rule(match="a", replace="b")],
+        {"content": "a", "summary": _TYPED_SHAPED},
+        {"content": "b", "summary": _TYPED_SHAPED},
+        id="typed-shaped-field-untouched",
     ),
 ]
 
@@ -873,6 +555,31 @@ class TestRegex:
         item = next(regex({"content": "say hello"}, conf=DynamicConf({"rule": rule})))
         assert item == {"content": "say hello$1"}
 
+    @pytest.mark.parametrize(("rules", "item", "expected"), REGEX_FIELD_LOOKUPS)
+    def test_rules_find_their_field_caselessly(self, rules, item, expected):
+        """Fields match by case folding; the rewrite keeps the item's spelling."""
+        result = next(regex(item, conf=RegexConf({"rule": rules})))
+        assert dict(result) == expected
+
+    def test_a_dotted_field_rewrites_the_nested_value(self):
+        conf = RegexConf({"rule": _rule(field="a.b", match="x", replace="z")})
+        item = next(regex({"a": {"b": "x y"}}, conf=conf))
+        assert dict(item) == {"a": {"b": "z y"}}
+
+    @pytest.mark.parametrize(("field", "expected"), REGEX_LIST_PATHS)
+    def test_a_list_path_rewrites_only_an_indexed_element(self, field, expected):
+        conf = RegexConf({"rule": _rule(field=field, match="A", replace="Z")})
+        item = next(regex({"rows": [{"name": "A"}, {"name": "B"}]}, conf=conf))
+        assert dict(item) == {"rows": expected}
+
+    @async_test
+    async def test_async_dotted_field_rewrites_the_nested_value(self):
+        conf = RegexConf({"rule": _rule(field="a.b", match="x", replace="z")})
+        stream = async_regex({"a": {"b": "x y"}}, conf=conf)
+
+        async with maybe_aclosing(stream) as items:
+            assert dict(await anext(items)) == {"a": {"b": "z y"}}
+
     def test_regex_skips_absent_field(self):
         """A regex rule naming an absent field leaves the item untouched."""
         conf = RegexConf(
@@ -909,6 +616,10 @@ class TestSubelement:
         conf = SubelementConf(path="a.b", token_key=token_key)
         assert list(subelement_pipe(item, conf=conf)) == expected
 
+    def test_a_nested_dotted_field_reads_literally(self):
+        conf = SubelementConf(path="o.a.b", token_key=None)
+        assert list(subelement_pipe({"o": {"a.b": "value"}}, conf=conf)) == ["value"]
+
 
 # Each row: the conf's ``token_key`` and the tokens ``"a,b"`` splits into.
 TOKENIZER_KEYS = [
@@ -928,6 +639,25 @@ class TestHash:
     def test_hash_is_the_same_under_every_hash_seed(self, hash_seed_probes):
         """Two interpreters with different hash seeds produce the same hash."""
         assert {probes["hash"] for probes in hash_seed_probes.values()} == {913045020}
+
+
+class TestUniq:
+    def test_values_of_different_types_stay_distinct(self):
+        items = [{"k": k} for k in [0, False, "", 1, True, 1.0]]
+        stream = uniq_pipe(items, conf={"uniq_key": "k"})
+        assert [item.get("k") for item in stream] == [0, False, "", 1, True, 1.0]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="a recently-seen window that a suppressed repeat refreshes is not yet "
+        "implemented",
+    )
+    def test_a_suppressed_repeat_keeps_its_key_in_the_window(self):
+        items = [{"k": k} for k in "ABACA"]
+        conf: UniqConf = {"uniq_key": "k", "limit": 2}
+        stream = uniq_pipe(items, conf=conf)
+        assert [item.get("k") for item in stream] == ["A", "B", "C"]
 
 
 SLUGIFY_CASES = [
@@ -957,7 +687,7 @@ class TestStrtransform:
 
 
 def _gen_foo_rows() -> Iterator[Item]:
-    for i in count():
+    for i in gen_capped_count():
         yield {"x": "foo", "i": i}
 
 
@@ -1058,26 +788,26 @@ UNTYPED_SORTS = [
 
 class TestSort:
     @pytest.mark.parametrize("dir_", ["asc", "desc"])
-    @pytest.mark.parametrize(("vals", "type_", "ascending"), UNTYPED_SORTS)
+    @pytest.mark.parametrize(("vals", "typ", "ascending"), UNTYPED_SORTS)
     def test_untyped_sort_is_numeric_only_when_every_value_is(
-        self, dir_, vals, type_, ascending
+        self, dir_, vals, typ, ascending
     ):
         """An untyped rule sorts numbers numerically only if all values are numbers."""
-        rule = SortConfRule(field="n", dir=dir_, type=type_)
+        rule = SortConfRule(field="n", dir=dir_, type=typ)
         items = [{"n": val} for val in vals]
         expected = ascending if dir_ == "asc" else list(reversed(ascending))
         assert get_values(sort_pipe(items, conf=SortConf(rule=rule)), "n") == expected
 
     @pytest.mark.parametrize("dir_", ["asc", "desc"])
-    @pytest.mark.parametrize(("type_", "vals"), SORTABLE_VALUES)
-    def test_sort_fillers_stay_orderable(self, dir_, type_, vals: list[str]):
+    @pytest.mark.parametrize(("typ", "vals"), SORTABLE_VALUES)
+    def test_sort_fillers_stay_orderable(self, dir_, typ, vals: list[str]):
         """
         An unparseable numeric field degrades to an orderable filler, not NaN.
 
         A missing field groups apart from it: first ascending, last descending,
         regardless of where either sat in the input.
         """
-        rule = SortConfRule(field="n", dir=dir_, type=type_)
+        rule = SortConfRule(field="n", dir=dir_, type=typ)
         conf = SortConf(rule=rule)
 
         if dir_ == "asc":
@@ -1113,7 +843,7 @@ class TestSort:
     def test_sort_rule_default_sorts_missing_field_as_that_value(self):
         """A rule ``default`` stands in for the missing field, cast like a value."""
         items = [{"n": "3"}, {"x": "no number"}, {"n": "-5"}]
-        rule = SortConfRule(field="n", type=SortableCastType.INT, default="0")
+        rule = SortConfRule(field="n", type=SortableCastType.INT, default=0)
         conf = SortConf(rule=rule)
 
         assert get_values(sort_pipe(items, conf=conf), "n") == ["-5", None, "3"]
@@ -1160,12 +890,6 @@ class TestCount:
         assert list(counts) == expected
         assert [r.message for r in caplog.records] == warnings
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal keys built from field values are not yet implemented: a "
-        "value containing a dot is read as a nested path",
-    )
     def test_count_key_values_containing_dots_stay_literal(self):
         items = [{"title": "riko pt. 1"}, {"title": "riko pt. 2"}]
         counts = count_pipe(items, conf={"count_key": "title"})
@@ -1230,6 +954,14 @@ class TestSum:
         assert list(sum_pipe(items, conf=conf)) == expected
         assert [r.message for r in caplog.records] == warnings
 
+    def test_sum_group_names_containing_dots_stay_literal(self):
+        items = [{"x": "riko pt. 1", "v": 1}, {"x": "riko pt. 2", "v": 2}]
+        sums = sum_pipe(items, conf=_V_GROUPED_BY_X)
+        assert [dict(s) for s in sums] == [
+            {"riko pt. 1": Decimal(1)},
+            {"riko pt. 2": Decimal(2)},
+        ]
+
 
 class _FalsyFunc:
     """A receive ``func`` whose truth value is False."""
@@ -1239,6 +971,16 @@ class _FalsyFunc:
 
     def __call__(self, item: Item) -> dict[str, object]:
         return {**item, "seen": True}
+
+
+class _FalsyCount:
+    """An aggregate ``func`` whose truth value is False."""
+
+    def __len__(self) -> int:
+        return 0
+
+    def __call__(self, stream: Iterable[Item]) -> list[dict[str, int]]:
+        return [{"n": len(list(stream))}]
 
 
 class TestReceive:
@@ -1343,25 +1085,45 @@ class TestUdf:
             list(udf_pipe([{"x": 1}], func=deferred))
 
 
+# Each row: the pipe, its operand, the value given (if any), and the error message.
 MISSING_OPERANDS = [
-    pytest.param(udf_pipe, "func", _OMITTED, id="udf-omitted"),
-    pytest.param(aggregate_pipe, "func", _OMITTED, id="aggregate-omitted"),
-    pytest.param(join_pipe, "other", _OMITTED, id="join-omitted"),
-    pytest.param(send_pipe, "others", _OMITTED, id="send-omitted"),
-    pytest.param(udf_pipe, "func", 0, id="udf-empty"),
-    pytest.param(aggregate_pipe, "func", 0, id="aggregate-empty"),
-    pytest.param(join_pipe, "other", [], id="join-empty"),
-    pytest.param(send_pipe, "others", [], id="send-empty"),
+    pytest.param(udf_pipe, "func", _OMITTED, _REQUIRED, id="udf-omitted"),
+    pytest.param(aggregate_pipe, "func", _OMITTED, _REQUIRED, id="aggregate-omitted"),
+    pytest.param(join_pipe, "other", _OMITTED, _REQUIRED, id="join-omitted"),
+    pytest.param(send_pipe, "others", _OMITTED, _REQUIRED, id="send-omitted"),
+    pytest.param(udf_pipe, "func", 0, _NOT_CALLABLE, id="udf-uncallable"),
+    pytest.param(aggregate_pipe, "func", 0, _NOT_CALLABLE, id="aggregate-uncallable"),
+    pytest.param(send_pipe, "others", [], _REQUIRED, id="send-empty"),
+]
+
+# Each row: the pipe, its falsy operand, and the output over ``[{"x": 0}]``.
+FALSY_OPERANDS = [
+    pytest.param(
+        udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf-func"
+    ),
+    pytest.param(
+        aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate-func"
+    ),
+    pytest.param(join_pipe, {"other": []}, [], id="join-empty-other"),
 ]
 
 
 class TestRequiredOperands:
-    @pytest.mark.parametrize(("pipe", "operand", "value"), MISSING_OPERANDS)
-    def test_missing_operand_raises(self, pipe: Any, operand: str, value: object):
-        """An omitted or empty operand is a call-site error that names the operand."""
+    @pytest.mark.parametrize(("pipe", "kwargs", "expected"), FALSY_OPERANDS)
+    def test_falsy_operand_is_used(
+        self, pipe: Any, kwargs: dict[str, object], expected: list[Item]
+    ):
+        """A present but falsy operand is used, not rejected as missing."""
+        assert list(pipe([{"x": 0}], **kwargs)) == expected
+
+    @pytest.mark.parametrize(("pipe", "operand", "value", "match"), MISSING_OPERANDS)
+    def test_missing_operand_raises(
+        self, pipe: Any, operand: str, value: object, match: str
+    ):
+        """An omitted, empty, or uncallable operand is a call-site error."""
         kwargs = {} if value is _OMITTED else {operand: value}
 
-        with pytest.raises(TypeError, match=f"requires the {operand!r} keyword"):
+        with pytest.raises(TypeError, match=match.format(operand)):
             list(pipe([{"x": 0}], **kwargs))
 
 
@@ -1405,6 +1167,14 @@ class TestListModules:
             register_module(_acme_definition())
             assert _ACME not in list_modules()
 
+    def test_list_modules_filters_by_provider(self):
+        with temporary_registrations():
+            register_module(_acme_definition(name=_ACME, **_ACME_META))
+            metadata = list_module_metadata(provider="acme")
+            assert list_modules(provider="acme") == [_ACME]
+
+        assert metadata[0].provider == "acme"
+
     def test_registered_module_with_mismatched_twins_raises(self):
         """Discovery refuses twins that disagree, as it does for a built-in."""
         sync_pipe = build_pipe_wrapper(name=_ACME, **_ACME_META)
@@ -1424,14 +1194,6 @@ class TestListModules:
 
             with pytest.raises(TypeError, match=match):
                 get_module_metadata(_ACME)
-
-    def test_list_modules_filters_by_provider(self):
-        with temporary_registrations():
-            register_module(_acme_definition(name=_ACME, **_ACME_META))
-            metadata = list_module_metadata(provider="acme")
-            assert list_modules(provider="acme") == [_ACME]
-
-        assert metadata[0].provider == "acme"
 
     def test_type_and_subtype_cannot_be_combined(self):
         with pytest.raises(ValueError, match="type and subtype cannot be combined"):
@@ -1453,36 +1215,48 @@ LOOPABLE_MODULES = [
 ]
 
 
+# Each row: a built-in module of one kind, and its type, subtype, and subtypes.
+KIND_METADATA = [
+    pytest.param(
+        "count", "operator", "aggregator", {"aggregator", "composer"}, id="operator"
+    ),
+    pytest.param("fetch", "processor", "source", {"source"}, id="source"),
+    pytest.param(
+        "dateformat", "processor", "transformer", {"transformer"}, id="transformer"
+    ),
+    pytest.param("split", "splitter", "splitter", {"splitter"}, id="splitter"),
+]
+
+
 class TestModuleMetadata:
     """Derived module metadata and its classification."""
 
-    def test_operator_metadata(self):
-        metadata = get_module_metadata("count")
+    @pytest.mark.parametrize(("name", "typ", "subtype", "subtypes"), KIND_METADATA)
+    def test_kind_metadata(self, name, typ, subtype, subtypes):
+        metadata = get_module_metadata(name)
         assert metadata is not None
-        assert metadata.subtypes == {"aggregator", "composer"}
+        assert (metadata.type, metadata.subtype) == (typ, subtype)
+        assert isinstance(metadata.subtypes, frozenset)
+        assert metadata.subtypes == subtypes
         assert metadata.has_sync
         assert metadata.has_async
+        assert metadata.provider == "riko"
 
-    def test_processor_metadata(self):
-        source = get_module_metadata("fetch")
-        transformer = get_module_metadata("dateformat")
-        assert source is not None
-        assert transformer is not None
-
-        assert source.type == "processor"
-        assert source.subtype == "source"
-        assert source.subtypes == {"source"}
-
-        assert transformer.type == "processor"
-        assert transformer.subtype == "transformer"
-        assert transformer.subtypes == {"transformer"}
-
-    def test_splitter_metadata(self):
-        metadata = get_module_metadata("split")
-        assert metadata is not None
-        assert metadata.type == "splitter"
-        assert metadata.subtype == "splitter"
-        assert metadata.subtypes == {"splitter"}
+    def test_direct_metadata_freezes_subtypes(self):
+        subtypes: set[ModuleSubtype] = {"aggregator", "composer"}
+        metadata = ModuleMetadata(
+            name="count",
+            type="operator",
+            subtype="aggregator",
+            subtypes=subtypes,
+            pollable=False,
+            loopable=False,
+            has_sync=True,
+            has_async=True,
+        )
+        subtypes.add("transformer")
+        assert metadata.subtypes == frozenset({"aggregator", "composer"})
+        assert isinstance(metadata.subtypes, frozenset)
 
     @pytest.mark.parametrize(("name", "loopable"), LOOPABLE_MODULES)
     def test_loopable_metadata(self, name: str, loopable: bool):
@@ -1520,18 +1294,6 @@ class TestModuleMetadata:
 
         assert composition_key_pipe.subtype == "aggregator"
         assert composition_key_pipe.subtypes == {"aggregator", "composer"}
-
-    def test_builtin_metadata_provider(self):
-        metadata = get_module_metadata("fetch")
-        assert metadata is not None
-        assert metadata.provider == "riko"
-
-    def test_metadata_subtypes_are_frozen(self):
-        metadata = get_module_metadata("fetch")
-        assert metadata is not None
-
-        assert isinstance(metadata.subtypes, frozenset)
-        assert metadata.subtypes == {"source"}
 
 
 def _create_wrapper(name: str, *, iscoro: bool, is_async: bool):
@@ -1609,6 +1371,11 @@ PROCESSOR_FOLD_CASES = [
         {"count": "first", "assign": "w", "emit": False},
         [{"title": "a b c", "w": {"content": "a"}}],
         id="assign-first",
+    ),
+    pytest.param(
+        {"count": "first", "assign": "", "emit": False},
+        [{"title": "a b c", "": {"content": "a"}}],
+        id="assign-empty",
     ),
 ]
 
@@ -1691,7 +1458,7 @@ class TestProcessor:
         assert ("w" in result) is (expected is not None)
 
     def test_emit_yields_a_result_before_reading_the_next(self):
-        parts = PullLog({"part": index} for index in count())
+        parts = PullLog({"part": index} for index in gen_capped_count())
 
         def gen_parts(item: Item, extraction, objconf, /, **kwargs):
             yield from parts
@@ -1908,6 +1675,10 @@ class TestGenerateModuleNames:
 
         with pytest.raises(ValueError, match="'foo-bar' and 'foo_bar'"):
             generate_module_names(first, second)
+
+    def test_unknown_category_fails(self):
+        with pytest.raises(ValueError, match=r"'utility'\. Use one of 'source'"):
+            NameEntry("myop", "utility")  # pyright: ignore[reportArgumentType]
 
     @pytest.mark.parametrize(
         ("name", "category", "class_name"), PROVIDER_CLASS_COLLISIONS

@@ -24,7 +24,6 @@ Attributes:
 
 from __future__ import annotations
 
-import typing
 from functools import reduce
 from typing import TYPE_CHECKING, Any
 
@@ -58,9 +57,9 @@ def _reducer(item: Item, rule: RenameConfRule) -> Item:
         reduced.delete(rule.field)
 
     if rule.newval is not None and value is not MISSING:
-        reduced.update({rule.newval: value})
+        reduced.set(rule.newval, value)
 
-    return typing.cast("Item", reduced)  # noqa: TID251
+    return reduced
 
 
 async def async_parser(
@@ -144,12 +143,13 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
 
                 field (str): Item field to rename, copy, or delete.
 
-                newval (str): New field name. A dotted path nests, so
-                    ``"a.b"`` yields ``{"a": {"b": <value>}}``. Omit it to
-                    delete ``field`` instead (default: None).
+                newval (str): New field name. A dotted path nests, e.g., ``"a.b"``
+                    yields ``{"a": {"b": <value>}}``. An all-digit path indexes a list,
+                    e.g., ``"rows.0"`` names the first row. Omit to delete ``field``
+                    instead (default: None).
 
-                copy (bool): Whether to keep ``field`` as well as adding
-                    ``newval`` (default: False).
+                copy (bool): Whether to keep ``field`` as well as adding ``newval``
+                    (default: False).
 
         context (Context): the run environment
 
@@ -200,12 +200,13 @@ def pipe(*args: Any, **kwargs: object) -> Item:
 
                 field (str): Item field to rename, copy, or delete.
 
-                newval (str): New field name. A dotted path nests, so
-                    ``"a.b"`` yields ``{"a": {"b": <value>}}``. Omit it to
-                    delete ``field`` instead (default: None).
+                newval (str): New field name. A dotted path nests, e.g., ``"a.b"``
+                    yields ``{"a": {"b": <value>}}``. An all-digit path indexes a list,
+                    e.g., ``"rows.0"`` names the first row. Omit to delete ``field``
+                    instead (default: None).
 
-                copy (bool): Whether to keep ``field`` as well as adding
-                    ``newval`` (default: False).
+                copy (bool): Whether to keep ``field`` as well as adding ``newval``
+                    (default: False).
 
         context (Context): the run environment
 

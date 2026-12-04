@@ -29,21 +29,25 @@ from typing import TYPE_CHECKING, Literal, overload
 from meza.fntools import chunk as _chunk
 from typing_extensions import TypeIs
 
-from riko.bado._backend import NamedTemporaryFile, async_open
-from riko.bado._util import async_get, async_read, asyncify
+from riko.bado._backend import AsyncClient, NamedTemporaryFile, async_open
+from riko.bado._backend import Path as AsyncPath
+from riko.bado._util import asyncify
 from riko.base._config import ENCODING, settings
 from riko.base._logging import get_logger
 from riko.base._paths import is_http_url, normalize_url
+from riko.base._require_guards import as_timeout, require_timeout
+from riko.types._io import resolve_user_agent
 
 from ._sync import ext_from_content_type
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Generator, Iterable, Iterator
+    from collections.abc import AsyncGenerator, Generator, Iterable, Iterator, Mapping
     from contextlib import AbstractAsyncContextManager
     from logging import Logger
 
     from _typeshed import OpenBinaryMode, OpenTextMode
 
+    from riko.bado._backend import HTTPXResponse
     from riko.types._enums import UserAgentLike
     from riko.types._io import PathLike
     from riko.types._scalars import AnyStr
@@ -220,6 +224,69 @@ class NamedTextIOWrapper(TextIOWrapper):
         return ext_from_content_type(self.content_type)
 
 
+async def async_get(
+    url: str,
+    *,
+    params: Mapping[str, str] | None = None,
+    timeout: float = settings.fetch_timeout,
+    user_agent: UserAgentLike | None = None,
+) -> HTTPXResponse:
+    """
+    Fetches ``url`` via httpx and follows redirects.
+
+    Args:
+        url: The address to fetch.
+
+    Keyword Args:
+        params: Query parameters added to ``url``.
+
+        timeout: Seconds to wait before giving up (default: ``RIKO_FETCH_TIMEOUT``,
+            30 seconds). ``inf`` waits forever.
+
+        user_agent: The HTTP ``User-Agent`` to send. A ``UserAgent`` member selects an
+            agent of that kind (default: "riko/<version>").
+
+    Returns:
+        The final response after any redirects.
+
+    Raises:
+        ValueError: If ``timeout`` is 0, negative, or NaN.
+
+        httpx.HTTPStatusError: If the final response reports a client or server error (a
+            4xx or 5xx status).
+
+    """
+    _timeout = as_timeout(require_timeout(timeout))
+    headers = {"User-Agent": resolve_user_agent(user_agent)}
+
+    async with AsyncClient(follow_redirects=True, headers=headers) as client:
+        response = await client.get(url, params=params, timeout=_timeout)
+        response.raise_for_status()
+
+    return response
+
+
+@overload
+async def async_read(
+    url: str, binary: Literal[True], encoding: str | None = ...
+) -> bytes: ...
+@overload
+async def async_read(
+    url: str, binary: Literal[False] = ..., encoding: str | None = ...
+) -> str: ...
+async def async_read(
+    url: str, binary: bool = False, encoding: str | None = None
+) -> bytes | str:
+    """Reads a local ``file://`` path as bytes or text."""
+    path = AsyncPath(url.replace("file://", ""))
+    return await (path.read_bytes() if binary else path.read_text(encoding))
+
+
+async def async_json(response: HTTPXResponse) -> dict[str, object]:  # noqa: RUF029 (async by contract)
+    """Parses the JSON body of ``response``."""
+    return response.json()
+
+
 async def _read_bytes(
     url: str, timeout: float, user_agent: UserAgentLike | None = None
 ) -> tuple[bytes, str, str | None]:
@@ -354,8 +421,8 @@ def async_url_open(
         ``NamedTextIOWrapper`` carrying the source name and content type.
 
     Raises:
-        RuntimeError: If the handle is re-entered before the previous ``async with``
-            exits.
+        TypeError: If ``url`` is empty.
+        RuntimeError: For a handle re-entered before the previous ``async with`` exits.
 
     Examples:
         >>> from riko import get_path, run
@@ -370,6 +437,8 @@ def async_url_open(
         Member,Name,...
 
     """
+    if not url:
+        raise TypeError("a url is required")
 
     async def opener() -> BytesIO | NamedTextIOWrapper:
         data, name, content_type = await _read_bytes(url, timeout, user_agent)
@@ -412,6 +481,9 @@ async def async_url_read(
     Returns:
         The full resource contents as text.
 
+    Raises:
+        TypeError: If ``url`` is empty.
+
     Examples:
         >>> from riko import get_path, run
         >>>
@@ -419,6 +491,9 @@ async def async_url_read(
         'Member'
 
     """
+    if not url:
+        raise TypeError("a url is required")
+
     url = normalize_url(url, offline=True)
 
     if is_http_url(url):

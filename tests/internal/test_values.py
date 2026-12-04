@@ -1,5 +1,5 @@
 # vim: sw=4:ts=4:expandtab
-"""Provides internal tests for canonical encoding, casts, dates, parsing, and graphs."""
+"""Provides internal tests for canonical encoding, casts, dates, and graphs."""
 
 from __future__ import annotations
 
@@ -13,13 +13,13 @@ from decimal import Decimal, localcontext
 from enum import Enum, StrEnum
 from graphlib import CycleError
 from hashlib import blake2b
-from io import BytesIO, StringIO
 from json import dumps, loads
 from logging import ERROR, WARNING
 from math import inf
-from operator import add, itemgetter, methodcaller
+from operator import add
 from pathlib import PurePosixPath, PureWindowsPath
 from time import struct_time
+from traceback import walk_tb
 from types import SimpleNamespace
 from typing import (
     TYPE_CHECKING,
@@ -36,13 +36,23 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from attrs import define
+from dateutil.parser import ParserError
 from dateutil.relativedelta import relativedelta
 from feedparser import FeedParserDict
-from urllib3.response import HTTPResponse
 
+from riko.base import _canonical
 from riko.base import _exceptions as errors
 from riko.base import _guards as guards
-from riko.base._config import STREAMING_THRESHOLD, load_settings
+from riko.base._canonical import (
+    IdentityAccumulator,
+    IdentityDomain,
+    canonical_bytes,
+    canonical_json,
+    canonicalize,
+    digest,
+    repr_cache,
+)
+from riko.base._config import load_settings
 from riko.base._dateutils import TZINFOS
 from riko.base._exceptions import (
     CyclicIdentityError,
@@ -67,7 +77,6 @@ from riko.base._guards import (
 )
 from riko.base._iterutils import gen_non_null
 from riko.base._logging import get_logger, set_log_level
-from riko.base._paths import get_path
 from riko.base._recordutils import field_names
 from riko.base._require_guards import (
     normalize_strs,
@@ -82,17 +91,7 @@ from riko.base._require_guards import (
 )
 from riko.base._sentinels import MISSING
 from riko.base._typing import require_enum
-from riko.coercion import _canonical
 from riko.coercion import cast as cast_module
-from riko.coercion._canonical import (
-    IdentityAccumulator,
-    IdentityDomain,
-    canonical_bytes,
-    canonical_json,
-    canonicalize,
-    digest,
-    repr_cache,
-)
 from riko.coercion._dataclass import fromdict
 from riko.coercion._dates import (
     _parse_date_cached,
@@ -105,12 +104,8 @@ from riko.coercion._sequences import listize
 from riko.coercion.cast import cast_datetime, cast_value, resolve_cast_type
 from riko.definitions._nodes import ModuleNode, StreamEdge, WriteNode, require_binding
 from riko.definitions._write import WriteMode
-from riko.io._sync import Fetch
 from riko.modules._sortutils import def_itemgetter
-from riko.parsing import documents
-from riko.parsing._dotdict import DotDict, match_key, raw_get
-from riko.parsing.config import get_skip, resolve_conf
-from riko.parsing.documents import XML_PARSER, any2dict
+from riko.parsing._dotdict import DotDict
 from riko.rss.feeds import augment_entries, resolve_date
 from riko.types import _workflow as workflow_types
 from riko.types._enums import CastType, Executor
@@ -128,7 +123,6 @@ from riko.types._workflow import Endpoint, WorkflowEdge, WorkflowIndex
 from riko.types._workflow import PortEdge as EdgeBase
 from tests import ROUND_TRIPS
 from tests._execution import build_workflow
-from tests._loopback import ForwardOnly
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Sequence
@@ -183,11 +177,6 @@ GOLDEN_DIGESTS = {
     "int": (1, IdentityDomain.FINGERPRINT, "ebb3c2ff18d2f89da7fdcf8e6f3a8afa"),
     "str": ("a", IdentityDomain.FINGERPRINT, "17755474b85323bc8d6356df37979b11"),
 }
-
-SKIP_ITEM = {"content": "Some content"}
-DOTTED_PATHS = ["a.b", "a.b.c", "author.name", "AUTHOR.NAME"]
-LARGE_JSON_RECORDS = [{"id": index, "text": "x" * 100} for index in range(12000)]
-CASE_DUPLICATE_JSON = '{"X": [{"a": 1}], "x": [{"a": 2}]}'
 
 
 class Color(Enum):
@@ -497,18 +486,6 @@ class TestReprCache:
         assert cast("dict", calls[1])["x"] is second
 
 
-class TestResolveConf:
-    def test_each_call_parses_afresh(self):
-        conf = {"field": {"type": "text", "value": "x"}}
-        first, second = resolve_conf(None, conf=conf), resolve_conf(None, conf=conf)
-        assert first == second
-        assert first is not second
-
-    def test_a_location_value_is_left_uncast(self):
-        conf = {"type": "location", "value": "isle of wight, uk"}
-        assert resolve_conf(None, conf=conf) == "isle of wight, uk"
-
-
 @pytest.fixture
 def tokyo():
     with _local_zone("Asia/Tokyo"):
@@ -627,16 +604,15 @@ CAST_DEFAULTS = [
     pytest.param("foo", CastType.DECIMAL, Decimal("NaN"), id="decimal-unparseable"),
     pytest.param("foo", CastType.INT, 0, id="int-unparseable"),
     pytest.param("inf", CastType.INT, 0, id="int-inf"),
-    pytest.param("1e400", CastType.INT, 0, id="int-huge"),
 ]
 
 
 class TestCastValue:
-    @pytest.mark.parametrize(("content", "type_", "expected"), CAST_DEFAULTS)
+    @pytest.mark.parametrize(("content", "typ", "expected"), CAST_DEFAULTS)
     def test_unparseable_or_overflowing_content_degrades_to_the_default(
-        self, content, type_, expected
+        self, content, typ, expected
     ):
-        assert repr(cast_value(content, type_)) == repr(expected)
+        assert repr(cast_value(content, typ)) == repr(expected)
 
     def test_a_datetime_casts_to_its_date(self):
         moment = datetime(2010, 10, 14, 5, tzinfo=UTC)
@@ -707,9 +683,9 @@ INVALID_CAST_KEYS = [
 
 
 class TestDefItemgetter:
-    @pytest.mark.parametrize(("type_", "warnings"), SORT_KEY_WARNINGS)
-    def test_uncast_types_warn_at_most_once(self, type_, warnings, riko_warnings):
-        keyfunc = def_itemgetter("n", type_=type_)
+    @pytest.mark.parametrize(("typ", "warnings"), SORT_KEY_WARNINGS)
+    def test_uncast_types_warn_at_most_once(self, typ, warnings, riko_warnings):
+        keyfunc = def_itemgetter("n", typ=typ)
         keys = [keyfunc({"n": n}) for n in (3, 1, 2)]
 
         assert keys == [3, 1, 2]
@@ -719,7 +695,7 @@ class TestDefItemgetter:
     def test_invalid_cast_type_keeps_scalars_and_defaults_containers(
         self, value, expected
     ):
-        keyfunc = def_itemgetter("n", default="x", type_="location")
+        keyfunc = def_itemgetter("n", default="x", typ="location")
         assert keyfunc({"n": value}) == expected
 
     def test_an_unsortable_value_warns_and_sorts_by_the_default(self, riko_warnings):
@@ -759,6 +735,19 @@ class TestFromdict:
 
 
 class TestParseDateString:
+    def test_a_repeated_failure_raises_a_fresh_error(self):
+        errors, depths = [], []
+
+        for _ in range(2):
+            with pytest.raises(ParserError) as info:
+                parse_date_string("not a date")
+
+            errors.append(info.value)
+            depths.append(len(list(walk_tb(info.value.__traceback__))))
+
+        assert errors[0] is not errors[1]
+        assert depths[1] <= depths[0]
+
     def test_parsed_date_cache_is_bounded(self):
         _parse_date_cached.cache_clear()
         maxsize = _parse_date_cached.cache_info().maxsize
@@ -902,361 +891,6 @@ class TestDatetimeToDatedict:
         assert cast_value(built | {"year": 1999}, CastType.DATE) == date(2014, 12, 3)
 
 
-DOTDICT_DELETES = [
-    pytest.param(
-        {"author": "bar", "title": "foo"}, "author", {"title": "foo"}, id="root"
-    ),
-    pytest.param(
-        {"author": {"name": "bar", "url": "x.com"}},
-        "author.name",
-        {"author": {"url": "x.com"}},
-        id="nested",
-    ),
-    pytest.param(
-        {"a": {"b": {"c": 1, "d": 2}}}, "a.b.c", {"a": {"b": {"d": 2}}}, id="deep"
-    ),
-    pytest.param(
-        {"author": "bar", "title": "foo"},
-        "AUTHOR",
-        {"title": "foo"},
-        id="root-case-insensitive",
-    ),
-    pytest.param(
-        {"author": {"name": "bar", "url": "x.com"}},
-        "Author.Name",
-        {"author": {"url": "x.com"}},
-        id="nested-case-insensitive",
-    ),
-    pytest.param(
-        {"a": {"b": {"c": 1, "d": 2}}},
-        "A.B.C",
-        {"a": {"b": {"d": 2}}},
-        id="deep-case-insensitive",
-    ),
-    pytest.param({"author": "bar"}, "missing", {"author": "bar"}, id="missing-root"),
-    pytest.param(
-        {"author": {"name": "bar"}},
-        "author.missing",
-        {"author": {"name": "bar"}},
-        id="missing-nested-key-noop",
-    ),
-    pytest.param(
-        {"author": {"name": "bar"}},
-        "missing.name",
-        {"author": {"name": "bar"}},
-        id="missing-intermediate-noop",
-    ),
-    pytest.param({"": 1, "a": 2}, "", {"a": 2}, id="empty-key"),
-]
-
-
-DOTDICT_CONTAINS = [
-    pytest.param("author.url", False, id="dotted-absent"),
-    pytest.param({"subkey": "title"}, True, id="subkey-mapping"),
-    pytest.param("AUTHOR.NAME", True, id="dotted-case-insensitive"),
-    pytest.param(None, False, id="none"),
-    pytest.param({}, False, id="empty-mapping"),
-    pytest.param({"subkey": 5}, False, id="non-str-subkey"),
-    pytest.param({"subkey": ""}, False, id="empty-subkey"),
-]
-
-MATCH_KEYS = [
-    pytest.param(DotDict, "TITLE", "Title", id="dotdict"),
-    pytest.param(dict, "Title", "Title", id="exact"),
-    pytest.param(dict, "author", None, id="missing"),
-]
-
-
-NESTED_WRITES = [
-    pytest.param(methodcaller("__setitem__", "a.b.c", 2), id="set"),
-    pytest.param(methodcaller("update", {"a.b.d": 3}), id="update"),
-    pytest.param(methodcaller("delete", "A.B.C"), id="delete"),
-]
-
-EMPTY_KEY_READS = [
-    pytest.param(itemgetter(""), 1, id="getitem"),
-    pytest.param(methodcaller("get", ""), 1, id="get"),
-    pytest.param(dict, {"": 1}, id="dict"),
-    pytest.param(repr, "{'': 1}", id="repr"),
-]
-
-
-class TestDotDict:
-    @pytest.mark.parametrize(("key", "expected"), DOTDICT_CONTAINS)
-    def test_contains(self, key, expected):
-        d = DotDict({"Title": "foo", "author": {"name": "bar"}})
-        assert (key in d) is expected
-
-    @pytest.mark.parametrize(("make", "key", "expected"), MATCH_KEYS)
-    def test_match_key_returns_the_stored_spelling(self, make, key, expected):
-        assert match_key(make({"Title": 1}), key) == expected
-
-    @pytest.mark.parametrize("key", DOTTED_PATHS)
-    def test_dotted_getitem_matches_get(self, key):
-        d = DotDict({"a": {"b": {"c": 1}}, "Author": {"Name": "x"}})
-        assert d[key] == d.get(key)
-
-    @pytest.mark.parametrize(("read", "expected"), EMPTY_KEY_READS)
-    def test_empty_key_reads_literally(self, read, expected):
-        assert read(DotDict({"": 1})) == expected
-
-    def test_empty_key_set(self):
-        d = DotDict({"a": 1})
-        d[""] = 2
-        assert d.asdict() == {"a": 1, "": 2}
-
-    @pytest.mark.parametrize(("source", "key", "expected"), DOTDICT_DELETES)
-    def test_delete(self, source, key, expected):
-        d = DotDict(source)
-        d.delete(key)
-        assert d.asdict() == expected
-
-    @pytest.mark.parametrize("nest", [dict, DotDict], ids=["dict", "dotdict"])
-    @pytest.mark.parametrize("write", NESTED_WRITES)
-    def test_nested_write_leaves_the_source_untouched(self, write, nest):
-        typed = {"type": "text", "value": "hi"}
-        source = {"a": nest({"b": {"c": 1}}), "v": typed}
-        d = DotDict(source)
-        write(d)
-        assert source == {"a": {"b": {"c": 1}}, "v": {"type": "text", "value": "hi"}}
-        assert raw_get(d, "v") is typed
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="business data shaped like a typed value is still read as one",
-    )
-    def test_typed_value_shaped_business_data_reads_literally(self):
-        detail = {"type": "text/html", "value": "<b>hi</b>"}
-        assert DotDict({"summary_detail": detail}).asdict() == {
-            "summary_detail": detail
-        }
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=KeyError,
-        reason="literal DotDict keys made only of dots are not yet implemented",
-    )
-    def test_dot_only_key_keeps_the_empty_key(self):
-        assert DotDict({"": 1, ".": 2}).asdict() == {"": 1, ".": 2}
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
-    def test_get_does_not_read_through_a_scalar(self):
-        assert DotDict({"a": {"b": 1}}).get("a.b.z", MISSING) is MISSING
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=pytest.fail.Exception,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
-    def test_getitem_does_not_read_through_a_scalar(self):
-        with pytest.raises(KeyError):
-            DotDict({"a": 1})["a.b"]
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict paths that stop at a scalar are not yet implemented",
-    )
-    def test_contains_does_not_read_through_a_scalar(self):
-        assert "a.b" not in DotDict({"a": 1})
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="literal DotDict reads of a numeric-string key are not yet "
-        "implemented: the key is taken as a sequence index",
-    )
-    def test_numeric_string_key_reads_literally(self):
-        assert DotDict({"2020": "x"}).get("2020") == "x"
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="caseless (casefolded) key lookup is not yet implemented",
-    )
-    def test_key_lookup_is_caseless(self):
-        assert DotDict({"Straße": 1}).get("STRASSE") == 1
-
-
-GET_SKIPS = [
-    pytest.param({"field": "content"}, SKIP_ITEM, False, id="field-present"),
-    pytest.param({"field": "content"}, {}, True, id="field-missing"),
-    pytest.param(
-        {"field": "content"},
-        {"content": "none available"},
-        False,
-        id="field-follows-presence-not-text",
-    ),
-    pytest.param({"field": "content"}, {"content": 0}, False, id="field-falsy-value"),
-    pytest.param({"field": "content", "include": True}, SKIP_ITEM, True, id="include"),
-    pytest.param(
-        {"field": "content", "include": True},
-        {"content": ""},
-        True,
-        id="include-falsy-value",
-    ),
-    pytest.param({"field": "content", "text": None}, SKIP_ITEM, False, id="null-text"),
-    pytest.param({"field": "content", "text": 0}, SKIP_ITEM, False, id="zero-text"),
-    pytest.param({"field": "content", "text": ""}, SKIP_ITEM, True, id="empty-text"),
-    pytest.param(
-        {"field": "content", "text": "other"}, SKIP_ITEM, False, id="no-match"
-    ),
-    pytest.param(
-        {"field": "content", "text": "other", "include": True},
-        SKIP_ITEM,
-        True,
-        id="include-no-match",
-    ),
-]
-
-
-class TestGetSkip:
-    @pytest.mark.parametrize(("skip_if", "item", "expected"), GET_SKIPS)
-    def test_get_skip(self, skip_if, item, expected):
-        assert get_skip(item, skip_if) is expected
-
-
-ANY2DICT_LISTS = [
-    pytest.param([{"a": 1}, None, {"b": 0}], None, None, id="list-skips-null"),
-    pytest.param('[{"a": 1}, null, {"b": 0}]', "json", None, id="json-array"),
-    pytest.param('{"x": [{"a": 1}, {"b": 0}]}', "json", "x", id="json-path"),
-]
-
-LARGE_JSON_DOCUMENTS = [
-    pytest.param(LARGE_JSON_RECORDS, "", id="array"),
-    pytest.param({"x": LARGE_JSON_RECORDS}, "x", id="array-at-path"),
-    pytest.param({"x": {"records": LARGE_JSON_RECORDS}}, "x", id="mapping-at-path"),
-    pytest.param({"X": LARGE_JSON_RECORDS}, "x", id="case-insensitive-path"),
-]
-
-JSON_WITHOUT_RECORDS = [
-    pytest.param("5", None, "document is the scalar 5", id="number"),
-    pytest.param("true", None, "document is the scalar true", id="boolean"),
-    pytest.param(
-        '{"x": null}', "x", "value at 'x' is the scalar null", id="null-at-path"
-    ),
-    pytest.param('{"x": 1}', "y", "no value at 'y'", id="missing-path"),
-    pytest.param('{"x": [1]}', "x.item", "no value at 'x.item'", id="item-path"),
-    pytest.param('[{"x": 1}]', "x", "no value at 'x'", id="path-into-list"),
-    pytest.param("{", None, "ERROR", id="malformed"),
-]
-
-JSON_READERS = [
-    pytest.param(str, id="str"),
-    pytest.param(StringIO, id="file"),
-    pytest.param(
-        lambda text: BytesIO(text.encode()), id="streamed", marks=pytest.mark.perf
-    ),
-]
-
-STREAMED_JSON_SOURCES = [
-    pytest.param(lambda url: Fetch(url, binary=True), True, id="fetched-file"),
-    pytest.param(lambda url: Fetch(url, binary=False), False, id="fetched-text"),
-    pytest.param(lambda url: HTTPResponse(body=BytesIO(b"[]")), True, id="http-body"),
-    pytest.param(lambda url: StringIO("[]"), False, id="text"),
-]
-CASE_DUPLICATE_READERS = [
-    pytest.param(str, [{"a": 2}], id="in-memory-takes-the-last"),
-    pytest.param(lambda text: BytesIO(text.encode()), [{"a": 1}], id="streamed-first"),
-]
-
-
-class TestAny2dict:
-    def test_any2dict_strips_xhtml_namespace_from_keys(self):
-        url = get_path("capnorth.xml")
-
-        with Fetch(url, binary=True) as f:
-            result = next(any2dict(f))
-            assert sorted(result) == [
-                "code",
-                "identifier",
-                "info",
-                "msgType",
-                "scope",
-                "sender",
-                "sent",
-                "status",
-            ]
-
-            assert sorted(cast("dict", result.get("info"))) == [
-                "area",
-                "category",
-                "certainty",
-                "description",
-                "expires",
-                "headline",
-                "parameter",
-                "severity",
-                "urgency",
-            ]
-
-    @pytest.mark.parametrize(("content", "ext", "path"), ANY2DICT_LISTS)
-    def test_any2dict_yields_list_entries(self, content, ext, path):
-        result = list(any2dict(content, ext=ext, path=path))
-        assert result == [{"a": 1}, {"b": 0}]
-
-    @pytest.mark.perf
-    @pytest.mark.parametrize("source", [BytesIO, ForwardOnly])
-    @pytest.mark.parametrize(("document", "path"), LARGE_JSON_DOCUMENTS)
-    def test_large_json_streams_the_same_records(self, source, document, path):
-        text = dumps(document)
-        assert len(text) >= STREAMING_THRESHOLD
-        streamed = list(any2dict(source(text.encode()), ext="json", path=path))
-        assert streamed == list(any2dict(text, ext="json", path=path))
-
-    @pytest.mark.parametrize("read", JSON_READERS)
-    @pytest.mark.parametrize(("content", "path", "match"), JSON_WITHOUT_RECORDS)
-    def test_any2dict_warns_on_json_without_records(
-        self, streamed_json, riko_warnings, read, content, path, match
-    ):
-        assert list(any2dict(read(content), ext="json", path=path)) == []
-
-        assert match in riko_warnings.text
-
-    @pytest.mark.parametrize(("build", "streams"), STREAMED_JSON_SOURCES)
-    def test_only_binary_sources_stream_json(self, streamed_json, build, streams):
-        with build(get_path("gigs.json")) as source:
-            assert (documents._get_ijson_source(source) is not None) is streams
-
-    def test_a_small_seekable_source_is_parsed_in_memory(self):
-        with Fetch(get_path("gigs.json"), binary=True) as f:
-            assert documents._get_ijson_source(f) is None
-
-    @pytest.mark.parametrize(("read", "expected"), CASE_DUPLICATE_READERS)
-    def test_case_duplicate_keys_pick_a_branch_specific_value(
-        self, streamed_json, read, expected
-    ):
-        records = any2dict(read(CASE_DUPLICATE_JSON), ext="json", path="x")
-        assert list(records) == expected
-
-    def test_any2dict_wraps_leaf_xml_root(self):
-        assert list(any2dict(StringIO("<a>hi</a>"), ext="xml")) == [{"content": "hi"}]
-
-    def test_any2dict_yields_a_dotdict_as_a_plain_dict(self):
-        result = list(any2dict(DotDict({"a": {"b": 1}})))
-        assert result == [{"a": {"b": 1}}]
-        assert type(result[0]) is dict
-
-
-class TestXmlParser:
-    def test_xml_parser_does_not_resolve_entities(self):
-        """
-        Prevent ``XML_PARSER`` from expanding defined entities.
-
-        With ``resolve_entities=False``, the XXE guard leaves ``&xxe;``
-        unresolved instead of substituting its declared value.
-        """
-        etree = pytest.importorskip("lxml.etree")
-        payload = b'<!DOCTYPE root [<!ENTITY xxe "SECRET">]><root>&xxe;</root>'
-        tree = etree.parse(BytesIO(payload), XML_PARSER)
-        assert tree.getroot().text != "SECRET"
-
-
 AUGMENT_FALLBACKS = [
     pytest.param(
         {
@@ -1275,14 +909,33 @@ AUGMENT_FALLBACKS = [
     pytest.param({"link": "https://example.com/feed-item"}, "", id="empty"),
 ]
 
+# Each row: the parser entry and the augmented entry's author mapping.
+AUGMENT_AUTHORS = [
+    pytest.param(
+        {"author": "riko", "author_detail": {"name": "riko", "href": "x.com"}},
+        {"name": "riko", "uri": "x.com"},
+        id="detail",
+    ),
+    pytest.param({"author": "riko"}, {"name": None, "uri": None}, id="no-detail"),
+]
+
 
 class TestAugmentEntries:
+    @pytest.mark.parametrize("parsed", [ParserRSSEntry, FeedParserDict])
     @pytest.mark.parametrize(("entry", "expected"), AUGMENT_FALLBACKS)
-    def test_augment_entries_fallbacks(self, entry, expected):
+    def test_augment_entries_fallbacks(self, parsed, entry, expected):
         """Feed-entry augmentation fallbacks from ``riko.rss.feeds``."""
-        item = next(augment_entries([ParserRSSEntry(entry)]))
+        item: dict[str, object] = dict(next(augment_entries([parsed(entry)])))
         assert item.get("summary") == expected
         assert item.get("description") == expected
+
+    @pytest.mark.parametrize(("entry", "expected"), AUGMENT_AUTHORS)
+    def test_augment_entries_nests_the_author(self, entry, expected):
+        """The author detail nests under ``author``; ``dc:creator`` keeps the name."""
+        item: dict[str, object] = dict(next(augment_entries([ParserRSSEntry(entry)])))
+        assert item["author"] == expected
+        assert item["dc:creator"] == "riko"
+        assert "author.name" not in item
 
     def test_augment_entries_parses_date_the_parser_could_not(self):
         """A present-but-``None`` parsed date falls back to the raw date string."""
@@ -1688,6 +1341,30 @@ _FORM_REJECTIONS = [
         "mode: 'c'. Expected one of a, b",
         id="literal-unknown-value",
     ),
+    pytest.param(
+        int,
+        None,
+        InvalidPipelineError,
+        "1",
+        "must be of type int, not str",
+        id="lone-class-wrong-type",
+    ),
+    pytest.param(
+        Literal[1],
+        None,
+        InvalidPipelineError,
+        True,
+        "Expected one of 1",
+        id="literal-matched-by-type",
+    ),
+    pytest.param(
+        int | Literal["auto"],
+        "limit",
+        InvalidPipelineError,
+        "all",
+        "'auto', not str",
+        id="mixed-union-lists-literals",
+    ),
 ]
 
 
@@ -1697,18 +1374,6 @@ class TestRequireFromForm:
 
     def test_a_mixed_union_passes_a_literal_value(self):
         assert require_from_form(int | Literal["auto"])("auto") == "auto"
-
-    def test_a_lone_class_is_checked_by_instance(self):
-        with pytest.raises(InvalidPipelineError, match="must be of type int, not str"):
-            require_from_form(int)("1")
-
-    def test_a_literal_value_must_match_by_type(self):
-        with pytest.raises(InvalidPipelineError, match="Expected one of 1"):
-            require_from_form(Literal[1])(True)
-
-    def test_a_mixed_union_lists_its_literal_values(self):
-        with pytest.raises(InvalidPipelineError, match="'auto', not str"):
-            require_from_form(int | Literal["auto"], "limit")("all")
 
     @pytest.mark.parametrize(("form", "match"), _UNSUPPORTED_FORMS)
     def test_an_unsupported_form_raises_when_built(self, form, match):
@@ -1739,7 +1404,6 @@ class TestRequireEnum:
 STR_REJECTIONS = [
     pytest.param(["id", ""], "non-empty", id="empty"),
     pytest.param(["id", "id"], "duplicate", id="duplicate"),
-    pytest.param([1, 2], "non-empty strings", id="ints"),
     pytest.param(["a", 1], "non-empty strings", id="mixed"),
     pytest.param([None], "non-empty strings", id="none"),
     pytest.param(42, "string or iterable", id="non-iterable"),

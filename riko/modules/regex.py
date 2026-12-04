@@ -26,7 +26,6 @@ Attributes:
 
 from __future__ import annotations
 
-import typing
 from functools import reduce
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any
@@ -111,7 +110,7 @@ async def async_parser(
 
     async def areducer(item: Item, rules: Sequence[RegexRule]) -> DotDict[RikoValue]:
         field = rules[0]["field"]
-        word = item.get(field, MISSING, **kwargs)
+        word = item.get(field, MISSING)
 
         if word is MISSING or word is None:
             replacement = word
@@ -121,9 +120,12 @@ async def async_parser(
             result = await coop_reduce(substitute_pass, passes, initial)
             replacement = _resolve_text(result, defaults.get(field))
 
-        rewritten = {} if replacement is MISSING else {field: replacement}
-        result = DotDict({**item, **rewritten})
-        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
+        rewritten = DotDict(item)
+
+        if replacement is not MISSING:
+            rewritten.set(field, replacement)
+
+        return rewritten
 
     return await async_reduce(areducer, _process_rules(rules), item)
 
@@ -163,7 +165,7 @@ def parser(
 
     def reducer(item: Item, rules: Sequence[RegexRule]) -> DotDict[RikoValue]:
         field = str(rules[0]["field"])
-        word = item.get(field, MISSING, **kwargs)
+        word = item.get(field, MISSING)
 
         if word is MISSING or word is None:
             replacement = word
@@ -172,9 +174,12 @@ def parser(
             result = reduce(substitute_pass, gen_rule_passes(rules), initial)
             replacement = _resolve_text(result, defaults.get(field))
 
-        rewritten = {} if replacement is MISSING else {field: replacement}
-        result = DotDict({**item, **rewritten})
-        return typing.cast("DotDict[RikoValue]", result)  # noqa: TID251
+        rewritten = DotDict(item)
+
+        if replacement is not MISSING:
+            rewritten.set(field, replacement)
+
+        return rewritten
 
     return reduce(reducer, _process_rules(rules), item)
 

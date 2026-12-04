@@ -59,7 +59,13 @@ from tests._resources import AsyncConnection, Connection
 from tests._streams import AcloseOnlyClosable, BrokenClosable, Closable, gen_items
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+    from collections.abc import (
+        AsyncGenerator,
+        AsyncIterator,
+        Awaitable,
+        Callable,
+        Iterator,
+    )
 
     from riko.types._wrappers import AsyncFunc
 
@@ -281,6 +287,7 @@ FINALIZERS = [
         id="async",
         marks=skipif_sync,
     ),
+    pytest.param(_open_sync, _HELPER_WARNINGS, id="sync-helpers"),
     pytest.param(_open_async, _HELPER_WARNINGS, id="async-helpers", marks=skipif_sync),
     pytest.param(_open_pipeline_run, ["riko.runtime._run.warn_unclosed"], id="run"),
     pytest.param(_open_pipeline_run, _HELPER_WARNINGS, id="run-helpers"),
@@ -494,9 +501,10 @@ class TestAutoClose:
 
         assert closes == []
 
-    def test_none_closable_is_skipped(self):
+    @pytest.mark.parametrize("close", AUTO_CLOSERS)
+    def test_none_closable_is_skipped(self, close):
         closes = []
-        _close_sync(Closable("stream", closes), None, Closable("a", closes))
+        close(Closable("stream", closes), None, Closable("a", closes))
         assert closes == ["stream", "a"]
 
     @pytest.mark.parametrize(("start", "name", "closed"), AUTO_CLOSE_UNCLOSED)
@@ -800,6 +808,15 @@ class TestAsyncMapStream:
         assert [arrange(result) for result in results] == [list(range(10))] * 2
         assert 1 < state["peak"] <= 3
 
+    @async_test
+    async def test_a_lone_worker_failure_raises_its_own_error(self):
+        async def fail(item: int) -> int:
+            await lowlevel.checkpoint()
+            raise ValueError(f"bad item {item}")
+
+        with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
+            await alist(async_map_stream(fail, range(3), limit=1))
+
     @pytest.mark.parametrize(("stream", "firsts"), EARLY_CLOSE_FIRSTS)
     @pytest.mark.parametrize(
         "source", [_forever, _sync_forever], ids=["async-source", "sync-source"]
@@ -838,11 +855,13 @@ class TestAsyncMapStream:
     @async_test
     async def test_aclose_from_another_task_stops_the_stream(self, build):
         closed: list[bool] = []
-        mapped = build(_forever(closed))
-        await anext(mapped)
-        await gather_results([mapped.aclose()])
-        assert closed == [True]
-        assert await anext(mapped, None) is None
+
+        with fail_after(1):
+            mapped = build(_forever(closed))
+            await anext(mapped)
+            await gather_results([mapped.aclose()])
+            assert closed == [True]
+            assert await anext(mapped, None) is None
 
     @pytest.mark.xfail(
         strict=True,
@@ -879,6 +898,16 @@ class TestAsyncMerge:
             await merged.aclose()
 
         assert closed == [True, True]
+
+    @async_test
+    async def test_a_lone_worker_failure_raises_its_own_error(self):
+        async def fail() -> AsyncGenerator[int]:
+            yield 1
+            await lowlevel.checkpoint()
+            raise ValueError("bad source")
+
+        with pytest.raises(ValueError, match="bad source"), fail_after(1):
+            await alist(async_merge([fail(), gen_items([2])], limit=1))
 
     @skipif_sync
     def test_async_merge_yields_every_value(self):

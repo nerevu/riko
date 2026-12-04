@@ -45,6 +45,7 @@ from riko.execution._prepared import (
 from riko.execution._sync_execution import SyncExecution
 from riko.modules._decorators import Module, processor, splitter
 from riko.modules.hash import pipe as hash_pipe
+from riko.modules.loop import async_pipe as async_loop
 from riko.modules.loop import pipe as loop_pipe
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
@@ -65,7 +66,6 @@ from tests._execution import (
     EMPTY,
     FETCH_NODE,
     HASH_NODE,
-    LOOP_DEFINITION,
     M_NODE,
     OUTPUT_A,
     OUTPUTS_AB,
@@ -105,6 +105,9 @@ if TYPE_CHECKING:
     from riko.types.modules import Conf
 
 _ASYNC_PIPE = cast("AsyncModuleWrapper", lambda source, **_: as_async(source or {}))
+_LOOP_DEFINITION = ModuleDefinition(
+    name="loop", sync_pipe=loop_pipe, async_pipe=async_loop
+)
 _BOTH = {"sync_pipe": passthrough_pipe, "async_pipe": _ASYNC_PIPE}
 _SYNC_ONLY = {"sync_pipe": passthrough_pipe}
 _ASYNC_ONLY = {"async_pipe": _ASYNC_PIPE}
@@ -462,6 +465,19 @@ class TestExecutionPlan:
             assert list(execution.run(plan)) == [{"q": 5}]
 
         assert compiled == [{"type": "integer"}]
+
+    def test_compiled_input_schemas_keep_a_snapshot_of_the_given_schemas(self):
+        schema: dict[str, object] = {"type": "integer", "default": 1}
+        given = {"n": schema}
+        schemas = inputs_module.CompiledInputSchemas(given)
+        schemas.validate()
+        schema["type"] = "string"
+        del given["n"]
+
+        assert dict(schemas.resolve({}) or {}) == {"n": 1}
+
+        with pytest.raises(InvalidPipelineError, match="'n'"):
+            schemas.resolve({"n": "x"})
 
     @pytest.mark.parametrize(("count", "schemas", "given", "rebuilt"), INPUT_REBUILDS)
     def test_a_run_rebuilds_only_the_modules_that_read_an_input(
@@ -926,7 +942,7 @@ class TestAdaptEmbed:
         embed = _build_async_embed()
         dispatcher = build_dispatcher(
             _X_SRC_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_async_definition(embed, name=embed.name),
         )
         flow = _real_loop_workflow(embed.name)
@@ -952,7 +968,7 @@ class TestAdaptEmbed:
         closed: list[str] = []
         dispatcher = build_dispatcher(
             _TITLED_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_async_definition(
                 build_async_lazy_embed(produced, closed), name="child"
             ),
@@ -1033,7 +1049,7 @@ class TestAsyncAdaptEmbed:
         closed: list[str] = []
         dispatcher = build_dispatcher(
             _TITLED_DEFINITION,
-            LOOP_DEFINITION,
+            _LOOP_DEFINITION,
             build_sync_definition(build_lazy_embed(produced, closed), name="child"),
         )
 
@@ -1284,6 +1300,7 @@ SOURCE_STARTS = [
     pytest.param(_URL_TERMINAL, True, True, id="normalized-terminal"),
     pytest.param(_URL_TERMINAL, False, False, id="unconnected-terminal"),
     pytest.param({"subkey": "link", "type": "url"}, False, False, id="subkey"),
+    pytest.param({"SUBKEY": "link", "type": "url"}, False, False, id="upper-subkey"),
     pytest.param({**_URL_TERMINAL, "subkey": ""}, True, True, id="empty-subkey"),
 ]
 

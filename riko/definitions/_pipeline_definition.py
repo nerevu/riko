@@ -712,6 +712,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
     def map[R](
         self,
         fn: Callable[[T_co], R] | Callable[Concatenate[T_co, ...], R],
+        /,
         *,
         resources: ResourcesLike = (),
         version: CallableVersion = MISSING,
@@ -744,6 +745,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
     def _build_callable_workflow(
         self,
         fn: Func[object],
+        /,
         *,
         resources: ResourcesLike = (),
         version: CallableVersion = MISSING,

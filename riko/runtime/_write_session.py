@@ -195,7 +195,7 @@ class _SyncFileWriteSession(_FileWriteSession):
             with self.path.open("rb") as f:
                 f.seek(-1, 2)
                 result = f.read(1) == b"\n"
-        except (FileNotFoundError, OSError):
+        except OSError:
             result = False
 
         return result
@@ -399,7 +399,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
                 await f.seek(-1, 2)
                 ending = await f.read(1)
                 result = ending == b"\n"
-        except (FileNotFoundError, OSError):
+        except OSError:
             result = False
 
         return result

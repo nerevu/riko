@@ -16,8 +16,8 @@ Examples:
 from __future__ import annotations
 
 import builtins
-from functools import partial
 from importlib import import_module
+from itertools import repeat
 from pkgutil import iter_modules as iter_package_modules
 from typing import TYPE_CHECKING, overload
 
@@ -95,10 +95,8 @@ def _load_registry_metadata(name: str) -> ModuleMetadata | None:
     else:
         pipes = ()
 
-    require = partial(require_wrapper_meta, what=f"{name} pipe")
-
     try:
-        targets = tuple(map(require, pipes))
+        targets = tuple(map(require_wrapper_meta, pipes, repeat(f"{name} pipe")))
     except (AttributeError, TypeError):
         # a callable that isn't a metadata-carrying pipe wrapper (e.g. a
         # bare lambda) — resolvable, but not catalogable
@@ -145,8 +143,8 @@ def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
         names = ("pipe", "async_pipe")
         pipes = filter(is_callable, (getattr(module, name, None) for name in names))
         label = module.__name__
-        require = partial(require_wrapper_meta, what=f"{label} pipe")
-        args = (canonical, tuple(map(require, pipes)))
+        targets = map(require_wrapper_meta, pipes, repeat(f"{label} pipe"))
+        args = (canonical, tuple(targets))
         metadata = _metadata_from_targets(*args, label=label, strict_naming=True)
 
     return metadata

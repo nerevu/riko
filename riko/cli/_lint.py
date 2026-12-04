@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import ast
+import re
 import shutil
+import tomllib
 from contextlib import suppress
 from functools import partial
 from glob import glob
@@ -17,6 +19,8 @@ from typing import TYPE_CHECKING, Protocol
 
 import click
 
+from riko.base._config import require_int
+from riko.base._guards import require_mapping
 from riko.base._iterutils import gen_instances
 from riko.base._paths import PACKAGE_DIR, PYPROJECT, ROOT_DIR, TESTS_DIR
 
@@ -34,13 +38,15 @@ from ._lint_ownership import gen_ownership_issues
 from ._lint_rst import lint_rst
 from ._lint_terms import gen_phrase_issues, gen_term_issues
 from ._lint_tests import (
+    SPLIT_LINES,
     gen_global_bound_issues,
     gen_inline_tables,
     gen_layout_issues,
     gen_rows_without_id,
+    gen_sized_files,
     get_backstop,
 )
-from ._ratchet import ratchet_ceiling
+from ._ratchet import load_line_counts, ratchet_ceiling, ratchet_longest, report_warning
 
 try:
     from ._lint_bounds import load_bound_issues
@@ -48,10 +54,17 @@ except ImportError:
     load_bound_issues = None
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Mapping
 
 _WORKFLOW_DIR = ROOT_DIR / ".github" / "workflows"
+_BASELINE = ROOT_DIR / ".basedpyright" / "baseline.json"
+_KEPT_CAST = re.compile(r"#\s*noqa:.*\bTID251\b")
 _TYPING_MODULES = frozenset({"typing", "typing_extensions"})
+_PYLINT_MESSAGES = ("overlapping-except", "consider-math-not-float")
+_PYLINT_PLUGINS = (
+    "pylint.extensions.overlapping_exceptions",
+    "pylint.extensions.code_style",
+)
 
 _TEXT_ROOTS: tuple[str, ...] = (
     "riko",
@@ -109,6 +122,45 @@ def _lint_python_strict(parallel: bool = False) -> int:
         args.extend(["-j", "0"])
 
     return call(args)
+
+
+def _lint_pylint() -> int:
+    """Checks the package with the pylint messages ruff and basedpyright lack."""
+    if not _pylint:
+        raise RuntimeError("pylint not found")
+
+    args = [
+        _pylint,
+        "-rn",
+        "-fparseable",
+        "--score=n",
+        "-j",
+        "0",
+        f"--load-plugins={','.join(_PYLINT_PLUGINS)}",
+        "--disable=all",
+        f"--enable={','.join(_PYLINT_MESSAGES)}",
+        "riko",
+    ]
+    return call(args)
+
+
+def _lint_module_lines() -> int:
+    """Checks the longest package module against its ceiling, warning over pylint's."""
+    pyproject: Mapping[str, object] = tomllib.loads(PYPROJECT.read_text())
+    tool = require_mapping(pyproject.get("tool"), "[tool]", error=RuntimeError)
+    pylint = require_mapping(tool.get("pylint"), "[tool.pylint]", error=RuntimeError)
+    section = "[tool.pylint.format]"
+    pylint_format = require_mapping(pylint.get("format"), section, error=RuntimeError)
+    warn_at = require_int(pylint_format.get("max-module-lines"), "max-module-lines")
+    lengths = load_line_counts(*sorted(PACKAGE_DIR.rglob("*.py")))
+
+    for path, length in lengths.items():
+        if length > warn_at:
+            relative = path.relative_to(ROOT_DIR)
+            report_warning(f"{relative}: {length} lines, over {warn_at}")
+
+    noun = "lines in the longest module"
+    return ratchet_longest(PYPROJECT, "modules", lengths, noun, floor=warn_at)
 
 
 class _IssueWalker[I](Protocol):
@@ -180,7 +232,11 @@ def _lint_tests() -> int:
     for issue in issues:
         print(issue)
 
-    return 1 if any(issue.fatal for issue in issues) else 0
+    lengths = load_line_counts(*gen_sized_files(TESTS_DIR))
+    noun = "lines in the longest test file"
+    args = (PYPROJECT, "tests", lengths, noun)
+    code = ratchet_longest(*args, floor=SPLIT_LINES)
+    return 1 if any(issue.fatal for issue in issues) else code
 
 
 def _lint_basenames() -> int:
@@ -227,6 +283,19 @@ def _lint_qualified_any() -> int:
         print(f"{relative}:{lineno}: qualified Any; use a precise type")
 
     return 1 if found else 0
+
+
+def _lint_escapes() -> int:
+    """Checks how long the baselined ``Any`` annotations and kept casts have held."""
+    texts = (path.read_text(encoding="utf-8") for path in PACKAGE_DIR.rglob("*.py"))
+    casts = sum(len(_KEPT_CAST.findall(text)) for text in texts)
+    entries = _BASELINE.read_text(encoding="utf-8").count('"code":')
+    any_count = ("any", entries, "baselined Any annotations")
+    counts = (any_count, ("casts", casts, "kept casts"))
+    codes = [
+        ratchet_ceiling(PYPROJECT, "escapes", *count, strict=False) for count in counts
+    ]
+    return max(codes)
 
 
 def _lint_helpers() -> int:
@@ -445,7 +514,21 @@ def _check_command() -> None:
     "--helpers", help="Check single-use helpers against their ceiling", is_flag=True
 )
 @click.option(
+    "--escapes",
+    help="Warn when baselined Any annotations and kept casts stop shrinking",
+    is_flag=True,
+)
+@click.option(
     "--ownership", help="Check execution streams reach an owner", is_flag=True
+)
+@click.option(
+    "--pylint",
+    "pylint_",
+    help="Check with the pylint messages ruff and basedpyright lack",
+    is_flag=True,
+)
+@click.option(
+    "--module-lines", help="Check the longest module against its ceiling", is_flag=True
 )
 @click.option("--all", "all_", help="Run every standard lint check", is_flag=True)
 @click.option(
@@ -477,7 +560,10 @@ def _lint_command(
     basenames: bool = False,
     qualified_any: bool = False,
     helpers: bool = False,
+    escapes: bool = False,
     ownership: bool = False,
+    pylint_: bool = False,
+    module_lines: bool = False,
     all_: bool = False,
     parallel: bool = False,
 ) -> None:
@@ -503,7 +589,10 @@ def _lint_command(
                 basenames,
                 qualified_any,
                 helpers,
+                escapes,
                 ownership,
+                pylint_,
+                module_lines,
                 all_,
             )
         )
@@ -522,7 +611,10 @@ def _lint_command(
             (basenames or all_, _lint_basenames),
             (qualified_any or all_, _lint_qualified_any),
             (helpers or all_, _lint_helpers),
+            (escapes or all_, _lint_escapes),
             (ownership or all_, partial(_lint_ownership, *where)),
+            (pylint_ or all_, _lint_pylint),
+            (module_lines or all_, _lint_module_lines),
             (actions or all_, _lint_actions),
             (yaml or all_, partial(_lint_yaml, *where)),
             (all_, partial(run_import_checks, PACKAGE_DIR, *IMPORT_CHECKS)),

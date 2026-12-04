@@ -99,28 +99,28 @@ def build_conf(
 
 
 @overload
-def _build_caster[T](type_: None) -> ArgCaster[T]: ...
+def _build_caster[T](typ: None) -> ArgCaster[T]: ...
 @overload
-def _build_caster(type_: BasicCastType) -> ArgCaster[ItemOrValue]: ...
+def _build_caster(typ: BasicCastType) -> ArgCaster[ItemOrValue]: ...
 @overload
-def _build_caster(type_: CastType) -> ArgCaster[ItemOrValue]: ...
+def _build_caster(typ: CastType) -> ArgCaster[ItemOrValue]: ...
 def _build_caster[T](
-    type_: BasicCastType | CastType | None,
+    typ: BasicCastType | CastType | None,
 ) -> ArgCaster[T | PrimitiveValue | ItemOrValue]:
     """
     Builds a caster for a known cast type and degrades on an unknown one.
 
-    An unrecognized ``type_`` logs a warning and falls back to ``cast_pass``
+    An unrecognized ``typ`` logs a warning and falls back to ``cast_pass``
     (pass-through) rather than raising.
 
     Args:
-        type_: The cast type, or ``None`` for pass-through.
+        typ: The cast type, or ``None`` for pass-through.
 
     Returns:
         A caster callable taking content and optional kwargs.
 
     """
-    if (cast_type := resolve_cast_type(type_)) == CastType.PASS:
+    if (cast_type := resolve_cast_type(typ)) == CastType.PASS:
         caster = cast_pass
     else:
 
@@ -235,8 +235,8 @@ class PreparedModule[T, E]:
     def is_dynamic(self) -> bool:
         """Whether the configuration varies per item."""
         if self.is_conf_parsed:
-            sentinels = dict.fromkeys(self.extras)
-            is_dynamic = conf_is_dynamic(self.conf, **sentinels)
+            terminals = dict.fromkeys(self.extras)
+            is_dynamic = conf_is_dynamic(self.conf, **terminals)
         else:
             is_dynamic = False
 

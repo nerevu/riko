@@ -8,7 +8,6 @@ results are emitted or assigned back to that same parent item.
 
 from __future__ import annotations
 
-import typing
 from collections.abc import AsyncIterable
 from functools import partial
 from typing import TYPE_CHECKING
@@ -18,14 +17,14 @@ from riko.bado.itertools import aislice, as_async
 from riko.base._logging import get_logger
 from riko.types._wrappers import is_subpipe
 
-from ._assignment import bind_subpipe
+from ._assignment import bind_subpipe, build_with_value
 
 if TYPE_CHECKING:
     from logging import Logger
 
     from riko.definitions._context import Context
     from riko.types._pipedef import CountValues, EmbedKwargs
-    from riko.types._streams import AsyncStream, Feed, Item, Items, Stream
+    from riko.types._streams import AsyncStream, Feed, Items, Stream
     from riko.types._wrappers import (
         AsyncProcessorWrapper,
         AsyncSubPipe,
@@ -89,7 +88,7 @@ def _run_loop(
         with maybe_closing(iter(_take(embedder(parent), count))) as stream:
             for value in stream:
                 yielded = True
-                yield value if emit else typing.cast("Item", {**parent, assign: value})  # noqa: TID251
+                yield value if emit else build_with_value(parent, assign, value)
 
         if not (yielded or emit):
             yield parent
@@ -117,8 +116,7 @@ async def _arun_loop(
             async with maybe_aclosing(as_async(_take(items, count))) as iterator:
                 async for value in iterator:
                     yielded = True
-                    assigned = None if emit else {**parent, assign: value}
-                    yield value if assigned is None else typing.cast("Item", assigned)  # noqa: TID251
+                    yield value if emit else build_with_value(parent, assign, value)
 
             if not (yielded or emit):
                 yield parent

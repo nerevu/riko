@@ -1,0 +1,38 @@
+# slices
+
+[[slices]]
+id = "gate"
+landed = 2026-09-28
+
+[[slices]]
+id = "executor-mechanics"
+landed = 2026-09-28
+blocked_by = ["v1-cutover.gate"]
+
+[[slices]]
+id = "generated-pipelines"
+landed = 2026-09-29
+blocked_by = ["v1-cutover.executor-mechanics"]
+issues = [61]
+
+[[slices]]
+id = "cli-consumers"
+landed = 2026-09-30
+blocked_by = ["v1-cutover.generated-pipelines"]
+
+[[slices]]
+id = "v1-classes"
+landed = 2026-10-02
+blocked_by = ["v1-cutover.cli-consumers"]
+
+[[slices]]
+id = "v1-compiler"
+landed = 2026-10-03
+blocked_by = ["v1-cutover.v1-classes"]
+
+[[slices]]
+id = "sink-names"
+lands_with = ["R5C.delete"]
+flips = [
+  "tests/internal/test_codegen.py::TestModuleCategory::test_no_module_is_a_sink",
+]

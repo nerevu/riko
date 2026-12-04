@@ -53,6 +53,9 @@ Repo-shipped skills live in `.claude/skills/` and come with the clone:
 - [ ] /audit-tests — read-only sweep of the test suite for tests that can't fail,
       duplicates across tiers and doctests, same-shape tests that belong in one table,
       misfits, and loose timeouts. Feed its findings to /triage.
+- [ ] /audit-changelog — read-only check of the unreleased `docs/CHANGES.rst` section
+      against the last release: each bullet probed at the tag and at HEAD, missing and
+      misfiled bullets, and what can be trimmed. Feed its findings to /triage.
 
 User-level skills (copy from a teammate's `~/.claude/skills/` and
 `~/.claude/commands/`):

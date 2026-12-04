@@ -29,12 +29,13 @@ from datetime import datetime as dt
 from decimal import Decimal, InvalidOperation
 from errno import EOVERFLOW
 from json import loads
+from math import nan
 from operator import add, sub
 from time import gmtime, struct_time
 from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import quote, urlparse
 
-from riko.base._dateutils import load_local_tz
+from riko.base._dateutils import load_local_tz, tt_to_datetime
 from riko.base._funcutils import compose, noop
 from riko.base._logging import get_logger
 from riko.base.currencies import CURRENCY_CODES
@@ -48,7 +49,6 @@ from ._dates import (
     get_relative_date,
     parse_date_string,
     resolve_aware_datetime,
-    tt_to_datetime,
 )
 
 if TYPE_CHECKING:
@@ -437,7 +437,7 @@ def _cast_decimal(value: str | int) -> Decimal:
 
 
 CAST_SWITCH: dict[str, PreCaster[PrimitiveValue | AnyLocation]] = {
-    "float": {"default": float("nan"), "func": float},
+    "float": {"default": nan, "func": float},
     "decimal": {"default": Decimal("NaN"), "func": _cast_decimal},
     "int": {"default": 0, "func": compose(int, float)},
     "text": {"default": "", "func": str},
@@ -453,7 +453,7 @@ CAST_SWITCH: dict[str, PreCaster[PrimitiveValue | AnyLocation]] = {
 SourceOpts: DecorationOptions = {"ftype": BasicCastType.NONE}
 
 
-def resolve_cast_type(type_: str | CastType | None) -> CastType:
+def resolve_cast_type(typ: str | CastType | None) -> CastType:
     """
     Resolves a cast type name to its ``CastType`` member.
 
@@ -461,7 +461,7 @@ def resolve_cast_type(type_: str | CastType | None) -> CastType:
     warning and also resolves to ``CastType.PASS``.
 
     Args:
-        type_: The cast type name or member.
+        typ: The cast type name or member.
 
     Returns:
         The matching member, or ``CastType.PASS`` when there is none.
@@ -473,12 +473,12 @@ def resolve_cast_type(type_: str | CastType | None) -> CastType:
         <CastType.PASS: 'pass'>
 
     """
-    if type_ is None or type_ == "":
+    if typ is None or typ == "":
         cast_type = CastType.PASS
-    elif type_ in CAST_SWITCH:
-        cast_type = CastType(type_)
+    elif typ in CAST_SWITCH:
+        cast_type = CastType(typ)
     else:
-        msg = f"Invalid cast type {type_!r}. Passing the value through unchanged."
+        msg = f"Invalid cast type {typ!r}. Passing the value through unchanged."
         logger.warning(msg)
         cast_type = CastType.PASS
 
@@ -488,53 +488,53 @@ def resolve_cast_type(type_: str | CastType | None) -> CastType:
 @overload
 def cast_value(content: object) -> str: ...
 @overload
-def cast_value[T](content: T, type_: Literal[CastType.PASS], **kwargs: object) -> T: ...
+def cast_value[T](content: T, typ: Literal[CastType.PASS], **kwargs: object) -> T: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.NONE], **kwargs: object
+    content: object, typ: Literal[CastType.NONE], **kwargs: object
 ) -> None: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.TEXT], **kwargs: object
+    content: object, typ: Literal[CastType.TEXT], **kwargs: object
 ) -> str: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.FLOAT], **kwargs: object
+    content: object, typ: Literal[CastType.FLOAT], **kwargs: object
 ) -> float: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.DECIMAL], **kwargs: object
+    content: object, typ: Literal[CastType.DECIMAL], **kwargs: object
 ) -> Decimal: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.INT], **kwargs: object
+    content: object, typ: Literal[CastType.INT], **kwargs: object
 ) -> int: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.DATETIME], **kwargs: object
+    content: object, typ: Literal[CastType.DATETIME], **kwargs: object
 ) -> dt | None: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.DATE], **kwargs: object
+    content: object, typ: Literal[CastType.DATE], **kwargs: object
 ) -> date | None: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.URL], **kwargs: object
+    content: object, typ: Literal[CastType.URL], **kwargs: object
 ) -> str: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.LOCATION], **kwargs: object
+    content: object, typ: Literal[CastType.LOCATION], **kwargs: object
 ) -> AnyLocation: ...
 @overload
 def cast_value(
-    content: object, type_: Literal[CastType.BOOL], **kwargs: object
+    content: object, typ: Literal[CastType.BOOL], **kwargs: object
 ) -> bool: ...
 @overload
 def cast_value[T](
-    content: T, type_: CastType, **kwargs: object
+    content: T, typ: CastType, **kwargs: object
 ) -> T | PrimitiveValue: ...
 def cast_value[T](
-    content: T, type_: CastType = CastType.TEXT, **kwargs: object
+    content: T, typ: CastType = CastType.TEXT, **kwargs: object
 ) -> T | PrimitiveValue | AnyLocation:
     """
     Converts content from one type to another.
@@ -543,7 +543,7 @@ def cast_value[T](
         content: The entry to convert.
 
     Keyword Args:
-        type_: The type to convert to.
+        typ: The type to convert to.
 
     Returns:
         The converted content.
@@ -578,7 +578,7 @@ def cast_value[T](
         'city'
 
     """
-    cast_type = resolve_cast_type(type_)
+    cast_type = resolve_cast_type(typ)
     precaster = CAST_SWITCH[cast_type]
     caster = precaster["func"]
     default = precaster["default"]
@@ -607,7 +607,7 @@ def cast_none(content: object, **_: object) -> None:
     """
     Discards content, for use as a caster that yields ``None``.
 
-    Equivalent to ``cast_value`` with ``type_=NONE``.
+    Equivalent to ``cast_value`` with ``typ=NONE``.
 
     Args:
         content: The value to discard.
@@ -623,7 +623,7 @@ def cast_pass[T](content: T, **_: object) -> T:
     """
     Passes content through unchanged, for use as a caster.
 
-    Equivalent to ``cast_value`` with ``type_=PASS``.
+    Equivalent to ``cast_value`` with ``typ=PASS``.
 
     Args:
         content: The value to pass through.

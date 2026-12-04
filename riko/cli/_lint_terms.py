@@ -17,7 +17,9 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
     from pathlib import Path
 
-_EXCLUDED_NAMES = frozenset({"MIGRATION.rst", "_lint_terms.py", "test_cli.py"})
+_EXCLUDED_NAMES = frozenset(
+    {"MIGRATION.rst", "_lint_terms.py", "test_cli.py", "test_docs_lint.py"}
+)
 _HISTORY_NAMES = frozenset({*_EXCLUDED_NAMES, "CHANGES.rst"})
 _RESOLVER_CLASS = re.compile(r"(?:Test)?(\w*)Resolver")
 _RESOLVER_STEMS = frozenset({"", "Workflow", "Pipeline"})

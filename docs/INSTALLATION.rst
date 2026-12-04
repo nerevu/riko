@@ -70,7 +70,8 @@ OFX/QIF export            csv2ofx             ``python -m pip install "riko[fina
   async I/O helpers.
 - ``perf`` enables accelerated / streaming XML and feed parsing; without ``lxml``, ``riko``
   falls back to the built-in Python XML parser; without ``fastfeedparser`` it falls back
-  to `feedparser`_.
+  to `feedparser`_. Feed entries carry the fields of whichever feed parser runs. A
+  ``fetch`` item's fields (e.g., ``content``, ``summary_detail``) differ between them.
 - ``finance`` enables the ``ofx`` and ``qif`` export formats; without it
   ``list_formats()`` won't include them.
 

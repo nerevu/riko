@@ -29,6 +29,7 @@ from tests import OUT_MODULE, TESTS_DIR
 from tests._execution import SORT_NODE
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
     from riko.types._streams import Item
@@ -41,6 +42,13 @@ DAG_DIR = TESTS_DIR / "dags"
 DAG_PATH = DAG_DIR / "pipe_forever.json"
 DAG = json.loads(DAG_PATH.read_text(encoding="utf-8"))
 DOCUMENT = json.loads(Workflow.parse(DAG).serialize())
+FIXTURE_DIRS = (TESTS_DIR / "workflows", EXAMPLES_DIR / "workflows")
+
+
+def gen_fixture_paths() -> Iterator[Path]:
+    """Finds every committed ``pipe_*.json`` workflow document, sorted per directory."""
+    for directory in FIXTURE_DIRS:
+        yield from sorted(directory.glob("pipe_*.json"))
 
 
 def build_wire(

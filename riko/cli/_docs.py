@@ -126,6 +126,8 @@ _SYMBOL_CITATION = re.compile(
     r"`(?:(?:(?P<path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)::)?"
     r"(?P<cls>Test\w+)(?:::(?P<method>test_\w+))?"
     r"|(?P<bare>test_\w+)(?=(?:\[[^\]`]*\])?`))"
+    r"(?:(?:\[[^\]`]*\])?`\s+in\s+"
+    r"`(?P<in_path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)`)?"
 )
 
 _HISTORY_WORDS = re.compile(
@@ -149,7 +151,7 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _CURRENT_STATE_DOCS = (*_CITING_DOCS, ROOT_DIR / "README.rst")
 _TODO = re.compile(r"^\s*TODO\b")
 _EARLIER_LABEL = re.compile(r"^Earlier notes call it (?P<label>[^.]+)\.$", re.MULTILINE)
-_OLD_LABEL = r"[A-Z]{1,3}\d+"
+_OLD_LABEL = r"[A-Z]{1,3}\d+(?:\.\d+)?"
 _OLD_LABEL_RUN = rf"{_OLD_LABEL}(?:\s*(?:,|/|–|-|and)\s*{_OLD_LABEL})*"
 
 _TARGET = re.compile(
@@ -425,17 +427,17 @@ def gen_stale_test_symbol_citations(
     A citation is ``path::Class``, ``path::Class::test``, ``Class::test``, or a bare
     ``test`` name (a ``[param-id]`` suffix allowed), where ``path`` is a
     ``tests/<tier>/test_<name>.py`` file (the ``tests/`` prefix may be omitted). A bare
-    name is current when a test of that name or a test file of that basename exists. A
-    citation whose file is missing is left to the test-file check, and a sentence that
-    records history (deleted, retired, removed, dropped, merged, superseded) is not
-    checked.
+    name is current when a test of that name or a test file of that basename exists.
+    A citation followed by `` in `path` `` must name a symbol in that file. A citation
+    whose file is missing is left to the test-file check, and a sentence that records
+    history (deleted, retired, removed, dropped, merged, superseded) is not checked.
 
     Args:
         text: The document text.
         known: The current symbols, each as ``tests/<tier>/test_x.py::Class``,
-            ``tests/<tier>/test_x.py::Class::test``, ``Class::test``, or a bare
-            ``test`` name or test-file basename, plus the current test files as plain
-            paths.
+            ``tests/<tier>/test_x.py::Class::test``, ``tests/<tier>/test_x.py::test``,
+            ``Class::test``, or a bare ``test`` name or test-file basename, plus the
+            current test files as plain paths.
 
     Yields:
         Each stale citation's line number and the citation as written.
@@ -456,16 +458,17 @@ def gen_stale_test_symbol_citations(
     _known = frozenset(known)
 
     for lineno, match in _gen_current_citations(text, _SYMBOL_CITATION):
-        cited, method, bare = match["path"], match["method"], match["bare"]
+        method, bare = match["method"], match["bare"]
+        cited = match["in_path"] if match["path"] is None else match["path"]
         path = None if cited is None else f"tests/{cited.removeprefix('tests/')}"
         symbol = match["cls"] if method is None else f"{match['cls']}::{method}"
-        key = symbol if path is None else f"{path}::{symbol}"
-        key = key if bare is None else bare
+        name = symbol if bare is None else bare
+        key = name if path is None else f"{path}::{name}"
         checked = method is not None or path is not None or bare is not None
         present = path is None or path in _known
 
         if checked and present and key not in _known:
-            yield (lineno, match[0].lstrip("`"))
+            yield (lineno, match[0].strip("`"))
 
 
 @cache
@@ -483,9 +486,9 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
 
     Yields:
         Each file's path and basename, then ``path::Class``, ``path::Class::test``,
-        ``Class::test``, and the bare ``test`` name for every top-level
-        ``Test<Subject>`` class and its tests, and the bare name of every top-level
-        test function.
+        ``path::test``, ``Class::test``, and the bare ``test`` name for every top-level
+        ``Test<Subject>`` class and its tests, and ``path::test`` and the bare name of
+        every top-level test function.
 
     """
     for path in paths:
@@ -503,9 +506,11 @@ def gen_test_symbols(*paths: Path) -> Iterator[str]:
 
                     if is_func and member.name.startswith("test"):
                         yield f"{rel}::{node.name}::{member.name}"
+                        yield f"{rel}::{member.name}"
                         yield f"{node.name}::{member.name}"
                         yield member.name
             elif isinstance(node, FUNCTION_NODES) and node.name.startswith("test"):
+                yield f"{rel}::{node.name}"
                 yield node.name
 
 
@@ -737,7 +742,9 @@ def gen_label_stragglers(
     A plan that moved to planning TOML records each old label once, in an ``Earlier
     notes call it <label>.`` line. Any other citation is a straggler: in the plan's own
     file, every whole-word use of a label; elsewhere, a label (or a list or range of
-    them) directly after the plan's name, its file name, or a link to it.
+    them) directly after the plan's name, its file name, or a link to it, optionally
+    behind a ``§``. Outside the plan's own file, a label's dotted subsection form
+    (``E3.1`` for the old label ``E3``) is a straggler too.
 
     Args:
         text: The document text.
@@ -753,6 +760,8 @@ def gen_label_stragglers(
     Examples:
         >>> list(gen_label_stragglers("Needs cli C2 first.", "cli", "C2", "C3"))
         [(1, 'C2')]
+        >>> list(gen_label_stragglers("Per extensibility §E3.1", "extensibility", "E3"))
+        [(1, 'E3.1')]
 
     """
     known = frozenset(labels)
@@ -763,7 +772,7 @@ def gen_label_stragglers(
         pattern = re.compile(rf"\b(?P<run>{alternation})\b")
     else:
         pattern = re.compile(
-            rf"\b{name}(?:\.md)?(?:\]\([^)]*\))?\s+(?P<run>{_OLD_LABEL_RUN})\b"
+            rf"\b{name}(?:\.md)?(?:\]\([^)]*\))?\s+(?:§\s*)?(?P<run>{_OLD_LABEL_RUN})\b"
         )
 
     recorded = [range(*match.span()) for match in _EARLIER_LABEL.finditer(text)]
@@ -775,7 +784,8 @@ def gen_label_stragglers(
         if not any(start in span for span in recorded):
             lineno = text.count("\n", 0, start) + 1
             cited = re.findall(_OLD_LABEL, match["run"])
-            yield from ((lineno, label) for label in cited if label in known)
+            stragglers = (cite for cite in cited if cite.partition(".")[0] in known)
+            yield from ((lineno, label) for label in stragglers)
 
 
 def gen_unruled_terms(text: str, *terms: BannedTerm) -> Iterator[str]:

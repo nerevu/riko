@@ -77,11 +77,11 @@ def _reducer(stream: Stream, rule: SortConfRule) -> Stream:
         items = list(stream)
         values = (i.get(rule.field) if is_mapping(i) else i for i in items)
         numeric = all(gen_non_null(chain(values, [rule.default]), _is_finite_number))
-        type_ = "decimal" if numeric else None
+        typ = "decimal" if numeric else None
     else:
-        items, type_ = stream, rule.type
+        items, typ = stream, rule.type
 
-    keyfunc = build_sort_key(rule.field, rule.default, type_=type_)
+    keyfunc = build_sort_key(rule.field, rule.default, typ=typ)
     return iter(sorted(items, key=keyfunc, reverse=reverse))
 
 

@@ -61,6 +61,7 @@ from riko.base._sentinels import MISSING, MissingType, is_missing_type
 from riko.types._io import resolve_closer
 
 from ._backend import (
+    BrokenResourceError,
     CancelScope,
     CapacityLimiter,
     Event,
@@ -297,6 +298,8 @@ async def alist[T](source: AnyIterable[T]) -> list[T]:
         >>>
         >>> run(alist, as_async([1, 2]))
         [1, 2]
+        >>> run(alist, [1, 2])
+        [1, 2]
 
     """
     return [item async for item in as_async(source)]
@@ -472,8 +475,7 @@ class aauto_close[T]:  # noqa: N801
 
         try:
             if started and has_open_resource(values, *ignored):
-                msg = "unclosed aauto_close stream. Exhaust or close it."
-                warn_unclosed(self, msg)
+                warn_unclosed(self, "unclosed aauto_close stream. Exhaust or close it.")
         except (TypeError, AttributeError):  # globals are None at exit
             pass
 
@@ -794,7 +796,10 @@ async def _pool_stream[T, S](
     async def feed() -> None:
         async with maybe_aclosing(as_async(source)) as items, item_send:
             async for item in items:
-                await item_send.send(item)
+                try:
+                    await item_send.send(item)
+                except BrokenResourceError:
+                    break
 
     async def worker(
         results: MemoryObjectSendStream[S], items: MemoryObjectReceiveStream[T]

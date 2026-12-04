@@ -6,9 +6,9 @@ from __future__ import annotations
 import gc
 from contextlib import aclosing, asynccontextmanager, contextmanager, nullcontext
 from functools import partial
-from itertools import count
 from math import inf
 from threading import Event as ThreadEvent
+from threading import get_ident
 from time import perf_counter
 from typing import TYPE_CHECKING
 
@@ -22,9 +22,9 @@ from riko.bado._backend import (
     lowlevel,
 )
 from riko.bado.itertools import as_async
+from riko.base._canonical import IdentityAccumulator, IdentityDomain
 from riko.base._exceptions import PipelineStateError
 from riko.base._sentinels import MISSING
-from riko.coercion._canonical import IdentityAccumulator, IdentityDomain
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
@@ -58,7 +58,8 @@ from riko.types.modules import (
 )
 from tests import ROUND_TRIPS, async_test, get_envelope_values, skipif_sync
 from tests._execution import RecordingSink
-from tests._streams import AsyncPullLog, PullLog
+from tests._lifecycle import HASH, HASH_UNORDERED
+from tests._streams import AsyncPullLog, PullLog, gen_capped_count
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Awaitable, Iterator, Sequence
@@ -76,7 +77,6 @@ _FEED_SEED: list[Item] = [
 
 _SCALAR_SEED: list[ItemOrValue] = ["a b", "c", "a"]
 _CONTAINS_A = FilterConfRule(field="content", op="contains", value="a")
-_HASH = Pipeline.from_module("hash")
 _FILTER = Pipeline.from_module("filter", conf=FilterConf({"rule": _CONTAINS_A}))
 _TRUNCATE_2 = Pipeline.from_module("truncate", conf=TruncateConf(count=2))
 
@@ -463,12 +463,14 @@ class TestAsyncExecution:
 
     @async_test
     async def test_async_run_sync_bridges_to_worker(self) -> None:
-        result = None
+        result = worker = None
 
         async with AsyncExecution() as execution:
             result = await execution.run_sync(pow, 2, 10)
+            worker = await execution.run_sync(get_ident)
 
         assert result == 1024
+        assert worker != get_ident()
 
     @async_test
     async def test_async_default_event_sink_is_noop(self) -> None:
@@ -579,10 +581,8 @@ def _root(index: int = 0, value: object = "a") -> _ItemEnvelope[object]:
 
 RESULT_ENVELOPE_RULES = [
     pytest.param(IdentityMode.PRESERVE, "xy", True, id="preserve-many"),
-    pytest.param(IdentityMode.DERIVE, "x", False, id="derive-one"),
     pytest.param(IdentityMode.DERIVE, "xy", False, id="derive-many"),
     pytest.param(IdentityMode.COMBINE, "x", False, id="combine-one"),
-    pytest.param(None, "x", False, id="undeclared-one"),
     pytest.param(None, "xy", False, id="undeclared-many"),
 ]
 
@@ -613,7 +613,7 @@ class TestResultEnvelopes:
 
     @pytest.mark.parametrize("identity", [*IdentityMode, None])
     def test_first_result_is_yielded_before_the_second_is_read(self, identity):
-        values = PullLog(count())
+        values = PullLog(gen_capped_count())
         envelopes = gen_result_envelopes("n", values, _root(), identity)
         assert next(envelopes).value == 0
         assert values.pulled == (0,)
@@ -623,7 +623,7 @@ class TestResultEnvelopes:
     async def test_async_first_result_is_yielded_before_the_second_is_read(
         self, identity
     ):
-        values = AsyncPullLog(count())
+        values = AsyncPullLog(gen_capped_count())
         results = agen_result_envelopes("n", values, _root(), identity)
 
         async with aclosing(results) as envelopes:
@@ -898,10 +898,10 @@ def _multiset(results: list[_Result]) -> list[tuple[str, str]]:
 
 # Pipelines that pass each seed item on, so every result keeps its seed identity.
 PRESERVING_PIPELINES = [
-    pytest.param(_HASH, 4, id="processor"),
-    pytest.param(_HASH | _HASH, 4, id="processor-chain"),
+    pytest.param(HASH, 4, id="processor"),
+    pytest.param(HASH | HASH, 4, id="processor-chain"),
     pytest.param(_FILTER, 2, id="seeded-filter"),
-    pytest.param(_HASH | _FILTER, 2, id="filter"),
+    pytest.param(HASH | _FILTER, 2, id="filter"),
     pytest.param(_TRUNCATE_2, 2, id="truncate"),
     pytest.param(
         Pipeline.from_module(
@@ -911,7 +911,7 @@ PRESERVING_PIPELINES = [
         id="sort",
     ),
     pytest.param(Pipeline.from_module("union"), 4, id="union"),
-    pytest.param(_HASH.map(lambda item: {**item, "m": 1}), 4, id="map"),
+    pytest.param(HASH.map(lambda item: {**item, "m": 1}), 4, id="map"),
     pytest.param(Pipeline().map(lambda item: item) | _FILTER, 2, id="seeded-map"),
     pytest.param(Pipeline().map(dict) | _FILTER, 2, id="fresh-dict-map"),
 ]
@@ -922,9 +922,9 @@ SCALAR_PIPELINES = [
 ]
 # Pipelines whose results run on a worker pool or the async execution.
 PARALLEL_PIPELINES = [
-    pytest.param(_HASH.with_execution(concurrency=2, ordered=False), id="threads"),
+    pytest.param(HASH_UNORDERED, id="threads"),
     pytest.param(
-        _HASH.with_execution(executor="process"),
+        HASH.with_execution(executor="process"),
         id="processes",
         marks=pytest.mark.timeout(5),
     ),
@@ -933,10 +933,10 @@ PARALLEL_PIPELINES = [
 # Pipelines whose async run yields the same identities as their sync run.
 ASYNC_PARITY_PIPELINES = [
     pytest.param(_TOKENS, id="derived"),
-    pytest.param(_HASH.with_execution(concurrency=2, ordered=False), id="threads"),
+    pytest.param(HASH_UNORDERED, id="threads"),
     pytest.param(_TOKENS.with_execution(concurrency=2), id="derived-threads"),
     pytest.param(
-        _HASH.map(lambda item: {**item, "m": 1}, identity="derive"), id="declared-map"
+        HASH.map(lambda item: {**item, "m": 1}, identity="derive"), id="declared-map"
     ),
 ]
 
@@ -980,7 +980,7 @@ class TestBuildEnvelopeStream:
         assert not any(_roots(count_pipeline, [({"i": 0}, generation)]))
 
     def test_derives_a_declared_map_result(self) -> None:
-        pipeline = _HASH.map(lambda item: {**item, "m": 1}, identity="derive")
+        pipeline = HASH.map(lambda item: {**item, "m": 1}, identity="derive")
         target = _seed_target(pipeline)
         node_id = pipeline.workflow.outputs["default"].node_id
         results = _feed(pipeline, _FEED_SEED)

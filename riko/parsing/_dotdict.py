@@ -1,80 +1,33 @@
 # vim: sw=4:ts=4:expandtab
-"""Provides a class for creating case insensitive dicts with dot notation access."""
+"""Provides a case-insensitive mapping with dotted-path access over literal data."""
 
 from __future__ import annotations
 
 import typing
-from collections.abc import Iterable, Iterator, Mapping, MutableMapping
-from datetime import date
-from decimal import Decimal
-from functools import reduce
-from typing import TYPE_CHECKING, Self, TypeGuard, TypeVar, overload
+from collections import OrderedDict
+from collections.abc import Iterable, Mapping, MutableMapping
+from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from riko.base._exceptions import InvalidPipelineError
-from riko.base._guards import (
-    is_known_sequence,
-    is_mapping,
-    is_mapping_seq,
-    is_value_seq,
-)
+from riko.base._funcutils import casefold_keys
+from riko.base._guards import is_known_sequence, is_mapping
 from riko.base._logging import get_logger
-from riko.base._sentinels import Sentinel, SentinelValue, StreamState, is_sentinel
-from riko.base._strutils import replacer
-from riko.coercion._objectify import Objectify
-from riko.coercion.cast import cast_value, resolve_cast_type
-from riko.types._enums import CastType
-from riko.types.modules import is_type_value
+from riko.base._sentinels import MISSING, MissingType, is_missing_type
 
 if TYPE_CHECKING:
     from logging import Logger
 
     from _typeshed import SupportsKeysAndGetItem
 
-    from riko.types._scalars import BasicValue, PrimitiveValue
-    from riko.types._streams import Item, ItemOrValue, StatefulItem, Stream
-    from riko.types._values import RikoList
-    from riko.types.modules import ConfArg
+    from riko.base._sentinels import StreamState
+    from riko.types._streams import Item, StatefulItem
 
 logger: Logger = get_logger(__name__)
 
-type Data[VT] = Iterable[tuple[str, VT]]
-type DotDictInput[VT] = Data[VT] | Item
-type SubkeyRef = Mapping[str, str]
-type Key = str | SubkeyRef
+type DotDictInput[VT] = Mapping[str, VT] | Iterable[tuple[str, VT]]
 
-TV_KEYS = ("type", "value")
-PASSTHROUGH_TYPES = (str, int, float, date, Decimal, Objectify)
-D = TypeVar("D")
-
-
-def parse_key(key: Key | None = None) -> list[str]:
-    if isinstance(key, str):
-        if "." in key:
-            keys = key.rstrip(".").split(".")
-        else:
-            keys = [key] if key else []
-    elif key and (subkey := key.get("subkey")):
-        keys = [subkey]
-    else:
-        keys = []
-
-    return keys
-
-
-def parse_item_key(key: Key | None = None) -> list[str]:
-    """
-    Parses an item key into its path, reading ``""`` as the literal empty key.
-
-    Examples:
-        >>> parse_item_key("")
-        ['']
-        >>> parse_item_key("a.b")
-        ['a', 'b']
-
-    """
-    return [""] if key == "" else parse_key(key)
+_SCALARS = (str, int, float, type(None))
 
 
 def match_key(data: object, key: str) -> str | None:
@@ -93,15 +46,15 @@ def match_key(data: object, key: str) -> str | None:
         'Title'
 
     """
-    if isinstance(data, CaseInsensitiveDict):
-        stored = data._store.get(key.lower())  # pyright: ignore[reportPrivateUsage]
+    if isinstance(data, DotDict):
+        stored = data._store.get(key.casefold())  # pyright: ignore[reportPrivateUsage]
         matched = None if stored is None else stored[0]
     elif is_mapping(data):
         if key in data:
             matched = key
         else:
-            lowered = key.lower()
-            keys = (k for k in data if k.lower() == lowered)
+            folded = key.casefold()
+            keys = (k for k in data if isinstance(k, str) and k.casefold() == folded)
             matched = next(keys, None)
     else:
         matched = None
@@ -109,269 +62,173 @@ def match_key(data: object, key: str) -> str | None:
     return matched
 
 
-def raw_get[VT](data: Mapping[str, VT], key: str) -> VT:
-    if isinstance(data, CaseInsensitiveDict):
-        value = CaseInsensitiveDict.__getitem__(data, key)  # noqa: PLC2801
+def _is_digits(value: str) -> bool:
+    return value.isascii() and value.isdigit()
+
+
+def _index(path: str, count: int) -> int | None:
+    """Gets the index an all-ASCII-digit ``path`` names, else ``None``."""
+    digits = path.lstrip("0") or "0"
+    is_digits = _is_digits(path)
+
+    if is_digits and len(digits) <= len(str(count)) and int(digits) < count:
+        index = int(digits)
     else:
-        value = data[key]
+        index = None
 
-    return value
+    return index
 
 
-def raw_set[VT](data: MutableMapping[str, VT], key: str, value: VT) -> None:
-    if isinstance(data, CaseInsensitiveDict):
-        CaseInsensitiveDict.__setitem__(data, key, value)  # noqa: PLC2801
+def _walk(value: object, *path: str) -> object:
+    """Gets the value that ``path`` names, or ``MISSING`` when it leads nowhere."""
+    found = MISSING
+
+    if path:
+        head, *rest = path
+        literal = match_key(value, ".".join(path))
+
+        if is_mapping(value):
+            if literal is not None:
+                found = value[literal]
+            elif (matched := match_key(value, head)) is not None:
+                found = _walk(value[matched], *rest)
+        elif is_known_sequence(value):
+            matched = (is_mapping(v) and match_key(v, head) is not None for v in value)
+
+            if (index := _index(head, len(value))) is not None:
+                found = _walk(value[index], *rest)
+            elif not _is_digits(head) and all(matched):
+                found = _walk([_walk(v, head) for v in value], *rest)
     else:
-        data[key] = value
+        found = value
+
+    return found
 
 
-def detach_nested[VT](data: MutableMapping[str, VT], key: str) -> VT | None:
-    """Replaces the mapping at ``key`` with a copy, so writes stay off the source."""
-    value = raw_get(data, key)
+def _rewrite(value: object, leaf: object, *path: str) -> object:
+    """
+    Builds a shallow copy of ``value`` with ``leaf`` at ``path``.
 
-    if isinstance(value, CaseInsensitiveDict):
-        copied = value.copy()
+    Returns:
+        - ``MISSING`` when there is nothing to write or delete.
+        - A copy of ``value`` with ``path`` removed if leaf is ``MISSING``.
+        - A copy of ``value`` with ``path`` rewritten if ``leaf`` is an in-range index
+          into a list or tuple pointed at by ``path``.
+        - A copy of ``value`` otherwise
+
+    """
+    if is_known_sequence(value) and path:
+        head, *rest = path
+
+        if (index := _index(head, len(value))) is None:
+            msg = f"Left a sequence of {len(value)} unchanged: {head!r} is not an index"
+            logger.warning(msg + " in range")
+            result = MISSING
+        else:
+            child = _rewrite(value[index], leaf, *rest) if rest else leaf
+            kept = [] if is_missing_type(child) else [child]
+            items = [*value[:index], *kept, *value[index + 1 :]]
+            sequence = tuple(items) if isinstance(value, tuple) else items
+            result = MISSING if is_missing_type(child) and rest else sequence
+    else:
+        result = _rewrite_mapping(value, leaf, *path)
+
+    return result
+
+
+def _rewrite_mapping(value: object, leaf: object, *path: str) -> object:
+    """Builds a shallow mapping copy of ``value`` with ``leaf`` at ``path``."""
+    if isinstance(value, DotDict):
+        copied: MutableMapping[str, object] = value.copy()
     elif is_mapping(value):
         copied = dict(value)
     else:
-        copied = None
+        copied = {}
 
-    if copied is not None:
-        raw_set(data, key, typing.cast("VT", copied))  # noqa: TID251
+    result = MISSING
 
-    return typing.cast("VT | None", copied)  # noqa: TID251
+    if path:
+        child = leaf
+        head, *rest = path
+        literal = match_key(copied, ".".join(path)) if rest else None
+        matched = match_key(copied, head) if literal is None else literal
+        key = head if matched is None else matched
+
+        if descends := (rest and literal is None):
+            child = _rewrite(copied.get(key), leaf, *rest)
+
+        if not is_missing_type(child):
+            copied[key] = child
+            result = copied
+        elif matched is not None and not descends:
+            del copied[key]
+            result = copied
+
+    return result
 
 
 @overload
-def resolve_sentinel(  # pyright: ignore[reportOverlappingOverload]
-    value: ConfArg, default: object | None = ...
-) -> PrimitiveValue: ...
+def _build_plain[K, V](value: Mapping[K, V]) -> dict[K, V]: ...
 @overload
-def resolve_sentinel[D](
-    value: Sentinel, default: D | None = ..., **kwargs: object
-) -> Item | D | None: ...
+def _build_plain[V](value: list[V]) -> list[V]: ...
 @overload
-def resolve_sentinel[D, VT](
-    value: Mapping[str, VT],
-    default: D | None = ...,  # pyright: ignore[reportInvalidTypeVarUse]
-    **kwargs: VT,
-) -> dict[str, VT]: ...
-def resolve_sentinel[D, VT](
-    value: Sentinel | Mapping[str, VT], default: D | None = None, **kwargs: VT
-) -> Item | D | dict[str, VT] | PrimitiveValue:
-    if is_sentinel(value, **kwargs):
-        key = replacer(value[SentinelValue], "")
-
-        if stream := kwargs.get(key):
-            stream = typing.cast("Stream", stream)  # noqa: TID251
-            parsed = next(stream, default)
-        else:
-            parsed = default
-    elif is_type_value(value):
-        if is_mapping(parsed := value["value"]):
-            msg = f"unresolved input reference {dict(parsed)!r}: run it in a workflow "
-            raise InvalidPipelineError(msg + "that gives the input a schema")
-
-        if (
-            not (type_ := value.get("type"))
-            or (type_ == CastType.TEXT)
-            and isinstance(parsed, str)
-        ):
-            pass
-        elif type_ == CastType.LOCATION:
-            logger.warning(f"Location type not supported! Not casting {parsed=}.")
-        elif type_ != "module":
-            parsed = cast_value(parsed, resolve_cast_type(type_))
+def _build_plain[V](value: tuple[V, ...]) -> tuple[V, ...]: ...
+@overload
+def _build_plain[T](value: T) -> T: ...
+def _build_plain(value: object) -> object:
+    """Builds a plain copy of nested mappings and sequences."""
+    if isinstance(value, _SCALARS):
+        plain = value
+    elif isinstance(value, DotDict):
+        plain = value.asdict()
+    elif is_mapping(value):
+        plain = {k: _build_plain(v) for k, v in value.items()}
+    elif isinstance(value, tuple):
+        plain = tuple(_build_plain(v) for v in value)
+    elif isinstance(value, list):
+        plain = [_build_plain(v) for v in value]
     else:
-        _parsed = {}
+        plain = value
 
-        for k, v in value.items():
-            _parsed[k] = resolve_sentinel(v, v, **kwargs) if is_mapping(v) else v
-
-        parsed = typing.cast("dict[str, VT]", _parsed)  # noqa: TID251
-
-    return parsed
-
-
-def gen_map_items[VT](
-    *keys: str, data: Mapping[str, VT], **kwargs: VT
-) -> Iterator[tuple[str, VT | None]]:
-    dd = data if DotDict.is_self(data) else DotDict(data)
-
-    for key in keys:
-        value = dd.get(key, **kwargs)
-        v = next(gen_dict(value, default_key=None))
-        yield (key.lower(), v)
-
-
-def gen_dotdict_items[VT](
-    *keys: str, data: DotDict[VT]
-) -> Iterator[tuple[str, VT | None]]:
-    for key in keys:
-        if key in data:
-            value = raw_get(data, key)
-            v = next(gen_dict(value, default_key=None))
-        else:
-            v = None
-
-        yield (key.lower(), v)
-
-
-@overload
-def gen_dict[VT](
-    data: DotDict[VT] | Mapping[str, VT],
-    key: Key | None = ...,
-    default_key: str = ...,
-    **kwargs: VT,
-) -> Iterator[tuple[str, VT | None]]: ...
-@overload
-def gen_dict[VT](
-    data: DotDict[VT] | Mapping[str, VT], key: Key, default_key: None, **kwargs: VT
-) -> Iterator[dict[str, VT | None]]: ...
-@overload
-def gen_dict[VT](
-    data: list[VT] | tuple[VT, ...],
-    key: Key | None = ...,
-    default_key: str = ...,
-    **kwargs: VT,
-) -> Iterator[dict[str, VT | None]]: ...
-@overload
-def gen_dict[VT](
-    data: list[VT | None] | tuple[VT, ...],
-    key: Key | None = ...,
-    *,
-    default_key: None,
-    **kwargs: VT,
-) -> Iterator[list[VT | None]]: ...
-@overload
-def gen_dict[VT](
-    data: VT, key: Key | None = ..., default_key: str = ...
-) -> Iterator[tuple[str, VT | None]]: ...
-@overload
-def gen_dict[VT](
-    data: Sentinel | ConfArg, key: Key | None = ..., *, default_key: None, **kwargs: VT
-) -> Iterator[VT | None]: ...
-@overload
-def gen_dict[VT](
-    data: VT, key: Key | None = ..., *, default_key: None, **kwargs: VT
-) -> Iterator[VT | None]: ...
-def gen_dict(
-    data: object,
-    key: Key | None = None,
-    default_key: str | None = "self",
-    **kwargs: object,
-) -> Iterator[object]:
-    """
-    Generates a data tuple.
-
-    Examples:
-        >>> dict(gen_dict('bar'))
-        {'self': 'bar'}
-        >>> dict(gen_dict('bar', default_key='value'))
-        {'value': 'bar'}
-
-    """
-    keys = parse_key(key) if key else []
-
-    if not key and is_mapping(data):
-        if DotDict.is_self(data) and not kwargs:
-            data = resolve_sentinel(data, default=data)
-        else:
-            data = DotDict(data).get(**kwargs)
-
-    if is_mapping(data):
-        keys = keys or data.keys()
-
-        if DotDict.is_self(data) and not kwargs:
-            items = gen_dotdict_items(*keys, data=data)
-        else:
-            items = gen_map_items(*keys, data=data, **kwargs)
-
-        if default_key:
-            yield from items
-        else:
-            yield dict(items)
-    elif is_known_sequence(data) and default_key:
-        yield from (dict(gen_dict(d, default_key=default_key)) for d in data)
-    elif is_known_sequence(data):
-        yield [next(gen_dict(d, default_key=None)) for d in data]
-    elif default_key:
-        yield (default_key, data)
-    else:
-        yield data
-
-
-def _resolve_absent_key(
-    value: Mapping[str, object], key: str, default: object | None, **kwargs: object
-) -> object:
-    """Resolves a key missing from a mapping through its sentinel, else the default."""
-    parsed = default
-
-    if is_sentinel(value, **kwargs):
-        parsed = resolve_sentinel(value, default=default, **kwargs)
-
-        if is_mapping(parsed) and key in parsed:
-            parsed = parsed[key]
-        elif key:
-            parsed = default
-
-    return parsed
+    return plain
 
 
 class DotDict[VT](CaseInsensitiveDict[VT]):
     """
-    A dictionary whose keys can be accessed using dot notation.
+    A case-insensitive mapping that also reads, sets, and deletes dotted paths.
+
+    - ``d[key]``, ``get``, ``in``, ``set``, and ``delete`` use the exact key if it is
+      stored, else follow the dotted path.
+    - Item assignment, ``del``, ``pop``, ``update``, ``|``, and the constructor always
+      use the key literally.
+    - ``set`` and ``delete`` copy each mapping they write through.
 
     Examples:
-        >>> r = DotDict({'a': {'content': 'value'}})
-        >>> r.get('a')
-        {'content': 'value'}
-        >>> r.get('a.content')
-        'value'
-        >>> r.get('b.content')
-        >>> r['a.content']
-        'value'
-        >>> param = {
-        ...     "value": {"type": "text", "value": "foo"},
-        ...     "key": {"type": "text", "value": "q"},
-        ... }
-        >>> r = DotDict({"param": param})
-        >>> r.get('param')
-        {'value': 'foo', 'key': 'q'}
+        >>> r = DotDict({"a.b": 1, "a": {"b": 2, "c": 3}})
+        >>> r["a.b"]
+        1
+        >>> r.get("a.c")
+        3
+        >>> r = DotDict()
+        >>> r.set("author.name", "bar")
         >>> r.asdict()
-        {'param': {'value': 'foo', 'key': 'q'}}
-        >>> DotDict({"title": "baz"}).get({"subkey": "title"})
-        'baz'
-        >>> r = DotDict({'KEY': 'bar'})
-        >>> 'key' in r
-        True
-        >>> r.get('key')
-        'bar'
+        {'author': {'name': 'bar'}}
+        >>> r["author.uri"] = "x.com"
         >>> list(r)
-        ['KEY']
-        >>> [k for k in r]
-        ['KEY']
-        >>> data = {
-        ...     "value": {'value': 'the title', 'type': 'text'},
-        ...     "key": 'title',
-        ... }
-        >>> r = DotDict(data)
+        ['author', 'author.uri']
+        >>> r = DotDict({"Straße": 1})
+        >>> r["STRASSE"]
+        1
         >>> list(r)
-        ['value', 'key']
-        >>> [k for k in r]
-        ['value', 'key']
-        >>> DotDict({'start': 0, 'count': {'type': 'int', 'value': '5'}})
-        {'start': 0, 'count': 5}
-        >>> DotDict(**{'a': 1, 'b': 2})
-        {'a': 1, 'b': 2}
+        ['Straße']
 
     """
 
     def __init__(
-        self, data: Mapping[str, VT] | DotDictInput[VT] | None = None, **kwargs: VT
-    ):
-        super().__init__()
-        self.update(data, **kwargs)
+        self, data: DotDictInput[VT] | Item | None = None, **kwargs: VT
+    ) -> None:
+        self._store = OrderedDict()
+        self._fill(data, **kwargs)
 
     @classmethod
     def is_self[V](cls, value: Mapping[str, V]) -> TypeGuard[DotDict[V]]:
@@ -385,432 +242,260 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
     def dictize[V](cls, value: Mapping[str, V]) -> DotDict[V]: ...
     @overload
     @classmethod
-    def dictize[V](cls, value: Mapping[str, V], key: Key) -> V | None: ...
-    @overload
-    @classmethod
-    def dictize[V, D](
-        cls,
-        value: Mapping[str, V],
-        key: Key | None = ...,
-        default: D | None = ...,
-        **kwargs: V,
-    ) -> V | D | None: ...
-    @overload
-    @classmethod
     def dictize[V](cls, value: V) -> V: ...
     @classmethod
-    def dictize[V](
-        cls,
-        value: Mapping[str, V] | object,
-        key: Key | None = None,
-        default: object | None = None,
-        **kwargs: object,
-    ) -> object:
-        if is_mapping(value):
-            mapping = value
+    def dictize(cls, value: object) -> object:
+        """
+        Builds a ``DotDict`` from a mapping.
 
-            if cls.is_self(mapping):
-                result: object = mapping
-            else:
-                result = DotDict[object](mapping)
+        Non-mappings pass through unchanged.
 
-            if key is not None or kwargs:
-                result = result.get(key=key, default=default, **kwargs)
-        else:
+        Examples:
+            >>> DotDict.dictize({"a": 1})
+            {'a': 1}
+            >>> DotDict.dictize("text")
+            'text'
+
+        """
+        if isinstance(value, DotDict) or not is_mapping(value):
             result = value
+        else:
+            result = DotDict[object](value)
 
         return result
 
-    @overload
-    def _parse_value(
-        self,
-        value: Mapping[str, VT],
-        key: str | int,
-        default: D | None = ...,
-        **kwargs: VT,
-    ) -> VT | dict[str, VT] | ItemOrValue | D | None: ...
-    @overload
-    def _parse_value(
-        self,
-        value: list[VT] | tuple[VT, ...],
-        key: str | int,
-        default: object | None = ...,
-        **kwargs: VT,
-    ) -> RikoList | BasicValue: ...
-    @overload
-    def _parse_value[V, D](
-        self, value: V, key: str | int, default: D | None = ..., **kwargs: VT
-    ) -> V | D | None: ...
-    def _parse_value(  # noqa: C901
-        self, value: object, key: str | int, default: object | None = None, **kwargs: VT
-    ) -> object:
-        """
-        Parse value helper.
+    def _lookup(self, key: object) -> VT | MissingType:
+        """Gets the value stored under ``key``, else the value its path names."""
+        if not isinstance(key, str):
+            value = MISSING
+        elif (stored := self._store.get(key.casefold())) is not None:
+            value = stored[1]
+        elif "." in key:
+            value = typing.cast("VT | MissingType", _walk(self, *key.split(".")))  # noqa: TID251
+        else:
+            value = MISSING
 
-        Examples:
-            >>> dd = DotDict()
-            >>> dd._parse_value([10, 20], 1, 'missing')
-            20
-            >>> dd._parse_value([10, 20], 5, 'missing')
-            'missing'
-            >>> dd._parse_value([{'b': 1}, {'b': 2}], 'b', 'missing')
-            [1, 2]
-            >>> dd._parse_value([{'b': 1}, {'b': 2}], 'z', 'missing')
-            'missing'
+        return value
 
-        """
-        parsed = default
-        msg = f"Ignoring unsupported key {key} to access {{0}} value {{1}}."
+    def __getitem__(self, key: str) -> VT:
+        if is_missing_type(value := self._lookup(key)):
+            raise KeyError(key)
 
-        if is_mapping(value):
-            if isinstance(key, str):
-                dd_value = value if self.is_self(value) else DotDict(value)
-
-                if key in dd_value:
-                    parsed = dd_value[key]
-                else:
-                    parsed = _resolve_absent_key(value, key, default, **kwargs)
-            else:
-                logger.warning(msg.format("Mapping", value))
-        elif (
-            isinstance(key, str) and is_known_sequence(value) and is_mapping_seq(value)
-        ):
-            try:
-                parsed = [v[key] for v in value]
-            except (KeyError, IndexError):
-                parsed = default
-        elif isinstance(key, int) and is_known_sequence(value) and is_value_seq(value):
-            try:
-                parsed = value[key]
-            except IndexError:
-                parsed = default
-        elif is_known_sequence(value) and (
-            is_value_seq(value) or is_mapping_seq(value)
-        ):
-            logger.warning(msg.format("submapping", value[0]))
-        elif is_known_sequence(value):
-            parsed = list(value)
-        elif value is not None:
-            parsed = value
-
-        return parsed
-
-    def __getitem__(self, key: Key) -> VT:
-        """
-        __getitem__.
-
-        Examples:
-            >>> r = DotDict({'key': 'bar'})
-            >>> r['key']
-            'bar'
-            >>> r['KEY']
-            'bar'
-
-        """
-        keys = parse_item_key(key)
-        value = raw_get(self, keys[0])
-
-        if len(keys) > 1:
-            key = ".".join(keys[1:])
-            msg = f"Ignoring unsupported key {key} to access non-mapping value {value}."
-
-            if is_mapping(value):
-                nested = value if self.is_self(value) else DotDict(value)
-                value = typing.cast("VT", nested[key])  # noqa: TID251
-            else:
-                logger.warning(msg)
-
-        result = value
-
-        if is_mapping(value):
-            parsed = resolve_sentinel(value, default=value)
-            result = typing.cast("VT", self.dictize(parsed))  # noqa: TID251
-
-        return result
+        return value
 
     def __contains__(self, key: object) -> bool:
         """
-        Checks whether a key, dotted path, or subkey mapping resolves to a value.
+        Checks whether a key or dotted path names a value.
 
         Examples:
-            >>> r = DotDict({'A': {'content': 'value'}})
-            >>> 'a' in r
+            >>> r = DotDict({"A": {"content": "value"}})
+            >>> "a.content" in r
             True
-            >>> 'a.content' in r
-            True
-            >>> 'b' in r
-            False
             >>> 5 in r
             False
 
         """
-        if isinstance(key, str):
-            if "." in key:
-                try:
-                    self[key]
-                except KeyError:
-                    contained = False
-                else:
-                    contained = True
-            else:
-                contained = key.lower() in self._store
-        elif is_mapping(key) and isinstance(subkey := key.get("subkey"), str):
-            contained = subkey.lower() in self._store
-        else:
-            contained = False
+        return not is_missing_type(self._lookup(key))
 
-        return contained
+    @overload
+    def get(self, key: str, default: None = None) -> VT | None: ...
+    @overload
+    def get[D](self, key: str, default: VT | D) -> VT | D: ...
+    def get[D](self, key: str, default: D | None = None) -> VT | D | None:
+        """
+        Gets the value stored under ``key``, else the value its dotted path names.
+
+        Examples:
+            >>> r = DotDict({"stanzas": {"verses": ["verse1", "verse2"]}})
+            >>> r.get("STANZAS.verses.1")
+            'verse2'
+            >>> r.get("stanzas.lines", "none")
+            'none'
+
+        """
+        value = self._lookup(key)
+        return default if is_missing_type(value) else value
 
     def __setitem__(self, key: str, value: VT) -> None:
+        self._store[key.casefold()] = (key, value)
+
+    def __delitem__(self, key: str) -> None:
+        if self._store.pop(key.casefold(), None) is None:
+            raise KeyError(key)
+
+    @overload
+    def pop(self, key: str) -> VT: ...
+    @overload
+    def pop(self, key: str, default: VT) -> VT: ...
+    @overload
+    def pop[D](self, key: str, default: D) -> VT | D: ...
+    def pop[D](self, key: str, default: D | MissingType = MISSING) -> VT | D:
         """
-        __setitem__.
+        Removes the key ``key`` and returns its value, never following a path.
 
         Examples:
-            >>> r = DotDict({'author': 'bar'})
-            >>> r
-            {'author': 'bar'}
-            >>> r['author.name'] = 'bar'
-            >>> r
-            {'author': {'name': 'bar'}}
-            >>> r['author.url'] = 'example.com'
-            >>> r
-            {'author': {'name': 'bar', 'url': 'example.com'}}
-            >>> c = DotDict({'count': 0})
-            >>> c['count.total'] = 1
-            >>> c
-            {'count': {'total': 1}}
+            >>> r = DotDict({"a": {"b": 1}})
+            >>> r.pop("a.b", "none")
+            'none'
+            >>> r.pop("A")
+            {'b': 1}
 
         """
+        stored = self._store.pop(key.casefold(), None)
 
-        def reducer(item: Self, key: str) -> Self:
-            if (existing := detach_nested(item, key) if key in item else None) is None:
-                existing = typing.cast("VT", {})  # noqa: TID251
-                raw_set(item, key, existing)
-
-            return typing.cast("Self", existing)  # noqa: TID251
-
-        keys = parse_item_key(key)
-
-        if len(keys) == 1:
-            CaseInsensitiveDict.__setitem__(self, key, value)
+        if stored is not None:
+            value = stored[1]
+        elif is_missing_type(default):
+            raise KeyError(key)
         else:
-            rest, last = keys[:-1], keys[-1]
-            raw_set(reduce(reducer, rest, self), last, value)
+            value = default
 
-    @overload
-    def __or__(self, other: SupportsKeysAndGetItem[str, VT]) -> Self: ...
-    @overload
-    def __or__[T](self, other: SupportsKeysAndGetItem[str, T]) -> DotDict[VT | T]: ...
-    def __or__[T](
-        self, other: SupportsKeysAndGetItem[str, T]
-    ) -> Self | DotDict[VT | T]:
+        return value
+
+    def update(
+        self,
+        data: SupportsKeysAndGetItem[str, VT] | Iterable[tuple[str, VT]] | None = None,
+        /,
+        **kwargs: VT,
+    ) -> None:
         """
-        Merge another mapping, widening the value type to cover both mappings.
+        Updates the ``DotDict`` with literal keys.
 
         Examples:
-            >>> r = DotDict({'key': 'bar'})
-            >>> r | {'key': 'baz'}
-            {'key': 'baz'}
-            >>> r | DotDict({'key': 'baz'})
-            {'key': 'baz'}
+            >>> r = DotDict({"author": "bar"})
+            >>> r.update({"author.name": "baz"}, title="foo")
+            >>> list(r)
+            ['author', 'author.name', 'title']
 
         """
-        dd: DotDict[VT | T] = DotDict(self)
-        dd.update(other)
-        return dd
+        self._fill(data, **kwargs)
 
-    @overload
-    def get(self, key: Key | None, default: None = None) -> VT | None: ...
-    @overload
-    def get(self, key: Key | None, default: D) -> D: ...
-    @overload
-    def get(  # pyright: ignore[reportOverlappingOverload]
-        self, key: Key | None, default: D | VT
-    ) -> D | VT: ...
-    @overload
-    def get(self) -> VT: ...
-    @overload
-    def get(self, **kwargs: VT) -> VT | None: ...
-    def get(  # pyright: ignore[reportInconsistentOverload]
-        self, key: Key | None = None, default: D | None = None, **kwargs: VT
-    ) -> Self | VT | D | Item | dict[str, VT] | PrimitiveValue:
+    def _fill(self, data: object, **kwargs: VT) -> None:
+        """Stores each key of a mapping or each pair of an iterable literally."""
+        if isinstance(data, DotDict):
+            self._store.update(data._store)
+        elif isinstance(data, Mapping):
+            self._store.update({k.casefold(): (k, v) for k, v in data.items()})
+        elif isinstance(data, Iterable):
+            self._store.update({k.casefold(): (k, v) for k, v in data})
+
+        if kwargs:
+            self._store.update({k.casefold(): (k, v) for k, v in kwargs.items()})
+
+    def __or__[T](self, other: SupportsKeysAndGetItem[str, T]) -> DotDict[VT | T]:
         """
-        Retrieves a value from a DotDict.
+        Merges itself with another mapping.
 
         Examples:
-            >>> r = DotDict({'key': 'bar'})
-            >>> r.get('key')
-            'bar'
-            >>> r.get('KEY')
-            'bar'
-            >>> r.get('baz')
-            >>> r = DotDict({"terminal": "attrs_1", "type": "text"})
-            >>> r.get()
-            {'terminal': 'attrs_1', 'type': 'text'}
-            >>> r.get(attrs_1=iter(['baz']))
-            'baz'
-            >>> r.get(attrs_1=iter([{'content': 'baz'}]))
-            {'content': 'baz'}
-            >>> r.get('subkey')
-            >>> attrs = {
-            ...     "value": {"terminal": "attrs_1", "type": "text"},
-            ...     "key": {"type": "text", "value": "title"},
-            ... }
-            >>> r = DotDict({'attrs': attrs})
-            >>> r.get('attrs')
-            {'value': {'terminal': 'attrs_1', 'type': 'text'}, 'key': 'title'}
-            >>> r.get('attrs.key')
-            'title'
-            >>> r.get('attrs.value')
-            {'terminal': 'attrs_1', 'type': 'text'}
-            >>> r.get('subkey')
-            >>> r.get('attrs.value', attrs_1=iter([{'content': 'baz'}]))
-            {'content': 'baz'}
-            >>> r.get('attrs.value.content', attrs_1=iter([{'content': 'baz'}]))
-            'baz'
-            >>> r.get('attrs.value.foo', attrs_1=iter([{'content': 'baz'}]))
-            >>> r = DotDict({'stanzas': {'verses': ['verse1', 'verse2']}})
-            >>> r.get('stanzas.verses')
-            ['verse1', 'verse2']
-            >>> r.get('stanzas.verses.1')
-            'verse2'
+            >>> DotDict({"key": "bar"}) | {"KEY": "baz"}
+            {'KEY': 'baz'}
 
         """
-        keys = parse_item_key(key)
-        item = self
+        merged: DotDict[VT | T] = DotDict(self)
+        merged.update(other)
+        return merged
 
-        if keys:
-            for k in keys:
-                try:
-                    k = int(k)
-                except ValueError:
-                    pass
+    def __eq__(self, other: object) -> bool:
+        """
+        Compares top-level keys case insensitively with another mapping.
 
-                item = self._parse_value(item, k, default=default, **kwargs)
+        Examples:
+            >>> DotDict({"Title": 1}) == {"title": 1}
+            True
+
+        """
+        if is_mapping(other):
+            mine = {folded: v for folded, (_, v) in self._store.items()}
+            result = mine == casefold_keys(other)
         else:
-            item = resolve_sentinel(item, default=item, **kwargs)
+            result = NotImplemented
 
-        if is_mapping(item) and is_sentinel(item, **kwargs):
-            item = resolve_sentinel(item, default=default, **kwargs)
+        return result
 
-        return self.dictize(item)
+    @classmethod
+    def from_paths(cls, pairs: Iterable[tuple[str, VT]]) -> Self:
+        """
+        Builds a ``DotDict`` by setting each path in order, so later pairs win.
+
+        Examples:
+            >>> DotDict.from_paths([("a.b", 1), ("a.c", 2)]).asdict()
+            {'a': {'b': 1, 'c': 2}}
+
+        """
+        built = cls()
+
+        for path, value in pairs:
+            built.set(path, value)
+
+        return built
 
     def copy(self) -> Self:
         return type(self)(self)
 
-    def delete(self, key: str) -> None:
-        """
-        Deletes a root or nested key.
+    def _write(self, path: str, value: VT | MissingType) -> None:
+        """Sets or deletes the key ``path`` (literal takes precedence over dotted)."""
+        folded = path.casefold()
 
-        Matching is case-insensitive at every level, including nested plain-dict values.
+        if folded in self._store or "." not in path:
+            if is_missing_type(value):
+                self._store.pop(folded, None)
+            else:
+                key, _ = self._store.get(folded, (path, None))
+                self._store[folded] = (key, value)
+        else:
+            head, *rest = path.split(".")
+            key, current = self._store.get(head.casefold(), (head, None))
+
+            if not is_missing_type(rewritten := _rewrite(current, value, *rest)):
+                self._store[head.casefold()] = (key, typing.cast("VT", rewritten))  # noqa: TID251
+
+    def set(self, path: str, value: VT) -> None:
+        """
+        Sets ``value`` at key ``path`` (literal ``path`` takes precedence over dotted).
+
+        An all-digit ``path`` that indexes a list or tuple sets the value in that
+        sequence. Any other ``path`` that meets a list or tuple, e.g., one out of range,
+        warns and leaves it unchanged. Any other non-mapping met along the path is
+        replaced by a new mapping.
 
         Examples:
-            >>> r = DotDict({'author': {'name': 'bar', 'url': 'x.com'}})
-            >>> r.delete('AUTHOR.NAME')
+            >>> r = DotDict({"Author": {"Name": "bar"}})
+            >>> r.set("author.name", "baz")
+            >>> r.asdict()
+            {'Author': {'Name': 'baz'}}
+            >>> r = DotDict({"rows": [{"name": "Alice"}, {"name": "Bob"}]})
+            >>> r.set("rows.0.name", "Carol")
+            >>> r.asdict()
+            {'rows': [{'name': 'Carol'}, {'name': 'Bob'}]}
+
+        """
+        self._write(path, value)
+
+    def delete(self, path: str) -> None:
+        """
+        Deletes the key ``path`` (literal ``path`` takes precedence over dotted).
+
+        An all-digit ``path`` that indexes a list or tuple deletes from that sequence:
+        the element itself when ``path`` ends the path, else the value inside it. Any
+        other ``path`` that meets a list or tuple, e.g., one out of range, warns and
+        leaves it unchanged.
+
+        Examples:
+            >>> r = DotDict({"author": {"name": "bar", "url": "x.com"}})
+            >>> r.delete("AUTHOR.NAME")
             >>> r.asdict()
             {'author': {'url': 'x.com'}}
 
         """
+        self._write(path, MISSING)
 
-        def reducer(item: Self | None, key: str) -> Self | None:
-            if item and key and (matched := match_key(item, key)):
-                value = detach_nested(item, matched)
-            else:
-                value = None
-
-            return typing.cast("Self | None", value)  # noqa: TID251
-
-        keys = parse_item_key(key)
-        rest, last = keys[:-1], keys[-1]
-
-        if len(keys) == 1 and match_key(self, key):
-            CaseInsensitiveDict.__delitem__(self, key)  # noqa: PLC2801
-        elif (reduced := reduce(reducer, rest, self)) is not None and (
-            matched := match_key(reduced, last)
-        ) is not None:
-            del reduced[matched]
-
-    @overload
-    def update(self, data: SupportsKeysAndGetItem[str, VT]) -> None: ...
-    @overload
-    def update(self, data: SupportsKeysAndGetItem[str, VT], **kwargs: VT) -> None: ...
-    @overload
-    def update(self, data: DotDictInput[VT]) -> None: ...
-    @overload
-    def update(self, data: DotDictInput[VT], **kwargs: VT) -> None: ...
-    @overload
-    def update(self, **kwargs: VT) -> None: ...
-    @overload
-    def update(self, data: None) -> None: ...
-    def update(  # pyright: ignore[reportInconsistentOverload]
-        self,
-        data: SupportsKeysAndGetItem[str, VT] | DotDictInput[VT] | None = None,
-        **kwargs: VT,
-    ):
+    def asdict(self) -> dict[str, VT]:
         """
-        Updates the DotDict with new data.
-
-        Supports dot notation for nested keys.
+        Builds a plain ``dict`` copy that follows nested mappings and sequences.
 
         Examples:
-            >>> r = DotDict({'author': 'bar'})
-            >>> r
-            {'author': 'bar'}
-            >>> r.update({'author.name': 'bar', 'author.url': 'example.com'})
-            >>> r
-            {'author': {'name': 'bar', 'url': 'example.com'}}
-            >>> r = DotDict({'author.name': 'bar', 'author.url': 'example.com'})
-            >>> r
-            {'author': {'name': 'bar', 'url': 'example.com'}}
+            >>> DotDict({"A": [DotDict({"B": 1})], "C": (DotDict({"D": 2}),)}).asdict()
+            {'A': [{'B': 1}], 'C': ({'D': 2},)}
 
         """
-        if is_mapping(data):
-            data = typing.cast("Mapping[str, VT]", data)  # noqa: TID251
-
-            if self.is_self(data) and kwargs:
-                _dict = data | kwargs
-            elif self.is_self(data):
-                self._store.update(data._store)
-                _dict = {}
-            elif kwargs or any("." in k for k in data):
-                _dict = {**data, **kwargs}
-            else:
-                for key, value in data.items():
-                    CaseInsensitiveDict.__setitem__(self, key, value)  # noqa: PLC2801
-
-                _dict = {}
-        elif data:
-            _dict = dict(data, **kwargs)
-        else:
-            _dict = kwargs
-
-        if dot_keys := [k for k in _dict if "." in k]:
-            # skip key if a subkey redefines it
-            # i.e., 'author.name' has precedence over 'author'
-            skip_keys = {".".join(parse_key(key)[:-1]) for key in dot_keys}
-            items = [(k, _dict[k]) for k in _dict if k not in skip_keys]
-        else:
-            items = _dict.items()
-
-        for key, value in items:
-            self[key] = value
-
-    def asdict(self, key: Key | None = None, **kwargs: VT) -> dict[str, VT | None]:
-        """
-        Formats a DotDict as a standard dictionary.
-
-        Examples:
-            >>> plain = DotDict({'a': {'value': 'bar'}})
-            >>> plain
-            {'a': {'value': 'bar'}}
-            >>> plain.asdict()
-            {'a': {'value': 'bar'}}
-            >>> typed = DotDict({'a': {'value': 'baz', 'type': 'text'}})
-            >>> typed
-            {'a': 'baz'}
-            >>> typed.asdict()
-            {'a': 'baz'}
-
-        """
-        items = gen_dict(self, key=key, default_key="self", **kwargs)
-        return dict(items)
+        return {k: _build_plain(v) for k, v in self._store.values()}

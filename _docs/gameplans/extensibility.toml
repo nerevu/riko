@@ -1,0 +1,30 @@
+# slices
+
+[[slices]]
+id = "module-contract"
+blocked_by = ["R4E"]
+
+[[slices]]
+id = "plugin-ecosystem"
+blocked_by = ["extensibility.module-contract"]
+
+[[slices]]
+id = "workflow-v2"
+lands_with = ["extensibility.module-contract"]
+
+[[slices]]
+id = "observability"
+blocked_by = ["extensibility.module-contract", "P12.payloads"]
+
+[[slices]]
+id = "integrations"
+blocked_by = ["connectors.connector-contracts", "extensibility.plugin-ecosystem"]
+
+[[slices]]
+id = "execution-drivers"
+blocked_by = ["extensibility.module-contract", "R6", "R7"]
+
+[[slices]]
+id = "visual-tooling"
+blocked_by = ["extensibility.module-contract", "extensibility.workflow-v2"]
+issues = [17]

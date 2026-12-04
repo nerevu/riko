@@ -197,15 +197,16 @@ behavior shared across higher layers lives in the lowest layer its importers sha
   `_require_guards.py` (the `require_*`/`narrow_*`/`def_from_*`/`validator_from_*`
   family plus `require_arg`/`require_conf_key`), `_recordutils.py` (`field_names`,
   `required_attrs_keys`, the compact serializers), `_sentinels.py` (moved whole:
-  `MISSING`, `StreamState`, the `Sentinel` shape and its guards), and in `_typing.py`
+  `MISSING` and `StreamState`), and in `_typing.py`
   `require_enum`/`resolve_enum` plus the runtime `isinstance` tuples (their type
   aliases stay in `types/_scalars.py`).
 - **`_sentinels.py` is a deliberate exception.** `_guards.py` needs `MISSING` at
   runtime, so the file moved whole rather than splitting it or giving `_guards.py` its
-  own placeholder object. The `StreamState` enum and the `Sentinel` TypedDict came
-  along, two contracts that would otherwise belong in `types`. The terminal-reference
-  helpers (`Sentinel`, `SentinelValue`, `is_sentinel`) leave when they move into
-  configuration parsing (`dotdict-parsing.md`); `MISSING` and `StreamState` stay.
+  own placeholder object. The `StreamState` enum came along, a contract that would
+  otherwise belong in `types`. The terminal-reference helpers that also came along have
+  since left: the test is `is_terminal_ref` (with `TERMINAL_KEY`) beside `Terminal` in
+  `riko/types/modules.py`, which `execution` may import where it may not import
+  `parsing`.
 - **Exceptions sit behind a facade.** The same-layer rule bars a private `base` module
   from importing the public `riko/exceptions.py`, so the classes live in
   `base/_exceptions.py`, internal code imports them from there, and `riko/exceptions.py`

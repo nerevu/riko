@@ -21,7 +21,7 @@ from attrs import AttrsInstance
 
 from riko.base._config import DEFAULT_OUTPUT, INPUT_PORT, OTHER_PORT, OUTPUT_PORT
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import map_keys_and_values, map_values, resolve_str
+from riko.base._funcutils import resolve_str
 from riko.base._graph import edges_to_graph, leaves
 from riko.base._guards import is_mapping, require_listlike, require_mapping
 from riko.base._iterutils import gen_non_null
@@ -299,11 +299,12 @@ def _normalize_endpoint(default_port: PortDirection, raw: EndpointLike) -> Endpo
 
 
 def _resolve_edge_family(
-    family: str | None, target: Endpoint, **nodes: RikoNode
+    family: str | None, target: Endpoint, nodes: RikoNodeCollection | None
 ) -> bool:
     """Resolves whether an edge publishes."""
     if family is None:
-        publish = isinstance(nodes.get(target.node_id), SubscribeNode)
+        node = None if nodes is None else nodes.get(target.node_id)
+        publish = isinstance(node, SubscribeNode)
     elif family in get_args(EdgeFamily.__value__):
         publish = family == "publish"
     else:
@@ -312,7 +313,7 @@ def _resolve_edge_family(
     return publish
 
 
-def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
+def normalize_edge(raw: EdgeLike, nodes: RikoNodeCollection | None = None) -> PortEdge:
     """
     Normalizes an authored edge into a stream or publish edge.
 
@@ -323,7 +324,8 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
             ``family``.
 
     Keyword Args:
-        nodes: The workflow nodes keyed by id.
+        nodes: The workflow nodes keyed by id, or ``None`` when there are none to check
+            the target against.
 
     Returns:
         The ``StreamEdge`` or ``PublishEdge``.
@@ -348,7 +350,7 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
         edge = require_raw_edge(_resolve_aliases(raw, "edge"))
         source = _normalize_endpoint("out", edge["source"])
         target = _normalize_endpoint("in", edge["target"])
-        publish = _resolve_edge_family(edge.get("family"), target, **nodes)
+        publish = _resolve_edge_family(edge.get("family"), target, nodes)
         result = PublishEdge(source, target) if publish else StreamEdge(source, target)
 
     return result
@@ -374,7 +376,8 @@ def normalize_outputs(
         The output endpoints keyed by name.
 
     Raises:
-        InvalidPipelineError: If the outputs or an endpoint are malformed.
+        InvalidPipelineError: If the outputs, an output name, or an endpoint are
+            malformed.
 
     Examples:
         >>> normalize_outputs(None, [], "fetch-1")
@@ -390,7 +393,10 @@ def normalize_outputs(
     else:
         outputs = require_mapping(raw, "outputs")
         normalize = partial(_normalize_endpoint, "out")
-        result = map_keys_and_values(str, normalize, outputs)
+        result = {
+            require_str(name, "output name"): normalize(output)
+            for name, output in outputs.items()
+        }
 
     return result
 
@@ -407,8 +413,8 @@ def normalize_input_schemas(raw: InputSchemasLike | None) -> InputSchemas:
         Each input's JSON Schema keyed by input name.
 
     Raises:
-        InvalidPipelineError: If ``raw`` is not a mapping or an input's schema is
-            neither a type name nor a mapping.
+        InvalidPipelineError: If ``raw`` is not a mapping, an input's name is not a
+            ``str``, or an input's schema is neither a type name nor a mapping.
 
     Examples:
         >>> schemas = normalize_input_schemas({"limit": "integer"})
@@ -416,8 +422,11 @@ def normalize_input_schemas(raw: InputSchemasLike | None) -> InputSchemas:
         {'limit': {'type': 'integer'}}
 
     """
-    schemas = {} if raw is None else dict(require_mapping(raw, "input_schemas"))
-    return map_values(normalize_input_schema, schemas)
+    schemas = {} if raw is None else require_mapping(raw, "input_schemas")
+    return {
+        require_str(name, "input name"): normalize_input_schema(schema)
+        for name, schema in schemas.items()
+    }
 
 
 def _gen_raw[K, V: AttrsInstance, R](

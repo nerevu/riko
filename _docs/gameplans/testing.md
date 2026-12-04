@@ -6,8 +6,8 @@
 > the four test layers and the concrete fix/remove/consolidate work to get there, plus
 > the `tests/typing/{valid,invalid}/` type-check split P13 also introduces.
 >
-> **Provenance.** Audited the full test surface at a `features`-branch working state,
-> commit `5c33e05` (pytest then collected `tests`, `riko`, `README.rst`, and `docs`,
+> **Provenance.** Audited the full test surface at a `features`-branch working state
+> on 2026-08-19 (pytest then collected `tests`, `riko`, `README.rst`, and `docs`,
 > with both Python-module and `*.rst` doctests enabled). One item is **already done**:
 > the standalone `tests/public/test_fluent_discovery.py` was dropped as part of P9A and
 > its coverage folded into `public/test_collections.py` (since removed;
@@ -112,7 +112,7 @@ tree, watch it fail, then fix. They belong to the layer that owns the unit under
 | `fetchtable` reads a real `.xlsx` and `.sqlite` fixture, sync **and** async | functional | R9 |
 | `fetchdata` detects the format of `…/export.json?token=x` | internal | R10 |
 | ~~a tz-aware `struct_time` (`+03:00`) produces the matching epoch~~ — **landed** as `tests/internal/test_values.py::TestDatetimeToDatedict::test_keeps_the_moment_offset_and_zone`; `utime` now builds an aware datetime + `.timestamp()` (correctness-audit R11, utime half) | internal | R11 |
-| ~~`get_skip({"content": "none available"}, {"field": "content"})` follows field-presence semantics~~ — **landed** in `tests/internal/test_values.py::TestGetSkip`; absent `text` no longer coerced to `"None"` (correctness-audit R12) | internal | R12 |
+| ~~`get_skip({"content": "none available"}, {"field": "content"})` follows field-presence semantics~~ — **landed** in `tests/internal/test_parsing.py::TestGetSkip`; absent `text` no longer coerced to `"None"` (correctness-audit R12) | internal | R12 |
 | ~~`listize=True` turns `0`/`False`/`""` into one-element lists~~ — **landed** as `tests/internal/test_modules.py::TestPrepare`; `build_conf` branches on the option, not truthiness (correctness-audit R13) | internal | R13 |
 | a stalled async iterator is actually interrupted by `timeout` | internal | R14 |
 | the same bytes decode identically across sync HTTP, async HTTP and async local file | functional | R15 |
@@ -125,7 +125,7 @@ to a number, else lexicographic — so its characterization test was
 reproduced) landed as a **strict-xfail tripwire** — the divergent empty-input handling
 (full-def `IndexError` vs DAG silent output-only) was a gap deferred to the Workflow v2
 normalization boundary
-([extensibility § E3](extensibility.md#e3-canonical-workflow-v2-specification)), not
+([extensibility §3](extensibility.md#3-canonical-workflow-v2-specification)), not
 accepted behaviour to pin. That boundary landed at cutover step 3 (2026-09-29): the
 `PipeDag` reader (now `Workflow.parse`) rejects an empty DAG with
 `InvalidPipelineError`, the tripwire is retired, and
@@ -162,7 +162,9 @@ Enforcement:
   generated tier index (`manage codegen --tests` regenerates it), a subject owned by two
   files, a top-level `test_*` function, a private name imported in `public/`, a
   history-named file (`test_regressions.py`), a helper module inside a tier, or a stray
-  folder; it prints size advice without failing. It also fails on a test bound off the
+  folder; it prints size advice without failing, and fails when the longest tier test
+  file exceeds its `[tool.riko.tests]` ceiling, which ratchets down to 2000 lines. It
+  also fails on a test bound off the
   ladder in `tests/__init__.py` (a `timeout` marker, a `fail_after`/`move_on_after`
   bound, a `wait`/`join`/`result` timeout, and the `timeout`/`faulthandler_timeout`
   globals, `faulthandler_timeout` below `timeout`), an inner bound not below the test's
@@ -264,10 +266,17 @@ Seed close is owned twice on purpose (ruling amended 2026-11-03, superseding the
 `tests/public/test_pipeline.py::TestAsyncClose::test_early_close_closes_the_seed` owns
 an async root closing each `CLOSING_SEEDS` shape, and the plan-level pair
 `TestPlanClose::test_run_closes_a_seed_once_on_exit`/`TestAsyncPlanClose::test_arun_closes_a_seed_once_on_exit`
-in `tests/internal/test_plan_closes.py` keeps only what `Pipeline` never reaches: a
+in `tests/internal/test_plan_closes.py` keeps what the `Pipeline` tests don't show: a
 sync-only root reading the seed on a worker thread, a close on execution exit without
 `aclose`, and one close across two triggers. An async-root row there would duplicate
-`TestAsyncClose`.
+`TestAsyncClose`. `Pipeline`'s sync `open` does reach an async seed:
+`tests/public/test_pipeline.py::TestClose::test_leaving_open_closes_the_seed` closes
+each of its `CLOSING_SEEDS` shapes, async iterators included, on leaving the block.
+Generator finalization is not riko's close to prove: a drained generator runs its own
+`finally`, and the asyncio runner finalizes an async generator a sync run abandons. So
+the sync test leaves out the async-generator seed (`RUN_CLOSING_SEEDS`) and the drained
+reader leaves out both generator seeds (`ARUN_SEED_CASES`); the closable-iterator rows
+carry those cases.
 
 ### Import-linter coverage gap
 
@@ -405,7 +414,7 @@ and `TestResourceAcquisition` and `TestAsyncResourceAcquisition` in
 - `public/test_collections.py` (since removed) deduped: the sync/async copies of
   `test_pipes_use_loopability_for_mapping` folded into one `_ENGINES`-parametrized
   parity test, and the redundant `test_enum_and_string_resolve_identically` dropped
-  (equivalence is already proven by `test_normalize_module_name_unwraps_an_enum` +
+  (equivalence is already proven by the `normalize_module_name` doctest +
   `test_seed_stores_plain_string`).
 - `internal/test_modules.py`: dropped the facade-level `test_register_requires_name`
   (the registry-level `test_runtime_register_requires_name` already owns the
@@ -433,7 +442,9 @@ and `TestResourceAcquisition` and `TestAsyncResourceAcquisition` in
   parametrization.
 - `public/test_modules.py` (the P13 exit test) consolidated
   **without weakening the contract**: the two per-name `hasattr` parametrizations
-  collapsed into one single-assertion resolve check each (stable + extension);
+  collapsed into one single-assertion resolve check parametrized over every
+  surface module's `__all__` (`test_every_exported_name_resolves` in
+  `internal/test_codegen.py`);
   `test_no_private_names_in_public_all` removed and its guarantee folded into
   `test_partial_surface_matches_expected` (equal surfaces already get no-private free
   from golden-set equality; the partial `riko.modules`/`riko.exceptions` surfaces now
@@ -470,12 +481,12 @@ lands:
   `tests/internal/test_codegen.py::TestPythonise::test_pythonise_yields_valid_identifiers`
   (module-enums.md; re-homed from the deleted `test_compile.py` at v1-cutover step 5,
   2026-10-03).
-- **R9** —
-  `tests/public/test_modules.py::TestFetchtable::test_fetchtable_reads_sqlite_fixture` —
-  the sqlite half proves the binary-as-text defect (no xlsx writer in the env; the xlsx
-  and async halves stay owned) (connectors.md).
+- **R9** — `TestFetchtable::test_fetchtable_reads_sqlite_fixture` in
+  `tests/public/test_fetch_modules.py` — the sqlite half proves the binary-as-text
+  defect (no xlsx writer in the env; the xlsx and async halves stay owned)
+  (connectors.md).
 - **R10** —
-  `tests/public/test_modules.py::TestFetchdata::test_query_string_does_not_defeat_extension`
+  `tests/public/test_fetch_modules.py::TestFetchdata::test_query_string_does_not_defeat_extension`
   (connectors.md).
 - **R14** —
   `tests/internal/test_modules.py::TestAsyncTimeoutIterator::test_timeout_interrupts_a_stalled_source`,
@@ -498,12 +509,12 @@ lands:
   *not reproduced* on this path; only the full-pipe-def path raises, via
   `MALFORMED["empty"]`). A clean typed rejection + one validation front-door that makes
   both paths reject identically is owned by the **Workflow v2 spec**
-  ([extensibility § E3](extensibility.md#e3-canonical-workflow-v2-specification) — the
-  E3.1 `normalize_workflow() -> validate` boundary; CLI surface: cli.md
+  ([extensibility §3](extensibility.md#3-canonical-workflow-v2-specification) — the §3.1
+  `normalize_workflow() -> validate` boundary; CLI surface: cli.md
   `riko pipeline validate`); recalibrate the tripwire from `IndexError` to the spec's
   error when it lands. The topology both paths share is now the immutable `GraphIndex`
   built by `Workflow.index` — the structural seam that front-door validates over
-  ([E3.11](extensibility.md#e311-reuse-of-the-shipped-graph-index)).
+  ([§3.11](extensibility.md#311-reuse-of-the-shipped-graph-index)).
   **Resolved at cutover step 3 (2026-09-29):** the bare-bones DAG (`PipeDag`) reader is
   now `Workflow.parse`, which routes through that canonical `normalize_workflow` →
   `validate` front door, so an empty DAG raises
@@ -595,10 +606,11 @@ The write-session architecture (see
 [IMPLEMENTED.md § Write sessions](../IMPLEMENTED.md#write-sessions--private-seam-awaiting-writenode))
 ships with its behavior proven in two files, laid out by the same ownership rule as § 1:
 
-- `tests/internal/test_definitions.py` — the capability model (`appendable` derives from
-  `modes`, `serializes` from a resolved `fmt`, `keyed_modes` is the union of both keyed
-  sets, match/idempotent sets never overlap and stay subsets of `modes`;
-  `File × {CSV, JSONL, JSON}` rows; the key-validation matrix);
+- `tests/public/test_write.py::TestWriteCapabilities` — the capability model
+  (`appendable` derives from `modes`, `serializes` from a resolved `fmt`, `keyed_modes`
+  is the union of both keyed sets, match/idempotent sets never overlap and stay subsets
+  of `modes`), with the `File × {CSV, JSONL, JSON}` rows in `TestFileTarget`;
+  `tests/internal/test_definitions.py` — the key-validation matrix;
   `tests/internal/test_io.py` — session behavior (one converter call on the whole-stream
   path, per-item passthrough; CSV header/schema/append boundaries; JSONL one value per
   line with one final terminator; framed JSON/GeoJSON stage-then-publish-once with abort
@@ -649,6 +661,10 @@ holds even without the frozen declaration, because `resource._plan` is the un-na
 `isinstance(resource._plan, SyncLifecyclePlan)` first and assign a same-typed value
 (`resource._plan.enter = resource._plan.enter`) so only the frozen field is rejected
 (test audit 2026-11-24).
+`tests/internal/test_definitions.py::TestResourceFreezing::test_fields_cannot_be_set`
+moves too; it sets and deletes each field through dynamic `setattr`/`delattr`, which
+pyright cannot check, so it must become one direct assignment and one `del` per field
+when it moves.
 
 ## 7. Operations as Code and cross-package test ownership
 

@@ -139,15 +139,17 @@ close-on-iteration), never `async with`. `auto_close`/`aauto_close` are twin clo
 classes that look up each value's closer once, when built. `auto_close` refuses a value
 whose only close is async unless it is given a `bridge` that runs the close on an event
 loop (an async run's sync splitter passes `syncify`, as its take runs on a worker), and
-`maybe_closing` refuses the same value. A close before the first read still releases
-the file; one read from, then collected unclosed, closes (the async one cannot await)
-and warns `ResourceWarning` only when a value it closes is a resource
-(`has_open_resource`: anything with `close`/`aclose` other than a generator or another
-wrapper), as an abandoned generator stays silent. The processor/operator wrappers close
-the parser's output with `maybe_closing` (the async processor and operator wrap their
-result in `auto_close`, and `async_flatten` closes the batch it is reading), so closing
-a pipe's output early reaches the file, sync or async, without a finalizer warning. They
-never close their input: a source the caller still holds stays open (see
+`maybe_closing` refuses the same value. A close before the first read still releases the
+file; one read from, then collected unclosed, closes (the async one cannot await) and
+warns `ResourceWarning` only when a value it closes is a resource (`has_open_resource`:
+anything with `close`/`aclose` other than a generator or another wrapper), as an
+abandoned generator stays silent. When a `maybe_closing` block fails and the close fails
+too, the block's error propagates with the close failure noted on it (`raise_failures`).
+The sync processor closes the parser's output with `maybe_closing`; the sync and async
+operators and the async processor wrap their result in `auto_close` and close the stream
+built from it, and `async_flatten` closes the batch it is reading, so closing a pipe's
+output early reaches the file, sync or async, without a finalizer warning. They never
+close their input: a source the caller still holds stays open (see
 `feed-native-streaming.md` § 11). Incremental `httpx.stream()` body reads and
 `AsyncClient` reuse are **Partial** (not implemented). Sync `Fetch` differs — its
 non-memoized path streams `r.raw` incrementally.
@@ -155,7 +157,7 @@ non-memoized path streams `r.raw` incrementally.
 Every URL fetch is bounded by `settings.fetch_timeout` (`RIKO_FETCH_TIMEOUT`, 30 s): the
 sync `opener` family (`riko/io/_sync.py`) passes it to `requests.get` as the per-request
 timeout, and `async_url_open`/`async_url_read` (`riko/io/_async.py`) pass it to
-`async_get` (`riko/bado/_util.py`). Sync and async read `0` or `inf` as no timeout
+`async_get` (`riko/io/_async.py`). Sync and async read `0` or `inf` as no timeout
 (`None` to the client). A stalled server raises `requests.exceptions.Timeout` (sync) or
 `httpx.TimeoutException` (async, re-exported as `TimeoutException` from
 `riko/bado/_backend.py` so tests need no direct `httpx` import).
@@ -227,16 +229,23 @@ remain internal implementation scaffolding rather than public pipe output contra
 the one owner of the unknown-cast-type fallback: `None`/`""` resolve to `CastType.PASS`
 silently, an unknown name logs one warning and resolves to `PASS`; `cast_value`, the
 decorator caster builder, the sort key builder (`def_itemgetter`, which treats `PASS` as
-no casting so a sort rule never warns per item), and typed-value sentinels all call it.
-`DotDict.__contains__` answers a plain key from the case-insensitive store without
-constructing nested `DotDict`s, and a dotted `item["a.b.c"]` wraps each nested plain
-mapping so it walks any depth case-insensitively, matching `get`; `match_key` returns
-the stored spelling for every mapping kind. `alist` and `materialize`
-(`riko/bado/itertools.py`, on the stable surface) collect any (a)sync iterable through
-`as_async`, into a list and an iterator. The item/value aliases live in
-`riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the `riko`
-logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens `bytes`
-like `str`.
+no casting so a sort rule never warns per item), and `resolve_conf`'s typed values all
+call it. `DotDict` is literal: `[]`, `in`, and `get` share one lookup that answers a
+stored key from the casefolded store and only then walks a dotted path through nested
+mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
+constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
+other path at a list or tuple warns and leaves it unchanged) and every other write is
+literal; `match_key` returns the stored spelling for every mapping kind. Configuration
+(typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
+`type`/`value`, `terminal`, and `subkey` keys match case-insensitively through
+`casefold_keys` (`riko/base/_funcutils.py`), which execution planning and workflow
+loading share; `prepare` merges conf over the module defaults case-insensitively (last
+key wins) into plain data, and rejects a non-string key with `TypeError`.
+`alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
+(a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
+live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the
+`riko` logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens
+`bytes` like `str`.
 
 ## 3. Pipe behavior
 
@@ -246,7 +255,7 @@ like `str`.
 ### Pipeline iteration
 
 `SyncPipe`/`AsyncPipe`/`SyncCollection`/`AsyncCollection` and `PipeState` were deleted
-at v1-cutover step 4 (2026-10-02, `54b53c29`). `Pipeline` is the one shipped execution
+at v1-cutover step 4 (2026-10-02, `69b8bec6`). `Pipeline` is the one shipped execution
 surface and is a reusable definition that stores no items: each run (`pipeline(items)`,
 `items | pipeline`, `pipeline.open(items)`, or `iter(pipeline)` / `aiter(pipeline)` for
 a self-starting pipeline) builds an execution plan and runs it inside a fresh one-shot
@@ -272,11 +281,17 @@ replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON
 so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
 conveniences have no replacement yet.
 
-A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, one
-`_finished` flag) behaves like an exhausted Python generator (2026-10-26): another `for`
-yields nothing and `next(stream, default)` returns the default. Only mixing sync and
-async iteration raises `PipelineStateError`. Pinned by `TestPipelineStream` in
-`tests/public/test_pipeline.py`.
+A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, a
+`_RunState` of unstarted/open/reading/closed) behaves like an exhausted Python generator
+(2026-10-26): another `for` yields nothing and `next(stream, default)` returns the
+default. Mixing sync and async iteration raises `PipelineStateError`, and so does a read
+or close while another read is in progress (2026-12-03). A run enters the
+`_open_run`/`_aopen_run` context managers through an `ExitStack`/`AsyncExitStack`; they
+close the seed when planning fails, and a run closed before its first read closes its
+seed too. `open()` starts the run on entering the block and passes the block's error to
+the stack, so a failed cleanup is noted on that error. Pinned by `TestPipelineStream` in
+`tests/public/test_pipeline.py` and the close matrix in
+`tests/internal/test_plan_closes.py`.
 
 ### Feed reuse
 
@@ -425,17 +440,17 @@ streams only by size), or when at least `STREAMING_THRESHOLD` bytes remain
 (`_get_ijson_source`); everything else is parsed in memory and read with
 `DotDict.get(path, MISSING)` (`_get_json_value`, which treats a non-mapping document as
 missing under a path). The streamed branch walks parse events in
-`_gen_streamed_records`, matching each `path` key case-insensitively against `map_key`
-events, so a caller-written `.item` is a missing key as in memory. It then rewinds
-through `riko/io/_sync.py::ReplayReader` (a seekable source seeks back; a forward-only
-one spools only the bytes read before the match) and calls `ijson.items` once on the
-file with the found key's spelling, appending `.item` for an array. This keeps the
-native backend's speed. A missing path or a scalar logs a warning and yields nothing in
-both branches; malformed JSON logs an error. Known differences: with keys that differ
-only in case, the streamed branch takes the first and `DotDict` the last
-([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-keys-that-differ-only-in-case-resolve-to-different-duplicates));
-a path running past a scalar is tracked in
-[dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-a-path-past-a-scalar-returns-the-scalar).
+`_gen_streamed_records`, matching each `path` key against `map_key` events by casefold
+(as `DotDict` does), so a caller-written `.item` is a missing key as in memory. It then
+rewinds through `riko/io/_sync.py::ReplayReader` (a seekable source seeks back; a
+forward-only one spools only the bytes read before the match) and calls `ijson.items`
+once on the file with the found key's spelling, appending `.item` for an array. This
+keeps the native backend's speed. A missing path or a scalar logs a warning and yields
+nothing in both branches; malformed JSON logs an error. Known differences: with keys
+that differ only in case, the streamed branch takes the first and `DotDict` the last
+([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-keys-that-differ-only-in-case-resolve-to-different-duplicates)).
+A path running past a scalar is missing in both branches
+([dotdict-parsing.md](gameplans/dotdict-parsing.md#known-instance-a-path-past-a-scalar-returns-the-scalar)).
 
 Without `lxml` (the `perf` extra), `xml2etree` parses XML with the standard-library
 parser and HTML with `html5lib`, and the module's
@@ -539,12 +554,16 @@ same name as `list_modules` does), `WorkflowResolver`
 (`riko/runtime/_workflow_stores.py`): every store is a `WorkflowStore[T]` protocol
 (`load(name) -> T | None`); `ModuleStore = WorkflowStore[ResolvedWorkflow]`
 (`PackageStore`, `MappingStore`, `CompositeStore`) and `DirectoryStore` is a
-`DocumentStore` (`WorkflowStore[Workflow]`) that parses each workflow document
-(`WorkflowDocument`) with `Workflow.parse(text, shape="v2")`, which `load_workflow`
-returns (a miss raises `UnsupportedWorkflowError` naming the reason;
-`DirectoryStore.load` treats only `FileNotFoundError` as a miss). Stores take only
-`pipe_<id>` names: every resolver entry point (`load`, `load_workflow`, `require`,
-`require_interfaces`) translates the `pipe:<id>` alias with `pythonise`, and both
+`DocumentStore` (`WorkflowStore[Workflow]`) that parses the bytes of each workflow
+document (`WorkflowDocument`), read from `<id>.json` exactly as written, with
+`Workflow.parse(document, shape="v2")`, which `load_workflow` returns (a miss raises
+`UnsupportedWorkflowError` naming the reason; `DirectoryStore.load` treats only
+`FileNotFoundError`, or an id containing a path separator or equal to `.`/`..`, as a
+miss). Stores take
+only `pipe_<id>` names: every resolver entry point (`load`, `load_workflow`, `require`,
+`require_interfaces`) normalizes only the `pipe:<id>` alias prefix to `pipe_<id>` and
+passes the id on unchanged; `PackageStore` alone maps an id to a module name with
+`pythonise` (a result that is not an identifier is a miss). Both
 `is_compatible` checks use `is_pipe_id` (`riko/types/_pipedef.py`, prefixes
 `PIPE_ID_PREFIXES` in `riko/base/_config.py`). A stored-workflow miss raises
 `UnsupportedWorkflowError`, a built-in miss `UnsupportedModuleError`; both carry
@@ -675,13 +694,13 @@ executions read the same index instead of rescanning edges. Structure pinned by
 > (2026-10-03); those deltas are resolved at the Workflow v2 boundary
 > (`parse_pipedef` → `normalize_workflow` → `validate`), not in the index. Execution
 > concepts never move onto it. See
-> [extensibility § E3.11](gameplans/extensibility.md#e311-reuse-of-the-shipped-graph-index).
+> [extensibility §3.11](gameplans/extensibility.md#311-reuse-of-the-shipped-graph-index).
 
 ## Canonical value encoder
 
 The single deterministic value-freezing/encoding system that durable checkpoint
 identity, per-item generation, idempotency, and semantic fingerprints share — no
-consumer invents its own hashing. Lives in `riko/coercion/_canonical.py` (PRIVATE);
+consumer invents its own hashing. Lives in `riko/base/_canonical.py` (PRIVATE);
 it superseded the `_to_hashable()` machinery.
 
 `canonicalize(obj)` canonicalizes a value into a JSON-safe tagged `CanonicalValue`,
@@ -697,7 +716,11 @@ UTC fallback and aware ones normalize to UTC via the existing `resolve_aware_dat
 Decimal zero with `Decimal(0)`), and
 infinities/NaN carry stable tags. Cyclic structures raise `CyclicIdentityError`;
 unsupported values raise `IdentityEncodingError` (both under the new `IdentityError`
-branch of the `RikoError` tree).
+branch of the `RikoError` tree). `canonical_key(value)` never raises: it returns the
+canonical bytes, or the value's `id()` when the value cannot be encoded. Definition
+fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
+`Workflow.input_schemas`) compare through it with attrs `eq=canonical_key`, so `1` and
+`True` stay unequal (2026-12-03).
 
 `canonical_json(canonicalize(obj))` (via `canonical_bytes`) emits fixed UTF-8 JSON v1
 with no insignificant whitespace, and `digest(obj, domain)` returns a 32-character
@@ -710,14 +733,16 @@ most cached calls do), bypassing values that cannot be encoded, so the reversibl
 `_from_hashable` reconstruction machinery was removed. `_parse_date_cached`
 (`riko/coercion/_dates.py`) is bounded by `settings.parsed_date_cache_size`
 (`RIKO_PARSED_DATE_CACHE_SIZE`): it is fed one entry per distinct item date, so an
-unbounded cache grew with the stream. A `Workflow` compiles each input schema once per
-instance (its `_compiled_input_schemas` view, a `CompiledInputSchemas` record, public
-via `riko.ext`) and runs its validation once per instance (the cached `is_valid`), so a
-plan's build, input resolution, and `with_inputs` revalidation compile each schema once.
-`NonNullHashable`/`Hashable` (`riko/types/_scalars.py`) are the aligned static
-contracts. `Context(identity_encoder=...)` backend selection is deferred (R3-adjacent);
-the stdlib encoder is the reference. Tests: `tests/internal/test_values.py` (golden
-canonical bytes + golden digests + rule matrix) plus module doctests.
+unbounded cache grew with the stream. A failed parse is cached as its error, and each
+hit raises a fresh copy, so tracebacks and notes never accumulate on the cached object.
+A `Workflow` compiles each input schema once per instance (its `_compiled_input_schemas`
+view, a `CompiledInputSchemas` record, public via `riko.ext`) and runs its validation
+once per instance (the cached `is_valid`), so a plan's build, input resolution, and
+`with_inputs` revalidation compile each schema once. `NonNullHashable`/`Hashable`
+(`riko/types/_scalars.py`) are the aligned static contracts.
+`Context(identity_encoder=...)` backend selection is deferred (R3-adjacent); the stdlib
+encoder is the reference. Tests: `tests/internal/test_values.py` (golden canonical
+bytes + golden digests + rule matrix) plus module doctests.
 
 ## `Workflow` v2 model
 
@@ -749,49 +774,50 @@ canonicalizing it, and no separate builder is required.
 session). `Workflow`'s converters take `nodes` as an iterable of `RikoNode`s and key
 them by id (rejecting a mapping or a repeated id, so a node can never sit under the
 wrong key), require and freeze the `outputs`/`input_schemas` mappings (`FrozenDict`,
-`json_freeze` for `input_schemas`), and normalize `edges`/`resources`; it also owns its
-own structural checks (see R4A.3). Omitted `Workflow` fields take module-level
-`_EMPTY_*` defaults; an explicit `None` raises for every field (attrs applies the
-default before the converter, so a `None` reaching a converter was passed explicitly;
-`nodes_converter` passes its own `_EMPTY_NODES` default through by identity, and
-`resources` checks `require_strlike` before `normalize_strs`). Converter helpers
-advertise their input type statically: `narrow_from_require`/`narrow_def_from_require`
-take a keyword-only `accepted` type form, and a bound class (`InstanceRequire[T, R]`,
-`cls: type[R]`) infers the result for `require_instance`; `def_from_require`'s overloads
-carry the `TypeRequire`/`InstanceRequire` narrowing while its body calls
+`json_freeze` for `input_schemas`, whose input names must be strings; schema validity is
+checked lazily by `validate_input_schemas`, parse, and plan), and normalize
+`edges`/`resources`; it also owns its own structural checks (see R4A.3). Omitted
+`Workflow` fields take module-level `_EMPTY_*` defaults; an explicit `None` raises for
+every field (attrs applies the default before the converter, so a `None` reaching a
+converter was passed explicitly; `nodes_converter` passes its own `_EMPTY_NODES` default
+through by identity, and `resources` checks `require_strlike` before `normalize_strs`).
+Converter helpers advertise their input type statically:
+`narrow_from_require`/`narrow_def_from_require` take a keyword-only `accepted` type
+form, and a bound class (`InstanceRequire[T, R]`, `cls: type[R]`) infers the result for
+`require_instance`; `def_from_require`'s overloads carry the
+`TypeRequire`/`InstanceRequire` narrowing while its body calls
 `require(*args, value, ...)` (protocols that differ only in `__call__` cannot be told
 apart at runtime). `isinstance_strict` returns `TypeIs[P]`; a built-in method descriptor
 is bound before its signature is compared (Python 3.13+ gives a generator's
 `close`/`aclose` a `(self, /)` signature; 3.12 gives none), and a callable method whose
 signature `inspect` cannot read counts as compatible, so the closable guards in
 `riko/types/_io.py` accept generators. A value whose type and instance `__dict__` lack a
-protocol member is refused before the runtime protocol check, as `getattr_static`
-would. When a value's protocol methods come from its type alone (`is_type_bound`: no
-instance `__dict__`, no `__getattr__`, none of the names a slot), the verdict and the
-type-level half of that test are cached per type, so a per-item `maybe_closing` check
-costs about 2 µs. A `Resource` riko closes still refuses a
-generator object given without `cleanup`, with an error pointing to
-`Resource.from_lifecycle`. `require_from_form(form)` builds a guard for any type form:
-it flattens aliases, unions, and `Annotated` with `gen_union_members`
-(`riko/base/_typing.py`, shared with return-kind inference), sends a lone class to
-`require_instance` and a lone TypedDict to `require_from_typed_dict`, accepts a union
-member by `isinstance` (any mapping matches a TypedDict member, keys unchecked), accepts
-a `Literal` arm's values by type and equality (so `True` never passes for `1`; a pure
-`Literal` raises `require_enum`-style "Expected one of"), and raises `TypeError` for any
-other form when the guard is built. `CallOptions.count` and `fromdict`'s `Literal`
-fields both validate through it. `require_from_typed_dict` and `require_from_attrs` both
-reduce to `require_from_keys(required, allowed)`; in both, `exclude=` forbids a key.
-Only `require_from_attrs` takes `not_required=` (it returns a plain
-`dict[str, object]`); a key a TypedDict guard may see omitted is `NotRequired` in the
-TypedDict itself, so the returned TypedDict promises exactly the keys the guard checked.
-The conf contracts' guards (`require_module_conf`, `require_conf`) live beside them in
-`riko/types/modules.py`, off `__all__`. Mapping fields use one converter callable, never
-a converter list: pyright types the generated `__init__` parameter from a single
-converter's argument but falls back to the field annotation for a list. The helpers live
-in `riko/types/_frozendict.py`: `mapping_converter` (required — `None` or a non-mapping
-raises, `error=` selectable) and `optional_mapping_converter` (`None` → empty) wrap a
-freezer, `json_freeze` for JSON fields or `instances_freezer(cls, what)` for
-`nodes`/`outputs`, `ExecutionPlan.modules`/`embeds`, and `Context.resources`
+protocol member is refused before the runtime protocol check, as `getattr_static` would.
+When a value's protocol methods come from its type alone (`is_type_bound`: no instance
+`__dict__`, no `__getattr__`, none of the names a slot), the verdict and the type-level
+half of that test are cached per type, so a per-item `maybe_closing` check costs about 2
+µs. A `Resource` riko closes still refuses a generator object given without `cleanup`,
+with an error pointing to `Resource.from_lifecycle`. `require_from_form(form)` builds a
+guard for any type form: it flattens aliases, unions, and `Annotated` with
+`gen_union_members` (`riko/base/_typing.py`, shared with return-kind inference), sends a
+lone class to `require_instance` and a lone TypedDict to `require_from_typed_dict`,
+accepts a union member by `isinstance` (any mapping matches a TypedDict member, keys
+unchecked), accepts a `Literal` arm's values by type and equality (so `True` never
+passes for `1`; a pure `Literal` raises `require_enum`-style "Expected one of"), and
+raises `TypeError` for any other form when the guard is built. `CallOptions.count` and
+`fromdict`'s `Literal` fields both validate through it. `require_from_typed_dict` and
+`require_from_attrs` both reduce to `require_from_keys(required, allowed)`; in both,
+`exclude=` forbids a key. Only `require_from_attrs` takes `not_required=` (it returns a
+plain `dict[str, object]`); a key a TypedDict guard may see omitted is `NotRequired` in
+the TypedDict itself, so the returned TypedDict promises exactly the keys the guard
+checked. The conf contracts' guards (`require_module_conf`, `require_conf`) live beside
+them in `riko/types/modules.py`, off `__all__`. Mapping fields use one converter
+callable, never a converter list: pyright types the generated `__init__` parameter from
+a single converter's argument but falls back to the field annotation for a list. The
+helpers live in `riko/types/_frozendict.py`: `mapping_converter` (required — `None` or a
+non-mapping raises, `error=` selectable) and `optional_mapping_converter` (`None` →
+empty) wrap a freezer, `json_freeze` for JSON fields or `instances_freezer(cls, what)`
+for `nodes`/`outputs`, `ExecutionPlan.modules`/`embeds`, and `Context.resources`
 (`error=TypeError`). Their optional positional `accepted` type form only sets the static
 input type (e.g. `ConfInput` keeps the conf vocabulary visible while the stored
 `FrozenConf` is `FrozenDict[str, FrozenJSON]`); the runtime check is the freezer's.
@@ -809,11 +835,11 @@ init and `nodes` (the `PreparedNode` views) as a `cached_property`;
 `InvalidPipelineError` at construction for a non-module node or when either key set does
 not match the workflow. `ModuleNode.embed` still uses a converter list until R9 settles
 its value type. `ExecutionPlan.inputs` is set only by `plan.with_inputs(values)`, which
-substitutes each `{"input": name}` reference in the module and embed confs (reusing
-each resolved module whose conf refers to no input) and records the values it used; a
-run whose resolved inputs are `None` keeps the plan as built; the execution resolves
-and validates those values from its `Context` first, and a plan already built from
-values keeps them over the `Context`'s. Field introspection uses
+substitutes each `{"input": name}` reference in the module and embed confs (reusing each
+resolved module whose conf refers to no input) and records the values it used; a run
+whose resolved inputs are `None` keeps the plan as built; the execution resolves and
+validates those values from its `Context` first, and a plan already built from values
+keeps them over the `Context`'s. Field introspection uses
 `riko.base._recordutils.field_names` (attrs-or-dataclass field names *including*
 `ClassVar` discriminants like `family`, which `attrs.fields`/`dataclasses.fields` both
 drop), never `dataclasses.*`; derive variants with `attrs.evolve`. `PipelineDefinition`
@@ -862,7 +888,7 @@ guards; legacy ports map through an open-ended `_normalize_port` (`_OTHER<n>`→
 rejected; the remaining contract-dependent sugar (format inference from a locator,
 registered conf/params/target-config validation) are deferred. The authoring grammar is
 owned by
-[extensibility § E3](gameplans/extensibility.md#e3-canonical-workflow-v2-specification).
+[extensibility §3](gameplans/extensibility.md#3-canonical-workflow-v2-specification).
 
 The input is typed `WorkflowLike` (`riko.types`) — the `*Like` union of the precise
 `RawWorkflow` `TypedDict` (with `RawNode`/`RawEdge`/`RawEndpoint`) and a loose
@@ -884,7 +910,8 @@ reruns them only to raise for an invalid workflow), backed by the
 standalone `riko/runtime/_validate.py` / `riko.ext.validate_workflow` was removed in the
 refactor that moved validation onto the model — there is no separate validation module
 or export. It answers "is this a valid graph?", not "can this run here?" — a
-structurally valid node whose runtime capability has not landed still passes (E3.10).
+structurally valid node whose runtime capability has not landed still passes
+(extensibility §3.10).
 
 Checks, all determinable from the `Workflow` alone: unsupported workflow version; empty
 node set; node-id disagreeing with its map key; edge and output endpoints referencing a
@@ -896,12 +923,12 @@ as `InvalidPipelineError` rather than `ValueError`); edges forming no cycle (the
 index's `cyclic` names the nodes on each cycle, so a cyclic document fails here with
 those nodes listed); node resource references resolving to declared top-level
 `resources`; and a non-empty graph exposing at least one output (closing
-`normalize_workflow`'s deferred ambiguous-leaf case). The contract-aware E3.9 rules —
-undeclared ports, fan-in arity, registered module/action/target schema validation — are
-**deferred** because the module and target contracts declare no ports or configuration
-schemas yet; they land with that metadata. Tests: `tests/public/test_workflow.py`
-(builds `Workflow` graphs directly and asserts `flow.validate()`/`is_valid`) plus
-module doctests.
+`normalize_workflow`'s deferred ambiguous-leaf case). The contract-aware extensibility
+§3.9 rules — undeclared ports, fan-in arity, registered module/action/target schema
+validation — are **deferred** because the module and target contracts declare no ports
+or configuration schemas yet; they land with that metadata. Tests:
+`tests/public/test_workflow.py` (builds `Workflow` graphs directly and asserts
+`flow.validate()`/`is_valid`) plus module doctests.
 
 ## Workflow v2 serialization — `Workflow.serialize` / `Workflow.parse`
 
@@ -1020,7 +1047,7 @@ namespaces; a wire target port that is not an identifier is pythonised (`1_URL` 
 `riko/definitions/_migrate.py` so they keep v1's canonical casing. Orphan modules are
 **retained** as nodes rather than silently erased — arity/reachability is validation's
 call. Malformed structure raises `InvalidPipelineError`; an empty node set is left to
-`Workflow.validate()` (the `migrate → normalize → validate` flow of E3.1).
+`Workflow.validate()` (the `migrate → normalize → validate` flow of extensibility §3.1).
 
 Shared plumbing is reused, not reinvented: the legacy
 `_INPUT`/`_OUTPUT`/`_OTHER`/`output` tokens are `riko/base/_config` constants
@@ -1165,7 +1192,7 @@ deferred.
 > 2026-10-03): the fixture trees hold `WorkflowDocument`s, the console scripts run,
 > convert, and generate from canonical v2 through `Workflow.parse`,
 > `riko/cli/_document.py`, and `riko/runtime/_compile.py`, and the v1 pipe/collection
-> classes were deleted on 2026-10-02 (`54b53c29`), leaving `riko/runtime/_export.py`
+> classes were deleted on 2026-10-02 (`69b8bec6`), leaving `riko/runtime/_export.py`
 > with `Formats`, `export`, and `list_formats`.
 
 `riko/execution/` (the `execution` layer) hosts the one-shot executions a pipeline run

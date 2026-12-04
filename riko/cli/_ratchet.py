@@ -5,9 +5,11 @@ Keeps a measured count from rising above a ceiling recorded in ``pyproject.toml`
 
 Each ceiling is one integer key in a ``[tool.riko.<table>]`` table, with a
 ``<key>-lowered`` date beside it. A count above its ceiling fails. A count below it
-lowers the ceiling and records the date. The count can only ever ratchet down. A
-ceiling that holds longer than ``[tool.riko.ratchet] stale-days`` draws a warning. Under
-GitHub Actions each warning is a workflow annotation.
+lowers the ceiling and records the date. The count can only ever ratchet down, and
+never below the caller's floor. A ceiling above its floor that holds longer than
+``[tool.riko.ratchet] stale-days`` draws a warning. A non-strict ceiling only warns:
+a higher count is reported but never recorded, so only a new low restarts its clock.
+Under GitHub Actions each warning is a workflow annotation.
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ from os import environ
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
 
@@ -164,6 +167,17 @@ def _report(message: str, *, warn: bool, ci: bool) -> None:
         print(f"Warning: {message}")
 
 
+def report_warning(message: str) -> None:
+    """
+    Reports a warning, as a workflow annotation under GitHub Actions.
+
+    Args:
+        message: The warning's text.
+
+    """
+    _report(message, warn=True, ci=bool(environ.get("GITHUB_ACTIONS")))
+
+
 def ratchet_ceiling(
     pyproject: Path,
     table: str,
@@ -171,14 +185,16 @@ def ratchet_ceiling(
     count: int,
     noun: str,
     *,
+    floor: int = 0,
     today: date | None = None,
+    strict: bool = True,
 ) -> int:
     """
     Checks ``count`` against its recorded ceiling, lowering the ceiling on a gain.
 
     The first measurement records the ceiling. Recording or lowering a ceiling also
-    records the day, which starts its staleness clock; a ceiling of 0 never goes
-    stale.
+    records the day, which starts its staleness clock; a ceiling at its floor never
+    goes stale.
 
     Args:
         pyproject: The ``pyproject.toml`` file holding the ceiling.
@@ -188,10 +204,14 @@ def ratchet_ceiling(
         noun: What ``count`` counts, for the printed report.
 
     Keyword Args:
+        floor: The lowest the ceiling ratchets to (default: 0).
         today: The day of the measurement (default: the current date).
+        strict: Whether a count above the ceiling fails; when ``False`` it is only
+            reported, and the ceiling stays the lowest count reached (default:
+            ``True``).
 
     Returns:
-        ``1`` when ``count`` exceeds the ceiling, else ``0``.
+        ``1`` when ``count`` exceeds the ceiling and ``strict`` is set, else ``0``.
 
     """
     text = pyproject.read_text(encoding="utf-8")
@@ -199,11 +219,16 @@ def ratchet_ceiling(
     lowered = get_lowered(text, table, key)
     stale_days = get_stale_days(text)
     day = date.today() if today is None else today
-    ceiling = count if recorded is None else recorded
-    ratcheted = min(ceiling, count)
+    ceiling = max(count, floor) if recorded is None else recorded
+    ratcheted = max(min(ceiling, count), floor)
     ci = bool(environ.get("GITHUB_ACTIONS"))
 
-    if count > ceiling:
+    if lowered is None or stale_days is None:
+        stale = False
+    else:
+        stale = ceiling > floor and (day - lowered).days > stale_days
+
+    if count > ceiling and (strict or not stale):
         message = f"{count} {noun} exceed the recorded ceiling of {ceiling}."
         warn = False
     elif recorded is None or ratcheted < recorded or lowered is None:
@@ -218,9 +243,9 @@ def ratchet_ceiling(
             message += " run the ratchet locally and commit pyproject.toml."
 
         warn = ci
-    elif ceiling > 0 and stale_days is not None and (day - lowered).days > stale_days:
+    elif stale:
         message = (
-            f"{count} {noun} have held the ceiling of {ceiling} since {lowered}, "
+            f"{count} {noun}; the ceiling of {ceiling} has held since {lowered}, "
             f"over {stale_days} days; lower it."
         )
         warn = True
@@ -229,4 +254,40 @@ def ratchet_ceiling(
         warn = False
 
     _report(message, warn=warn, ci=ci)
-    return 1 if count > ceiling else 0
+    return 1 if count > ceiling and strict else 0
+
+
+def load_line_counts(*paths: Path) -> dict[Path, int]:
+    """Loads each file's line count, keyed by its path."""
+    return {path: len(path.read_text(encoding="utf-8").splitlines()) for path in paths}
+
+
+def ratchet_longest(
+    pyproject: Path,
+    table: str,
+    lengths: Mapping[Path, int],
+    noun: str,
+    *,
+    floor: int,
+    today: date | None = None,
+) -> int:
+    """
+    Checks the longest file against its ``lines`` ceiling, which ratchets to ``floor``.
+
+    Args:
+        pyproject: The ``pyproject.toml`` file holding the ceiling.
+        table: The ``[tool.riko.<table>]`` table holding the ``lines`` ceiling.
+        lengths: Each file's line count, keyed by its path.
+        noun: What the longest count counts, for the printed report.
+
+    Keyword Args:
+        floor: The lowest the ceiling ratchets to: the size files should stay under.
+        today: The day of the measurement (default: the current date).
+
+    Returns:
+        ``1`` when the longest file exceeds the ceiling, else ``0``.
+
+    """
+    longest = max(lengths.values(), default=0)
+    args = (pyproject, table, "lines", longest, noun)
+    return ratchet_ceiling(*args, floor=floor, today=today)

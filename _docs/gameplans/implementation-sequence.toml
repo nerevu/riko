@@ -46,7 +46,6 @@ doc = "events.md"
 slices = [
   { id = "transport", lands_with = ["R1", "R4B"] },
   { id = "payloads", lands_with = ["R5B", "R5C", "R6", "R7.pubsub"] },
-  { id = "consumers", deferred = true },
 ]
 
 [phases.P13]
@@ -59,6 +58,7 @@ slices = [
 [phases.P14]
 doc = "extensibility.md"
 blocked_by = ["P8", "P11", "P12"]
+issues = [9]
 
 # R-track phases
 
@@ -148,8 +148,10 @@ slices = [
   { id = "build", scheduled_after = [
     "R7.definition",
     "planning-data.microsoft-tomls",
-  ] },
+  ], started = 2026-12-01, landed = 2026-12-01, issues = [60] },
   { id = "merge", scheduled_after = ["M1"] },
+  { id = "fast-construction" },
+  { id = "base-move" },
   { id = "add", lands_with = ["R4L.merge"] },
   { id = "migrate", lands_with = ["R4L.merge"] },
   { id = "delete", lands_with = ["R4L.merge"] },
@@ -157,13 +159,14 @@ slices = [
 
 [phases.R4E]
 area = "config"
-blocked_by = ["R4L"]
+blocked_by = ["R4L.merge"]
 scheduled_after = ["M1"]
 decisions = [
   { id = "conf-reader" },
   { id = "conf-immutability" },
   { id = "legacy-keys" },
   { id = "config-docstrings" },
+  { id = "conf-validator" },
 ]
 
 [[phases.R4E.slices]]
@@ -173,6 +176,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [[phases.R4E.slices]]
@@ -182,6 +186,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [[phases.R4E.slices]]
@@ -191,6 +196,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [phases.R5A]
@@ -231,11 +237,21 @@ slices = [
   { id = "union", landed = 2026-11-28 },
   { id = "fan-in", scheduled_after = ["planning-data.provider-tomls"] },
   { id = "pool-hosting", lands_with = ["R7.fan-in"] },
-  { id = "pubsub", scheduled_after = ["planning-data.runtime-tomls"] },
+  { id = "pubsub", scheduled_after = ["planning-data.runtime-tomls"], issues = [
+    82,
+    83,
+  ], flips = [
+    "tests/public/test_modules.py::TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait",
+    "tests/public/test_pipeline.py::TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open",
+  ] },
   { id = "output-types", scheduled_after = ["planning-data.data-tomls"] },
   { id = "add", lands_with = ["R7.fan-in", "R7.pubsub"] },
   { id = "migrate", lands_with = ["R7.pubsub", "R7.output-types"] },
   { id = "delete", lands_with = ["R7.pubsub"] },
+  { id = "seed-handoff", scheduled_after = ["R7.fan-in"] },
+  { id = "async-seed-close", scheduled_after = ["R7.seed-handoff"], flips = [
+    "tests/internal/test_plan_closes.py::TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed",
+  ] },
 ]
 decisions = [
   { id = "task-group", settled = 2026-11-14 },
@@ -267,6 +283,7 @@ slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 area = "feed-native"
 slices = [
   { id = "adjacent-colors", landed = 2026-11-22 },
+  { id = "decorators-split", scheduled_after = ["R4L.build"] },
   { id = "walk-defects", lands_with = ["R7.fan-in"] },
   { id = "parity-batch", scheduled_after = ["M2"] },
   { id = "parser-protocol" },
@@ -295,7 +312,7 @@ slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R12]
 area = "ecosystem"
-blocked_by = ["R11", "P9", "P14"]
+blocked_by = ["R11", "P9", "P14", "extensibility.plugin-ecosystem"]
 scheduled_after = ["R11A"]
 slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
@@ -360,6 +377,7 @@ slices = [
   { id = "plan-shelf", started = 2026-11-27, landed = 2026-11-27 },
   { id = "step-1", started = 2026-11-25, landed = 2026-11-27 },
   { id = "microsoft-tomls", scheduled_after = ["R7.definition"], started = 2026-12-01, landed = 2026-12-01 },
+  { id = "issue-links", started = 2026-12-02, landed = 2026-12-02 },
   { id = "provider-tomls", scheduled_after = ["R4L.build"] },
   { id = "runtime-tomls", scheduled_after = ["R7.fan-in"] },
   { id = "data-tomls", scheduled_after = ["R7.pubsub"] },
@@ -373,9 +391,9 @@ slices = [
     "planning-data.data-tomls",
     "planning-data.release-tomls",
   ] },
-  { id = "step-2", scheduled_after = ["M1"] },
+  { id = "step-2", scheduled_after = ["M1", "planning-data.issue-links"] },
   { id = "retire-landed", blocked_by = ["planning-data.step-3"] },
   { id = "empty-focus", flips = [
-    "tests/internal/test_codegen.py::TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus",
+    "tests/internal/test_planning.py::TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus",
   ] },
 ]

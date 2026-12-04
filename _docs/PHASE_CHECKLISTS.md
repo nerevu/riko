@@ -10,12 +10,12 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4398 passed / 121 xfailed**. The user commits.
+Suite: **4906 passed / 117 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
 [correctness-audit register](gameplans/correctness-audit.md#8-open-defect-register--features-branch-audit))
-was **fixed by removal** on 2026-10-02 (`54b53c29`, v1-cutover step 4), exactly as the
+was **fixed by removal** on 2026-10-02 (`69b8bec6`, v1-cutover step 4), exactly as the
 2026-08-24 "fold, don't patch" decision required: the class is gone, step configuration
 is fixed when declared, and fluent composition derives a new immutable `Pipeline`
 ([MILESTONES § R2](MILESTONES.md#configuration-correctness--correctness-audit-r2) ·
@@ -42,7 +42,7 @@ separate from the forward architecture dependency graph in
 | [P13 · Public, typing, and internal test split](gameplans/testing.md#p13-public-typing-and-internal-test-split) | In progress |  | M5 (the typing test tier) |
 | [P11 · Publish and subscribe protocols](gameplans/fanout-topology.md#p11-publish-and-subscribe-protocols) | Planned |  | P14 |
 | [P9 · Fluent discoverability](gameplans/module-enums.md#p9-fluent-discoverability) | Planned |  | R12 |
-| [P12 · Stable errors and events](gameplans/events.md#p12-stable-errors-and-events) | In progress |  | P14 |
+| [P12 · Stable errors and events](gameplans/events.md#p12-stable-errors-and-events) | In progress |  | P14, extensibility |
 | [P14 · Extensions outside core](gameplans/extensibility.md#p14-extensions-outside-core) | Planned |  | R12 (an external extension proves the surface) |
 <!-- /planning-track-p -->
 
@@ -102,20 +102,20 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R4C · Callable nodes](gameplans/implementation-sequence.md#r4c-callable-nodes) | Complete | 2026-11-03 | R4D, M1 (callable nodes) |
 | [R4D · Workflow input schemas](gameplans/implementation-sequence.md#r4d-workflow-input-schemas) | Complete | 2026-11-10 | R5A, M1 (workflow input schemas) |
 | [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | R7 (the final provenance envelope), M1 (the per-item envelope), R5C, feed-native-streaming |
-| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | M1 (local pub/sub, split, and fan-in), before R4L (no execution code), agents, connectors, before planning-data |
-| [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | Planned |  | R4E (literal data access first), M2, before planning-data |
-| [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), M2 |
-| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), P9, R6 (effects before durability), connectors |
+| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | M1 (local pub/sub, split, and fan-in), before R4L (no execution code), agents, connectors, extensibility, before planning-data, twisted-protocol-servers |
+| [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), M2, extensibility |
+| [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | In progress |  | R4E (literal data access first), M2, before R10, before planning-data |
+| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), P9, R6 (effects before durability), artifact-conversion, connectors |
 | [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency) |
 | [R5B · Cache replay](gameplans/implementation-sequence.md#r5b-cache-replay) | Planned |  | M5 (the finalized CacheNode contract) |
-| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), R11 (durable state for provider writes), agents, connectors, mcp |
+| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), R11 (durable state for provider writes), agents, connectors, extensibility, mcp |
 | [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | R10, agents |
-| [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10 |
+| [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10, enrichment-modules |
 | [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), R11 (only after the core contracts are stable) |
-| [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), agent-scenarios, connectors, mcp, R11A (the service seams it consumes), R12 |
+| [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), agent-scenarios, connectors, mcp, R11A (the service seams it consumes), R12, twisted-protocol-servers |
 | [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), before R12, cli, operations-as-code |
 | [R12 · External proof and release gate](gameplans/implementation-sequence.md#r12-external-proof-and-release-gate) | Planned |  | M5 (the external proof and release gate) |
-| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4L (merged after the parity merge), before R4E (after the parity merge), M2, before planning-data |
+| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), before R4L (merged after the parity merge), M2, before planning-data |
 | [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | Planned |  | M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), before R11 (resource seams may land right after M2) |
 | [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
 | [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
@@ -556,7 +556,7 @@ implementation (per-phase decisions live in each § above):
    gate, and the split's DoD — a deferral that is only written in one place turns into a
    silently shipped bug. Corollary: the replacement must distinguish
    **omitted from explicit `None`** with a sentinel, or it inherits the same defect.
-   **Outcome (2026-10-03):** step 4 (`54b53c29`) removed the class, so R2 is recorded
+   **Outcome (2026-10-03):** step 4 (`69b8bec6`) removed the class, so R2 is recorded
    fixed by removal; the sentinel corollary is met by `with_execution(...)` (R4B, done).
 10. **Compatibility pub/sub streaming and final F5 semantics are separate steps.** The
     revised MVP keeps string targets, the current AnyIO rendezvous backend, and `func`

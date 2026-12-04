@@ -22,11 +22,10 @@ from uuid import UUID
 
 import attrs
 
-from riko.base._exceptions import CyclicIdentityError, IdentityEncodingError
-from riko.base._guards import is_dataclass_inst, is_mapping
-from riko.base._iterutils import sort_stably
-
-from ._dates import resolve_aware_datetime, tt_to_datetime
+from ._dateutils import resolve_tzinfo, tt_to_datetime
+from ._exceptions import CyclicIdentityError, IdentityEncodingError
+from ._guards import is_dataclass_inst, is_mapping
+from ._iterutils import sort_stably
 
 if TYPE_CHECKING:
     from collections.abc import Hashable, Iterable
@@ -94,7 +93,7 @@ def _canon_decimal(value: Decimal) -> str:
 
 
 def _canon_datetime(value: datetime) -> str:
-    aware = resolve_aware_datetime(value, try_local_tz=False)
+    aware = value if resolve_tzinfo(value) is not None else value.replace(tzinfo=UTC)
     return aware.astimezone(UTC).isoformat()
 
 
@@ -308,6 +307,36 @@ def canonical_bytes(value: object) -> bytes:
         result = canonical_json(canonicalize(value))
     else:
         result = _encode_utf8(dumped)
+
+    return result
+
+
+def canonical_key(value: object) -> bytes | int:
+    """
+    Builds an equality key that tells apart the values Python conflates.
+
+    Two values get equal keys only when they have the same canonical encoding. ``1``,
+    ``1.0``, and ``True`` never match.
+
+    Returns:
+        The value's canonical bytes, or its identity when it has no encoding.
+
+    Examples:
+        >>> canonical_key(1) == canonical_key(True)
+        False
+        >>> canonical_key({'a': 1}) == canonical_key({'a': 1})
+        True
+        >>> unencodable = object()
+        >>> canonical_key(unencodable) == canonical_key(unencodable)
+        True
+        >>> canonical_key(object()) == canonical_key(unencodable)
+        False
+
+    """
+    try:
+        result: bytes | int = canonical_bytes(value)
+    except (IdentityEncodingError, CyclicIdentityError):
+        result = id(value)
 
     return result
 

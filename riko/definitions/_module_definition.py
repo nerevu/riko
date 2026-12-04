@@ -314,6 +314,10 @@ def normalize_module_name(name: ModuleNameLike | None) -> str:
         'fetch'
         >>> normalize_module_name(None)
         ''
+        >>> from riko import Sources
+        >>>
+        >>> normalize_module_name(Sources.FETCH)
+        'fetch'
 
     """
     return name.value if isinstance(name, ModuleName) else name or ""

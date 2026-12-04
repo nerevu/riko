@@ -98,7 +98,7 @@ type AnyElement = nativeElement | lxmlElement
 type JsonEvent = tuple[str, str, object]
 
 
-def _is_type_match(type_: str, token: str) -> bool:
+def _is_type_match(typ: str, token: str) -> bool:
     """
     Checks whether a link's MIME type is ``token`` or has ``token`` as its subtype.
 
@@ -109,7 +109,7 @@ def _is_type_match(type_: str, token: str) -> bool:
         False
 
     """
-    return type_ == token or type_.endswith(f"/{token}")
+    return typ == token or typ.endswith(f"/{token}")
 
 
 class LinkParser(HTMLParser):
@@ -598,7 +598,7 @@ def _gen_streamed_records(source: BinaryIOLike, path: str) -> Stream:
     if ijson is None:
         raise ImportError("ijson is required for streamed JSON parsing")
 
-    keys = path.lower().split(".") if path else []
+    keys = path.casefold().split(".") if path else []
     matched: list[str] = []
     found: JsonEvent = "", "", MISSING
 
@@ -614,7 +614,7 @@ def _gen_streamed_records(source: BinaryIOLike, path: str) -> Stream:
                 joined = ".".join(matched)
                 is_key = event_kind == "map_key" and event_prefix == joined
 
-                if is_key and str(event_value).lower() == expected:
+                if is_key and str(event_value).casefold() == expected:
                     matched.append(str(event_value))
 
             prefix, kind, value = found
@@ -673,7 +673,7 @@ def _parse_json_document(content: FileLike | str) -> object:
     else:
         try:
             document = load(content)
-        except (JSONDecodeError, ValueError) as e:
+        except ValueError as e:
             logger.error(e)
             document = MISSING
 

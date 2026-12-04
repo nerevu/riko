@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from copy import copy
 from datetime import UTC, date, timedelta, timezone, tzinfo
 from datetime import datetime as dt
 from functools import lru_cache
@@ -22,8 +23,8 @@ from riko.base._dateutils import (
     NaiveST,
     get_tzname,
     load_local_tz,
-    resolve_tt_tzinfo,
     resolve_tzinfo,
+    tt_to_datetime,
 )
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ def parse_date_string(value: str) -> dt:
     result = _parse_date_cached(value)
 
     if isinstance(result, BaseException):
-        raise result
+        raise copy(result)
 
     return result
 
@@ -95,25 +96,6 @@ def date_to_datetime(
         _date = None
 
     return _date
-
-
-@overload
-def tt_to_datetime(tt: None, *, def_tzinfo: tzinfo | None = ...) -> None: ...
-@overload
-def tt_to_datetime(
-    tt: AwareST | NaiveST, *, def_tzinfo: tzinfo | None = ...
-) -> AwareDT | NaiveDT: ...
-def tt_to_datetime(
-    tt: struct_time | None, *, def_tzinfo: tzinfo | None = None
-) -> dt | None:
-    # convert and account for leapseconds
-    if tt is None:
-        result = None
-    else:
-        _tzinfo = resolve_tt_tzinfo(tt, def_tzinfo=def_tzinfo)
-        result = dt(*tt[:5] + (min(tt[5], 59),), tzinfo=_tzinfo)
-
-    return result
 
 
 @overload

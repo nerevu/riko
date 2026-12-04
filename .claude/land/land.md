@@ -52,14 +52,18 @@ python ~/.claude/skills/land/gates.py check tidy
 python ~/.claude/skills/land/require_agents.py
 ```
 
-Prettify and codegen go before tidy so they never write a file tidy is editing,
-and before `check tidy` so the check judges the tree they left; nothing records
-tidy here. `repoint_hashes.py` repoints any doc, memory, or `CLASS_HISTORY`
-citation an autosquash or rebase rewrote, so the user never does; its edits join
-the change. It exits 1 only for a citation nothing resolves: resolve that line
-(rewrite it as an `old → new` record, which it keeps, or describe the dropped
-commit) and rerun the setup call. When `require_agents.py` fails, stop and report
-its output (the user-level agent definitions are missing).
+Prettify and codegen go before tidy so they never write a file tidy is editing, and
+before `check tidy` so the check judges the tree they left; nothing records tidy here.
+`repoint_hashes.py` repoints any memory citation an autosquash or rebase rewrote, so the
+user never does; memory lives outside the repository, so there is no repoint commit. In
+the repository it only reports a tracked citation of an unmerged commit, and
+`mistake_scan.py --remap` cites unmerged fixes in `CLASS_HISTORY` by subject, which a
+rebase keeps; it swaps in the hash once the fix is merged. It exits 1 only for a
+citation nothing resolves (a memory hash, a `CLASS_HISTORY` subject matching no single
+commit, or a `CLASS_HISTORY` hash of an unmerged commit): resolve that line (rewrite it
+as an `old → new` record, which it keeps, describe the dropped commit, or cite the
+reworded subject) and rerun the setup call. When `require_agents.py` fails, stop and
+report its output (the user-level agent definitions are missing).
 
 ## Gates
 
@@ -79,7 +83,9 @@ uv run --active ruff check <files>
 ### Tidy and the gate run
 
 Tidy runs `.claude/skills/tidy/SKILL.md` over the change in a fresh `implementer`
-subagent (`model: "opus"`), never as an in-loop grep pass. Prettify runs in the
+subagent (`model: "sonnet"`), never as an in-loop grep pass. Tidy is the one agent
+on Sonnet: its rules are mechanical, the gates check its edits, and it hands judgment
+calls back instead of deciding them. Prettify runs in the
 setup call before it; lint and both type gates run in the background beside it.
 
 - When `check tidy` exits 0, skip the agent (tidy already ran on this tree, in any
@@ -143,10 +149,11 @@ Never hand-edit generated files.
 ### Lint
 
 `<manage> lint --all` already runs Ruff, rumdl, the RST, docs, docstring, terms,
-literals, deps, bindings, tests, basenames, qualified-any, helpers, and ownership
-checks, actionlint, YAML, and every import contract, so do not rerun `--docs`,
-`--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`, `--tests`,
-`--basenames`, `--qualified-any`, `--helpers`, or `--ownership` separately. It does
+literals, deps, bindings, tests, basenames, qualified-any, helpers, ownership,
+pylint, and module-lines checks, actionlint, YAML, and every import contract, so do
+not rerun `--docs`, `--docstrings`, `--terms`, `--literals`, `--deps`, `--bindings`,
+`--tests`, `--basenames`, `--qualified-any`, `--helpers`, `--ownership`, `--pylint`,
+or `--module-lines` separately. It does
 **not** run the type gates. When a ratcheted check that prints its sites as
 `path:line:` (the `--tests` ceilings) trips, pipe that check's output to
 `python $G scope lint --new-sites -`.
@@ -190,10 +197,10 @@ an exported surface.
 ## Commit plan
 
 - Take a bug's introducing commit from the `/triage` disposition when there is one.
-- A pushed fixup target means `/wrapup`'s handover ends with
-  `git push --force-with-lease`. `/wrapup` hands over the autosquash as its very
-  last step; after a fold's `git reset --keep <tip>`, its separate autosquash is
-  needed only for working-tree fixups.
+- A pushed fixup target means `/wrapup`'s handover line ends with a force push.
+  `/wrapup` hands over the autosquash as its very last step; after a fold's
+  handover, which starts at the squashed tip, its separate autosquash is needed only
+  for working-tree fixups.
 - Generated files (tier indexes, API-surface blocks, verb tables, planning blocks)
   go with the step whose source change regenerates them.
 - The `Suite:` line in `_docs/PHASE_CHECKLISTS.md` goes with the step whose tests
@@ -211,8 +218,8 @@ an exported surface.
 - House tags: `[NEW]`, `[DEV]`, `[DOCS]`, …, where `[DOCS]` means user-facing docs
   only, and `_docs/`, `CLAUDE.md`, and skills take `[DEV]`.
 - Gate results include the suite count (`python $G summary test`).
-- Say that the autosquash waits for `/wrapup`, unless a fold's
-  `git reset --keep <tip>` already squashed it.
+- Say that the autosquash waits for `/wrapup`, unless a fold's handover already
+  squashed it.
 - On a phase branch, end with a one-line merge reminder when the phase looks ready to
   merge into `next`: its planned slices have landed, or the handoff Docket
   (`session-handoff.md`) lists the merge, or the branch has grown to the size of recent

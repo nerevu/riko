@@ -27,10 +27,10 @@ from attrs import define, field
 
 from riko.bado._util import maybe_aclosing, maybe_closing
 from riko.bado.itertools import aauto_close, alist, amap, as_async
+from riko.base._canonical import IdentityAccumulator, IdentityDomain
 from riko.base._config import FOREVER_ITEM
 from riko.base._iterutils import auto_close
 from riko.base._sentinels import MISSING, MissingType, is_missing_type
-from riko.coercion._canonical import IdentityAccumulator, IdentityDomain
 from riko.types._enums import IdentityMode
 from riko.types._feed import (
     AsyncEnvelopeGenerator,

@@ -37,14 +37,12 @@ from typing_extensions import TypeIs, TypeVar
 from ._config import as_maxsize, settings
 from ._exceptions import InvalidPipelineError
 from ._sentinels import MISSING
-from ._typing import BasicValueType, PrimitiveValueType
+from ._typing import PrimitiveValueType
 
 if TYPE_CHECKING:
     from _typeshed import DataclassInstance
 
-    from riko.types._scalars import BasicValue
     from riko.types._streams import AnyIterable
-    from riko.types._values import BasicList
     from riko.types._wrappers import AsyncFunc, Func
     from riko.types.modules import Conf
 
@@ -292,18 +290,6 @@ def is_known_sequence(
     val: list[_VT] | tuple[_VT, ...] | object,
 ) -> TypeIs[list[_VT] | tuple[_VT, ...]]:
     return isinstance(val, (list, tuple))
-
-
-def is_mapping_seq(
-    val: list[object] | tuple[object, ...],
-) -> TypeGuard[list[Mapping[object, object]] | tuple[Mapping[object, object], ...]]:
-    return bool(val and is_mapping(val[0]))
-
-
-def is_value_seq(
-    val: list[object] | tuple[object, ...],
-) -> TypeGuard[BasicList | tuple[BasicValue, BasicValue]]:
-    return bool(val and isinstance(val[0], BasicValueType))
 
 
 @overload

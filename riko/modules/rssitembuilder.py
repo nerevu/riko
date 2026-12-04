@@ -89,9 +89,13 @@ def parser(
         {'y:id': 'a1', 'media:thumbnail': {'url': 'img.png'}, 'pubDate': 'today'}
 
     """
-    rdict = {RSS[k]: v for k, v in objconf.iteritems() if k in RSS}
-    rdict.setdefault("pubDate", dt.now(UTC).isoformat())
-    return DotDict(rdict)
+    pairs = ((RSS[k], v) for k, v in objconf.iteritems() if k in RSS)
+    item: DotDict[RikoValue] = DotDict.from_paths(pairs)
+
+    if item.get("pubDate") is None:
+        item["pubDate"] = dt.now(UTC).isoformat()
+
+    return item
 
 
 @processor(DEFAULTS, is_async=True, **OPTS)

@@ -210,8 +210,9 @@ neighborhood it affects:
    the `setuptools<58` pin).
    When the scope touches `docs/CHANGES.rst`, the `changelog_widows` section (already
    in `--leads`, advisory) lists unreleased bullets
-   that spill a word or two onto an extra line; reword one only when a word can go
-   without losing a backticked name.
+   a rewording could fit on one line fewer (`over=` is the characters to cut); reword
+   one only when that much can go without losing a backticked name or the claim, and
+   never just re-wrap it.
 7. **Doc drift** — docstrings, RST, README, gameplans, CLAUDE.md, or the
    `_docs/KEY_PATHS.md`/`INTERNALS.md` maps still describing a name or behavior
    the change altered; code blocks that use a name they don't define

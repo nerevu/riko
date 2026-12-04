@@ -75,7 +75,9 @@ shorter than the backstop, so a regression fails the assertion instead. A ``time
 marker never equals the backstop, which already applies. Every ``subprocess`` call sets
 ``timeout=``. An ``async def`` test awaits something; otherwise it is a plain ``def``.
 
-Files start coarse. Before splitting one past about 2000 lines, move out what
+Files start coarse. ``manage lint --tests`` fails a file longer than the longest
+recorded in ``pyproject.toml``, a ceiling that ratchets down to 2000 lines as files
+split. Before splitting one past about 2000 lines, move out what
 belongs elsewhere and trim its overlaps; if it is still over, move its largest
 subject row, with the rows that share its concept, into a file named for that
 concept (``test_write.py`` came out of ``test_pipeline.py``). Merge one under
@@ -114,10 +116,6 @@ SCRIPT_TIMEOUT = 5
 X_ROWS = freeze([{"x": 1}, {"x": 2}])
 X_ROW = X_ROWS[:1]
 TWO_NODES = freeze([{"id": "a", "name": "fetch"}, {"id": "b", "name": "filter"}])
-FETCH_NODES = freeze([{"id": "a", "name": "fetch"}])
-SUBSCRIBED_NODES = freeze(
-    [*FETCH_NODES, {"id": "s", "name": "sub", "family": "subscribe"}]
-)
 FAN_IN_WIRES = freeze([["a", "u"], ["b", "u", "in:1"]])
 OUT_MODULE = freeze({"id": "_OUTPUT", "type": "output", "conf": {}})
 

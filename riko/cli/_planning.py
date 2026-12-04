@@ -71,7 +71,16 @@ _FLIP = re.compile(r"tests/\w+/test_\w+\.py::\w+(?:::\w+)?")
 _EDGE_KEYS: tuple[EdgeKind, ...] = ("blocked_by", "scheduled_after")
 _TIMING_KEYS = frozenset({"elapsed_days", "active_days", "session_hours"})
 _SLICE_ONLY_KEYS = _TIMING_KEYS.union(
-    {"designing", "started", "landed", "deferred", "lands_with", "estimate", "flips"}
+    {
+        "designing",
+        "started",
+        "landed",
+        "deferred",
+        "lands_with",
+        "estimate",
+        "flips",
+        "issues",
+    }
 )
 _SLICE_KEYS = _SLICE_ONLY_KEYS.union({"id", *_EDGE_KEYS})
 _TITLE_KEYS = frozenset({"title", "name", "summary", "for"})
@@ -211,10 +220,10 @@ def _require_table(
     return require_from_keys(required, keys, what, error=PlanningError)(table)
 
 
-def _get_optional[T](
+def _require_optional[T](
     cls: type[T], table: Mapping[str, object], key: str, what: str
 ) -> T | None:
-    """Gets an optional value of one type, rejecting a bool posing as a number."""
+    """Requires an optional value of one type, rejecting a bool posing as a number."""
     value = table.get(key)
     where = f"{what} {key!r}"
 
@@ -231,8 +240,8 @@ def _get_optional[T](
     return found
 
 
-def _get_date(table: Mapping[str, object], key: str, what: str) -> date | None:
-    """Gets an optional TOML local date, rejecting a datetime or a bare flag."""
+def _require_date(table: Mapping[str, object], key: str, what: str) -> date | None:
+    """Requires an optional TOML local date, rejecting a datetime or a bare flag."""
     value = table.get(key)
 
     if isinstance(value, datetime) or not (value is None or isinstance(value, date)):
@@ -243,17 +252,32 @@ def _get_date(table: Mapping[str, object], key: str, what: str) -> date | None:
     return value
 
 
-def _get_refs(table: Mapping[str, object], key: str, what: str) -> tuple[str, ...]:
-    """Gets an optional list of refs."""
+def _require_refs(table: Mapping[str, object], key: str, what: str) -> tuple[str, ...]:
+    """Requires an optional list of refs."""
     where = f"{what} {key!r}"
     values = require_listlike(table.get(key, ()), where, error=PlanningError)
     return tuple(require_instances(str, values, where, error=PlanningError))
 
 
-def _get_tables(
+def _require_issues(table: Mapping[str, object], what: str) -> tuple[int, ...]:
+    """Requires an optional list of distinct, positive GitHub issue numbers."""
+    where = f"{what} 'issues'"
+    values = require_listlike(table.get("issues", ()), where, error=PlanningError)
+    numbers = tuple(require_instances(int, values, where, error=PlanningError))
+    repeated = sorted(number for number, count in Counter(numbers).items() if count > 1)
+
+    if bad := [n for n in numbers if isinstance(n, bool) or n < 1]:
+        raise PlanningError(f"{where} must hold positive issue numbers, not {bad}")
+    elif repeated:
+        raise PlanningError(f"{where} repeats {repeated}")
+
+    return numbers
+
+
+def _require_tables(
     table: Mapping[str, object], key: str, what: str
 ) -> Iterable[tuple[str, object]]:
-    """Gets the id-keyed subtables of a TOML table."""
+    """Requires the id-keyed subtables of a TOML table."""
     tables: Mapping[str, object] = require_mapping(
         table.get(key, {}), f"{what} {key!r}", error=PlanningError
     )
@@ -489,6 +513,8 @@ class Slice:
         active_days: Its reserved active time, in days.
         session_hours: Its reserved session time, in hours.
         flips: The reserved test ids it flips.
+        issues: The nerevu/riko GitHub issue numbers it owns; an issue may have more
+            than one owning slice.
 
     """
 
@@ -508,6 +534,7 @@ class Slice:
     active_days: int | None = None
     session_hours: float | None = None
     flips: tuple[str, ...] = ()
+    issues: tuple[int, ...] = ()
 
     @cached_property
     def ref(self) -> str:
@@ -538,7 +565,8 @@ class Slice:
 
         Raises:
             PlanningError: If its landing keys conflict, its dates are out of order, it
-                carries timing without landing, or a value has the wrong type.
+                carries timing without landing, a value has the wrong type, or its
+                issue numbers repeat or are not positive.
 
         """
         slice_id = table.get("id")
@@ -553,18 +581,19 @@ class Slice:
         built = cls(
             container=container,
             id=None if slice_id is None else _require_id(slice_id, f"{what} 'id'"),
-            designing=_get_date(table, "designing", what),
-            started=_get_date(table, "started", what),
-            landed=_get_date(table, "landed", what),
-            deferred=_get_optional(bool, table, "deferred", what) is True,
-            lands_with=_get_refs(table, "lands_with", what),
-            blocked_by=_get_refs(table, "blocked_by", what),
-            scheduled_after=_get_refs(table, "scheduled_after", what),
+            designing=_require_date(table, "designing", what),
+            started=_require_date(table, "started", what),
+            landed=_require_date(table, "landed", what),
+            deferred=_require_optional(bool, table, "deferred", what) is True,
+            lands_with=_require_refs(table, "lands_with", what),
+            blocked_by=_require_refs(table, "blocked_by", what),
+            scheduled_after=_require_refs(table, "scheduled_after", what),
             estimate=estimate,
-            elapsed_days=_get_optional(int, table, "elapsed_days", what),
-            active_days=_get_optional(int, table, "active_days", what),
-            session_hours=_get_optional(float, table, "session_hours", what),
-            flips=_get_refs(table, "flips", what),
+            elapsed_days=_require_optional(int, table, "elapsed_days", what),
+            active_days=_require_optional(int, table, "active_days", what),
+            session_hours=_require_optional(float, table, "session_hours", what),
+            flips=_require_refs(table, "flips", what),
+            issues=_require_issues(table, what),
         )
         landings = (built.landed is not None, bool(built.lands_with), built.deferred)
         days = [value for _, value in built.dates]
@@ -639,7 +668,7 @@ class Decision:
         """Builds a decision from its TOML table."""
         table = _require_table(value, what, _DECISION_KEYS, ("id",))
         decision_id = _require_id(table["id"], f"{what} 'id'")
-        return cls(container, decision_id, _get_date(table, "settled", what))
+        return cls(container, decision_id, _require_date(table, "settled", what))
 
 
 @define(frozen=True, slots=True)
@@ -706,7 +735,7 @@ class Node:
         """
         table = _require_table(value, what, _PHASE_KEYS)
         node_id = _require_id(phase_id, what)
-        area = _get_optional(str, table, "area", what)
+        area = _require_optional(str, table, "area", what)
         where = f"{what} 'decisions'"
         decisions = require_listlike(
             table.get("decisions", ()), where, error=PlanningError
@@ -718,10 +747,10 @@ class Node:
         return cls(
             kind="phase",
             id=node_id,
-            doc=_get_optional(str, table, "doc", what),
+            doc=_require_optional(str, table, "doc", what),
             area=area,
-            blocked_by=_get_refs(table, "blocked_by", what),
-            scheduled_after=_get_refs(table, "scheduled_after", what),
+            blocked_by=_require_refs(table, "blocked_by", what),
+            scheduled_after=_require_refs(table, "scheduled_after", what),
             slices=_build_slices(node_id, what, **table),
             decisions=tuple(
                 Decision.from_table(node_id, entry, f"{what}.decisions[{index}]")
@@ -736,11 +765,11 @@ class Node:
         return cls(
             kind="milestone",
             id=_require_id(milestone_id, what),
-            doc=_get_optional(str, table, "doc", what),
-            blocked_by=_get_refs(table, "blocked_by", what),
-            scheduled_after=_get_refs(table, "scheduled_after", what),
-            landed=_get_date(table, "landed", what),
-            proposed=_get_optional(bool, table, "proposed", what) is True,
+            doc=_require_optional(str, table, "doc", what),
+            blocked_by=_require_refs(table, "blocked_by", what),
+            scheduled_after=_require_refs(table, "scheduled_after", what),
+            landed=_require_date(table, "landed", what),
+            proposed=_require_optional(bool, table, "proposed", what) is True,
         )
 
     def get_progress(self, lookup: Mapping[str, Progress]) -> Progress:
@@ -802,7 +831,7 @@ class Lane:
         """
         table = _require_table(value, what, _LANE_KEYS)
         node_id = _require_id(lane_id, what)
-        owner = _get_optional(str, table, "owner", what)
+        owner = _require_optional(str, table, "owner", what)
         slices = _build_slices(node_id, what, **table)
 
         if owner is None and any(not item.lands_with for item in slices):
@@ -811,9 +840,9 @@ class Lane:
         return cls(
             id=node_id,
             owner=owner,
-            trigger=_get_optional(str, table, "trigger", what),
-            blocked_by=_get_refs(table, "blocked_by", what),
-            scheduled_after=_get_refs(table, "scheduled_after", what),
+            trigger=_require_optional(str, table, "trigger", what),
+            blocked_by=_require_refs(table, "blocked_by", what),
+            scheduled_after=_require_refs(table, "scheduled_after", what),
             slices=slices,
         )
 
@@ -867,9 +896,9 @@ class PlanFile:
         """
         what = f"{stem}.toml"
         table = _require_table(data, what, _FILE_KEYS)
-        phases = _get_tables(table, "phases", what)
-        milestones = _get_tables(table, "milestones", what)
-        lanes = _get_tables(table, "lanes", what)
+        phases = _require_tables(table, "phases", what)
+        milestones = _require_tables(table, "milestones", what)
+        lanes = _require_tables(table, "lanes", what)
         return cls(
             id=stem,
             phases=tuple(

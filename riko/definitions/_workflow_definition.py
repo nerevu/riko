@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Self
 
 from attrs import define, evolve, field
 
+from riko.base._canonical import canonical_key
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
@@ -57,10 +58,8 @@ from riko.types._frozendict import (
     FrozenOutputs,
     FrozenResources,
     FrozenWorkflowEdges,
-    InputSchemasLike,
     freeze,
     instances_freezer,
-    json_freeze,
     mapping_converter,
 )
 from riko.types._pipedef import Embed, PipeDag
@@ -82,7 +81,7 @@ from riko.types._workflow import (
     parse_port,
 )
 
-from ._inputs import CompiledInputSchemas
+from ._inputs import CompiledInputSchemas, input_schemas_converter
 from ._nodes import (
     CallableNode,
     ModuleNode,
@@ -145,18 +144,6 @@ outputs_converter = mapping_converter(
 def _normalize_resource_names(value: object) -> FrozenResources:
     """Normalizes resource names to a tuple, rejecting ``None`` and non-strings."""
     return normalize_strs(require_strlike(value, _RESOURCES_WHAT), _RESOURCES_WHAT)
-
-
-def _input_schemas_freezer(value: InputSchemasLike) -> FrozenInputSchemas:
-    """Requires every input's schema to be a mapping and freezes it."""
-    what = "Workflow 'input_schemas'"
-    schemas = {k: require_mapping(v, f"{what} {k!r}") for k, v in value.items()}
-    return freeze(schemas, mapping_value_func=json_freeze)
-
-
-input_schemas_converter = mapping_converter(
-    _input_schemas_freezer, InputSchemasLike, what="Workflow 'input_schemas'"
-)
 
 
 def _edges_converter(value: PortEdges) -> FrozenPortEdges:
@@ -243,7 +230,7 @@ class Workflow:
     nodes: FrozenNodes = field(default=_EMPTY_NODES, converter=nodes_converter)
     outputs: FrozenOutputs = field(default=_EMPTY_OUTPUTS, converter=outputs_converter)
     input_schemas: FrozenInputSchemas = field(
-        default=EMPTY_INPUT_SCHEMAS, converter=input_schemas_converter
+        default=EMPTY_INPUT_SCHEMAS, converter=input_schemas_converter, eq=canonical_key
     )
     edges: FrozenPortEdges = field(default=_EMPTY_EDGES, converter=_edges_converter)
     resources: FrozenResources = field(
@@ -286,7 +273,7 @@ class Workflow:
         raw = require_raw_workflow(require_mapping(loose, "workflow"))
         nodes = build_nodes(raw.get("nodes", ()))
         _edges = require_listlike(raw.get("edges", ()), "edges")
-        edges = [normalize_edge(require_mapping(e, "edge"), **nodes) for e in _edges]
+        edges = [normalize_edge(require_mapping(e, "edge"), nodes) for e in _edges]
         version = raw.get("version", WORKFLOW_VERSION)
 
         return cls(
@@ -341,7 +328,7 @@ class Workflow:
                   read as.
                 - A module or wire is malformed.
                 - A key has no ``Workflow`` equivalent.
-                - Two configuration keys differ only in case.
+                - Two ``PipeDef`` configuration keys differ only in case.
                 - Two ``input`` modules give an input different schemas.
                 - A ``Workflow`` has a callable node (a Python callable has no workflow
                   document form).
@@ -669,7 +656,8 @@ class Workflow:
         candidates = {
             node_id
             for node_id, node in other.nodes.items()
-            if self.nodes.get(node_id) == node
+            if node_id in self.nodes
+            and self.nodes[node_id] == node
             and set(incoming.get(node_id, ())) == set(index.incoming.get(node_id, ()))
         }
         splits = (k for k, node in other.module_nodes.items() if node.name == "split")
@@ -718,9 +706,15 @@ class Workflow:
     def _validate_shared_schemas(self, other: Workflow) -> None:
         """Validates that ``other`` gives each input it shares the same schema."""
         schemas = other.input_schemas.items()
+        mine = self.input_schemas
+        clash = [
+            k
+            for k, v in schemas
+            if k in mine and canonical_key(mine[k]) != canonical_key(v)
+        ]
 
-        if clashing := [k for k, v in schemas if self.input_schemas.get(k, v) != v]:
-            msg = f"workflows give input(s) different schemas: {sorted(clashing)}"
+        if clash:
+            msg = f"workflows give input(s) different schemas: {sorted(clash)}"
             raise InvalidPipelineError(msg)
 
     def with_workflow(self, other: Workflow) -> Self:

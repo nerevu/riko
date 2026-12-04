@@ -15,10 +15,11 @@ parts owned elsewhere to their owners.
 >
 > **Ownership boundary.** This is **internal API-shape + release readiness**. It owns
 > the pre-1.0 Python API compatibility/removal policy below. It is distinct from
-> [extensibility.md](extensibility.md) **E7 "1.0 readiness"**, which owns the
-> *ecosystem* side (conformance badges, stable-API publication, external-plugin proof)
-> and E3, which owns the bounded Workflow v1 → v2 persisted-format migration/cutoff.
-> Owned-elsewhere clusters this plan only *sequences*:
+> [extensibility.md](extensibility.md) **§7 "1.0 readiness"**
+> (`extensibility.visual-tooling`), which owns the *ecosystem* side (conformance badges,
+> stable-API publication, external-plugin proof) and its §3, which owns the bounded
+> Workflow v1 → v2 persisted-format migration/cutoff. Owned-elsewhere clusters this plan
+> only *sequences*:
 >
 > - **Pub/sub 1.0 contract** → [fanout-topology.md](fanout-topology.md) **F1/F4/F5** +
 >   P11;
@@ -225,10 +226,9 @@ Same principle for optional parser/frame/finance/connector dependencies.
   smoke-test `import riko`, `py.typed`, bundled data, core CLI (`riko --help`), async
   support, and one sync + one async Pipeline. Publish only that exact tested artifact.
   *Today (2026-10-04):* `publish.yml` installs the wheel and the sdist as `riko[async]`
-  into isolated envs and runs the `-m smoke` tests in `test_imports.py` (surface +
-  `py.typed`), `test_sync_async_parity.py` (one sync + async chain), and the two
-  lifecycle files (bundled `feed.xml` fan-in, sync and async). `twine check` and
-  `riko --help` (the CLI is `riko-cli`) remain.
+  into isolated envs and runs
+  `-m smoke tests/public/test_modules.py tests/public/test_pipeline.py`. `twine check`
+  and `riko --help` (the CLI is `riko-cli`) remain.
   *Dev tooling out of the wheel (2026-11-11 deep audit):* the wheel ships about 12k
   lines of dev-only tooling (12,141 on 2026-12-01: `riko/cli/_lint*.py`, `_docs.py`,
   `_docstyle.py`, `_gen_*.py`, `_codegen.py`, the planning stack `_planning.py`,
@@ -304,7 +304,7 @@ The correctness-audit P0 rows gate the merge because they silently alter data/la
 rather than failing loudly.
 
 R1, R2, and R3 are fixed. R2 was discharged by removal when the
-Pipeline/private-execution split landed (2026-10-02, `54b53c29`): the mutable
+Pipeline/private-execution split landed (2026-10-02, `69b8bec6`): the mutable
 `PyPipe.__call__` is gone and step configuration is fixed when declared. Its remaining
 corollary — `with_execution(...)` never reads an omitted argument as explicit clearing —
 landed with `Pipeline.with_execution(...)` on 2026-10-03 (`MISSING` keeps the current
@@ -319,7 +319,7 @@ half of the gate; that milestone owns the capability half.
 | Row | Merge status |
 |---|---|
 | ~~**R1** `_io.opener`~~ | fixed |
-| ~~**R2** `PyPipe.__call__`~~ | fixed by removal (`54b53c29`); the immutable `Pipeline` fixes step configuration at declaration and keeps one source of truth between definition and execution, and `with_execution(...)` must keep omitted distinct from explicit `None` |
+| ~~**R2** `PyPipe.__call__`~~ | fixed by removal (`69b8bec6`); the immutable `Pipeline` fixes step configuration at declaration and keeps one source of truth between definition and execution, and `with_execution(...)` must keep omitted distinct from explicit `None` |
 | ~~**R3** `join`~~ | fixed |
 
 With the P0 rows closed, continue the remaining audit in dependency order, including

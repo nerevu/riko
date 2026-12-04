@@ -195,7 +195,9 @@ explicit.
 
 Content extraction such as PDF/DOCX/HTML-to-text is downstream
 interpretation/transformation, not an arbitrary serialized `postprocess` callable hidden
-inside HTTP transport.
+inside HTTP transport. The named extraction module is owned by
+[enrichment-modules.md](enrichment-modules.md) §9b
+(`enrichment-modules.document-extraction`).
 
 ## 6. Storage and file Targets
 
@@ -209,6 +211,11 @@ AZURE_BLOB
 FTP
 SFTP
 ```
+
+A later adapter rides on the `object-storage` slice:
+
+- HDFS, for Hadoop-hosted datasets, with the same directory and listing limits as the
+  object stores.
 
 OpenDAL or other maintained storage abstractions may back several adapters internally,
 but public errors/events identify the Riko target plus underlying cause.
@@ -367,8 +374,10 @@ logic.
 | --- | --- | --- |
 | [connector-contracts · Contracts and lifecycle spikes](#14-phases) |  | Planned |
 | [file-http-adapters · Core-compatible FILE and HTTP adapters](#14-phases) |  | Planned |
+| [http-action · HTTP request/response action](#14-phases) |  | Planned |
 | [object-storage · Object and transfer storage](#14-phases) |  | Planned |
 | [mail-brokers · Mail and broker connectors](#14-phases) |  | Planned |
+| [messaging-adapters · Chat and socket sources](#14-phases) |  | Planned |
 | [structured-sources · Structured ecosystem sources](#14-phases) |  | Planned |
 | [airtable-adapter · Airtable keyed record-store adapter](#14-phases) | R11.remaining | Planned |
 | [catalog-cli · Catalog and CLI integration](#14-phases) |  | Planned |
@@ -386,6 +395,12 @@ probing rules, Format inference integration, and a clear boundary before documen
 extraction.
 
 Earlier notes call it C1.
+
+**http-action: HTTP request/response action.** An `ActionNode`
+([effects.md §6](effects.md#6-actionnode-semantics)) that POSTs each item to a web
+service and replaces the item with the parsed response, as the Yahoo! Pipes web service
+module did. The HTTP Target adapter only reads, so this is the first HTTP side effect,
+and it declares its idempotency limits like any other action.
 
 **object-storage: Object and transfer storage.** S3, GCS, and Azure Blob adapters plus
 FTP and SFTP transfer adapters, with explicit directory limits and artifactization of
@@ -405,6 +420,14 @@ RabbitMQ, and Azure Service Bus brokers where they prove useful, and the
 acknowledgement and delivery contracts each one declares.
 
 Earlier notes call it C3.
+
+**messaging-adapters: Chat and socket sources.** Sources that emit records over time
+from IRC, XMPP, NNTP, WebSocket, Unix-socket, and multicast connections, on
+asyncio-native clients such as `bottom`/`pydle` for IRC and `slixmpp` for XMPP
+([twisted-protocol-servers.md](twisted-protocol-servers.md)). None of them needs a
+Twisted adapter: that plan deprioritizes a Twisted IRC adapter because asyncio clients
+suffice. TLS is a transport option
+on these connections, not a source of its own.
 
 **structured-sources: Structured ecosystem sources.** XLS and XLSX formats, CKAN and
 Prometheus sources, and a Singer bridge that maps Singer state onto the common feed

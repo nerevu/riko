@@ -23,7 +23,7 @@ from riko.bado._util import async_partial
 from riko.bado.itertools import aauto_close, as_async
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import map_values, resolve_default
+from riko.base._funcutils import casefold_keys, map_values, resolve_default
 from riko.base._guards import is_async_callable, require_value
 from riko.base._iterutils import auto_close, gen_nested_mappings, gen_non_null
 from riko.base._require_guards import (
@@ -35,7 +35,6 @@ from riko.base._require_guards import (
     typed_dict_keys,
     validator_from_require,
 )
-from riko.base._sentinels import SentinelValue
 from riko.base._strutils import replacer
 from riko.base._typing import require_enum
 from riko.definitions._inputs import (
@@ -76,6 +75,7 @@ from riko.types._wrappers import (
     NormalizesItems,
     is_splitter,
 )
+from riko.types.modules import TERMINAL_KEY
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -132,7 +132,7 @@ _normalize_identity = def_from_require(
     require_enum, IdentityMode, what="module 'identity'"
 )
 _CALLABLE_MODULE = "udf"
-_REFERENCE_KEYS = ("subkey", SentinelValue)
+_REFERENCE_KEYS = ("subkey", TERMINAL_KEY)
 _VALUE_SOURCE_MODULES = frozenset({"strconcat"})
 _KEYWORD_KINDS = frozenset({Parameter.POSITIONAL_OR_KEYWORD, Parameter.KEYWORD_ONLY})
 _EMPTY_EMBEDS: ResolvedModules = FrozenDict()
@@ -502,9 +502,10 @@ class ResolvedModule:
 
 
 def _gen_references(value: FrozenJSON | FrozenConf) -> Iterator[tuple[str, str]]:
-    """``subkey``/``terminal`` references."""
+    """Generates ``subkey``/``terminal`` case-insensitive matched references."""
     for mapping in gen_nested_mappings(value):
-        pairs = ((key, mapping.get(key)) for key in _REFERENCE_KEYS)
+        folded = casefold_keys(mapping)
+        pairs = ((key, folded.get(key)) for key in _REFERENCE_KEYS)
         yield from (
             (key, ref) for key, ref in pairs if isinstance(ref, str) and ref != ""
         )
@@ -739,7 +740,7 @@ class _PreparedBase:
         Only a source module or a built-in ``strconcat`` may, and only when their conf
         reads nothing from the default input. That means it has no ``subkey`` reference,
         and each ``terminal`` reference names a connected named input port. An empty
-        ``subkey`` or ``terminal`` counts as unset.
+        ``subkey`` or ``terminal`` counts as unset. Both keys match case-insensitively.
         """
         is_self_starting, is_builtin = False, self.is_builtin
 
@@ -749,7 +750,7 @@ class _PreparedBase:
             references = _gen_references(self.module.conf)
 
             is_self_starting = all(
-                key == SentinelValue and replacer(name, "") in connected
+                key == TERMINAL_KEY and replacer(name, "") in connected
                 for key, name in references
             )
 

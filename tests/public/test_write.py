@@ -71,12 +71,9 @@ NESTED_DOTDICT_WRITES = [
 ]
 
 
-SKIPPED_TARGETS = [
-    pytest.param({"fmt": "bogus"}, id="bogus"),
-    pytest.param({"fmt": "list"}, id="list"),
-    pytest.param({"fmt": "tuple"}, id="tuple"),
-    pytest.param({"fmt": "json", "dest": None}, id="missing-dest"),
-]
+SKIPPED_TARGETS = [pytest.param({"fmt": "json", "dest": None}, id="missing-dest")]
+
+INVALID_FORMATS = ["bogus", "list", "tuple"]
 
 
 def _skipped_conf(path, conf) -> WriteConf:
@@ -167,6 +164,30 @@ class TestWrite:
         assert [item async for item in result] == ITEMS
         assert not path.exists()
 
+    @pytest.mark.parametrize("fmt", INVALID_FORMATS)
+    def test_sync_invalid_fmt_fails(self, tmp_path, fmt):
+        path = tmp_path / "out"
+
+        with pytest.raises(ValueError, match=f"Invalid Formats: '{fmt}'"):
+            list(pipe(ITEMS, conf=WriteConf({"dest": path, "fmt": fmt})))
+
+        assert not path.exists()
+
+    @pytest.mark.parametrize("fmt", INVALID_FORMATS)
+    @async_test
+    async def test_async_invalid_fmt_fails(self, tmp_path, fmt):
+        path = tmp_path / "out"
+
+        with pytest.raises(ValueError, match=f"Invalid Formats: '{fmt}'"):
+            _ = [
+                item
+                async for item in async_pipe(
+                    ITEMS, conf=WriteConf({"dest": path, "fmt": fmt})
+                )
+            ]
+
+        assert not path.exists()
+
     def test_sync_csv_extension(self, tmp_path):
         path = tmp_path / "out.csv"
         list(pipe(ITEMS, conf=WriteConf({"dest": path})))
@@ -184,11 +205,14 @@ class TestWrite:
         list(pipe(ITEMS, conf=WriteConf({"dest": path, "fmt": "json"})))
         assert path.read_bytes() == JSON_BYTES
 
-    def test_unknown_extension_fails(self, tmp_path, caplog):
+    def test_unknown_extension_fails(self, tmp_path):
         path = tmp_path / "out.dat"
-        list(pipe(ITEMS, conf=WriteConf({"dest": path})))
-        assert not path.exists()
-        assert any("Invalid Formats: 'dat'" in r.message for r in caplog.records)
+        path.write_bytes(b"stale")
+
+        with pytest.raises(ValueError, match="Invalid Formats: 'dat'"):
+            list(pipe(ITEMS, conf=WriteConf({"dest": path})))
+
+        assert path.read_bytes() == b"stale"
 
 
 class TestPipelineWriteDefinition:
@@ -345,6 +369,9 @@ WRITER_OPTIONS = [
 ITEM_EXPORT_OPTIONS = [
     pytest.param("list", ("out.csv",), {}, "f", id="list-destination"),
     pytest.param("tuple", (), {"skip_header": True}, "skip_header", id="tuple-option"),
+    pytest.param("tuple", (), {"mode": "w"}, "mode", id="tuple-writer-option"),
+    pytest.param("list", (), {"mode": "w"}, "mode", id="list-writer-option"),
+    pytest.param("list", (), {"indent": 2}, "indent", id="list-converter"),
 ]
 
 WHOLE_DOCUMENT_APPENDS = [
@@ -362,12 +389,10 @@ class TestExportFormats:
             export(items, Formats.JSON).getvalue() == export(items, "json").getvalue()
         )
 
-    @pytest.mark.parametrize(("type_", "kwargs", "expected"), EXPORT_OPTIONS)
-    def test_routes_writer_and_converter_options(
-        self, tmp_path, type_, kwargs, expected
-    ):
-        path = tmp_path / f"out.{type_}"
-        export([{"x": 1, "y": 2}], type_, str(path), **kwargs)
+    @pytest.mark.parametrize(("typ", "kwargs", "expected"), EXPORT_OPTIONS)
+    def test_routes_writer_and_converter_options(self, tmp_path, typ, kwargs, expected):
+        path = tmp_path / f"out.{typ}"
+        export([{"x": 1, "y": 2}], typ, str(path), **kwargs)
         assert path.read_text() == expected
 
     def test_empty_geojson_is_a_featureless_collection(self, tmp_path):
@@ -396,37 +421,37 @@ class TestExportFormats:
         export([{"x": 1}], "jsonl", str(path), mode="ab")
         assert path.read_bytes() == b'{"x": 0}\n{"x": 1}\n'
 
-    @pytest.mark.parametrize(("type_", "mode"), WHOLE_DOCUMENT_APPENDS)
-    def test_whole_document_append_raises(self, tmp_path, type_, mode):
-        path = tmp_path / f"out.{type_}"
+    @pytest.mark.parametrize(("typ", "mode"), WHOLE_DOCUMENT_APPENDS)
+    def test_whole_document_append_raises(self, tmp_path, typ, mode):
+        path = tmp_path / f"out.{typ}"
 
         with pytest.raises(ValueError, match="does not support append mode"):
-            export([{"x": 1}], type_, str(path), mode=mode)
+            export([{"x": 1}], typ, str(path), mode=mode)
 
         assert not path.exists()
 
-    @pytest.mark.parametrize(("type_", "kwargs"), WRITER_OPTIONS)
-    def test_writer_option_without_a_destination_raises(self, type_, kwargs):
+    def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
+        path = tmp_path / "out.csv"
+        export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)
+        assert path.read_bytes().startswith("\ufeff".encode("utf-16"))
+
+    @pytest.mark.parametrize(("typ", "kwargs"), WRITER_OPTIONS)
+    def test_writer_option_without_a_destination_raises(self, typ, kwargs):
         with pytest.raises(TypeError, match=next(iter(kwargs))):
-            export([{"x": 1}], type_, **kwargs)
+            export([{"x": 1}], typ, **kwargs)
 
-    @pytest.mark.parametrize(("type_", "args", "kwargs", "name"), ITEM_EXPORT_OPTIONS)
-    def test_item_export_with_a_writer_option_raises(self, type_, args, kwargs, name):
-        msg = f"Writer option(s) given with export type {type_}: {name}"
+    @pytest.mark.parametrize(("typ", "args", "kwargs", "name"), ITEM_EXPORT_OPTIONS)
+    def test_item_export_with_a_writer_option_raises(self, typ, args, kwargs, name):
+        msg = f"Writer option(s) given with export type {typ}: {name}"
 
-        with pytest.raises(TypeError, match=re.escape(msg)):
-            export([{"x": 1}], type_, *args, **kwargs)
+        with pytest.raises(TypeError, match=f"{re.escape(msg)}$"):
+            export([{"x": 1}], typ, *args, **kwargs)
 
     def test_rejects_unknown_format(self):
         msg = "Invalid export type: 'xml'. Expected one of list, tuple, csv"
 
         with pytest.raises(ValueError, match=re.escape(msg)):
             export([{"x": 1}], "xml")
-
-    def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
-        path = tmp_path / "out.csv"
-        export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)
-        assert path.read_bytes().startswith("\ufeff".encode("utf-16"))
 
 
 class TestExportPipeline:

@@ -73,11 +73,24 @@ def enum_member_name(name: str, *, override: str | None = None) -> str:
 
 @dataclass(frozen=True, slots=True)
 class NameEntry:
-    """A module name and its generated enum metadata."""
+    """
+    A module name and its generated enum metadata.
+
+    Raises:
+        ValueError: If ``category`` is not a built-in module category.
+
+    """
 
     name: str
     category: ModuleCategory
     enum_name: str | None = None
+
+    def __post_init__(self) -> None:
+        """Validates that ``category`` is a built-in module category."""
+        if self.category not in _CANONICAL:
+            valid = ", ".join(map(repr, _CANONICAL))
+            msg = f"module {self.name!r} has category {self.category!r}. Use one of "
+            raise ValueError(msg + valid + ".")
 
     @property
     def provider(self) -> str:

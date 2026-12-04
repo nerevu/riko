@@ -1,0 +1,33 @@
+# slices
+
+[[slices]]
+id = "amp"
+blocked_by = [
+  "connectors.connector-contracts",
+  "R11.resource-seams",
+  "R7.pubsub",
+]
+issues = [104]
+
+[[slices]]
+id = "dns"
+blocked_by = [
+  "connectors.connector-contracts",
+  "R11.resource-seams",
+  "R7.pubsub",
+]
+issues = [105]
+
+[[slices]]
+id = "mail-store"
+blocked_by = [
+  "connectors.connector-contracts",
+  "R11.resource-seams",
+  "R7.pubsub",
+]
+issues = [106]
+
+[[slices]]
+id = "framer-recipe"
+blocked_by = ["connectors.connector-contracts"]
+issues = [103]

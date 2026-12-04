@@ -451,13 +451,14 @@ class Module[B: bool]:
         Args:
             module_name: The module name.
 
-            extras: The names of the extra inputs delivered with each item: a
-                named input stream under its port name, positional streams as
-                ``others``, bound resources as ``resources``, and a loop's embed as
-                ``embed``. A configuration value naming one is resolved per item.
+            extras: The names of the extra inputs delivered with each item: a named
+                input stream under its port name, positional streams as ``others``,
+                bound resources as ``resources``, and a loop's embed as ``embed``.
+                A configuration value naming one is resolved per item.
 
         Keyword Args:
-            conf: The call-time configuration, merged over the module defaults.
+            conf: The call-time configuration, merged over the module defaults. A key
+                case insensitively replaces its default.
 
             assign (str): The field results are assigned to. Defaults to the module
                 name (or ``"content"`` for a source). Ignored when ``emit`` is true.
@@ -468,16 +469,19 @@ class Module[B: bool]:
             field (str): The field whose value is passed to the pipe in place of the
                 item.
 
-            count (str): ``"first"`` stops after the first result. ``"all"`` keeps
-                every result.
+            count (str): ``"first"`` stops after the first result. ``"all"`` keeps every
+                result.
 
         Returns:
             The immutable ``PreparedModule`` for this call.
 
+        Raises:
+            TypeError: If a ``conf`` key is not a string.
+
         """
         emit, assign = options.get("emit"), options.get("assign")
         def_emit = self._opts.get("emit") if emit is None else emit
-        def_assign = self._opts.get("assign", "") if assign is None else assign
+        def_assign = self._opts.get("assign") if assign is None else assign
         opts: DecorationOptions = DecorationOptions(self._opts)
         opts.setdefault("objectify", self._opts.get("ptype") != BasicCastType.NONE)
 
@@ -485,21 +489,24 @@ class Module[B: bool]:
 
         if self.module_type == "operator":
             _emit = is_mapping if def_emit is None else def_emit
-            _assign = def_assign or module_name
+            _assign = module_name if def_assign is None else def_assign
         else:
             is_source = self._opts.get("ftype") == BasicCastType.NONE
             _emit = (is_source or is_mapping) if def_emit is None else def_emit
             assignment = "content" if is_source else module_name
-            _assign = def_assign or assignment
+            _assign = assignment if def_assign is None else def_assign
 
-        module_conf = DotDict(self.defaults)
-        module_conf.update(conf or {})
-        _conf = require_conf(module_conf.asdict())
+        given = conf or {}
 
-        if _emit and assign and not callable(_emit):
+        if bad := [key for key in given if not isinstance(key, str)]:
+            msg = f"the {module_name!r} module's conf keys must be strings, not {bad!r}"
+            raise TypeError(msg)
+
+        _conf = require_conf((DotDict(self.defaults) | given).asdict())
+
+        if _emit and assign is not None and not callable(_emit):
             msg = f"Assign is set to {assign} for {module_name} but will be "
-            msg += "overridden since emit is True."
-            logger.warning(msg)
+            logger.warning(msg + "overridden since emit is True.")
 
         opts["emit"] = _emit
         opts["assign"] = _assign
@@ -549,8 +556,8 @@ class Module[B: bool]:
             field (str): The field whose value is passed to the pipe in place of the
                 item.
 
-            count (str): ``"first"`` stops after the first result. ``"all"`` keeps
-                every result.
+            count (str): ``"first"`` stops after the first result. ``"all"`` keeps every
+                result.
 
         Returns:
             A call that takes one item (or stream) at a time.
@@ -1038,14 +1045,14 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
         )
 
         if looped or handled:
-            result = processed = embed_stream
+            processed = embed_stream
         else:
             parser = self.parser
             sync_pipe = typing.cast("SyncOperatorParser[ItemOrValue, object]", parser)  # noqa: TID251
             result = sync_pipe(orig_stream, casted.extraction, tuples, **pkwargs)
-            processed = self._finish(result)
+            processed = auto_close(self._finish(result), result)
 
-        with maybe_closing(result):
+        with maybe_closing(processed):
             yield from processed
 
     async def _agen(
@@ -1344,7 +1351,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         if prepared.static_casted:
             field_func, pre_casted_extract, pre_casted_conf = prepared.static_casted
             field = prepared.opts.get("field", "") if field is None else field
-            parsed_field = get_field(input_, field=field, **kwargs)
+            parsed_field = get_field(input_, field=field)
             casted_field = field_func(parsed_field)
             orig_item = input_
             casted = Casted(casted_field, pre_casted_extract, pre_casted_conf)

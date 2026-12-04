@@ -16,24 +16,32 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Callable, Sequence
-from functools import partial
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from time import struct_time
 from typing import TYPE_CHECKING
 
-from riko.base._funcutils import map_values
+from riko.base._exceptions import InvalidPipelineError
+from riko.base._funcutils import casefold_keys
 from riko.base._guards import is_dataclass_inst, is_mapping
+from riko.base._logging import get_logger
 from riko.base._recordutils import serialize_dataclass
-from riko.base._sentinels import is_sentinel
+from riko.base._require_guards import require_instance
+from riko.base._strutils import replacer
 from riko.coercion._sequences import listize
-from riko.types._values import RikoValue
-from riko.types.modules import is_type_value
+from riko.coercion.cast import cast_value, resolve_cast_type
+from riko.types._enums import CastType
+from riko.types.modules import TERMINAL_KEY, is_terminal_ref, is_type_value
 
 from ._dotdict import DotDict
 
 if TYPE_CHECKING:
+    from logging import Logger
+
     from riko.types._options import SkipIf
     from riko.types._streams import Item, ItemOrValue, ItemValue
+    from riko.types.modules import ConfArg
+
+logger: Logger = get_logger(__name__)
 
 
 SKIP_SWITCH: dict[str, Callable[[str, str], bool]] = {
@@ -43,7 +51,13 @@ SKIP_SWITCH: dict[str, Callable[[str, str], bool]] = {
 }
 
 
-def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
+def _get_subkey(conf: Mapping[str, object]) -> str | None:
+    """Gets the item field a configuration value reads, or ``None`` if unset."""
+    subkey = conf.get("subkey")
+    return subkey if isinstance(subkey, str) and subkey != "" else None
+
+
+def conf_is_dynamic(conf: object, **terminals: object) -> bool:
     """
     Reports whether configuration requires per-item parsing.
 
@@ -51,11 +65,11 @@ def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
         conf: Configuration value to inspect recursively.
 
     Keyword Args:
-        kwargs: Sentinel values used when identifying dynamic configuration.
+        terminals: Named input streams that terminal references may resolve to.
 
     Returns:
-        ``True`` when ``conf`` contains a subkey or sentinel that depends on an
-        input item, otherwise ``False``.
+        ``True`` when ``conf`` contains a non-empty subkey or a terminal reference that
+        depends on an input item, otherwise ``False``.
 
     Examples:
         >>> conf_is_dynamic({'type': 'text', 'value': 'hello'})
@@ -67,33 +81,55 @@ def conf_is_dynamic(conf: object, **kwargs: object) -> bool:
     is_dynamic = False
 
     if is_mapping(conf):
-        if "subkey" in conf or is_sentinel(conf, **kwargs):
+        folded = casefold_keys(conf)
+
+        if _get_subkey(folded) is not None or is_terminal_ref(folded, **terminals):
             is_dynamic = True
         else:
-            is_dynamic = any(conf_is_dynamic(arg, **kwargs) for arg in conf.values())
+            is_dynamic = any(conf_is_dynamic(arg, **terminals) for arg in conf.values())
     elif isinstance(conf, Sequence) and not isinstance(conf, str):
-        is_dynamic = any(conf_is_dynamic(arg, **kwargs) for arg in conf)
+        is_dynamic = any(conf_is_dynamic(arg, **terminals) for arg in conf)
 
     return is_dynamic
 
 
+def _cast_conf_arg(arg: ConfArg) -> object:
+    """Converts a typed configuration value to the type it declares."""
+    if is_mapping(parsed := arg["value"]):
+        msg = f"unresolved input reference {dict(parsed)!r}: run it in a workflow "
+        raise InvalidPipelineError(msg + "that gives the input a schema")
+
+    typ = arg.get("type")
+    casted: object = parsed
+
+    if not typ or (typ == CastType.TEXT and isinstance(parsed, str)):
+        pass
+    elif typ == CastType.LOCATION:
+        logger.warning(f"Location type not supported! Not casting {parsed=}.")
+    elif typ != "module":
+        casted = cast_value(parsed, resolve_cast_type(typ))
+
+    return casted
+
+
 def resolve_conf[VT](
-    item: Item | None = None,
-    conf: VT | None = None,
-    default: VT | None = None,
-    **kwargs: VT,
+    item: Item | None = None, conf: VT | None = None, **terminals: object
 ) -> VT | None:
     """
-    Resolves configuration against an item by expanding subkeys and sentinels.
+    Resolves configuration against an item.
+
+    Reads subkeys from ``item``, takes the next value of each referenced named input
+    stream, and casts typed values. Resolves plain mappings and sequences recursively.
+    Lowercases mapping keys; and matches the ``type``, ``value``, ``terminal``, and
+    ``subkey`` keys case-insensitively.
 
     Keyword Args:
         item: Input item used to resolve subkey references.
-        conf: Configuration value to parse recursively.
-        default: Value returned when ``conf`` does not produce another value.
-        kwargs: Sentinel values and options forwarded while resolving config.
+        conf: Configuration value to resolve recursively.
+        terminals: Named input streams that terminal references resolve to.
 
     Returns:
-        The resolved configuration value, or ``default`` when unresolved.
+        The resolved configuration value.
 
     Examples:
         >>> param = {
@@ -114,7 +150,7 @@ def resolve_conf[VT](
         ...     "PARAM": params
         ... }
         >>> item = {"title": "the title"}
-        >>> parsed = resolve_conf(item, conf=conf, objectify=True)
+        >>> parsed = resolve_conf(item, conf=conf)
         >>> parsed["count"], parsed["base"]
         ('all', 'http://example.com')
         >>> parsed["param"]
@@ -123,35 +159,38 @@ def resolve_conf[VT](
         'hello'
 
     """
-    parsed = default
-    dd_conf = DotDict.dictize([])
+
+    def resolve(value: object):
+        return resolve_conf(item, value, **terminals)
 
     if is_dataclass_inst(conf):
-        d_conf: dict[str, VT] | VT | None = serialize_dataclass(conf, compact=False)
+        value: object = serialize_dataclass(conf, compact=False)
     else:
-        d_conf = conf
+        value = conf
 
-    dd_conf = DotDict.dictize(d_conf)
+    if is_mapping(value):
+        folded = casefold_keys(value)
 
-    if isinstance(dd_conf, DotDict):
-        if subkey := dd_conf.get("subkey"):
-            dd_item = DotDict.dictize(item) if item else DotDict[RikoValue]()
-            parsed = dd_item.get(typing.cast("str", subkey), **kwargs)  # noqa: TID251
-        elif is_sentinel(dd_conf, **kwargs) or is_type_value(dd_conf):
-            parsed = typing.cast("DotDict[VT]", dd_conf).get()  # noqa: TID251
+        if (subkey := _get_subkey(folded)) is not None:
+            parsed = DotDict.dictize(item).get(subkey) if is_mapping(item) else None
+        elif is_terminal_ref(folded, **terminals):
+            name = replacer(folded[TERMINAL_KEY], "")
+
+            if (stream := terminals.get(name)) is None:
+                parsed = None
+            else:
+                streamed = require_instance(Iterator, stream, f"terminal {name!r}")
+                parsed = next(streamed, None)
+        elif is_type_value(folded):
+            parsed = _cast_conf_arg(folded)
         else:
-            parse = partial(resolve_conf, item, **kwargs)
-            _parsed = map_values(parse, dd_conf.asdict(key=None, **kwargs))
-            parsed = typing.cast("VT", _parsed)  # noqa: TID251
-    elif isinstance(dd_conf, (str, struct_time)):
-        parsed = dd_conf
-    elif isinstance(dd_conf, (list, tuple, Sequence)):
-        _parsed = [resolve_conf(item, c, **kwargs) for c in dd_conf]
-        parsed = typing.cast("VT", _parsed)  # noqa: TID251
-    elif dd_conf is not None:
-        parsed = typing.cast("VT", dd_conf)  # noqa: TID251
+            parsed = {str(k).lower(): resolve(v) for k, v in value.items()}
+    elif isinstance(value, (str, struct_time)) or not isinstance(value, Sequence):
+        parsed = value
+    else:
+        parsed = [resolve(c) for c in value]
 
-    return parsed
+    return typing.cast("VT | None", parsed)  # noqa: TID251
 
 
 def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> bool:
@@ -188,7 +227,7 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
         for _skip in listize(skip_if):
             if callable(_skip):
                 skip = _skip(item)
-            elif is_mapping(_skip) and (field := _skip["field"]):
+            elif is_mapping(_skip) and (field := _skip["field"]) is not None:
                 value = item.get(field)
 
                 if (text := _skip.get("text")) is None:
@@ -208,19 +247,18 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
 
 
 def get_field(
-    item: ItemOrValue | None = None, field: str = "", **kwargs: object
+    item: ItemOrValue | None = None, field: str = "", **_: object
 ) -> ItemValue:
     """
-    Extracts a configured field from an item.
+    Gets a configured field from an item.
 
     Keyword Args:
         item: Mapping, ``DotDict``, or scalar value to inspect.
-        field: Field name to extract; an empty name returns ``item`` unchanged.
-        kwargs: Dynamic values forwarded to ``DotDict.get``.
+        field: Field name to read; an empty name returns ``item`` unchanged.
 
     Returns:
-        The requested field value, ``None`` when an ordinary mapping lacks the
-        field, or ``item`` itself when no field is requested.
+        The requested field value, ``None`` when a mapping lacks the field, or ``item``
+        when no field is requested.
 
     Examples:
         >>> get_field({"title": "hello"}, "title")
@@ -230,11 +268,4 @@ def get_field(
         >>> get_field({"title": "hello"}, "missing")
 
     """
-    if field and isinstance(item, DotDict):
-        value = item.get(field, **typing.cast("dict[str, RikoValue]", kwargs))  # noqa: TID251
-    elif field and is_mapping(item):
-        value = item.get(field)
-    else:
-        value = item
-
-    return value
+    return item.get(field) if field and is_mapping(item) else item

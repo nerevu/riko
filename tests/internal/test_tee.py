@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import threading
 from functools import partial
-from itertools import count
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,10 +20,10 @@ from riko.bado.itertools import AsyncTee, AsyncTeeBranch, alist
 from riko.base._exceptions import PipelineError, PipelineStateError
 from riko.base._iterutils import Tee
 from tests import async_test, skipif_sync
-from tests._streams import AsyncPullLog, PullLog, gen_items
+from tests._streams import AsyncPullLog, PullLog, gen_capped_count, gen_items
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Awaitable, Callable, Iterable
 
 
 _PULL_CLOSE = ["pull", "close"]
@@ -204,6 +203,14 @@ _BAD_LAGS = [
 ]
 
 
+async def _collect(
+    read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
+    branch: AsyncTeeBranch[object],
+    results: list[object],
+) -> None:
+    results.append(await read(branch))
+
+
 class TestTee:
     def test_branches_in_any_order_see_every_item_once_pulled(self):
         """Every branch sees each item in order however reads interleave."""
@@ -350,9 +357,13 @@ class TestTee:
         else:
             next(second)
             assert next(first) == 0
-
-            with pytest.raises(PipelineStateError, match="advancing"):
-                next(first)
+            results: list[object] = []
+            thread = _start(partial(next, first), results)
+            thread.join(timeout=1)
+            assert not thread.is_alive()
+            [error] = results
+            assert isinstance(error, PipelineStateError)
+            assert "advancing" in str(error)
 
         tee.close()
 
@@ -424,6 +435,36 @@ class TestTee:
         reader.join(timeout=1)
         assert not reader.is_alive()
         assert results == [[], [0, 1]]
+
+    def test_every_waiter_on_one_read_wakes_with_the_item(self, monkeypatch):
+        """Every thread waiting on another thread's read wakes and gets the item."""
+        gate, log, results = threading.Event(), [], []
+        source = _Source([0], log, gate=gate)
+        tee = Tee(source)
+        branches = [tee.branch() for _ in range(4)]
+        waits, wait = threading.Semaphore(0), tee._ready.wait
+
+        def counted(timeout: float | None = None) -> bool:
+            waits.release()
+            return wait(timeout)
+
+        monkeypatch.setattr(tee._ready, "wait", counted)
+        threads = [_start(partial(next, branches[0]), results)]
+
+        try:
+            assert source.reached.wait(timeout=1)
+            threads.extend(_start(partial(next, b), results) for b in branches[1:])
+            assert all(waits.acquire(timeout=1) for _ in branches[1:])
+        finally:
+            gate.set()
+
+        for thread in threads:
+            thread.join(timeout=1)
+
+        assert not any(thread.is_alive() for thread in threads)
+        assert results == [0] * 4
+        tee.close()
+        assert log == _PULL_CLOSE
 
     def test_branches_closed_during_the_read_get_no_copy(self):
         """Branches closed while another thread reads upstream get no copy of it."""
@@ -517,7 +558,7 @@ class TestTee:
 
     def test_infinite_stream_reads_incrementally(self):
         """Branches over an endless source pull only what is asked for."""
-        source = PullLog(count())
+        source = PullLog(gen_capped_count())
         tee = Tee(source)
         first, second = tee.branch(), tee.branch()
         assert [next(first), next(first), next(second)] == [0, 1, 0]
@@ -741,12 +782,9 @@ class TestAsyncTee:
         assert await anext(first) == 0
         source.gate = gate = Event()
 
-        async def read_first() -> None:
-            results.append(await anext(first))
-
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, anext, first, results)
                 await source.reached.wait()
                 assert await anext(second) == 0
                 gate.set()
@@ -777,7 +815,7 @@ class TestAsyncTee:
             await anext(second)
             assert await anext(first) == 0
 
-            with pytest.raises(PipelineStateError, match="advancing"):
+            with fail_after(1), pytest.raises(PipelineStateError, match="advancing"):
                 await anext(first)
 
         await tee.aclose()
@@ -793,12 +831,9 @@ class TestAsyncTee:
         tee = AsyncTee(source)
         first, second = tee.branch(), tee.branch()
 
-        async def read_first() -> None:
-            results.append(await alist(first))
-
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, alist, first, results)
                 await source.reached.wait()
                 await close(tee, (second, first))
                 assert log == ["pull"]
@@ -815,12 +850,9 @@ class TestAsyncTee:
         tee = AsyncTee(source, isolate=True)
         first, second, third = tee.branch(), tee.branch(), tee.branch()
 
-        async def read_first() -> None:
-            results.append(await anext(first))
-
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, anext, first, results)
                 await source.reached.wait()
                 await second.aclose()
                 await third.aclose()
@@ -838,12 +870,9 @@ class TestAsyncTee:
         tee = AsyncTee(source)
         first, _ = tee.branch(), tee.branch()
 
-        async def read_first() -> None:
-            results.append(await alist(first))
-
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, alist, first, results)
                 await source.reached.wait()
                 await tee.aclose()
                 gate.set()
@@ -862,16 +891,13 @@ class TestAsyncTee:
         first, second = tee.branch(), tee.branch()
         waiter = CancelScope()
 
-        async def read_first() -> None:
-            results.append(await anext(first))
-
         async def read_second() -> None:
             with waiter:
                 results.append(await anext(second))
 
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, anext, first, results)
                 await source.reached.wait()
                 tg.start_soon(read_second)
                 await _until_waiting(tee)
@@ -882,6 +908,31 @@ class TestAsyncTee:
             assert (await alist(second), await alist(first)) == ([0, 1], [1])
 
     @async_test
+    async def test_a_closed_waiting_branch_ends_after_the_read(self):
+        """A branch closed while waiting on another task's read ends after that read."""
+        gate, log, results = Event(), [], []
+        source = _ASource([0, 1], log, gate=gate)
+        tee = AsyncTee(source)
+        first, second = tee.branch(), tee.branch()
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(_collect, anext, first, results)
+                await source.reached.wait()
+                tg.start_soon(_collect, alist, second, results)
+                await _until_waiting(tee)
+                await second.aclose()
+
+                for _ in range(5):
+                    await checkpoint()
+
+                assert results == []
+                gate.set()
+
+        assert sorted(results, key=repr) == [0, []]
+        await tee.aclose()
+
+    @async_test
     async def test_every_waiter_on_one_read_wakes_with_the_item(self):
         """Waiters share one event for the read, and every one gets the item."""
         gate, log, results = Event(), [], []
@@ -889,16 +940,13 @@ class TestAsyncTee:
         tee = AsyncTee(source)
         branches = [tee.branch() for _ in range(4)]
 
-        async def read(branch: AsyncTeeBranch[object]) -> None:
-            results.append(await anext(branch))
-
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read, branches[0])
+                tg.start_soon(_collect, anext, branches[0], results)
                 await source.reached.wait()
 
                 for branch in branches[1:]:
-                    tg.start_soon(read, branch)
+                    tg.start_soon(_collect, anext, branch, results)
 
                 while (done := tee._read_done) is None or (
                     done.statistics().tasks_waiting < 3
@@ -920,16 +968,13 @@ class TestAsyncTee:
         first, second = tee.branch(), tee.branch()
         waiter = CancelScope()
 
-        async def read_first() -> None:
-            results.append(await alist(first))
-
         async def read_second() -> None:
             with waiter:
                 await anext(second)
 
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(read_first)
+                tg.start_soon(_collect, alist, first, results)
                 await source.reached.wait()
                 tg.start_soon(read_second)
                 await _until_waiting(tee)
@@ -1124,7 +1169,7 @@ class TestAsyncTee:
     @async_test
     async def test_infinite_stream_reads_incrementally(self):
         """Branches over an endless source pull only what is asked for."""
-        source = AsyncPullLog(count())
+        source = AsyncPullLog(gen_capped_count())
         tee = AsyncTee(source)
         first, second = tee.branch(), tee.branch()
         assert [await anext(first), await anext(first), await anext(second)] == [

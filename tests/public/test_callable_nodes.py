@@ -82,7 +82,12 @@ def _count(value: Iterable[object]) -> int:
 _LISTLIKE_ITEMS = [
     pytest.param(_to_list, {}, id="list-inline"),
     pytest.param(_to_list, _THREAD, id="list-thread"),
-    pytest.param(_to_list, _PROCESS, id="list-process", marks=pytest.mark.slow),
+    pytest.param(
+        _to_list,
+        _PROCESS,
+        id="list-process",
+        marks=(pytest.mark.slow, pytest.mark.timeout(8)),
+    ),
     pytest.param(_to_tuple, {}, id="tuple-inline"),
     pytest.param(_to_tuple, _THREAD, id="tuple-thread"),
     pytest.param(_to_generator, {}, id="generator-inline"),
@@ -138,7 +143,9 @@ _BAD_VERSIONS = [
 _EXECUTIONS = [
     pytest.param({}, id="inline"),
     pytest.param(_THREAD, id="thread"),
-    pytest.param(_PROCESS, id="process", marks=pytest.mark.slow),
+    pytest.param(
+        _PROCESS, id="process", marks=(pytest.mark.slow, pytest.mark.timeout(8))
+    ),
 ]
 
 
@@ -189,6 +196,9 @@ class TestPipelineMap:
     def test_map_binds_keywords(self):
         pipeline = Pipeline().map(_scaled, factor=10)
         assert list(pipeline(X_ROWS)) == [10, 20]
+
+    def test_map_passes_an_fn_keyword_to_the_function(self):
+        assert list(Pipeline().map(_keywords, fn=1)(X_ROW)) == [["fn"]]
 
     def test_bound_keywords_are_identity_significant(self):
         ten = Pipeline().map(_scaled, factor=10).workflow.nodes["_scaled-1"]
@@ -359,11 +369,17 @@ async def _afail_item(item):
     raise ValueError("bad item")
 
 
+async def _afail_item_later(item):
+    await checkpoint()
+    raise ValueError("bad item")
+
+
 FAILING_MAPS = [
     pytest.param(_fail_item, None, id="sync"),
     pytest.param(_afail_item, None, id="async"),
     pytest.param(_fail_item, 2, id="sync-concurrent"),
     pytest.param(_afail_item, 2, id="async-concurrent"),
+    pytest.param(_afail_item_later, 1, id="async-awaiting-one-worker"),
 ]
 
 

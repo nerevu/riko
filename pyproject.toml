@@ -99,6 +99,7 @@ dev = [
     { include-group = "lint" },
     "ipython>=8.39.0",
     "pre-commit>=4.6.1",
+    "tomlkit>=0.15.3",
     "twine>=6.0.0",
 ]
 
@@ -386,7 +387,6 @@ omit = [
     "*/riko/cli/manage.py",
     "*/riko/cli/_build.py",
     "*/riko/cli/_codegen.py",
-    "*/riko/cli/_coverage.py",
     "*/riko/cli/_docs.py",
     "*/riko/cli/_docstyle.py",
     "*/riko/cli/_gen_*.py",
@@ -403,13 +403,31 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 290
-uncovered-lowered = 2026-11-30
+uncovered = 283
+uncovered-lowered = 2026-12-04
+
+[tool.riko.escapes]
+# `manage lint --escapes` ceilings: .basedpyright/baseline.json entries and
+# `# noqa: TID251` casts in riko/
+any = 121
+any-lowered = 2026-12-02
+casts = 54
+casts-lowered = 2026-12-02
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
-chains = 6
-chains-lowered = 2026-11-30
+chains = 5
+chains-lowered = 2026-12-01
+
+[tool.riko.modules]
+# `manage lint --module-lines` ceiling: the longest package module's line count
+lines = 2179
+lines-lowered = 2026-12-02
+
+[tool.riko.tests]
+# `manage lint --tests` ceiling: the longest tier test file's line count
+lines = 2000
+lines-lowered = 2026-12-02
 
 [tool.riko.ratchet]
 # Days a ceiling may hold without being lowered before warning.
@@ -417,10 +435,26 @@ stale-days = 7
 
 [tool.pylint.format]
 max-line-length=88
+# warning level, and floor of the `manage lint --module-lines` ceiling
+max-module-lines=1000
+
+[tool.pylint.similarities]
+min-similarity-lines=8
+ignore-imports=true
+ignore-docstrings=true
+ignore-signatures=true
 
 [tool.pylint.messages_control]
 disable = [
-    "format",  # handled by ruff
+    # format messages ruff already checks
+    "line-too-long",
+    "trailing-whitespace",
+    "missing-final-newline",
+    "trailing-newlines",
+    "bad-indentation",
+    "unnecessary-semicolon",
+    "multiple-statements",
+    "mixed-line-endings",
     "RP0401",  # external dependencies graph report
 ]
 

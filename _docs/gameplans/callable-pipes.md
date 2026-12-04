@@ -428,7 +428,7 @@ Shipped (R4C, repo-audit triage 2026-10-29): a callable node never reads the run
 `Context`, so the process executor ships its calls without one, and an unpicklable
 resource it does not declare no longer refuses the run. Module nodes still ship the
 `Context`, because wrappers read its `inputs`/`test`/`mode`. Regression:
-`tests/public/test_pipeline.py::TestExecutionSettings::test_a_process_mapped_callable_ignores_unused_context_resources`.
+`tests/public/test_pipeline_execution.py::TestExecutionSettings::test_a_process_mapped_callable_ignores_unused_context_resources`.
 
 ### Side effects and idempotency
 

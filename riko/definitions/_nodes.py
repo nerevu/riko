@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, ClassVar, Self
 from attrs import define, field
 from attrs.validators import is_callable
 
+from riko.base._canonical import canonical_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import resolve_str
 from riko.base._guards import is_mapping, require_mapping
@@ -260,7 +261,9 @@ class ModuleNode(RikoNode):
     """
 
     family: ClassVar[NodeFamily] = "module"
-    conf: FrozenConf = field(default=FROZEN_CONF, converter=_module_conf_converter)
+    conf: FrozenConf = field(
+        default=FROZEN_CONF, converter=_module_conf_converter, eq=canonical_key
+    )
     options: CallOptions = field(default=NO_OPTIONS, converter=_options_converter)
     embed: Embed | None = field(
         default=None,
@@ -271,6 +274,7 @@ class ModuleNode(RikoNode):
             json_freeze,
         ],
         validator=validator_from_require(require_embed_fields, optional=True),
+        eq=canonical_key,
     )
 
     @property
@@ -324,7 +328,9 @@ class CallableNode[T](RikoNode):
     fn: Func[T] = field(eq=id, validator=is_callable())
     version: CallableVersion = field(default=MISSING, validator=_is_version)
     identity: IdentityMode | None = field(default=None, converter=_normalize_identity)
-    kwargs: FrozenKwargs = field(default=_FROZEN_PARAMS, converter=_kw_converter)
+    kwargs: FrozenKwargs = field(
+        default=_FROZEN_PARAMS, converter=_kw_converter, eq=canonical_key
+    )
 
     def __attrs_post_init__(self) -> None:
         params, kwargs = gen_positional_names(self.fn), self.kwargs
@@ -415,7 +421,9 @@ class ActionNode(RikoNode):
     family: ClassVar[NodeFamily] = "action"
     backend: Backends = field(converter=_normalize_backend)
     params: FrozenParams = field(
-        default=_FROZEN_PARAMS, converter=json_converter(what="ActionNode 'params'")
+        default=_FROZEN_PARAMS,
+        converter=json_converter(what="ActionNode 'params'"),
+        eq=canonical_key,
     )
 
 
@@ -425,7 +433,9 @@ class CacheNode(RikoNode):
 
     family: ClassVar[NodeFamily] = "cache"
     policy: FrozenPolicy = field(
-        default=_FROZEN_POLICY, converter=json_converter(what="CacheNode 'policy'")
+        default=_FROZEN_POLICY,
+        converter=json_converter(what="CacheNode 'policy'"),
+        eq=canonical_key,
     )
 
 
@@ -435,7 +445,9 @@ class SubscribeNode(RikoNode):
 
     family: ClassVar[NodeFamily] = "subscribe"
     policy: FrozenPolicy = field(
-        default=_FROZEN_POLICY, converter=json_converter(what="SubscribeNode 'policy'")
+        default=_FROZEN_POLICY,
+        converter=json_converter(what="SubscribeNode 'policy'"),
+        eq=canonical_key,
     )
 
 

@@ -25,6 +25,7 @@ Attributes:
 from __future__ import annotations
 
 import operator
+from math import inf
 from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
@@ -53,7 +54,7 @@ def _mean(*nums: NumLike) -> float:
     try:
         mean: float = sum(nums) / len(nums)  # type: ignore[arg-type]
     except ZeroDivisionError:
-        mean = float("inf")
+        mean = inf
 
     return mean
 
@@ -104,7 +105,7 @@ def parser(
         raise TypeError(f"the 'simplemath' module got an unsupported op {op!r}")
 
     operation = OPS[op]
-    other = cast_value(raw, type_=CastType.DECIMAL)
+    other = cast_value(raw, typ=CastType.DECIMAL)
     return operation(num, other)
 
 

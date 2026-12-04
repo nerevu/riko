@@ -20,7 +20,6 @@ from datetime import date
 from datetime import datetime as dt
 from time import struct_time
 from typing import TYPE_CHECKING, overload
-from urllib.error import URLError
 from xml.sax import SAXParseException  # noqa: S406
 
 from riko.base._guards import is_mapping
@@ -66,7 +65,7 @@ def parse_rss(
     Fetches or reads an RSS/Atom feed and returns its parsed entries.
 
     Keyword Args:
-        url: URL, path, or source string used when ``content`` is not supplied.
+        url: URL or path fetched when ``content`` is not supplied.
         content: Feed content to parse directly instead of fetching ``url``.
 
         user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
@@ -92,15 +91,8 @@ def parse_rss(
     if content is None:
         source_name = str(url)
 
-        try:
-            f = Fetch(source_name, binary=True, user_agent=user_agent, **kwargs)
-        except URLError as e:
-            if "File name too long" not in str(e.reason):
-                raise
-
-            source, source_name = source_name, "content"
-        else:
-            source = b"" if f.file is None else f.file
+        f = Fetch(source_name, binary=True, user_agent=user_agent, **kwargs)
+        source = b"" if f.file is None else f.file
     else:
         source, source_name = content, "content"
 
@@ -207,8 +199,8 @@ def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
         entries: Feed parser entries.
 
     Yields:
-        Each entry merged with its ``y:*``, ``author.*``, ``dc:creator``, and
-        ``pubDate`` fields.
+        Each entry merged with its ``y:*``, ``author``, ``dc:creator``, and ``pubDate``
+            fields.
 
     Examples:
         >>> raw = {"title": "First", "summary": "Hi", "published": "2020-06-15"}
@@ -224,12 +216,12 @@ def augment_entries(entries: Iterable[ParserRSSEntry]) -> Iterator[RSSEntry]:
         updated_date = resolve_date(raw, "updated_parsed", "updated", *keys)
         text = _get_entry_text(raw)
         copied = ParserRSSEntry(**raw)
+        detail = copied.get("author_detail", {})
         entry: AugmentedRSSEntry = {
             **copied,
             "summary": copied.get("summary") or text,
             "description": copied.get("description") or text,
-            "author.name": copied.get("author_detail", {}).get("name"),
-            "author.uri": copied.get("author_detail", {}).get("href"),
+            "author": {"name": detail.get("name"), "uri": detail.get("href")},
             "dc:creator": copied.get("author"),
             "y:id": copied.get("id"),
             "y:published": pub_date,

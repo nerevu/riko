@@ -53,17 +53,12 @@ DEFAULTS: Defaults = Defaults({"fmt": None, "mode": "wb+"})
 
 
 def _prepare_content(items: Items, objconf: WriteObjconf) -> ConversionOutput | None:
-    content = None
+    content, fmt = None, resolve_format(objconf.dest, objconf.fmt)
 
-    try:
-        fmt = resolve_format(objconf.dest, objconf.fmt)
-    except ValueError as e:
-        logger.warning(f"{e}")
+    if not objconf.dest:
+        logger.warning("The destination is not set. Skipping writing.")
     else:
-        if not objconf.dest:
-            logger.warning("The destination is not set. Skipping writing.")
-        else:
-            content = serialize_items(items, fmt)
+        content = serialize_items(items, fmt)
 
     return content
 
@@ -171,28 +166,31 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
             dest (PathLike): the destination file path
 
-            fmt (str): the export format (default: derived from the ``dest`` extension
-                when recognized, else 'json')
+            fmt (str): the export format (default: derived from the ``dest`` extension,
+                or 'json' when it has none)
 
             mode (str): the file open mode (default: 'wb+')
 
         context (Context): the run environment
 
     Keyword Args:
-        assign (str): Field each item is assigned to. Ignored when ``emit`` is
-            True (default: "write").
+        assign (str): Field each item is assigned to. Ignored when ``emit`` is True
+            (default: "write").
 
-        emit (bool): Whether to emit each item directly rather than assigning
-            it. Overrides ``assign`` (default: True).
+        emit (bool): Whether to emit each item directly rather than assigning it.
+            Overrides ``assign`` (default: True).
 
     Yields:
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
+    Raises:
+        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
+            extension names no known format.
+
     Notes:
-        Nothing is written and a warning is logged when ``dest`` is unset,
-        ``fmt`` is ``"list"``/``"tuple"``, ``fmt`` is invalid, or the converter
-        produces no content. The stream still passes through unchanged in every case.
+        Warns and writes nothing when ``dest`` is unset or the converter produces no
+        content. The stream still passes through unchanged in both cases.
 
     Examples:
         >>> from riko import async_get_temp_path, run
@@ -226,8 +224,8 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
             dest (PathLike): the destination file path
 
-            fmt (str): the export format (default: derived from the ``dest`` extension
-                when recognized, else 'json')
+            fmt (str): the export format (default: derived from the ``dest`` extension,
+                or 'json' when it has none)
 
             mode (str): the file open mode (default: 'wb+')
 
@@ -244,10 +242,13 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
         - ``Item`` when ``emit`` is True (default)
         - ``{<assign>: Item}`` when ``emit`` is False
 
+    Raises:
+        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
+            extension names no known format.
+
     Notes:
-        Nothing is written and a warning is logged when ``dest`` is unset,
-        ``fmt`` is ``"list"``/``"tuple"``, ``fmt`` is invalid, or the converter
-        produces no content. The stream still passes through unchanged in every case.
+        Warns and writes nothing when ``dest`` is unset or the converter produces no
+        content. The stream still passes through unchanged in both cases.
 
     Examples:
         >>> from riko import get_temp_path

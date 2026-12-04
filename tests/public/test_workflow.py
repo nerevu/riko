@@ -35,9 +35,12 @@ from tests._workflows import (
     EDGE_FAMILY_MISMATCHES,
     RAW_WORKFLOW,
     build_edge,
+    gen_fixture_paths,
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from riko.types._pipedef import Embed
 
 
@@ -128,6 +131,11 @@ APPEND_REJECTIONS = [
     ),
 ]
 
+TYPE_ONLY_SCHEMA_CLASHES = [
+    pytest.param(f, key, id=f"{f}-{key}")
+    for f in ("with_workflow", "with_union")
+    for key in ("default", "const")
+]
 
 FIELD_TYPE_REJECTIONS = [
     *(
@@ -157,6 +165,11 @@ FIELD_TYPE_REJECTIONS = [
     ),
     pytest.param(
         _EMPTY_FLOW | {"input_schemas": {"q": "string"}}, _BAD_SCHEMAS, id="schema-str"
+    ),
+    pytest.param(
+        _EMPTY_FLOW | {"input_schemas": {1: {"type": "string"}}},
+        f"{_BAD_SCHEMAS} input name must be of type str, not int",
+        id="schema-name-int",
     ),
 ]
 
@@ -288,6 +301,15 @@ class TestWorkflow:
         )
         with pytest.raises(InvalidPipelineError, match=match):
             flow.with_workflow(other)
+
+    @pytest.mark.parametrize(("method", "key"), TYPE_ONLY_SCHEMA_CLASHES)
+    def test_composing_rejects_schemas_differing_only_by_type(self, method, key):
+        schemas = {"n": {key: 1}}
+        flow = Workflow(nodes=[HASH_NODE], outputs=OUTPUT_A, input_schemas=schemas)
+        other = Workflow(input_schemas={"n": {key: True}}).with_nodes(SORT_NODE)
+
+        with pytest.raises(InvalidPipelineError, match="give input"):
+            getattr(flow, method)(other)
 
     def test_a_node_id_cannot_repeat(self):
         nodes = [HASH_NODE, ModuleNode(id="a", name="count")]
@@ -731,3 +753,21 @@ class TestCompileWorkflow:
         """A generated workflow module imports only supported riko paths."""
         flow = Pipeline.from_module("itembuilder").workflow
         assert "from riko.runtime._" not in compile_workflow(flow, "pipe_public")
+
+
+def _render(flow: Workflow) -> str:
+    """Renders a workflow as the indented document the fixtures are stored in."""
+    return flow.serialize().decode("utf-8")
+
+
+def _document_fixtures() -> list[Any]:
+    return [pytest.param(path, id=path.stem) for path in gen_fixture_paths()]
+
+
+class TestWorkflowFixtures:
+    @pytest.mark.parametrize("path", _document_fixtures())
+    def test_fixture_round_trips(self, path: Path):
+        """Every committed fixture parses, validates, and is stored serialized."""
+        flow = Workflow.parse(path.read_text())
+        flow.validate()
+        assert path.read_text() == _render(flow)

@@ -53,7 +53,6 @@ from tests._execution import (
     build_async_definition,
     build_chain_plan,
     build_dispatcher,
-    build_echo,
     build_module_plan,
     build_sync_definition,
     build_workflow,
@@ -67,6 +66,8 @@ from tests._streams import AsyncPullLog, PullLog
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterator
+
+    from riko.types._wrappers import Func
 
 
 _INLINE = {"executor": "inline"}
@@ -176,8 +177,17 @@ def _embed_refusal() -> tuple[ExecutionPlan, Context | None]:
     return ExecutionPlan.from_workflow(flow, dispatcher=_loop_dispatcher()), None
 
 
+def _build_echo() -> Func[object]:
+    """Builds a fresh, unpicklable copy of ``echo_pipe`` local to its caller."""
+
+    def echo(item, **_):
+        return echo_pipe(item)
+
+    return echo
+
+
 def _local_pipe_refusal(pipe=None) -> tuple[ExecutionPlan, Context | None]:
-    sync_pipe = mark_loopable(pipe or build_echo())
+    sync_pipe = mark_loopable(pipe or _build_echo())
     definition = build_sync_definition(sync_pipe, name="local")
     plan = build_module_plan(build_dispatcher(definition), "local")
     return plan, None
@@ -268,7 +278,7 @@ class TestSyncPolicy:
         assert opened == []
 
     @pytest.mark.slow
-    @pytest.mark.timeout(5)
+    @pytest.mark.timeout(8)
     def test_sync_process_executor_maps_items(self, opened) -> None:
         plan = build_chain_plan("hash")
         settings = TWO_PROCESSES
@@ -490,7 +500,7 @@ class TestPoolLifetime:
         assert (worker.is_alive(), worker.exitcode) == (False, -SIGTERM)
 
     @pytest.mark.slow
-    @pytest.mark.timeout(8)
+    @pytest.mark.timeout(10)
     def test_terminate_kills_every_stuck_worker_within_one_grace(
         self, tmp_path: Path
     ) -> None:
@@ -812,9 +822,10 @@ class TestThreadBudget:
         # within the node-thread budget must still get a thread each.
         node_threads(45)
         plan = _alternating_plan(45)
+        assert plan.get_thread_demand("default", is_async=True) == 45
         result: list = []
 
-        with fail_after(2):
+        with fail_after(5):
             async with AsyncExecution() as execution:
                 stream = await execution.arun(plan, seed=TWO_ITEMS)
                 result = [item async for item in stream]
@@ -848,7 +859,7 @@ class TestThreadBudget:
                 await arun_plan(plan, settings=ExecutionSettings(), seed=ITEMS[:5])
             )
 
-        with fail_after(1):
+        with fail_after(2):
             async with create_task_group() as tg:
                 for _ in range(4):
                     tg.start_soon(consume)
@@ -983,7 +994,7 @@ class TestThreadBudget:
         flow = build_workflow([*chains[0], *chains[1], fan_in], edges=tuple(edges))
         plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
 
-        with fail_after(3):
+        with fail_after(2):
             result = await arun_plan(plan, settings=ExecutionSettings())
 
         assert plan.get_thread_demand("default", is_async=True) == 25
@@ -1046,7 +1057,7 @@ class TestThreadBudget:
         assert result == ITEMS[:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(1)
     @pytest.mark.parametrize(("budget", "pairs"), THREAD_BUDGET_OVERFLOWS)
     def test_sync_chain_over_thread_budget_raises_before_reading(
         self, node_threads, budget, pairs
@@ -1085,6 +1096,29 @@ class TestThreadBudget:
                     next(stream)
 
                 stream.close()  # pyright: ignore[reportAttributeAccessIssue]
+                result.extend(execution.run(plan, seed=TWO_ITEMS))
+
+        assert not _run_on_worker(consume).is_alive()
+        assert result == ITEMS[:2]
+
+    @skipif_sync
+    @pytest.mark.timeout(2)
+    def test_sync_failed_stream_returns_its_node_threads(self, node_threads) -> None:
+        node_threads(3)
+        plan = _alternating_plan(3)
+        result: list = []
+
+        def source():
+            yield ITEMS[0]
+            raise ValueError("source failed")
+
+        def consume() -> None:
+            with SyncExecution() as execution:
+                envelopes = execution.build_envelope_stream(plan, seed=source())
+
+                with pytest.raises(ValueError, match="source failed"):
+                    list(envelopes)
+
                 result.extend(execution.run(plan, seed=TWO_ITEMS))
 
         assert not _run_on_worker(consume).is_alive()

@@ -109,16 +109,16 @@ without running downstream nodes. Bounded reading already exists (`first()`, `op
 ancestors (`GraphIndex`) before planning. The side-effect-aware half — refusing or
 stubbing upstream write/action nodes during a preview — depends on R5C's
 `WriteNode`/`ActionNode` and the side-effect classification in
-[extensibility.md](extensibility.md) E1, so do not build an interim preview mode before
+[extensibility.md](extensibility.md) §1, so do not build an interim preview mode before
 those land. Unscheduled; previews are ordinary executions with no implicit caching.
 
 Dry run (ruled 2026-11-09, when the describe modes were retired): a future dry run, one
 that plans and walks a workflow without performing its writes or actions, waits for the
-same R5C `WriteNode`/`ActionNode` and E1 side-effect classification. It will be an
-`ExecutionSettings` knob (`with_execution(...)`), never a `Context` mode: a `Context`
-carries a run's inputs, test flag, and resources, and a pipe only runs. Static
-introspection is `describe_module()` and the `Workflow.input_schemas`/`.dependencies`
-attributes. Unscheduled.
+same R5C `WriteNode`/`ActionNode` and extensibility.module-contract side-effect
+classification. It will be an `ExecutionSettings` knob (`with_execution(...)`), never a
+`Context` mode: a `Context` carries a run's inputs, test flag, and resources, and a pipe
+only runs. Static introspection is `describe_module()` and the
+`Workflow.input_schemas`/`.dependencies` attributes. Unscheduled.
 
 **Seeds are run arguments, not definition state (direction adopted 2026-10-10, shipped
 2026-10-24; replaces the earlier "immutability does not imply source replayability"
@@ -351,7 +351,7 @@ The `_SyncNodeOutput`/`_AsyncNodeOutput` hand-throughs stay a borrow: an adjacen
 same-color holder reads the upstream results directly while the run still owns them.
 
 So a sync node stream closes when the run's output closes
-(`tests/internal/test_plan_closes.py::TestPlanClose::test_run_closes_a_sync_source_when_its_output_closes`),
+(`tests/internal/test_plan_closes.py::TestPlanClose::test_run_closes_a_sync_source_as_soon_as_its_output_closes`),
 each split branch closes once its reader finishes, native or adapted
 (`tests/internal/test_plan_runs.py::TestPlanRun::test_run_closes_each_split_branch_once_its_reader_finishes[async-split]`),
 an async-only stream under `SyncExecution` closes its source on the portal when its
@@ -363,7 +363,7 @@ or, abandoned, at execution exit
 and a sync `loop` closes each embed's per-item results once it is done with them, an
 async-only embed's on the portal, or on the event loop when an async run hosts the sync
 `loop` on a worker thread
-(`tests/internal/test_modules.py::TestLoop::test_closing_the_loop_closes_the_running_child`,
+(`tests/internal/test_loop.py::TestLoop::test_closing_the_loop_closes_the_running_child`,
 `tests/internal/test_execution_plan.py::TestAdaptEmbed::test_run_closes_an_async_only_embed_stream_once_the_loop_closes`,
 `tests/internal/test_execution_plan.py::TestAsyncAdaptEmbed::test_arun_closes_an_async_only_embed_stream_once_the_loop_closes`).
 Bare operator wrappers never close their caller's input (triage 2026-11-14): the wrapper
@@ -986,7 +986,7 @@ Key canonicalization rules:
 - strings preserve exact Unicode code points; no NFC/NFKC normalization is applied;
 - cyclic structures are rejected for durable identity.
 
-The shared internal encoder (`canonicalize` in `riko/coercion/_canonical.py`) superseded
+The shared internal encoder (`canonicalize` in `riko/base/_canonical.py`) superseded
 the `_to_hashable()` machinery. Durable consumers raise on unsupported values;
 process-local representation caching may instead treat a value as uncacheable.
 
@@ -1772,7 +1772,7 @@ indefinitely. Feed-native async receive must bound the wait itself and map expir
 common timeout policy rather than inventing separate receive-only semantics. R7 removes
 the legacy module after the object-first subscription runtime lands.
 
-Triaged 2026-11-05 (GitHub issue #82). The strict-xfail tripwire
+Triaged 2026-11-05. The strict-xfail tripwire
 `tests/public/test_modules.py::TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait`
 pins the hang: an async receive with no publisher should stop after `max_wait` as the
 sync one does. PR #85's local fix was declined: it raised a new public

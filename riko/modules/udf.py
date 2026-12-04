@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from riko.bado._util import maybe_async
 from riko.base._guards import require_value
 from riko.base._logging import get_logger
-from riko.base._require_guards import require_arg
+from riko.base._require_guards import require_callable_arg
 
 from ._decorators import processor
 
@@ -69,7 +69,7 @@ async def async_parser(
         Whatever ``func`` returns.
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> from itertools import repeat
@@ -83,7 +83,7 @@ async def async_parser(
         {'y': 3}
 
     """
-    func = require_arg(func, "func", "udf", strict=True)
+    func = require_callable_arg(func, "func", "udf")
     return await maybe_async(func, item)
 
 
@@ -110,7 +110,7 @@ def parser(
         Whatever ``func`` returns.
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
         InvalidPipelineError: If ``func`` returns an awaitable (only asynchronous
             iteration can await it).
@@ -123,7 +123,7 @@ def parser(
         {'y': 3}
 
     """
-    func = require_arg(func, "func", "udf", strict=True)
+    func = require_callable_arg(func, "func", "udf")
     msg = "udf func returned an awaitable; iterate with `async for` to await it"
     return require_value(func(item), msg)
 
@@ -162,7 +162,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
           item is given
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
     Examples:
         >>> from riko import run
@@ -209,7 +209,7 @@ def pipe(*args: Any, **kwargs: object) -> Item:
           item is given
 
     Raises:
-        TypeError: If ``func`` is not given.
+        TypeError: If ``func`` is not given or not callable.
 
         InvalidPipelineError: If ``func`` returns an awaitable (only asynchronous
             iteration can await it).
