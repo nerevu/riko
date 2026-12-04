@@ -353,7 +353,9 @@ put `chain.txt` on the clipboard with `pbcopy`.
 sits below every fixup target, and the rebase keeps each commit before the first one it
 changes. The line is plain git: guards that the working tree holds every change the
 new tip makes, `git update-ref` (guarded by the old tip), `git reset -q --` over the
-changed paths, the push, and `git worktree remove` for the throwaway worktree, so it
+changed paths, the push, and `git worktree remove` for each clean worktree the
+`--out` folder's `worktrees.txt` records (this run's and any an earlier rerun with the
+same `--out` left; never another session's), so it
 works with anything staged (a changed file's extra edits stay unstaged). When a plan
 hunk overlaps an uncommitted edit, `chain.txt` holds a `handover.py --out` run line
 instead (the rehearsal says why), which restores staged and unstaged changes as they
