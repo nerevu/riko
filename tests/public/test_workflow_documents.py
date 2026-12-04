@@ -1280,6 +1280,15 @@ class TestSerialize:
         flow = Workflow.from_raw(raw)
         assert Workflow.parse(flow.serialize()) == flow
 
+    @pytest.mark.parametrize("node_id", ["raw", "target", "family"])
+    def test_a_node_id_naming_a_parameter_round_trips(self, node_id):
+        raw = {
+            "nodes": {node_id: {"name": "hash"}, "last": {"name": "count"}},
+            "edges": [{"source": {"node_id": node_id}, "target": {"node_id": "last"}}],
+        }
+        flow = Workflow.from_raw(raw)
+        assert Workflow.parse(flow.serialize()) == flow
+
     def test_indented_output_is_readable_and_sorted(self):
         flow = Workflow.from_raw(RICH_RAW)
         document = flow.serialize(indent=2).decode("utf-8")

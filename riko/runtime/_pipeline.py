@@ -236,6 +236,7 @@ class Pipeline(PipelineDefinition[T_co]):
     def map[R](
         self,
         fn: Callable[[T_co], R] | Callable[Concatenate[T_co, ...], R],
+        /,
         *,
         resources: ResourcesLike = (),
         version: CallableVersion = MISSING,

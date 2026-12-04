@@ -299,11 +299,12 @@ def _normalize_endpoint(default_port: PortDirection, raw: EndpointLike) -> Endpo
 
 
 def _resolve_edge_family(
-    family: str | None, target: Endpoint, **nodes: RikoNode
+    family: str | None, target: Endpoint, nodes: RikoNodeCollection | None
 ) -> bool:
     """Resolves whether an edge publishes."""
     if family is None:
-        publish = isinstance(nodes.get(target.node_id), SubscribeNode)
+        node = None if nodes is None else nodes.get(target.node_id)
+        publish = isinstance(node, SubscribeNode)
     elif family in get_args(EdgeFamily.__value__):
         publish = family == "publish"
     else:
@@ -312,7 +313,7 @@ def _resolve_edge_family(
     return publish
 
 
-def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
+def normalize_edge(raw: EdgeLike, nodes: RikoNodeCollection | None = None) -> PortEdge:
     """
     Normalizes an authored edge into a stream or publish edge.
 
@@ -323,7 +324,8 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
             ``family``.
 
     Keyword Args:
-        nodes: The workflow nodes keyed by id.
+        nodes: The workflow nodes keyed by id, or ``None`` when there are none to check
+            the target against.
 
     Returns:
         The ``StreamEdge`` or ``PublishEdge``.
@@ -348,7 +350,7 @@ def normalize_edge(raw: EdgeLike, **nodes: RikoNode) -> PortEdge:
         edge = require_raw_edge(_resolve_aliases(raw, "edge"))
         source = _normalize_endpoint("out", edge["source"])
         target = _normalize_endpoint("in", edge["target"])
-        publish = _resolve_edge_family(edge.get("family"), target, **nodes)
+        publish = _resolve_edge_family(edge.get("family"), target, nodes)
         result = PublishEdge(source, target) if publish else StreamEdge(source, target)
 
     return result

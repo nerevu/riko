@@ -632,7 +632,9 @@ CLASS_HISTORY = {
     "kwarg-shadow": BugClass(
         (
             "a9079f9b (11-17 call keywords; a missing `/`); 322664c6 (11-19 "
-            "prepare_call wrapper, _call_direct wrapper/items; a missing `/`)"
+            "prepare_call wrapper, _call_direct wrapper/items; a missing `/`); <[FIX] "
+            "Accept node ids named like parameters> (12-03 node ids raw/target/family "
+            "via **nodes, Pipeline.map fn keyword; a missing `/`, no partial)"
         ),
         (
             "pass a keyword named like each bound parameter through every `**kwargs` "

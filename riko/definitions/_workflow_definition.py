@@ -273,7 +273,7 @@ class Workflow:
         raw = require_raw_workflow(require_mapping(loose, "workflow"))
         nodes = build_nodes(raw.get("nodes", ()))
         _edges = require_listlike(raw.get("edges", ()), "edges")
-        edges = [normalize_edge(require_mapping(e, "edge"), **nodes) for e in _edges]
+        edges = [normalize_edge(require_mapping(e, "edge"), nodes) for e in _edges]
         version = raw.get("version", WORKFLOW_VERSION)
 
         return cls(

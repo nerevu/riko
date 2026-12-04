@@ -197,6 +197,9 @@ class TestPipelineMap:
         pipeline = Pipeline().map(_scaled, factor=10)
         assert list(pipeline(X_ROWS)) == [10, 20]
 
+    def test_map_passes_an_fn_keyword_to_the_function(self):
+        assert list(Pipeline().map(_keywords, fn=1)(X_ROW)) == [["fn"]]
+
     def test_bound_keywords_are_identity_significant(self):
         ten = Pipeline().map(_scaled, factor=10).workflow.nodes["_scaled-1"]
         twenty = Pipeline().map(_scaled, factor=20).workflow.nodes["_scaled-1"]
