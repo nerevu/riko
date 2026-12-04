@@ -1014,6 +1014,11 @@ Fixes
 v0.69.0 (2026-07-14)
 --------------------
 
+New
+~~~
+
+- Added ``riko.cast.SortableCastType``, the cast types a sort rule can order by.
+
 Changes
 ~~~~~~~
 
@@ -1056,6 +1061,8 @@ New
 - Added ``riko.compile.parse_pipe_def``, ``build_pipeline``, and
   ``extract_dependencies`` to parse a pipe definition (``PipeDef``), build a runnable
   pipeline from it, and list its dependencies.
+
+- Added ``riko.cast.CastType``, a ``StrEnum`` naming the types ``cast`` converts to.
 
 Changes
 ~~~~~~~

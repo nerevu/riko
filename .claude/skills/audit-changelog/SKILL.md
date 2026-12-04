@@ -16,7 +16,7 @@ The rules have owners. Cite them in findings; don't restate them in the report:
 
 | Rule | Owner |
 |---|---|
-| user-observable only, 2026-defect summary bullet, summary-first shapes, one entry per unreleased feature, section and subject order, define once, released sections keep shipped names, citation form, renames as lookup, no cross-section pointers | `_docs/INTERNALS.md` (the changelog bullets after "Changelog style") |
+| user-observable only, 2026-defect summary bullet, summary-first shapes, one entry per unreleased feature, section and subject order, no type entries, define once, released sections keep shipped names, citation form, renames as lookup, no cross-section pointers | `_docs/INTERNALS.md` (the changelog bullets after "Changelog style") |
 | per-release renames never in MIGRATION; whole-API redesign map is the one exception | `docs/MIGRATION.rst` (its own scope sentence) |
 | supported public names | `riko/base/_api_surface.py` |
 | banned terms in shipped text | `BANNED_TERMS` in `riko/cli/_lint_terms.py` (`manage lint --terms`) |
@@ -27,8 +27,10 @@ The rules have owners. Cite them in findings; don't restate them in the report:
   list; a defaulted or keyword parameter rename does belong there;
 - a dependency floor, cap, or lock change with no line (only a riko behavior change a
   dependency causes gets a line, worded as behavior);
-- a `riko.types` name, `*Like` alias, `Raw*` TypedDict, or constant with no New entry
-  (New announces concrete classes and names a user really needs);
+- a type alias, `TypedDict`, `Protocol`, other `riko.types` name, or constant with no
+  line anywhere (types get no entry at all, per "No type entries" in
+  `_docs/INTERNALS.md`; a bullet that *does* cite one is a TRIM finding), and no
+  released reference point backfilled for one;
 - a name outside the supported surface with no line (it gets none; it is a finding only
   when a bullet *does* cite it);
 - a placeholder that raises `NotImplementedError` with no line;

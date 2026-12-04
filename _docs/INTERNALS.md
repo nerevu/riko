@@ -503,9 +503,16 @@ sync when source is moved between package groups.
   **Fixes**, **Dev**, so everything that breaks an upgrade sits together. Every section
   follows one subject order: core model (`Pipeline`, `Workflow`, `Context`); workflow
   formats and CLI; module authoring (decorators, `ModuleDefinition`, registry,
-  `riko.ext`); types (`riko.types`); I/O and async (`riko.io`, `riko.bado`); individual
-  modules' behavior; settings. Within a subject the most user-impacting bullet leads,
-  and a bullet that depends on another comes after it.
+  `riko.ext`); I/O and async (`riko.io`, `riko.bado`); individual modules' behavior;
+  settings. Within a subject the most user-impacting bullet leads, and a bullet that
+  depends on another comes after it.
+- **No type entries.** A name that only ever appears in annotations (type aliases,
+  `TypedDict`s, annotation-only `Protocol`s, and other `riko.types` names) gets no
+  changelog line in any section: not in New, not as a Changes delta, and not as a
+  "→ `riko.types`" pointer in a Removed list. A name users write in code that runs
+  (constructing it, passing one of its members, subclassing or implementing it) is a
+  concrete class and keeps its line: `ModuleMetadata`, enums such as `CastType` and
+  `Formats`, and protocols extension authors implement such as `SupportsRead`.
 - **Define once, in reading order.** A term the release introduces gets its gloss (and
   its `riko.` prefix) at its first mention anywhere in the release section, and the bare
   ``name`` after that. The leading bullet is written so it needs no term defined later.
