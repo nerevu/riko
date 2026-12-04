@@ -16,7 +16,6 @@ New
     ``Formats.JSONL``
   - ``input_schemas`` and ``dependencies`` via ``describe_module``
   - the ``"riko"`` logger's level and handlers govern every riko module's logging
-  - the ``WorkflowLike``, ``WorkflowModule``, and ``WriteMode`` types
   - ``Backends``, ``DocumentShape``, ``Executor``, ``ExecutionSettings``,
     ``OneShotResource``, ``ReusableResource``, and ``UserAgent``
 
@@ -51,10 +50,6 @@ New
     protocols, ``WriteCapabilities``, and ``TargetRegistry``
   - ``auto_close``/``aauto_close`` for closing a stream's sources when iteration ends
   - the ``ModuleMetadata.category`` property
-
-- ``riko.types``: ``RawWorkflow``, ``PipelineStream``, ``CallOptions``, ``InputSchema``,
-  ``InputSchemaLike``, ``RawInputSchema``, ``Limit``, ``CustomUserAgent``, ``Embed``,
-  ``EventSink``, ``PipelineRun``, and ``ResourceStrategy``.
 
 - Modules and options:
 
@@ -100,12 +95,6 @@ Changes
   - an unknown ``@processor``/``@operator``/``@splitter`` option at decoration time
   - a workflow that reads a non-existing output port
 
-- Errors:
-
-  - ``riko.PipelineStateError`` now names the errant object instead of "pipe".
-  - ``UnsupportedWorkflowError`` and ``UnsupportedModuleError`` gain ``reason``.
-  - An unknown module's ``UnsupportedModuleError`` suggests ``matches``.
-
 - Renamed (old → new):
 
   - ``convert-dag`` → ``build-workflow``
@@ -145,12 +134,6 @@ Changes
     iterator (``async def`` generator), as must each branch a splitter returns. A run
     raises ``TypeError`` otherwise.
   - Pipes now parse ``conf`` on every call. Use ``pipe.prepare(conf=…)`` to parse once.
-
-- Types:
-
-  - ``riko.types.Feed`` is now ``Items | AsyncItems``.
-  - ``PipeTuples`` is ``SyncPipeTuples | AsyncPipeTuples``.
-  - ``Item`` values may nest items or lists of items to any depth.
 
 - I/O and async:
 
@@ -215,17 +198,14 @@ Removed
     ``context``, ``currencies``, ``dates``, ``dotdict``, ``locations``, ``parsers``,
     ``paths``, ``pprint2``, ``topsort``, ``bado.io``, ``ext.names``, and
     ``types.compile`` → private; except ``CastType`` and ``SortableCastType`` → ``riko``
-    and ``types.compile``'s ``PipeDag``, ``PipeDef``, and ``DagModule`` → ``riko.types``
   - ``riko.ext`` submodules: ``config``, ``decorators``, ``protocols``, and ``registry``
-    → ``riko.ext``; except ``AsyncItems``, ``AsyncStream``, ``Feed``, and ``Stream`` →
-    ``riko.types`` and ``reset_registry`` → ``temporary_registrations()``
-  - ``riko.modules``' re-exports of ``processor``, ``operator``, and ``splitter``, and
-    ``riko.types``' of ``DynamicConf`` → ``riko.ext``
+    → ``riko.ext``; except ``reset_registry`` → ``temporary_registrations()``
+  - ``processor``, ``operator``, and ``splitter`` from ``riko.modules`` → ``riko.ext``
   - ``riko.modules.list_modules`` → ``riko.list_modules``
   - ``riko.bado``'s ``async_url_open``/``async_write``/``get_async_temp_file`` →
     ``riko`` or ``riko.io`` (the last as ``async_get_temp_file``)
   - ``list_modules(show_metadata=True)`` → ``list_module_metadata``
-  - ``get_temp_file(as_path=True)`` → ``with get_temp_path(delete=False) as path``
+  - ``get_temp_file``'s ``as_path`` → ``with get_temp_path(delete=False) as path``
   - ``riko.ext.derive_category`` → the ``ModuleMetadata.category`` property
   - the ``processor``/``operator``/``splitter`` decorators' ``parse`` option, which had
     no effect → none (passing it raises ``TypeError``)
@@ -352,10 +332,6 @@ New
 
 - Promoted ``RikoError``, ``as_async``, ``async_map``, and ``async_map_stream`` to the
   top-level ``riko`` surface.
-
-- Added the supported ``riko.types`` surface for annotating code that uses riko:
-  ``AsyncStream``, ``Conf``, ``DynamicConf``, ``Feed``, ``Item``, ``Items``,
-  ``PipeTuples``, and ``Stream``.
 
 - Promoted ``async_url_open`` onto the top-level ``riko`` surface; it works both as an
   awaitable and as an async context manager (``async with``).
@@ -941,19 +917,16 @@ v0.70.0 (2026-07-21)
 New
 ~~~
 
-- Added dynamically generated modules and metadata (derived module catalog).
+- Added dynamically generated modules and metadata (``riko.ext.ModuleMetadata``).
 
-- Added ``PipeDag`` (bare-bones DAG) format with ``convert-dag``/``compile`` CLIs, and
-  refactored codegen.
+- Added ``PipeDag`` (bare-bones DAG) format and the ``convert-dag``/``compile`` CLIs.
 
 - Added ``riko.convert_dag`` as the programmatic API for expanding ``PipeDag``
   into a full pipe definition (``PipeDef``).
 
 - Added ``riko.list_targets`` to list the available ``export`` formats.
 
-- Added ``riko.UnsupportedModuleError`` (unknown module name, kept in ``module_name``)
-  and ``riko.UnsupportedPipelineError`` (unknown ``pipe_<id>`` name, kept in
-  ``pipe_id``).
+- Added ``riko.UnsupportedModuleError`` and ``riko.UnsupportedPipelineError``.
 
 Changes
 ~~~~~~~
@@ -1308,14 +1281,6 @@ Fixes
 ~~~~~
 
 - Don't crash on JSON parse errors; fix Python 2 import errors.
-
-v0.60.0 (2018-05-23)
---------------------
-
-New
-~~~
-
-- Added the URL to ``urllib`` exceptions.
 
 v0.59.1 (2018-05-19)
 --------------------
