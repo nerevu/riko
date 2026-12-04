@@ -81,6 +81,13 @@ _DOC = "\nShouts each item.\n\nIgnored trailing prose.\n"
 MOD_DEFN = build_sync_definition(_MARKER, name=_NAME)
 
 
+def _document_resolver(directory, **kwargs) -> WorkflowResolver:
+    """Builds a resolver whose document modules run through the global dispatcher."""
+    resolver = WorkflowResolver(document_store=DirectoryStore(directory), **kwargs)
+    resolver.register_dispatcher(dispatcher)
+    return resolver
+
+
 class _FileBackendTarget:
     backend: ClassVar[Backends] = Backends.FILE
 
@@ -846,6 +853,20 @@ class TestWorkflowResolver:
 
 
 class TestPackageStore:
+    def test_a_hyphenated_name_finds_its_compiled_module(self):
+        store = PackageStore("tests.pyworkflows")
+        assert store.load("pipe_kazeeki-full") is not None
+        assert (
+            WorkflowResolver(module_store=store).load("pipe:kazeeki-full") is not None
+        )
+
+    def test_a_dotted_name_is_a_miss(self):
+        store = PackageStore("tests.pyworkflows")
+        assert store.load("pipe_kazeeki.full") is None
+
+        with pytest.raises(UnsupportedWorkflowError, match="no store supplies"):
+            WorkflowResolver(module_store=store).require("pipe_kazeeki.full")
+
     def test_a_plain_module_is_not_a_package(self):
         with pytest.raises(ValueError, match="is a module, not a package"):
             PackageStore(tokenizer_module)
@@ -853,6 +874,21 @@ class TestPackageStore:
     def test_mistyped_package_path_raises_when_built(self):
         with pytest.raises(ModuleNotFoundError, match="no_such_package"):
             PackageStore("tests.no_such_package")
+
+
+# Each row: a stored document's bytes (``None`` makes it a directory), the error it
+# raises, and the error's message.
+UNREADABLE_DOCUMENTS = [
+    pytest.param(None, OSError, r"pipe_bad\.json", id="directory"),
+    pytest.param(b"\xff{}", InvalidPipelineError, "malformed JSON", id="undecodable"),
+]
+
+# Each row: a name containing a path separator, so the store never reads its path.
+UNSAFE_DOCUMENT_NAMES = [
+    pytest.param("pipe_a/../x", id="parent-in-path"),
+    pytest.param("../x", id="outside-directory"),
+    pytest.param("pipe_a/x", id="subdirectory"),
+]
 
 
 class TestDirectoryStore:
@@ -868,14 +904,51 @@ class TestDirectoryStore:
 
         assert err.value.pipe_id == "pipe_missing"
 
-    def test_directory_store_surfaces_unreadable_documents(self, tmp_path):
+    @pytest.mark.parametrize(("document", "error", "match"), UNREADABLE_DOCUMENTS)
+    def test_directory_store_surfaces_unreadable_documents(
+        self, tmp_path, document, error, match
+    ):
         """Only a missing document is a miss; an unreadable one is an error."""
-        (tmp_path / "pipe_dir.json").mkdir()
+        path = tmp_path / "pipe_bad.json"
+
+        if document is None:
+            path.mkdir()
+        else:
+            path.write_bytes(document)
+
         store = DirectoryStore(tmp_path)
         assert store.load("pipe_absent") is None
 
-        with pytest.raises(OSError, match=r"pipe_dir\.json"):
-            store.load("pipe_dir")
+        with pytest.raises(error, match=match):
+            store.load("pipe_bad")
+
+    def test_directory_store_reads_ids_as_written(self, tmp_path):
+        """Ids are not rewritten, so a hyphen resolves and café and cafè differ."""
+        names = ["pipe_my-flow", "pipe_café", "pipe_cafè"]
+
+        for position, name in enumerate(names):
+            document = {"nodes": [{"id": f"n{position}", "name": "forever"}]}
+            (tmp_path / f"{name}.json").write_text(json.dumps(document), "utf-8")
+
+        resolver = _document_resolver(tmp_path)
+        lookups = ["pipe:my-flow", "pipe_café", "pipe_cafè"]
+        flows = [resolver.load_workflow(name) for name in lookups]
+        assert [next(iter(flow.module_nodes)) for flow in flows] == ["n0", "n1", "n2"]
+        assert next(iter(resolver.require("pipe:my-flow")())) == {"forever": True}
+
+    @pytest.mark.parametrize("name", UNSAFE_DOCUMENT_NAMES)
+    def test_a_name_that_is_not_a_file_name_is_a_miss(self, tmp_path, name):
+        directory = tmp_path / "store"
+        (directory / "pipe_a").mkdir(parents=True)
+        document = json.dumps({"nodes": [{"name": "forever"}]})
+
+        for path in [tmp_path, directory, directory / "pipe_a"]:
+            (path / "x.json").write_text(document, "utf-8")
+
+        assert DirectoryStore(directory).load(name) is None
+
+        with pytest.raises(UnsupportedWorkflowError, match="no store supplies"):
+            _document_resolver(directory).require(name)
 
 
 class TestCompositeStore:
@@ -888,13 +961,6 @@ class TestCompositeStore:
         assert store.load("pipe_x") is tokenizer_module
         assert store.load("pipe_x") is not regex_module
         assert store.load("absent") is None
-
-
-def _document_resolver(directory, **kwargs) -> WorkflowResolver:
-    """Builds a resolver whose document modules run through the global dispatcher."""
-    resolver = WorkflowResolver(document_store=DirectoryStore(directory), **kwargs)
-    resolver.register_dispatcher(dispatcher)
-    return resolver
 
 
 class TestResolvedWorkflow:

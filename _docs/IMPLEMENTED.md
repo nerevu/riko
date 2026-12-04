@@ -554,12 +554,16 @@ same name as `list_modules` does), `WorkflowResolver`
 (`riko/runtime/_workflow_stores.py`): every store is a `WorkflowStore[T]` protocol
 (`load(name) -> T | None`); `ModuleStore = WorkflowStore[ResolvedWorkflow]`
 (`PackageStore`, `MappingStore`, `CompositeStore`) and `DirectoryStore` is a
-`DocumentStore` (`WorkflowStore[Workflow]`) that parses each workflow document
-(`WorkflowDocument`) with `Workflow.parse(text, shape="v2")`, which `load_workflow`
-returns (a miss raises `UnsupportedWorkflowError` naming the reason;
-`DirectoryStore.load` treats only `FileNotFoundError` as a miss). Stores take only
-`pipe_<id>` names: every resolver entry point (`load`, `load_workflow`, `require`,
-`require_interfaces`) translates the `pipe:<id>` alias with `pythonise`, and both
+`DocumentStore` (`WorkflowStore[Workflow]`) that parses the bytes of each workflow
+document (`WorkflowDocument`), read from `<id>.json` exactly as written, with
+`Workflow.parse(document, shape="v2")`, which `load_workflow` returns (a miss raises
+`UnsupportedWorkflowError` naming the reason; `DirectoryStore.load` treats only
+`FileNotFoundError`, or an id containing a path separator or equal to `.`/`..`, as a
+miss). Stores take
+only `pipe_<id>` names: every resolver entry point (`load`, `load_workflow`, `require`,
+`require_interfaces`) normalizes only the `pipe:<id>` alias prefix to `pipe_<id>` and
+passes the id on unchanged; `PackageStore` alone maps an id to a module name with
+`pythonise` (a result that is not an identifier is a miss). Both
 `is_compatible` checks use `is_pipe_id` (`riko/types/_pipedef.py`, prefixes
 `PIPE_ID_PREFIXES` in `riko/base/_config.py`). A stored-workflow miss raises
 `UnsupportedWorkflowError`, a built-in miss `UnsupportedModuleError`; both carry

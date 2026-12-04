@@ -12,9 +12,11 @@ the ``Workflow`` a ``WorkflowDocument`` (serialized ``Workflow``) describes.
 from __future__ import annotations
 
 from importlib import import_module
+from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
 from riko.base._funcutils import map_values
+from riko.base._strutils import pythonise
 from riko.base._typing import import_or_else
 from riko.definitions._workflow_definition import Workflow
 from riko.types._enums import DocumentShape
@@ -66,12 +68,18 @@ class PackageStore:
     """
     Imports a package's ``pipe_<id>.py`` file as a ``ResolvedWorkflow`` on lookup.
 
+    The file's name is the stored workflow's name with each ``-``, ``:``, and ``/``
+    replaced by ``_``. E.g., ``pipe_my-flow`` loads ``pipe_my_flow.py``. A name that
+    maps to an invalid module name (e.g., one containing ``.``, a space, or a non-ASCII
+    character) loads nothing.
+
     Each file must define ``pipe`` and/or ``async_pipe`` functions that take an item or
     a stream plus a ``context``. When the functions are ``@riko.ext.workflow`` tagged,
-    ``describe_module`` reports the information provided by the
-    ``input_schemas=``/``dependencies=`` options. An untagged function reports neither,
-    and is categorized ``"transformer"`` on lookup. The store imports the package at
-    build time, so a mistyped import path fails then rather than at runtime.
+    ``describe_module`` reports the information provided by the ``input_schemas=``/
+    ``dependencies=`` options. An untagged function reports neither, and is categorized
+    ``"transformer"`` on lookup.
+
+    An invalid import path fails when the store is built rather than at lookup.
 
     Args:
         package: The package or its import path.
@@ -98,20 +106,23 @@ class PackageStore:
 
     def load(self, name: str) -> ResolvedWorkflow | None:
         """
-        Imports the package's file named ``name``.
+        Imports the package's file for ``name``.
 
         Args:
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-            The imported ``ResolvedWorkflow``, or ``None`` if the package has no such
-            file.
+            The imported ``ResolvedWorkflow``, or ``None`` if no file matches ``name``.
 
         Raises:
             ModuleNotFoundError: If the file exists but a module it imports doesn't.
 
         """
-        module = import_or_else(f"{self._package}.{name}", strict=True)
+        if (module_name := pythonise(name)).isidentifier():
+            module = import_or_else(f"{self._package}.{module_name}", strict=True)
+        else:
+            module = None
+
         return None if module is None else ResolvedWorkflow(module)
 
 
@@ -202,6 +213,10 @@ class DirectoryStore:
     """
     Reads a ``WorkflowDocument``, stored as a ``pipe_<id>.json`` file, on lookup.
 
+    Unlike ``PackageStore``, uses a stored workflow's name exactly as given. E.g.,
+    ``pipe_my-flow`` looks up ``pipe_my-flow.json``. A name containing a path separator,
+    or one that is ``.`` or ``..`` finds nothing.
+
     As a ``DocumentStore``, ``load`` returns the ``Workflow`` a ``WorkflowDocument``
     (serialized ``Workflow``) describes. The ``Workflow`` has no ``pipe`` to call.
     Instead, ``WorkflowResolver`` creates a ``ResolvedWorkflow`` from it.
@@ -236,18 +251,21 @@ class DirectoryStore:
             name: The stored workflow's ``pipe_<id>`` name.
 
         Returns:
-            The ``Workflow``, or ``None`` if the file does not exist.
+            The ``Workflow``, or ``None`` if no file matches ``name``.
 
         Raises:
             InvalidPipelineError: If the file is not a valid ``WorkflowDocument``.
 
         """
-        try:
-            text = (self._directory / f"{name}.json").read_text()
-        except FileNotFoundError:
-            parsed = None
-        else:
-            parsed = Workflow.parse(text, shape=DocumentShape.V2)
+        parsed = None
+
+        if PurePath(name).name == name and name not in {".", ".."}:
+            try:
+                document = (self._directory / f"{name}.json").read_bytes()
+            except FileNotFoundError:
+                pass
+            else:
+                parsed = Workflow.parse(document, shape=DocumentShape.V2)
 
         return parsed
 

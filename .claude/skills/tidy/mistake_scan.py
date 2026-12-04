@@ -439,7 +439,8 @@ CLASS_HISTORY = {
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
             "count); <[FIX] Reject non-string workflow names> (12-01 non-str output "
             "and input names); <[FIX] List valid categories for a bad NameEntry> "
-            "(12-03 NameEntry custom category bare KeyError)"
+            "(12-03 NameEntry custom category bare KeyError); uncommitted (12-03 "
+            "PackageStore dotted name raised ModuleNotFoundError)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -456,7 +457,8 @@ CLASS_HISTORY = {
             "dc2d8917 (09-02 Reencoder read/readlines; no decode call); 4013ebf1 "
             "(10-04 text source splitting; no decode call); beee7028 (10-28 decoded "
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
-            "multibyte, fetchtext BOM)"
+            "multibyte, fetchtext BOM); uncommitted (12-03 DirectoryStore read with "
+            "the locale encoding; no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -696,7 +698,10 @@ CLASS_HISTORY = {
         (
             "<[FIX] Keep 1 and True apart in definitions> (12-03 split/union and "
             "schema composition merged 1 and True); <[FIX] Key uniq's window by "
-            "canonical identity> (12-03 uniq keys by canonical identity)"
+            "canonical identity> (12-03 uniq keys by canonical identity); uncommitted "
+            "(12-03 stored-workflow ids pythonised before lookup; café and cafè "
+            "collided, a hyphenated document missed; unmapped ids need a "
+            "single-file-name guard in DirectoryStore)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "
