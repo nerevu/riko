@@ -135,13 +135,23 @@ regression test (R4L.build).
     case-insensitively through one helper, `casefold_keys` in
     `riko/base/_funcutils.py`, which `resolve_conf`, `conf_is_dynamic`, the execution
     planner, and workflow loading all call. Two later slices follow from it:
-    * R4L.base-move: move `DotDict` (with `match_key`) from `riko/parsing/_dotdict.py`
-      to `riko/base/_dotdict.py`. It no longer interprets configuration; its runtime
-      dependencies are only `requests`' `CaseInsensitiveDict` (which
-      `riko/base/_guards.py` already imports) and `riko.base` modules, and its
-      `riko.types` imports are under `TYPE_CHECKING`. About 34 files cite the current
-      path. Once it lives in `base`, the execution planner and workflow loading can use
-      it, and `casefold_keys` can give way to `DotDict`.
+    * R4L.base-move (landed 2026-12-04): `DotDict` and `match_key` live in
+      `riko/base/_dotdict.py`. They interpret no configuration, their runtime
+      dependencies are `requests`' `CaseInsensitiveDict` and `riko.base` modules, and
+      their `riko.types` imports are under `TYPE_CHECKING`, so execution planning and
+      workflow loading may now import them. The move changed no behavior;
+      `casefold_keys` stays until R4L.casefold-retire.
+    * R4L.casefold-retire: retire `casefold_keys`. A `DotDict` can't match a plain
+      folded `dict` per item: for one 2-key conf mapping, the reads `resolve_conf`
+      makes (build, `get("subkey")`, `"terminal" in`, `is_type_value`) cost 0.51 µs
+      through `casefold_keys`, 2.03 µs through `DotDict`, and 1.52 µs with inlined
+      `get`/`__contains__` fast paths (2026-12-04), because every `DotDict` read is a
+      Python call. So the callers that run once (`conf_is_dynamic`, the execution
+      planner's reference scan, workflow migration) switch to `DotDict`, and
+      `resolve_conf` stops folding per item: configuration is folded once when a
+      module is prepared, a choice to weigh with R4E.conf-reader. `DotDict.__eq__`
+      keeps its own fold, since comparing against non-string keys must return
+      `False` rather than raise.
     * R4L.fast-construction (landed 2026-12-04): `_store` is a plain `dict` built in
       one step by `_build_store` (`None`, exact `dict` inline, `DotDict` store copy,
       one `is_mapping`, iterable of pairs, then a `keys()` object as `dict.update`
@@ -157,7 +167,7 @@ regression test (R4L.build).
       20-key 4.79 → 2.27; from a `DotDict`, 20-key 2.11 → 0.50; empty 0.92 → 0.35.
 * **Non-recursive value type.** `DotDict[VT]` keeps a plain `VT`; nested levels are
   stored as given and read back as the stored object, which leaves two casts in
-  `riko/parsing/_dotdict.py` (ten before).
+  `riko/base/_dotdict.py` (ten before).
 
 History (measured before the rewrite, kept for context): the old nested read re-wrapped
 every level in a fresh `DotDict`, so `asdict()` on a 20-key item built 71 `DotDict`s

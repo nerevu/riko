@@ -54,6 +54,7 @@ from riko.base._canonical import (
 )
 from riko.base._config import load_settings
 from riko.base._dateutils import TZINFOS
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import (
     CyclicIdentityError,
     IdentityEncodingError,
@@ -105,7 +106,6 @@ from riko.coercion.cast import cast_datetime, cast_value, resolve_cast_type
 from riko.definitions._nodes import ModuleNode, StreamEdge, WriteNode, require_binding
 from riko.definitions._write import WriteMode
 from riko.modules._sortutils import def_itemgetter
-from riko.parsing._dotdict import DotDict
 from riko.rss.feeds import augment_entries, resolve_date
 from riko.types import _workflow as workflow_types
 from riko.types._enums import CastType, Executor

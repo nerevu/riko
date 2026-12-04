@@ -1519,7 +1519,12 @@ under "Casefolded store".
 
 **R4L.base-move: `DotDict` moves to `base`.** Move `DotDict` and `match_key` from
 `riko/parsing/_dotdict.py` to `riko/base/_dotdict.py`, so the execution planner and
-workflow loading can use it and `casefold_keys` can give way to `DotDict`.
+workflow loading can use it; no behavior changes.
+
+**R4L.casefold-retire: `casefold_keys` gives way to `DotDict`.** The run-once
+configuration readers use `DotDict`, and `resolve_conf` reads configuration folded once
+at prepare time instead of folding per item; the measurements behind the split are in
+[dotdict-parsing.md](dotdict-parsing.md) under "Casefolded store".
 
 [dotdict-parsing.md](dotdict-parsing.md) owns the design (its "Recommended boundary",
 phases 1–3, and "Decisions"); this slot owns scope and order. Before R4L.build,
@@ -1529,7 +1534,7 @@ nested `"riko pt. 1"` into `{"riko pt": {" 1": 1}}`).
 
 Deliver:
 
-- a literal `DotDict` (`riko/parsing/_dotdict.py`): item assignment, `del`, `pop`, the
+- a literal `DotDict` (`riko/base/_dotdict.py`): item assignment, `del`, `pop`, the
   constructor, `update`, and `|` treat a key literally, while `[]`, `in`, and `get`
   read the stored key first and only then follow a dotted path, and `set`/`delete`
   write a dotted path (`DotDict.from_paths` builds from path pairs); no separate raw

@@ -45,6 +45,7 @@ from riko.bado.itertools import (
     async_iter,
     materialize,
 )
+from riko.base._dotdict import DotDict
 from riko.base._guards import (
     get_async_closer,
     is_async_callable,
@@ -60,7 +61,6 @@ from riko.definitions._context import Context
 from riko.definitions._module_definition import get_callable_name
 from riko.definitions._wrapping import stamp_wrapper_meta, validate_call_keywords
 from riko.execution._prepared import ExecutionExtras
-from riko.parsing._dotdict import DotDict
 from riko.parsing.config import get_field, get_skip
 from riko.types._enums import BasicCastType, IdentityMode
 from riko.types._options import (

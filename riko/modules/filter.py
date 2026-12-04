@@ -34,13 +34,13 @@ from typing import TYPE_CHECKING, Any
 
 from dateutil.parser import ParserError
 
+from riko.base._dotdict import DotDict
 from riko.base._funcutils import resolve_str
 from riko.base._guards import is_mapping
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING
 from riko.coercion._objectify import Objectify
 from riko.coercion.cast import cast_date, cast_decimal
-from riko.parsing._dotdict import DotDict
 
 from ._decorators import operator
 

@@ -75,7 +75,7 @@ def parser(
         TypeError: If ``conf`` has no ``path`` key.
 
     Examples:
-        >>> from riko.parsing._dotdict import DotDict
+        >>> from riko.base._dotdict import DotDict
         >>> from meza.fntools import Objectify
         >>>
         >>> conf = {"path": "stanzas.verses", "token_key": "content"}

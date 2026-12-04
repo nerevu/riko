@@ -9,10 +9,10 @@ from functools import partial
 from itertools import islice
 from typing import TYPE_CHECKING, overload
 
+from riko.base._dotdict import DotDict
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, is_missing_type
 from riko.definitions._wrapping import build_call
-from riko.parsing._dotdict import DotDict
 from riko.types._wrappers import RunsItems
 
 if TYPE_CHECKING:

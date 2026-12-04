@@ -13,12 +13,12 @@ import pytest
 from urllib3.response import HTTPResponse
 
 from riko.base._config import STREAMING_THRESHOLD
+from riko.base._dotdict import DotDict, match_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._paths import get_path
 from riko.base._sentinels import MISSING
 from riko.io._sync import Fetch
 from riko.parsing import documents
-from riko.parsing._dotdict import DotDict, match_key
 from riko.parsing.config import conf_is_dynamic, get_skip, resolve_conf
 from riko.parsing.documents import XML_PARSER, any2dict
 from tests._loopback import ForwardOnly

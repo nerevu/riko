@@ -310,7 +310,7 @@ class NodeProvenance[T](ABC):
 
     Examples:
         >>> from riko import IdentityMode
-        >>> from riko.parsing._dotdict import DotDict
+        >>> from riko.base._dotdict import DotDict
         >>> from riko.types._feed import _ItemEnvelope
         >>>
         >>> envelope = _ItemEnvelope(DotDict({"x": 1}), generation=("fetch", 0))

@@ -24,7 +24,7 @@ from ._geo import AnyLocation
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from riko.parsing._dotdict import DotDict
+    from riko.base._dotdict import DotDict
 
     from ._rss import RSSEntry
     from ._scalars import DateDict

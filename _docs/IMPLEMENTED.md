@@ -230,7 +230,8 @@ the one owner of the unknown-cast-type fallback: `None`/`""` resolve to `CastTyp
 silently, an unknown name logs one warning and resolves to `PASS`; `cast_value`, the
 decorator caster builder, the sort key builder (`def_itemgetter`, which treats `PASS` as
 no casting so a sort rule never warns per item), and `resolve_conf`'s typed values all
-call it. `DotDict` is literal: `[]`, `in`, and `get` share one lookup that answers a
+call it. `DotDict` (`riko/base/_dotdict.py`, below every layer that reads items or
+configuration) is literal: `[]`, `in`, and `get` share one lookup that answers a
 stored key from the casefolded store and only then walks a dotted path through nested
 mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
 constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
