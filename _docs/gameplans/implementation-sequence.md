@@ -1981,6 +1981,42 @@ config-rule records in `riko/types/modules.py`, the ruling on whether the 76
 `Test*` classes require docstrings, and then the `Keyword Args:`-aware parameter check
 in `manage lint --docstrings` (R7's "Docstring-rule ratchet" block holds each scope).
 
+**R4E.conf-validator: Conf validator and builder.** Assessed 2026-12-04 (cattrs
+evaluation; not yet ruled): the plan-build check and the frozen typed config object
+above need one validator and one builder. Both candidates read the `<Name>Conf`
+`TypedDict`s as the single source; `gen-config` already consumes them, so emitting each
+module's configuration JSON Schema from that codegen is in-house work either way.
+
+- **`fastjsonschema` against the generated schema**, plus a small builder for the frozen
+  record. One validator serves confs and workflow inputs (`fastjsonschema` is already a
+  runtime dependency, used by `riko/definitions/_inputs.py`); `{"input": name}`
+  references and terminals are an `anyOf` in the schema, and the
+  literal-versus-reference rule ([extensibility.md §3.6](extensibility.md#36-inputs)) is
+  already stated in schema terms. Costs: a hand-written builder, and mapping its errors
+  onto the node and key `InvalidPipelineError` names; check whether it can report every
+  failure or only the first.
+- **cattrs** to validate and build frozen per-module attrs records. It structures
+  `TypedDict`s (honoring `Required`/`NotRequired`), rejects unknown keys
+  (`forbid_extra_keys`), and reports every failure with its path (`transform_error`
+  flattens them); its generated structuring code replaces the hand-written builder, and
+  frozen attrs records pickle for the process executor. Costs: it generates no JSON
+  Schema, so conf and input validation would run through two validators that can drift;
+  every field that accepts a reference becomes a `T | reference` union needing structure
+  hooks; its exception groups need adapting to `InvalidPipelineError`; and confs
+  carrying non-JSON values such as NaN must pass through.
+
+Leaning (assessment, not a ruling): `fastjsonschema`, because the gameplans treat JSON
+Schema as the one contract. cattrs wins only if the typed frozen config object becomes
+the primary contract and the schema a derived export, so that its generated structuring
+replaces more hand-written code than the reference hooks add. Decide by prototyping both
+on a static module, a module with input references, and a splitter, comparing line
+counts against HEAD (a library swap must shrink the code) and the resulting
+`InvalidPipelineError` messages. Outside R4E, cattrs for loading and saving workflow
+documents pays only if new node families
+([extensibility.md §3.3](extensibility.md#33-node-families)) each add a hand-written
+raw-to-record pair; migration (`riko/definitions/_migrate.py`)
+and per-item coercion stay hand-written regardless.
+
 **R4E.add: Conf validated at plan build.** Registered module conf is validated at plan
 build; the strict-xfail tripwire table
 `tests/public/test_workflow.py::TestValidate::test_invalid_conf_rejected_before_the_source_is_read`
@@ -3626,6 +3662,7 @@ The decisions that work waits on, open ones first, each detailed in its phase's 
 | [R4E.conf-immutability · Prepared-conf immutability](#r4e-module-configuration-contracts) | [R4E · Module configuration contracts](#r4e-module-configuration-contracts) | Open |  |
 | [R4E.legacy-keys · Unread legacy conf keys](#r4e-module-configuration-contracts) | [R4E · Module configuration contracts](#r4e-module-configuration-contracts) | Open |  |
 | [R4E.config-docstrings · Config type docstrings](#r4e-module-configuration-contracts) | [R4E · Module configuration contracts](#r4e-module-configuration-contracts) | Open |  |
+| [R4E.conf-validator · Conf validator and builder](#r4e-module-configuration-contracts) | [R4E · Module configuration contracts](#r4e-module-configuration-contracts) | Open |  |
 | [R8.negotiation · Conversion costs and tiebreak order](#r8-batch-execution) | [R8 · Batch execution](#r8-batch-execution) | Open |  |
 | [R7.task-group · Execution-scoped task group](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Settled | 2026-11-14 |
 | [R7.union-shape · Union as an instance method](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Settled | 2026-11-14 |

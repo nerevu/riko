@@ -166,6 +166,7 @@ decisions = [
   { id = "conf-immutability" },
   { id = "legacy-keys" },
   { id = "config-docstrings" },
+  { id = "conf-validator" },
 ]
 
 [[phases.R4E.slices]]
@@ -175,6 +176,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [[phases.R4E.slices]]
@@ -184,6 +186,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [[phases.R4E.slices]]
@@ -193,6 +196,7 @@ blocked_by = [
   "R4E.conf-immutability",
   "R4E.legacy-keys",
   "R4E.config-docstrings",
+  "R4E.conf-validator",
 ]
 
 [phases.R5A]
