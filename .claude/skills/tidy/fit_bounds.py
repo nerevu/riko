@@ -2,7 +2,7 @@
 Fits each test bound to the bound ladder from measured durations.
 
 Usage:
-    uv run --active python .claude/skills/tidy/fit_bounds.py DURATIONS_FILE \\
+    uv run --active --no-sync python .claude/skills/tidy/fit_bounds.py DURATIONS_FILE \\
         [DURATIONS_FILE ...] [--files TEST_FILE ...]
 
 Each DURATIONS_FILE is the saved output of a run from the repository root:

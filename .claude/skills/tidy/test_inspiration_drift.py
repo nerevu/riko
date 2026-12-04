@@ -3,7 +3,7 @@ Smoke-tests inspiration_drift.py on throwaway snapshots and sources.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_inspiration_drift.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_inspiration_drift.py
 """
 
 from __future__ import annotations

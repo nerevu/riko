@@ -3,7 +3,7 @@ Smoke-tests sync_snapshot.py on a throwaway git repo of snapshots and sources.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_sync_snapshot.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_sync_snapshot.py
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ Smoke-tests replace_exact.py.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_replace_exact.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_replace_exact.py
 """
 
 from __future__ import annotations

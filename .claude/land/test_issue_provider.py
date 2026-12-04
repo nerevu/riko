@@ -3,7 +3,7 @@ Tests issue_provider.py on in-memory planning data and a throwaway plans folder.
 
 Run after editing issue_provider.py:
 
-    uv run --active pytest .claude/land/test_issue_provider.py --no-cov
+    uv run --active --no-sync pytest .claude/land/test_issue_provider.py --no-cov
 """
 
 from __future__ import annotations

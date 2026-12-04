@@ -3,7 +3,7 @@ Smoke-tests fit_bounds.py on a durations excerpt and a throwaway test module.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_fit_bounds.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_fit_bounds.py
 """
 
 from __future__ import annotations

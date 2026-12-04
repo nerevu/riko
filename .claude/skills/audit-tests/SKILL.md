@@ -42,8 +42,8 @@ what the lint catches; run it and cite any failure once.
 - **Since a commit**: test files changed in `git diff <ref>...HEAD` plus any new
   untracked ones, and the source files whose doctests changed.
 
-State the scope with file and line counts (`wc -l tests/*/test_*.py`) and the
-baseline: `uv run --active pytest --collect-only -q --no-cov | tail -1`, plus the
+State the scope with file and line counts (`wc -l tests/*/test_*.py`) and the baseline:
+`uv run --active --no-sync pytest --collect-only -q --no-cov | tail -1`, plus the
 per-file counts.
 
 ## 2. Script first, then agents verify leads
@@ -54,24 +54,25 @@ the mechanical sweeps yourself in the main loop (`SCRATCH` is the session scratc
 
 ```bash
 python .claude/skills/tidy/overlap_scan.py [--files F ...] --limit 0 --json > "$SCRATCH/scan.json"
-uv run --active python -m riko.cli.manage lint --tests
-uv run --active pytest --collect-only -q --no-cov > "$SCRATCH/ids-head.txt"
+uv run --active --no-sync python -m riko.cli.manage lint --tests
+uv run --active --no-sync pytest --collect-only -q --no-cov > "$SCRATCH/ids-head.txt"
 ```
 
 Add these only when their dimension is in scope:
 
-- **Tripwires:** `PYTHONPATH=.claude/skills/tidy uv run --active pytest -p
+- **Tripwires:** `PYTHONPATH=.claude/skills/tidy uv run --active --no-sync pytest -p
   xfail_probe --no-cov -n auto <files>` records why each xfail fails today and
   lists the suspects: `SETUP` (satisfied by a setup error), `MISMATCH` (not its
   `raises=`), `UNPINNED` (no `raises=`), `PASSES` (the capability may have landed).
   `python .claude/skills/tidy/xfail_probe.py --list [PATH ...]` lists every marker by
   location without running anything, to check which tripwires a slice cites.
-- **Bounds and speed:** `pytest -n auto --no-cov --durations=0` three times, each
-  saved to a file; `uv run --active python .claude/skills/tidy/fit_bounds.py FILE...`
-  keeps each test's worst `call` time and labels every bound LOOSE, TIGHT, or ok; an
-  inner bound's fit is capped below its enclosing block or marker (`cap=`), and an
+- **Bounds and speed:** `pytest -n auto --no-cov --durations=0` three times, each saved
+  to a file;
+  `uv run --active --no-sync python .claude/skills/tidy/fit_bounds.py FILE...` keeps
+  each test's worst `call` time and labels every bound LOOSE, TIGHT, or ok; an inner
+  bound's fit is capped below its enclosing block or marker (`cap=`), and an
   elapsed-time assertion prints its elapsed < block < marker chain with a fit per link.
-- **Doctest dumps:** `uv run --active python
+- **Doctest dumps:** `uv run --active --no-sync python
   .claude/skills/audit-tests/dump_doctests.py PATH:LINE ...` (about 1 s) prints every
   example of the doctest containing each line (or the nearest one within 40 lines),
   each as source, expected output, and expected exception, so a doctest lead is read
@@ -87,7 +88,7 @@ Add these only when their dimension is in scope:
   the default test paths (pass no path, or include the source files whose doctests are
   COVER ids), since a run given only `tests/` records no doctest contexts; a doctest id
   reads `riko/base/_iterutils.py::riko.base._iterutils.betwix`.
-  The same data answers a proposed deletion: `uv run --active python
+  The same data answers a proposed deletion: `uv run --active --no-sync python
   .claude/skills/tidy/covdiff.py --data .coverage CUT... -- COVER...` lists the
   lines the cut tests execute that their covering tests never do, and exits 2 when
   an id matches no recorded test context.

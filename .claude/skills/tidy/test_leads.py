@@ -3,7 +3,7 @@ Smoke-tests leads.py with a stub in place of each lead script.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_leads.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_leads.py
 """
 
 from __future__ import annotations

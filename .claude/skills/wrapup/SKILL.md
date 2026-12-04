@@ -151,12 +151,13 @@ Owner semantics — each concept has one owner, update it there and nowhere else
   lives; landing status lives in the planning TOML. New/changed behavior and
   mechanism notes go here (this is where "how it works" lives; docstrings state
   only what the caller gets).
-- **Planning data (`_docs/gameplans/*.toml`)** — authoritative status. Status,
-  landing dates, order, and next-up are derived, never written: set a slice's
+- **Planning data (`_docs/gameplans/*.toml`)** — authoritative status. Status, landing
+  dates, order, and next-up are derived, never written: set a slice's
   `designing`/`started`/`landed` date (or a decision's `settled`) in the owning TOML,
   add or edit the `**<id>: <title>.**` lead-in in the gameplan for a new slice or
-  decision, then run `uv run --active python -m riko.cli.manage codegen --planning`.
-  Never hand-edit a `<!-- planning-* -->` block; no prose narratives.
+  decision, then run
+  `uv run --active --no-sync python -m riko.cli.manage codegen --planning`. Never
+  hand-edit a `<!-- planning-* -->` block; no prose narratives.
 - **`_docs/PHASE_CHECKLISTS.md`** — generated status tables plus done-phase
   summaries. Its `Suite:` line belongs to `/land`, which writes it after the suite
   passes; wrapup never edits it.
@@ -229,7 +230,7 @@ are current, the next step's hunk list:
   what `/land` must gate in the report, and hand over as step 5's "Unanticipated
   follow-up" paragraph says.
   When a landed gate failed at setup, run only
-  `uv run --active python -m riko.cli.manage lint --docs` here instead.
+  `uv run --active --no-sync python -m riko.cli.manage lint --docs` here instead.
 
 A fix here is one extra Edit response followed by one re-run. Never `record tidy` over
 wrapup's own edits: tidy never read them, and the next `/land` scopes them for free.
@@ -275,8 +276,8 @@ whole tree, in order, each with its owner (gameplan section, handoff section, or
 row) and the test or xfail it flips. Derive it from the evidence, not recollection: open
 next actions in the handoff sections first, then the generated next-up block
 (`<!-- planning-next -->`) in `_docs/gameplans/implementation-sequence.md`, taken in row
-order from row 1; never skip a row that a later row is scheduled after. Below it,
-a **Suggested command** line: the one prompt to paste after `/clear` that starts docket
+order from row 1; never skip a row that a later row is scheduled after. Below it, a
+**Suggested command** line: the one prompt to paste after `/clear` that starts docket
 item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file, function,
 or test named).
 

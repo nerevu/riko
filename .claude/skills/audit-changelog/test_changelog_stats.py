@@ -3,7 +3,8 @@ Smoke-tests changelog_stats.py on a small changelog.
 
 Run after editing the script:
 
-    uv run --active pytest .claude/skills/audit-changelog/test_changelog_stats.py
+    uv run --active --no-sync pytest \\
+        .claude/skills/audit-changelog/test_changelog_stats.py
 """
 
 from __future__ import annotations

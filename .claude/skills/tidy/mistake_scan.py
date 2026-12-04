@@ -160,7 +160,10 @@ Run:
     python .claude/skills/tidy/mistake_scan.py --check-refs
     python .claude/skills/tidy/mistake_scan.py --diff-ref HEAD riko tests benchmarks
 
-Smoke tests: uv run --active pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
+Smoke tests:
+
+    uv run --active --no-sync pytest .claude/skills/tidy/test_mistake_scan.py \\
+        --no-cov
 """
 
 from __future__ import annotations

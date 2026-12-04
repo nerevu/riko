@@ -3,7 +3,7 @@ Smoke-tests reveal_types.py against a real riko symbol.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_reveal_types.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_reveal_types.py
 """
 
 from __future__ import annotations

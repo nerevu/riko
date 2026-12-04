@@ -3,7 +3,7 @@ Smoke-tests reflow_word_diff.py on a throwaway git repository.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_reflow_word_diff.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_reflow_word_diff.py
 """
 
 from __future__ import annotations

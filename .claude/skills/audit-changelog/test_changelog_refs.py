@@ -3,7 +3,8 @@ Smoke-tests changelog_refs.py's name extraction and exemptions.
 
 Run after editing the script:
 
-    uv run --active pytest .claude/skills/audit-changelog/test_changelog_refs.py
+    uv run --active --no-sync pytest \\
+        .claude/skills/audit-changelog/test_changelog_refs.py
 """
 
 from __future__ import annotations

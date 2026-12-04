@@ -3,7 +3,7 @@ Smoke-tests neighborhood.py on a throwaway repository.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_neighborhood.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_neighborhood.py
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ Smoke-tests overlap_scan.py's sections on a throwaway repository.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_overlap_scan.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_overlap_scan.py
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ Smoke-tests dump_doctests.py on a throwaway module.
 
 Run after editing the audit-tests scripts:
 
-    uv run --active pytest .claude/skills/audit-tests/test_dump_doctests.py
+    uv run --active --no-sync pytest .claude/skills/audit-tests/test_dump_doctests.py
 """
 
 from __future__ import annotations
