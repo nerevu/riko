@@ -61,6 +61,7 @@ from riko.base._sentinels import MISSING, MissingType, is_missing_type
 from riko.types._io import resolve_closer
 
 from ._backend import (
+    BrokenResourceError,
     CancelScope,
     CapacityLimiter,
     Event,
@@ -795,7 +796,10 @@ async def _pool_stream[T, S](
     async def feed() -> None:
         async with maybe_aclosing(as_async(source)) as items, item_send:
             async for item in items:
-                await item_send.send(item)
+                try:
+                    await item_send.send(item)
+                except BrokenResourceError:
+                    break
 
     async def worker(
         results: MemoryObjectSendStream[S], items: MemoryObjectReceiveStream[T]

@@ -31,6 +31,11 @@ try:
 except ImportError:
     AsyncClient: object = None
     BlockingPortal: object = None
+
+    class _BrokenResourceError(Exception):
+        """Stands in for AnyIO's error when the async extra is missing."""
+
+    BrokenResourceError: type[Exception] = _BrokenResourceError
     CancelScope: type | None = None
     CapacityLimiter: type | None = None
     Event: type | None = None
@@ -69,6 +74,7 @@ except ImportError:
     run = _run
 else:
     from anyio import (
+        BrokenResourceError,
         CancelScope,
         CapacityLimiter,
         Event,
@@ -101,6 +107,7 @@ is_async: bool = not is_sync
 __all__ = [
     "AsyncClient",
     "BlockingPortal",
+    "BrokenResourceError",
     "CancelScope",
     "CapacityLimiter",
     "Event",

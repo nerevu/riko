@@ -369,11 +369,17 @@ async def _afail_item(item):
     raise ValueError("bad item")
 
 
+async def _afail_item_later(item):
+    await checkpoint()
+    raise ValueError("bad item")
+
+
 FAILING_MAPS = [
     pytest.param(_fail_item, None, id="sync"),
     pytest.param(_afail_item, None, id="async"),
     pytest.param(_fail_item, 2, id="sync-concurrent"),
     pytest.param(_afail_item, 2, id="async-concurrent"),
+    pytest.param(_afail_item_later, 1, id="async-awaiting-one-worker"),
 ]
 
 

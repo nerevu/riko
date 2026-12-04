@@ -530,7 +530,9 @@ CLASS_HISTORY = {
             "61aaa929 (11-21 failed close on a failed build); b2eceb31 (11-26 tee "
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
-            "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed)"
+            "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
+            "<[FIX] Raise a lone pool worker's error by itself> (12-03 pool feeder "
+            "stops on a dead worker)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
