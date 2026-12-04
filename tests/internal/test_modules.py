@@ -23,6 +23,7 @@ from riko.bado._backend import Event, async_sleep, create_task_group, fail_after
 from riko.bado._util import maybe_aclosing, maybe_closing
 from riko.bado.itertools import AsyncTeeBranch, as_async
 from riko.base import _paths as paths_module
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError, ReceiverUnavailableError
 from riko.base._iterutils import auto_close
 from riko.base._paths import PACKAGE_DIR, get_path
@@ -60,7 +61,6 @@ from riko.modules.tokenizer import async_pipe as async_tok
 from riko.modules.truncate import async_pipe as async_truncate
 from riko.modules.union import async_pipe as async_union
 from riko.modules.union import pipe as union
-from riko.parsing._dotdict import DotDict
 from riko.runtime._pubsub import async_hub
 from riko.runtime._workflow_pipes import workflow
 from riko.types._options import ItemDispatch, ValueDispatch

@@ -24,6 +24,7 @@ import html5lib
 from typing_extensions import TypeIs
 
 from riko.base._config import STREAMING_THRESHOLD
+from riko.base._dotdict import DotDict
 from riko.base._guards import is_mapping
 from riko.base._iterutils import gen_non_null
 from riko.base._logging import get_logger
@@ -31,8 +32,6 @@ from riko.base._sentinels import MISSING
 from riko.coercion._sequences import listize
 from riko.io._filelike import is_binary_io_like
 from riko.io._sync import Fetch, ReplayReader
-
-from ._dotdict import DotDict
 
 try:
     from lxml import etree, html

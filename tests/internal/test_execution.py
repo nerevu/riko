@@ -23,6 +23,7 @@ from riko.bado._backend import (
 )
 from riko.bado.itertools import as_async
 from riko.base._canonical import IdentityAccumulator, IdentityDomain
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import PipelineStateError
 from riko.base._sentinels import MISSING
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
@@ -42,7 +43,6 @@ from riko.execution._provenance import (
     run_tracked_item,
 )
 from riko.execution._sync_execution import SyncExecution, _RunStream
-from riko.parsing._dotdict import DotDict
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
 from riko.types._enums import IdentityMode

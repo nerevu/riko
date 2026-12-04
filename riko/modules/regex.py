@@ -31,11 +31,11 @@ from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
 from riko.bado.itertools import async_reduce, coop_reduce
+from riko.base._dotdict import DotDict
 from riko.base._funcutils import resolve_default
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING
 from riko.coercion._dataclass import build_regex_rule
-from riko.parsing._dotdict import DotDict
 
 from ._decorators import processor
 from ._sortutils import group_by
@@ -86,7 +86,7 @@ async def async_parser(
 
     Examples:
         >>> from riko import run
-        >>> from riko.parsing._dotdict import DotDict
+        >>> from riko.base._dotdict import DotDict
         >>> from meza.fntools import Objectify
         >>>
         >>> item = DotDict({"content": "hello world", "title": "greeting"})
@@ -147,7 +147,7 @@ def parser(
         The item with each named field rewritten.
 
     Examples:
-        >>> from riko.parsing._dotdict import DotDict
+        >>> from riko.base._dotdict import DotDict
         >>> from meza.fntools import Objectify
         >>>
         >>> item = DotDict({"content": "hello world", "title": "greeting"})

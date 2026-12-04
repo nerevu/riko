@@ -444,7 +444,7 @@ sync when source is moved between package groups.
   are collected; avoid copying the same happy-path example into multiple files.
 - **Pub/sub state.** Runtime pub/sub lives under `riko/runtime/_pubsub/`; tests reset
   that context-local hub state between cases.
-- **`DotDict`.** The implementation lives in `riko/parsing/_dotdict.py`; fast paths
+- **`DotDict`.** The implementation lives in `riko/base/_dotdict.py`; fast paths
   for simple keys should remain simple rather than routing everything through
   dotted-path parsing. A read checks the casefolded store first and walks a dotted path
   only when no key has the whole name. Item assignment and `update` are literal and

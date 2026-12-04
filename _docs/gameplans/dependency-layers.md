@@ -60,7 +60,7 @@ can mint durable item identities through the canonical encoding in `coercion`.
 | `riko/bado/` | `bado` | async backend selection, async itertools, async utilities |
 | `riko/definitions/` | `definitions` | immutable/declarative module, resource, target, and write contracts, including the `Context` (`_context.py`) and `Resource` (`_resource_definition.py`) definitions |
 | `riko/io/` | `io` | sync/async I/O, serialization, re-encoding |
-| `riko/parsing/` | `parsing` | config parsing, `DotDict`, HTML/XML/document parsing |
+| `riko/parsing/` | `parsing` | config parsing, HTML/XML/document parsing |
 | `riko/rss/` | `rss` | feed discovery, entry normalization, RSS/Atom parsing |
 | `riko/execution/` | `execution` | execution planning (`_prepared.py`), one-shot sync/async executions, lifetime primitives, execution-local resource acquisition and owned-resource cleanup (the generic `run_bridged`/`maybe_async`/`asyncify` helpers live below it, in `riko/bado/_util.py`), the resolved-resource mapping handed to modules (`_resource_view.py`), event sink |
 | `riko/runtime/` | `runtime` | collections, compiler, pipelines, the pipeline runners (`_run.py`), resolver/registry, pub/sub, write sessions |

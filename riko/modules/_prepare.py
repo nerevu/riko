@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING, overload
 
 from attrs import Factory, define, field
 
+from riko.base._dotdict import match_key
 from riko.base._funcutils import broadcast, dispatch
 from riko.base._guards import is_mapping
 from riko.base._require_guards import narrow_from_require, require_from_form
 from riko.coercion._objectify import objectify
 from riko.coercion._sequences import listize
 from riko.coercion.cast import cast_none, cast_pass, cast_value, resolve_cast_type
-from riko.parsing._dotdict import match_key
 from riko.parsing.config import conf_is_dynamic, get_field, resolve_conf
 from riko.types._enums import BasicCastType, CastType
 from riko.types._options import (
@@ -39,8 +39,8 @@ from riko.types.modules import AnyModuleConf, Conf, require_module_conf
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from riko.base._dotdict import DotDict
     from riko.coercion._dynamic_conf import DynamicConf
-    from riko.parsing._dotdict import DotDict
     from riko.types._geo import AnyLocation
     from riko.types._scalars import PrimitiveValue
     from riko.types._streams import Item, ItemOrValue

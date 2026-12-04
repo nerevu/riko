@@ -9,18 +9,19 @@ from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from riko.base._funcutils import casefold_keys
-from riko.base._guards import is_known_sequence, is_mapping
-from riko.base._logging import get_logger
-from riko.base._sentinels import MISSING, MissingType, is_missing_type
+from ._funcutils import casefold_keys
+from ._guards import is_known_sequence, is_mapping
+from ._logging import get_logger
+from ._sentinels import MISSING, MissingType, is_missing_type
 
 if TYPE_CHECKING:
     from logging import Logger
 
     from _typeshed import SupportsKeysAndGetItem
 
-    from riko.base._sentinels import StreamState
     from riko.types._streams import Item, StatefulItem
+
+    from ._sentinels import StreamState
 
 logger: Logger = get_logger(__name__)
 

@@ -20,6 +20,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from time import struct_time
 from typing import TYPE_CHECKING
 
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import casefold_keys
 from riko.base._guards import is_dataclass_inst, is_mapping
@@ -31,8 +32,6 @@ from riko.coercion._sequences import listize
 from riko.coercion.cast import cast_value, resolve_cast_type
 from riko.types._enums import CastType
 from riko.types.modules import TERMINAL_KEY, is_terminal_ref, is_type_value
-
-from ._dotdict import DotDict
 
 if TYPE_CHECKING:
     from logging import Logger
