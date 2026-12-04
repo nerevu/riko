@@ -3317,13 +3317,17 @@ The same branch swallows the `ValueError` an unsendable `user_agent` raises, so 
 loaders yield no links instead of raising (2026-11-05 branch audit triage); dropping the
 branch fixes it, tripwire:
 `tests/internal/test_io.py::TestLoadRssLinks::test_sync_and_async_loaders_reject_an_unsendable_user_agent`.
-Same note, spooling: `seekable()`/`buffer()` (eager spool, text or bytes, a real
-`seek(0)` for meza's headerless csv in `csv.py`/`fetchtable.py`) and `ReplayReader`
-(lazy spool, bytes only, `replay()`; streamed JSON in `parsing/documents.py`), both in
-`riko/io/_sync.py`, overlap. Combining them waits for this phase's async-fetch streaming
-(2026-11-01 triage, deferred), since an async replay would need AnyIO's spool; fold them
-into one lazy replay helper then, together with the table-reader collapse above (design
-note, no tripwire).
+The same arm also swallows a malformed URL (`requests.InvalidURL` for `"https://"`, or
+`ValueError("Invalid IPv6 URL")` for `"http://[bad"`), so sync `fetchsitefeed` and
+`feedautodiscovery` yield no links while async raises (2026-12-03 scoped behavior audit
+triage); dropping the branch fixes it too, and the existing tripwires cover the arm, so
+it gets no new one. Same note, spooling: `seekable()`/`buffer()` (eager spool, text or
+bytes, a real `seek(0)` for meza's headerless csv in `csv.py`/`fetchtable.py`) and
+`ReplayReader` (lazy spool, bytes only, `replay()`; streamed JSON in
+`parsing/documents.py`), both in `riko/io/_sync.py`, overlap. Combining them waits for
+this phase's async-fetch streaming (2026-11-01 triage, deferred), since an async replay
+would need AnyIO's spool; fold them into one lazy replay helper then, together with the
+table-reader collapse above (design note, no tripwire).
 
 Audit note (2026-10-29 repo audit): `_AsyncWrapperStream`
 (`riko/modules/_decorators.py`) runs the parser again when one result is awaited twice
