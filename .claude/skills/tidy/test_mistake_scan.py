@@ -125,6 +125,11 @@ RULE_CASES = [
         id="frozen-no-converter",
     ),
     pytest.param(
+        "@define(frozen=True)\nclass C:\n    schemas: InputSchemas\n",
+        "RM701",
+        id="frozen-mutable-alias",
+    ),
+    pytest.param(
         "def read(url):\n    get(url, timeout=1)\n\n"
         "async def aread(url):\n    await get(url)\n",
         "RM801",

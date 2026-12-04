@@ -58,10 +58,8 @@ from riko.types._frozendict import (
     FrozenOutputs,
     FrozenResources,
     FrozenWorkflowEdges,
-    InputSchemasLike,
     freeze,
     instances_freezer,
-    json_freeze,
     mapping_converter,
 )
 from riko.types._pipedef import Embed, PipeDag
@@ -83,7 +81,7 @@ from riko.types._workflow import (
     parse_port,
 )
 
-from ._inputs import CompiledInputSchemas
+from ._inputs import CompiledInputSchemas, input_schemas_converter
 from ._nodes import (
     CallableNode,
     ModuleNode,
@@ -146,21 +144,6 @@ outputs_converter = mapping_converter(
 def _normalize_resource_names(value: object) -> FrozenResources:
     """Normalizes resource names to a tuple, rejecting ``None`` and non-strings."""
     return normalize_strs(require_strlike(value, _RESOURCES_WHAT), _RESOURCES_WHAT)
-
-
-def _input_schemas_freezer(value: InputSchemasLike) -> FrozenInputSchemas:
-    """Requires string input names and mapping schemas, and freezes them."""
-    what = "Workflow 'input_schemas'"
-    schemas = {
-        require_str(k, f"{what} input name"): require_mapping(v, f"{what} {k!r}")
-        for k, v in value.items()
-    }
-    return freeze(schemas, mapping_value_func=json_freeze)
-
-
-input_schemas_converter = mapping_converter(
-    _input_schemas_freezer, InputSchemasLike, what="Workflow 'input_schemas'"
-)
 
 
 def _edges_converter(value: PortEdges) -> FrozenPortEdges:

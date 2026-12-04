@@ -41,8 +41,10 @@ Rules (code, class, what it flags):
                       call (module-qualified or imported by name) with no
                       ``timeout=`` (a hung child blocks forever); ``riko/cli``,
                       ``.claude/skills``, and ``benchmarks`` tooling is skipped
-    RM701 frozen      a frozen record field typed set/list/dict, or typed frozen with
-                      no ``converter=``
+    RM701 frozen      a frozen record field typed set/list/dict, typed frozen with
+                      no ``converter=``, or typed ``X``/``XLike`` with no
+                      ``converter=`` where ``riko/types/_frozendict.py`` defines a
+                      ``FrozenX`` twin
     RM801 parity      sync/async twins (``x``/``ax``, ``_x``/``_ax``) passing
                       different I/O keywords (``timeout``, ``encoding``, ...)
     RM802 colors      an ``async def`` method of ``AsyncX`` named exactly like a plain
@@ -202,6 +204,7 @@ _UNCOMMITTED = re.compile(
 )
 GIT = shutil.which("git") or "git"
 ROOT = Path(__file__).resolve().parents[3]
+FROZEN_TWINS_SOURCE = ROOT / "riko" / "types" / "_frozendict.py"
 GENERATED = {"_configs.py", "_names.py", "_module_ids.py"}
 SAVED_DIFF = re.compile(r"written to (\S+);")
 SUPPRESS = re.compile(r"#\s*mistake-ok:\s*([A-Z0-9, ]+)")
@@ -791,6 +794,26 @@ def _outer_annotation(node: ast.AST | None) -> str:
             result = ""
 
     return result
+
+
+@cache
+def _frozen_twins(source: Path) -> frozenset[str]:
+    names: set[str] = set()
+
+    if source.is_file():
+        for stmt in ast.parse(source.read_text()).body:
+            if isinstance(stmt, ast.TypeAlias) and isinstance(stmt.name, ast.Name):
+                names.add(stmt.name.id)
+            elif isinstance(stmt, ast.ClassDef):
+                names.add(stmt.name)
+
+    return frozenset(name for name in names if name.startswith("Frozen"))
+
+
+def _frozen_twin(outer: str) -> str | None:
+    base = outer.removesuffix("Like")
+    twin = f"Frozen{base}"
+    return twin if base and twin in _frozen_twins(FROZEN_TWINS_SOURCE) else None
 
 
 def _is_frozen_record(cls: ast.ClassDef) -> bool:
@@ -1393,6 +1416,14 @@ class Scanner(ast.NodeVisitor):
                             "frozen",
                             f"frozen field `{stmt.target.id}: {ann}` has no converter; "
                             "a caller's mutable value is kept",
+                        )
+                    elif twin := _frozen_twin(outer):
+                        self.add(
+                            stmt,
+                            "RM701",
+                            "frozen",
+                            f"frozen field `{stmt.target.id}: {ann}` has a mutable "
+                            f"alias; use `{twin}` with a converter",
                         )
 
         self.generic_visit(node)

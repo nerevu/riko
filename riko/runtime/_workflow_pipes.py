@@ -33,9 +33,9 @@ from riko.base._config import SUBPIPE_TYPE
 from riko.base._guards import is_async_callable
 from riko.base._iterutils import sort_stably
 from riko.base._require_guards import normalize_strs
+from riko.definitions._inputs import input_schemas_converter
 from riko.definitions._normalize import normalize_input_schemas
 from riko.definitions._pipeline_definition import PipelineDefinition
-from riko.definitions._workflow_definition import input_schemas_converter
 from riko.definitions._wrapping import stamp_wrapper_meta, validate_call_keywords
 from riko.execution._prepared import ExecutionPlan
 from riko.types._wrappers import require_subpipe

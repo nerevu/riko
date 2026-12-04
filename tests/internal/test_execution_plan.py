@@ -466,6 +466,19 @@ class TestExecutionPlan:
 
         assert compiled == [{"type": "integer"}]
 
+    def test_compiled_input_schemas_keep_a_snapshot_of_the_given_schemas(self):
+        schema: dict[str, object] = {"type": "integer", "default": 1}
+        given = {"n": schema}
+        schemas = inputs_module.CompiledInputSchemas(given)
+        schemas.validate()
+        schema["type"] = "string"
+        del given["n"]
+
+        assert dict(schemas.resolve({}) or {}) == {"n": 1}
+
+        with pytest.raises(InvalidPipelineError, match="'n'"):
+            schemas.resolve({"n": "x"})
+
     @pytest.mark.parametrize(("count", "schemas", "given", "rebuilt"), INPUT_REBUILDS)
     def test_a_run_rebuilds_only_the_modules_that_read_an_input(
         self, monkeypatch, count, schemas, given, rebuilt
