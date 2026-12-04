@@ -688,7 +688,7 @@ executions read the same index instead of rescanning edges. Structure pinned by
 
 The single deterministic value-freezing/encoding system that durable checkpoint
 identity, per-item generation, idempotency, and semantic fingerprints share — no
-consumer invents its own hashing. Lives in `riko/coercion/_canonical.py` (PRIVATE);
+consumer invents its own hashing. Lives in `riko/base/_canonical.py` (PRIVATE);
 it superseded the `_to_hashable()` machinery.
 
 `canonicalize(obj)` canonicalizes a value into a JSON-safe tagged `CanonicalValue`,
@@ -704,7 +704,11 @@ UTC fallback and aware ones normalize to UTC via the existing `resolve_aware_dat
 Decimal zero with `Decimal(0)`), and
 infinities/NaN carry stable tags. Cyclic structures raise `CyclicIdentityError`;
 unsupported values raise `IdentityEncodingError` (both under the new `IdentityError`
-branch of the `RikoError` tree).
+branch of the `RikoError` tree). `canonical_key(value)` never raises: it returns the
+canonical bytes, or the value's `id()` when the value cannot be encoded. Definition
+fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
+`Workflow.input_schemas`) compare through it with attrs `eq=canonical_key`, so `1` and
+`True` stay unequal (2026-12-03).
 
 `canonical_json(canonicalize(obj))` (via `canonical_bytes`) emits fixed UTF-8 JSON v1
 with no insignificant whitespace, and `digest(obj, domain)` returns a 32-character

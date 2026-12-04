@@ -33,11 +33,11 @@ import mezmorize
 import requests
 from mezmorize.utils import get_cache_type
 
+from riko.base._canonical import repr_cache
 from riko.base._config import ENCODING, STREAMING_THRESHOLD, settings
 from riko.base._paths import is_http_url, normalize_url
 from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, is_missing_type
-from riko.coercion._canonical import repr_cache
 from riko.types._io import resolve_user_agent
 
 from ._reencode import TextReencoder

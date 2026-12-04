@@ -1356,9 +1356,33 @@ _BAD_SPLITS = [
     pytest.param("2", "must be an integer", id="str"),
     pytest.param(True, "must be an integer", id="bool"),
 ]
+
+
+def _kind_of_v(_item: Item, *, v: object) -> dict[str, str]:
+    return {"kind": type(v).__name__}
+
+
 _SPLIT_BRANCHES = [
     pytest.param(lambda: HASH.split(2), id="one-split"),
     pytest.param(lambda: (HASH.split(2)[0], HASH.split(2)[1]), id="separate-splits"),
+]
+_TYPED_SPLIT_BRANCHES = [
+    pytest.param(
+        lambda: (
+            HASH.map(_kind_of_v, v=1).split(2)[0],
+            HASH.map(_kind_of_v, v=True).split(2)[1],
+        ),
+        ["_kind_of_v-1", "_kind_of_v-2", "hash-1", "hash-2", "split-1", "split-2"],
+        id="kwargs",
+    ),
+    pytest.param(
+        lambda: (
+            Pipeline.from_module("truncate", conf={"count": 1}).split(2)[0],
+            Pipeline.from_module("truncate", conf={"count": True}).split(2)[1],
+        ),
+        ["split-1", "split-2", "truncate-1", "truncate-2"],
+        id="conf",
+    ),
 ]
 
 
@@ -1393,6 +1417,11 @@ class TestSplit:
         merged = Pipeline.union(left, right)
         assert len(list(merged(source))) == 6
         assert source.pulled == tuple(CONTENT_ROWS[:3])
+
+    @pytest.mark.parametrize(("build", "ids"), _TYPED_SPLIT_BRANCHES)
+    def test_union_keeps_split_branches_differing_only_by_type_apart(self, build, ids):
+        merged = Pipeline.union(*build())
+        assert sorted(merged.workflow.nodes) == [*ids, "union-1"]
 
     @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
     def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):

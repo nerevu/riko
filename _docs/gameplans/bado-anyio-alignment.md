@@ -93,7 +93,7 @@ Design notes:
   replaces `mezmorize` should be async-aware from the start rather than growing a
   second, divergent cache.
 * Keyed on the resolved url plus the arguments that change the payload (`params`,
-  `encoding`); `repr_cache` in `riko/coercion/_canonical.py` already solves the
+  `encoding`); `repr_cache` in `riko/base/_canonical.py` already solves the
   unhashable-argument problem by keying on `canonical_bytes` and bypassing values that
   cannot be encoded.
 * Needs an eviction/TTL story that sync memoization currently ducks — a long-lived async

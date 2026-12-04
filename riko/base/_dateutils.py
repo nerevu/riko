@@ -17,7 +17,7 @@ from datetime import UTC, date, timedelta, timezone, tzinfo
 from datetime import datetime as dt
 from math import isfinite
 from time import monotonic, struct_time
-from typing import TYPE_CHECKING, Annotated, Self
+from typing import TYPE_CHECKING, Annotated, Self, overload
 from zoneinfo import ZoneInfo, available_timezones
 
 import pytz
@@ -253,3 +253,22 @@ class Deadline:
     def expired(self) -> bool:
         """Whether the deadline has passed."""
         return monotonic() >= self.at
+
+
+@overload
+def tt_to_datetime(tt: None, *, def_tzinfo: tzinfo | None = ...) -> None: ...
+@overload
+def tt_to_datetime(
+    tt: AwareST | NaiveST, *, def_tzinfo: tzinfo | None = ...
+) -> AwareDT | NaiveDT: ...
+def tt_to_datetime(
+    tt: struct_time | None, *, def_tzinfo: tzinfo | None = None
+) -> dt | None:
+    # convert and account for leapseconds
+    if tt is None:
+        result = None
+    else:
+        _tzinfo = resolve_tt_tzinfo(tt, def_tzinfo=def_tzinfo)
+        result = dt(*tt[:5] + (min(tt[5], 59),), tzinfo=_tzinfo)
+
+    return result

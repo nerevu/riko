@@ -668,6 +668,18 @@ CLASS_HISTORY = {
         ),
         _NONE_RECORDED,
     ),
+    "conflated-equality": BugClass(
+        (
+            "<[FIX] Keep 1 and True apart in definitions> (12-03 split/union and "
+            "schema composition merged 1 and True)"
+        ),
+        (
+            "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "
+            "set, or dict-key test over user values and check distinct types stay "
+            "distinct"
+        ),
+        _NONE_RECORDED,
+    ),
     "other": BugClass(
         (
             "5196ad3a (09-09 default sink mode); ae33e7ba (09-09 FeedParserDict key "
@@ -1177,9 +1189,7 @@ class Scanner(ast.NodeVisitor):
         elif name == "hash" and (
             self.function is None or self.function.name != "__hash__"
         ):
-            message = (
-                "builtin hash() is seeded per process; use coercion._canonical.digest"
-            )
+            message = "builtin hash() is seeded per process; use base._canonical.digest"
         elif (
             name in {"list", "tuple", "sorted"}
             and node.args

@@ -38,8 +38,18 @@ from attrs import define
 from dateutil.relativedelta import relativedelta
 from feedparser import FeedParserDict
 
+from riko.base import _canonical
 from riko.base import _exceptions as errors
 from riko.base import _guards as guards
+from riko.base._canonical import (
+    IdentityAccumulator,
+    IdentityDomain,
+    canonical_bytes,
+    canonical_json,
+    canonicalize,
+    digest,
+    repr_cache,
+)
 from riko.base._config import load_settings
 from riko.base._dateutils import TZINFOS
 from riko.base._exceptions import (
@@ -79,17 +89,7 @@ from riko.base._require_guards import (
 )
 from riko.base._sentinels import MISSING
 from riko.base._typing import require_enum
-from riko.coercion import _canonical
 from riko.coercion import cast as cast_module
-from riko.coercion._canonical import (
-    IdentityAccumulator,
-    IdentityDomain,
-    canonical_bytes,
-    canonical_json,
-    canonicalize,
-    digest,
-    repr_cache,
-)
 from riko.coercion._dataclass import fromdict
 from riko.coercion._dates import (
     _parse_date_cached,

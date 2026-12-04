@@ -12,14 +12,15 @@ from typing import TYPE_CHECKING, Any, cast, get_args, get_type_hints
 import pytest
 from attrs import fields_dict
 
+from riko.base._canonical import canonical_bytes
 from riko.base._exceptions import ResourceInterpretationWarning
 from riko.base._guards import get_async_closer, get_sync_closer
 from riko.base._require_guards import typed_dict_keys
-from riko.coercion._canonical import canonical_bytes
 from riko.definitions._context import Context
 from riko.definitions._nodes import (
     ActionNode,
     CacheNode,
+    CallableNode,
     ModuleNode,
     ReadNode,
     StreamEdge,
@@ -515,6 +516,20 @@ def untyped_inputs(**values: Any) -> dict[str, Any]:
     return values
 
 
+TYPE_DIFFERENT_NODES = [
+    pytest.param(
+        ModuleNode(id="a", name="truncate", conf={"count": 1}),
+        ModuleNode(id="a", name="truncate", conf={"count": True}),
+        id="module-conf",
+    ),
+    pytest.param(
+        CallableNode(id="a", name="round", fn=round, kwargs={"ndigits": 1}),
+        CallableNode(id="a", name="round", fn=round, kwargs={"ndigits": True}),
+        id="callable-kwargs",
+    ),
+]
+
+
 class TestWorkflowFields:
     @pytest.mark.parametrize("round_trip", ROUND_TRIPS)
     def test_pickle_and_copy_round_trip(self, round_trip):
@@ -538,6 +553,11 @@ class TestWorkflowFields:
         assert rules == ({"field": "x", "nested": {"ids": (1, 2)}},)
         assert restored_node.resources == {"db": "primary_db"}
         assert isinstance(restored.input_schemas["q"], FrozenDict)
+
+    @pytest.mark.parametrize(("node", "other"), TYPE_DIFFERENT_NODES)
+    def test_nodes_with_type_different_values_differ(self, node, other):
+        assert node != other
+        assert Workflow(nodes=[node]) != Workflow(nodes=[other])
 
     def test_encoder_rejects_a_value_a_workflow_cannot_hold(self):
         with pytest.raises(TypeError, match="not JSON serializable"):

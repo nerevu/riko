@@ -23,8 +23,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from riko.base._canonical import IdentityDomain, digest
 from riko.base._logging import get_logger
-from riko.coercion._canonical import IdentityDomain, digest
 from riko.types._enums import BasicCastType
 
 from ._decorators import processor

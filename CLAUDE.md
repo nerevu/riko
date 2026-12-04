@@ -16,9 +16,9 @@ is `_docs/gameplans/dependency-layers.md`; detailed file ownership is
 | Path | Role |
 |---|---|
 | `riko/__init__.py` | stable application facade; implementations live below it |
-| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, sentinels, exceptions, private API declarations |
+| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, canonical identity encoding, sentinels, exceptions, private API declarations |
 | `riko/types/` | static contracts: streams/items, configs, options, compiler/pipeline/resource/I/O types, enums/wrappers |
-| `riko/coercion/` | casts, `DynamicConf`, **generated** objconf classes, objectification, canonical-identity helpers |
+| `riko/coercion/` | casts, `DynamicConf`, **generated** objconf classes, objectification |
 | `riko/bado/` | stable async backend/iterator API; transport/file I/O is in `riko/io/` |
 | `riko/definitions/` | immutable/declarative module, resource, target, write, and Workflow v2 graph contracts, plus workflow loading/saving (normalize, migrate, serialize); the `Context` (`_context.py`) and `Resource` (`_resource_definition.py`) definitions live here |
 | `riko/io/` | sync/async URL/file I/O, serialization, re-encoding |
@@ -107,11 +107,12 @@ new permanent bullet here.
   data is not the same as a present falsy value.
 - **One canonical identity system** — durable identity (checkpoints, generation,
   idempotency, fingerprints) uses the shared canonical encoding layer in
-  `riko/coercion/_canonical.py` (`canonicalize`/`canonical_bytes`/`digest`), never
+  `riko/base/_canonical.py` (`canonicalize`/`canonical_bytes`/`digest`), never
   Python's randomized `hash()` or an ad-hoc encoder (`freeze*` names are reserved for
   immutability, e.g. `freeze`/`json_freeze`). It distinguishes types Python conflates
   and raises on unsupported/cyclic values; process-local caches may bypass instead of
-  raising.
+  raising. Definition fields holding user values compare through its never-raising
+  `canonical_key` (attrs `eq=canonical_key`), so `1` and `True` stay unequal.
 - **Immutable prepare** — `Module.prepare()` returns a frozen `PreparedModule` with no
   mutable call cache; call-site options cannot leak across items/concurrent invocations.
   A node is prepared once per execution plan

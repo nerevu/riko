@@ -131,6 +131,11 @@ APPEND_REJECTIONS = [
     ),
 ]
 
+TYPE_ONLY_SCHEMA_CLASHES = [
+    pytest.param(f, key, id=f"{f}-{key}")
+    for f in ("with_workflow", "with_union")
+    for key in ("default", "const")
+]
 
 FIELD_TYPE_REJECTIONS = [
     *(
@@ -296,6 +301,15 @@ class TestWorkflow:
         )
         with pytest.raises(InvalidPipelineError, match=match):
             flow.with_workflow(other)
+
+    @pytest.mark.parametrize(("method", "key"), TYPE_ONLY_SCHEMA_CLASHES)
+    def test_composing_rejects_schemas_differing_only_by_type(self, method, key):
+        schemas = {"n": {key: 1}}
+        flow = Workflow(nodes=[HASH_NODE], outputs=OUTPUT_A, input_schemas=schemas)
+        other = Workflow(input_schemas={"n": {key: True}}).with_nodes(SORT_NODE)
+
+        with pytest.raises(InvalidPipelineError, match="give input"):
+            getattr(flow, method)(other)
 
     def test_a_node_id_cannot_repeat(self):
         nodes = [HASH_NODE, ModuleNode(id="a", name="count")]

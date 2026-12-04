@@ -35,7 +35,7 @@ from time import gmtime, struct_time
 from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import quote, urlparse
 
-from riko.base._dateutils import load_local_tz
+from riko.base._dateutils import load_local_tz, tt_to_datetime
 from riko.base._funcutils import compose, noop
 from riko.base._logging import get_logger
 from riko.base.currencies import CURRENCY_CODES
@@ -49,7 +49,6 @@ from ._dates import (
     get_relative_date,
     parse_date_string,
     resolve_aware_datetime,
-    tt_to_datetime,
 )
 
 if TYPE_CHECKING:

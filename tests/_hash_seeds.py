@@ -31,7 +31,7 @@ from pathlib import Path
 
 from riko.base._dateutils import TZINFOS
 from riko.base._graph import scc_sort, topological_sort
-from riko.coercion._canonical import IdentityDomain, digest
+from riko.base._canonical import IdentityDomain, digest
 from riko.modules.hash import pipe as hash_pipe
 from riko.modules.write import pipe as write_pipe
 from riko.runtime._compile import compile_workflow

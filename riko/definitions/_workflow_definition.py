@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Self
 
 from attrs import define, evolve, field
 
+from riko.base._canonical import canonical_key
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
@@ -246,7 +247,7 @@ class Workflow:
     nodes: FrozenNodes = field(default=_EMPTY_NODES, converter=nodes_converter)
     outputs: FrozenOutputs = field(default=_EMPTY_OUTPUTS, converter=outputs_converter)
     input_schemas: FrozenInputSchemas = field(
-        default=EMPTY_INPUT_SCHEMAS, converter=input_schemas_converter
+        default=EMPTY_INPUT_SCHEMAS, converter=input_schemas_converter, eq=canonical_key
     )
     edges: FrozenPortEdges = field(default=_EMPTY_EDGES, converter=_edges_converter)
     resources: FrozenResources = field(
@@ -672,7 +673,8 @@ class Workflow:
         candidates = {
             node_id
             for node_id, node in other.nodes.items()
-            if self.nodes.get(node_id) == node
+            if node_id in self.nodes
+            and self.nodes[node_id] == node
             and set(incoming.get(node_id, ())) == set(index.incoming.get(node_id, ()))
         }
         splits = (k for k, node in other.module_nodes.items() if node.name == "split")
@@ -721,9 +723,15 @@ class Workflow:
     def _validate_shared_schemas(self, other: Workflow) -> None:
         """Validates that ``other`` gives each input it shares the same schema."""
         schemas = other.input_schemas.items()
+        mine = self.input_schemas
+        clash = [
+            k
+            for k, v in schemas
+            if k in mine and canonical_key(mine[k]) != canonical_key(v)
+        ]
 
-        if clashing := [k for k, v in schemas if self.input_schemas.get(k, v) != v]:
-            msg = f"workflows give input(s) different schemas: {sorted(clashing)}"
+        if clash:
+            msg = f"workflows give input(s) different schemas: {sorted(clash)}"
             raise InvalidPipelineError(msg)
 
     def with_workflow(self, other: Workflow) -> Self:

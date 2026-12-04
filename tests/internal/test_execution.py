@@ -22,9 +22,9 @@ from riko.bado._backend import (
     lowlevel,
 )
 from riko.bado.itertools import as_async
+from riko.base._canonical import IdentityAccumulator, IdentityDomain
 from riko.base._exceptions import PipelineStateError
 from riko.base._sentinels import MISSING
-from riko.coercion._canonical import IdentityAccumulator, IdentityDomain
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow

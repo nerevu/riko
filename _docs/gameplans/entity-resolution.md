@@ -57,7 +57,7 @@ This plan does **not** own:
   (`DeviceIdentity` precedence) is a consumer that specializes the layer order;
 * embeddings and retrieval — `ai-inference.md` owns them; the semantic layer consumes
   riko-ai retrieval adapters;
-* canonical identity encoding — `riko/coercion/_canonical.py`, per
+* canonical identity encoding — `riko/base/_canonical.py`, per
   `execution-semantics.md`;
 * state persistence — `FeedState`/`StateStore` from `execution-semantics.md`.
 
@@ -130,7 +130,7 @@ owner's `StateKey`, reusing `StateStore`, CAS, and `.checkpoint()`. There is no 
 store.
 
 Cluster IDs and record fingerprints come from the canonical encoding layer
-(`canonicalize`/`digest` in `riko/coercion/_canonical.py`), never Python's `hash()`.
+(`canonicalize`/`digest` in `riko/base/_canonical.py`), never Python's `hash()`.
 
 ## 8. Non-goals
 

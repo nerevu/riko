@@ -986,7 +986,7 @@ Key canonicalization rules:
 - strings preserve exact Unicode code points; no NFC/NFKC normalization is applied;
 - cyclic structures are rejected for durable identity.
 
-The shared internal encoder (`canonicalize` in `riko/coercion/_canonical.py`) superseded
+The shared internal encoder (`canonicalize` in `riko/base/_canonical.py`) superseded
 the `_to_hashable()` machinery. Durable consumers raise on unsupported values;
 process-local representation caching may instead treat a value as uncacheable.
 
