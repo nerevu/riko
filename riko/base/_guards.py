@@ -27,7 +27,7 @@ from inspect import (
 )
 from itertools import filterfalse, repeat
 from operator import contains
-from types import MemberDescriptorType, MethodDescriptorType, MethodType
+from types import MemberDescriptorType, MethodDescriptorType, MethodType, NoneType
 from typing import TYPE_CHECKING, Protocol, TypeGuard, overload, runtime_checkable
 
 import attrs
@@ -49,6 +49,9 @@ if TYPE_CHECKING:
 _KT = TypeVar("_KT", default=str)
 _VT = TypeVar("_VT", default=object)
 
+_NON_MAPPING_TYPES = frozenset(
+    (str, bytes, int, float, bool, list, tuple, set, frozenset, NoneType)
+)
 ASYNC_CLEANUP_MSG = (
     "an async resource cleanup runs under `for` only for a value an async factory "
     "produced. Make the factory async, or iterate with `async for`"
@@ -239,8 +242,9 @@ def isinstance_strict[P](obj: object, protocol: type[P], *methods: str) -> TypeI
 
 
 def is_mapping(val: Mapping[_KT, _VT] | object) -> TypeIs[Mapping[_KT, _VT]]:
-    return isinstance(val, (dict, CaseInsensitiveDict)) or (
-        not isinstance(val, (str, int, float)) and isinstance(val, Mapping)
+    return isinstance(val, dict) or (
+        type(val) not in _NON_MAPPING_TYPES
+        and isinstance(val, (CaseInsensitiveDict, Mapping))
     )
 
 

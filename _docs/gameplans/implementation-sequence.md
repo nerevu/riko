@@ -1511,10 +1511,11 @@ migration batch on either side.
 **R4L.merge: Merge after M1.** The merge that closes the phase's exit items.
 
 **R4L.fast-construction: Faster `DotDict` construction.** Replace the `OrderedDict`
-store inherited from `CaseInsensitiveDict` with a plain dict and add a fast path for a
-plain `dict` input, so every `DotDict` builds about 2.5× faster; the measurements and
-the type override it needs are in [dotdict-parsing.md](dotdict-parsing.md) under
-"Casefolded store".
+store inherited from `CaseInsensitiveDict` with a plain dict built in one step, with a
+fast path for a plain `dict` input, so a `DotDict` builds about 2× faster from a dict
+and up to 4× faster from another `DotDict`; the measurements, the type override, and
+the `is_mapping` fast fail it added are in [dotdict-parsing.md](dotdict-parsing.md)
+under "Casefolded store".
 
 **R4L.base-move: `DotDict` moves to `base`.** Move `DotDict` and `match_key` from
 `riko/parsing/_dotdict.py` to `riko/base/_dotdict.py`, so the execution planner and

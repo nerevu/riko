@@ -240,6 +240,18 @@ class TestDotDict:
     def test_constructor_keeps_dotted_keys(self):
         assert list(DotDict({"x.y": 1}, **{"z.w": 2})) == ["x.y", "z.w"]
 
+    def test_update_reads_a_keys_object_like_dict_update(self):
+        class Keyed:
+            def keys(self):
+                return ["A"]
+
+            def __getitem__(self, key):
+                return 1
+
+        d = DotDict()
+        d.update(Keyed())
+        assert d.asdict() == {"A": 1}
+
     def test_pop_never_follows_a_path(self):
         d = DotDict({"a": {"b": 1}, "c.d": 2})
         assert (d.pop("a.b", None), d.pop("C.D")) == (None, 2)

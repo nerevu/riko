@@ -142,14 +142,19 @@ regression test (R4L.build).
       `riko.types` imports are under `TYPE_CHECKING`. About 34 files cite the current
       path. Once it lives in `base`, the execution planner and workflow loading can use
       it, and `casefold_keys` can give way to `DotDict`.
-    * R4L.fast-construction: use a plain-dict `_store` in place of the `OrderedDict`
-      inherited from `CaseInsensitiveDict`, plus a fast path for a plain `dict` input
-      with no keyword arguments. Prototype timings, in µs per call: 2-key 1.05 → 0.40,
-      5-key 1.43 → 0.59, against 0.36 and 0.51 for the key-casefolding comprehension.
-      Nothing in `riko/parsing/_dotdict.py` uses `OrderedDict` features and
-      `DotDict.__eq__` compares plain dicts, so ignores order, but the `requests`
-      stubs declare `_store` as `OrderedDict`, so the change needs a type override.
-      Every `DotDict` gets about 2.5× faster to build.
+    * R4L.fast-construction (landed 2026-12-04): `_store` is a plain `dict` built in
+      one step by `_build_store` (`None`, exact `dict` inline, `DotDict` store copy,
+      one `is_mapping`, iterable of pairs, then a `keys()` object as `dict.update`
+      reads one), shared by `__init__` and `update`. The
+      `requests` stubs declare `_store` as `OrderedDict` and `__init__` also accepts
+      `Item`, whose values are wider than `VT`, so the one assignment carries a
+      `reportIncompatibleVariableOverride, reportArgumentType` ignore (dropping
+      `| Item` instead breaks 11 call sites). `is_mapping` gained an exact-type
+      fast fail (`_NON_MAPPING_TYPES`) ahead of its `CaseInsensitiveDict`/`Mapping`
+      check; moving `CaseInsensitiveDict` behind the ABC nearly doubled the cost of a
+      `DotDict` argument (268 → 491 ns), so it stays in the second check. Measured
+      against the previous build, in µs per call: from a dict, 2-key 1.31 → 0.64 and
+      20-key 4.79 → 2.27; from a `DotDict`, 20-key 2.11 → 0.50; empty 0.92 → 0.35.
 * **Non-recursive value type.** `DotDict[VT]` keeps a plain `VT`; nested levels are
   stored as given and read back as the stored object, which leaves two casts in
   `riko/parsing/_dotdict.py` (ten before).

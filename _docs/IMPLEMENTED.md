@@ -235,7 +235,16 @@ stored key from the casefolded store and only then walks a dotted path through n
 mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
 constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
 other path at a list or tuple warns and leaves it unchanged) and every other write is
-literal; `match_key` returns the stored spelling for every mapping kind. Configuration
+literal; `match_key` returns the stored spelling for every mapping kind. Its store is
+a plain `dict` (not the `OrderedDict` `CaseInsensitiveDict` declares), built in one
+step by `_build_store`, which `__init__` and `update` share: `None`, then an exact
+`dict` (inline, before any call), then another `DotDict` (its store copied), then one
+`is_mapping`, then an iterable of pairs, then any other object through its `keys()`
+and `__getitem__` (the `dict.update` protocol; an object with neither raises).
+`is_mapping` (`riko/base/_guards.py`)
+answers `dict` first, rejects common non-mapping types by exact type through
+`_NON_MAPPING_TYPES`, and only then pays the `CaseInsensitiveDict`/`Mapping` ABC
+check (2026-12-04: test-suite mean 278 → 210 ns per call). Configuration
 (typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
 `type`/`value`, `terminal`, and `subkey` keys match case-insensitively through
 `casefold_keys` (`riko/base/_funcutils.py`), which execution planning and workflow
