@@ -7,7 +7,7 @@ Application code imports from this namespace; extension authors use ``riko.ext``
 """
 
 from riko.bado._backend import async_chain, async_sleep, backend, is_async, is_sync, run
-from riko.bado._util import async_read, async_return
+from riko.bado._util import async_return
 from riko.bado.itertools import (
     alist,
     as_async,
@@ -40,6 +40,7 @@ from riko.definitions._write import WriteMode
 from riko.io._async import (
     async_get_temp_file,
     async_get_temp_path,
+    async_read,
     async_url_open,
     async_write,
 )

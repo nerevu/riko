@@ -8,7 +8,6 @@ BADO = frozenset(
         "async_chain",
         "async_map",
         "async_map_stream",
-        "async_read",
         "async_return",
         "async_sleep",
         "backend",
@@ -23,6 +22,7 @@ IO_ = frozenset(
     {
         "async_get_temp_file",
         "async_get_temp_path",
+        "async_read",
         "async_url_open",
         "async_write",
         "get_temp_file",

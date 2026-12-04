@@ -157,7 +157,7 @@ non-memoized path streams `r.raw` incrementally.
 Every URL fetch is bounded by `settings.fetch_timeout` (`RIKO_FETCH_TIMEOUT`, 30 s): the
 sync `opener` family (`riko/io/_sync.py`) passes it to `requests.get` as the per-request
 timeout, and `async_url_open`/`async_url_read` (`riko/io/_async.py`) pass it to
-`async_get` (`riko/bado/_util.py`). Sync and async read `0` or `inf` as no timeout
+`async_get` (`riko/io/_async.py`). Sync and async read `0` or `inf` as no timeout
 (`None` to the client). A stalled server raises `requests.exceptions.Timeout` (sync) or
 `httpx.TimeoutException` (async, re-exported as `TimeoutException` from
 `riko/bado/_backend.py` so tests need no direct `httpx` import).

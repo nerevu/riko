@@ -205,8 +205,8 @@ Removed
     → ``riko.ext``; except ``reset_registry`` → ``temporary_registrations()``
   - ``processor``, ``operator``, and ``splitter`` from ``riko.modules`` → ``riko.ext``
   - ``riko.modules.list_modules`` → ``riko.list_modules``
-  - ``riko.bado``'s ``async_url_open``/``async_write``/``get_async_temp_file`` →
-    ``riko`` or ``riko.io`` (the last as ``async_get_temp_file``)
+  - ``async_url_open``/``async_write``/``async_read``/``get_async_temp_file`` from
+    ``riko.bado`` → ``riko`` or ``riko.io``. The last as ``async_get_temp_file``.
   - ``list_modules(show_metadata=True)`` → ``list_module_metadata``
   - ``get_temp_file``'s ``as_path`` → ``with get_temp_path(delete=False) as path``
   - ``riko.ext.derive_category`` → the ``ModuleMetadata.category`` property
@@ -429,6 +429,8 @@ New
 
 - Added ``riko.async_write`` (anyio-native counterpart of ``meza.io.write``) and
   ``riko.get_async_temp_file`` (async analog of ``get_temp_file``).
+
+- Added ``riko.async_read``, which reads a local ``file://`` path as bytes or text.
 
 - Added ``BasicCastType.DATETIME``, so the ``ftype``/``ptype`` decoration options
   preserve the time of day rather than truncate to a date.

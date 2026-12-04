@@ -25,7 +25,7 @@ from requests.exceptions import ChunkedEncodingError, HTTPError, Timeout
 from riko._package import __version__
 from riko.bado import as_async, run
 from riko.bado._backend import HTTPStatusError, TimeoutException, async_sleep
-from riko.bado._util import async_get, gather_results, maybe_aclosing
+from riko.bado._util import gather_results, maybe_aclosing
 from riko.base._exceptions import PipelineStateError, UnsupportedTargetError
 from riko.base._user_agents import DESKTOP_USER_AGENTS, MOBILE_USER_AGENTS
 from riko.definitions._targets import build_write
@@ -33,6 +33,7 @@ from riko.definitions._write import WriteResult
 from riko.io._async import (
     _AsyncURLStream,
     _chunk_content,
+    async_get,
     async_url_open,
     async_url_read,
 )
@@ -112,8 +113,7 @@ from time import monotonic
 from requests.exceptions import Timeout
 from riko.bado import run
 from riko.bado._backend import TimeoutException
-from riko.bado._util import async_get
-from riko.io._async import async_url_open
+from riko.io._async import async_get, async_url_open
 from riko.io._sync import Fetch
 
 async def open_url(url):

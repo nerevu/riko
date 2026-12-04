@@ -17,11 +17,10 @@ from __future__ import annotations
 import typing
 from contextlib import asynccontextmanager
 from functools import partial
-from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack, overload
+from typing import TYPE_CHECKING, Self, TypedDict, Unpack, overload
 
 from attrs import define, evolve, field
 
-from riko.base._config import settings
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import (
     ASYNC_CLEANUP_MSG,
@@ -34,17 +33,10 @@ from riko.base._guards import (
 )
 from riko.base._iterutils import raise_failures
 from riko.base._logging import get_logger
-from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, MissingType
-from riko.types._io import resolve_closer, resolve_user_agent
+from riko.types._io import resolve_closer
 
-from ._backend import (
-    AsyncClient,
-    CapacityLimiter,
-    Path,
-    create_task_group,
-    run_from_thread,
-)
+from ._backend import CapacityLimiter, create_task_group, run_from_thread
 from ._backend import asyncify as _asyncify
 
 if TYPE_CHECKING:
@@ -54,12 +46,9 @@ if TYPE_CHECKING:
     from anyio import CapacityLimiter
     from anyio.abc import TaskGroup
 
-    from riko.types._enums import UserAgentLike
     from riko.types._io import Closable
     from riko.types._streams import AnyIterable
     from riko.types._wrappers import AsyncFunc, Func
-
-    from ._backend import HTTPXResponse
 
 logger: Logger = get_logger(__name__)
 
@@ -99,69 +88,6 @@ async def open_task_group() -> AsyncGenerator[TaskGroup, None]:
 
     if error is not None:
         raise error
-
-
-async def async_get(
-    url: str,
-    *,
-    params: Mapping[str, str] | None = None,
-    timeout: float = settings.fetch_timeout,
-    user_agent: UserAgentLike | None = None,
-) -> HTTPXResponse:
-    """
-    Fetches ``url`` via httpx and follows redirects.
-
-    Args:
-        url: The address to fetch.
-
-    Keyword Args:
-        params: Query parameters added to ``url``.
-
-        timeout: Seconds to wait before giving up (default: ``RIKO_FETCH_TIMEOUT``,
-            30 seconds). ``inf`` waits forever.
-
-        user_agent: The HTTP ``User-Agent`` to send. A ``UserAgent`` member selects an
-            agent of that kind (default: "riko/<version>").
-
-    Returns:
-        The final response after any redirects.
-
-    Raises:
-        ValueError: If ``timeout`` is 0, negative, or NaN.
-
-        httpx.HTTPStatusError: If the final response reports a client or server error (a
-            4xx or 5xx status).
-
-    """
-    _timeout = as_timeout(require_timeout(timeout))
-    headers = {"User-Agent": resolve_user_agent(user_agent)}
-
-    async with AsyncClient(follow_redirects=True, headers=headers) as client:
-        response = await client.get(url, params=params, timeout=_timeout)
-        response.raise_for_status()
-
-    return response
-
-
-@overload
-async def async_read(
-    url: str, binary: Literal[True], encoding: str | None = ...
-) -> bytes: ...
-@overload
-async def async_read(
-    url: str, binary: Literal[False] = ..., encoding: str | None = ...
-) -> str: ...
-async def async_read(
-    url: str, binary: bool = False, encoding: str | None = None
-) -> bytes | str:
-    """Reads a local ``file://`` path as bytes or text."""
-    path = Path(url.replace("file://", ""))
-    return await (path.read_bytes() if binary else path.read_text(encoding))
-
-
-async def async_json(response: HTTPXResponse) -> dict[str, object]:  # noqa: RUF029 (async by contract)
-    """Parses the JSON body of ``response``."""
-    return response.json()
 
 
 async def async_return[T](value: T, **_: object) -> T:  # noqa: RUF029 (async by contract)
