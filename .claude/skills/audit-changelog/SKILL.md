@@ -66,6 +66,7 @@ python .claude/skills/audit-changelog/changelog_stats.py --rev HEAD --groups
 python .claude/skills/tidy/changelog_widows.py
 python .claude/skills/wrapup/surface_diff.py --ref "$TAG"
 python .claude/skills/audit-changelog/changelog_refs.py
+uv run --active python .claude/skills/audit-changelog/changelog_refs.py --cited
 mkdir -p "$SCRATCH/rel" && git archive "$TAG" | tar -x -C "$SCRATCH/rel"
 ```
 
@@ -117,8 +118,9 @@ Checks 1–4 and 8 need probes (§4); the rest read code, git, and the text.
    match something else); never trust the section a released bullet sits in. The fix
    is a backfill in that release. A lead marked `newest=absent` names something the
    latest release no longer has: it was removed before that release, so read the tags
-   to find the release that removed it. Bullets elsewhere that cite an old name
-   ("instead of X") need the same check by hand.
+   to find the release that removed it. `changelog_refs.py --cited` covers bullets
+   elsewhere that cite an old supported name ("instead of X") the newest tag's public
+   `__all__` lists; any other old name there still needs the check by hand.
 7. **Section and group fit.** New/Changes/Removed/Fixes/Dev per the INTERNALS order;
    one concept per bullet with no overlap between sections; a property of an
    unreleased feature folds into its Added bullet (no "gained"/"now" delta against a

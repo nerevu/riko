@@ -17,6 +17,10 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import changelog_refs
 import changelog_stats
+import surface_diff
+
+_TAG = "v0.77.3"
+_HAS_TAG = surface_diff._git("rev-parse", "-q", "--verify", f"{_TAG}^{{commit}}")
 
 CHANGES = """- Errors:
 
@@ -99,3 +103,19 @@ def test_loads_the_oldest_tag_with_the_word(presence: str, expected: str) -> Non
     tags = {tag: tag for tag in ["v0.1.0", "v0.2.0", "v0.3.0", "v0.4.0"]}
     known = {f"{t}:x": bit == "1" for t, bit in zip(tags, presence, strict=True)}
     assert changelog_refs.load_first_tag("x", tags, known) == expected
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("list_targets", True, id="riko-all"),
+        pytest.param("ModuleMetadata", True, id="ext-all"),
+        pytest.param("Formats", False, id="prose"),
+        pytest.param("is_async", False, id="parameter"),
+        pytest.param("Pipeline", False, id="type-alias"),
+    ],
+)
+@pytest.mark.skipif(_HAS_TAG.returncode != 0, reason=f"no readable {_TAG} tag")
+def test_loads_only_the_tags_public_names(name: str, expected: bool) -> None:
+    """Counts a name the tag lists in a public ``__all__``, not one only in its code."""
+    assert (name in changelog_refs.load_public(_TAG)) is expected
