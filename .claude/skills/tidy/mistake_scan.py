@@ -721,7 +721,8 @@ CLASS_HISTORY = {
             "through partial); 0e6e4c09 (12-01 moduleless pipe name); <[FIX] Raise on "
             "an unknown write format> (12-03 write unknown extension wrote JSON / "
             "invalid fmt skipped); <[FIX] Match Workflow bindings by annotation shape> "
-            "(12-03 lint --bindings flagged container annotations)"
+            "(12-03 lint --bindings flagged container annotations); uncommitted (12-03 "
+            "parse_rss long url string parsed as feed text)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

@@ -20,7 +20,6 @@ from datetime import date
 from datetime import datetime as dt
 from time import struct_time
 from typing import TYPE_CHECKING, overload
-from urllib.error import URLError
 from xml.sax import SAXParseException  # noqa: S406
 
 from riko.base._guards import is_mapping
@@ -66,7 +65,7 @@ def parse_rss(
     Fetches or reads an RSS/Atom feed and returns its parsed entries.
 
     Keyword Args:
-        url: URL, path, or source string used when ``content`` is not supplied.
+        url: URL or path fetched when ``content`` is not supplied.
         content: Feed content to parse directly instead of fetching ``url``.
 
         user_agent: The HTTP ``User-Agent`` sent when fetching ``url``. A ``UserAgent``
@@ -92,15 +91,8 @@ def parse_rss(
     if content is None:
         source_name = str(url)
 
-        try:
-            f = Fetch(source_name, binary=True, user_agent=user_agent, **kwargs)
-        except URLError as e:
-            if "File name too long" not in str(e.reason):
-                raise
-
-            source, source_name = source_name, "content"
-        else:
-            source = b"" if f.file is None else f.file
+        f = Fetch(source_name, binary=True, user_agent=user_agent, **kwargs)
+        source = b"" if f.file is None else f.file
     else:
         source, source_name = content, "content"
 

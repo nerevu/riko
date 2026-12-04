@@ -14,6 +14,7 @@ from os import environ, linesep
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 from unittest.mock import Mock, PropertyMock, patch
+from urllib.error import URLError
 from urllib.request import urlopen
 from urllib.response import addinfourl
 
@@ -341,6 +342,13 @@ class TestParseRss:
             parse_rss(str(path))
 
         assert [source.closed for source in sources] == [True]
+
+    def test_a_feed_string_passed_as_url_is_fetched_not_parsed(self):
+        title = "x" * 300
+        feed = f"<rss version='2.0'><channel><title>{title}</title></channel></rss>"
+
+        with pytest.raises(URLError):
+            parse_rss(feed)
 
 
 def _read_sync(url: str, user_agent: UserAgentLike | None = None) -> str:
