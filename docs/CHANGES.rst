@@ -88,7 +88,7 @@ Changes
   - an unopenable fetch ``url``, e.g., a missing file or a 4xx/5xx response
   - repeated JSON keys (``build-workflow``, ``compile-workflow``)
   - a ``PipeDef`` or ``PipeDag`` with unknown keys, or a ``PipeDef`` with configuration
-    on the ``_OUTPUT`` module or configuration keys that differ only in case
+    on ``_OUTPUT``, non-string configuration keys, or keys that differ only in case
   - a non-source workflow module's ``pipe()`` called without items
   - two plugins declaring the same ``riko.modules`` entry point
   - a writer or converter option with ``export(items, "list")`` or ``"tuple"``

@@ -53,7 +53,7 @@ from riko.types._workflow import (
 )
 from riko.types.modules import WriteConf, is_type_value, require_module_conf
 
-from ._nodes import optional_str
+from ._nodes import conf_converter, optional_str
 from ._normalize import resolve_port
 from ._write import WriteMode
 
@@ -378,6 +378,7 @@ def parse_pipedef(_pipe_def: PipeDefLike) -> RawWorkflow:
         mid = require_str(module["id"], "module 'id'")
         name = require_str(module["type"], "module 'type'")
         require_mapping(module["conf"], "module 'conf'")
+        conf_converter(what="module 'conf'")(module["conf"])
         conf = _lower_keys(module["conf"])
 
         if name == _WRITE:

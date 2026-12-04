@@ -435,7 +435,8 @@ CLASS_HISTORY = {
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
             "count); a7a331f4 (12-01 non-str output and input names); 046a3598 (12-03 "
             "NameEntry custom category bare KeyError); 45c0c07a (12-03 PackageStore "
-            "dotted name raised ModuleNotFoundError)"
+            "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
+            "definition conf keys> (12-04 v1 conf non-str keys)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "

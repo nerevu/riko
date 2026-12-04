@@ -939,6 +939,11 @@ MALFORMED_MODULES = [
         "differ only in case",
         id="nested-case-colliding-conf-keys",
     ),
+    pytest.param(
+        {"id": "i", "type": "input", "conf": {"default": {1: "x"}}},
+        "mapping key must be of type str",
+        id="non-string-conf-key",
+    ),
 ]
 MALFORMED_DOCUMENTS = [
     pytest.param(
