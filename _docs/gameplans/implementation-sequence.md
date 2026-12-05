@@ -2668,6 +2668,111 @@ The public pool helpers ride it as `R7.pool-hosting`.
 
 Commit subjects call it Slice C.
 
+**Design record (architect run, 2026-12-04).** Too large to land as one change, so it
+lands as sub-slices, each leaving the suite green (user):
+
+- **C1, shared walk** (built 2026-12-04): both executions build their call extras
+  through `_BaseExecution._build_extras(node, inputs, values, to_sync)` and read the
+  process branch buffer once (`_BaseExecution._branch_buffer`). Only about 10 lines net
+  moved: the ownership lint (`run.add` only in named registrars, factory results owned
+  in the same function) and the per-mode awaits keep tees, roots, run setup, and
+  `_register_port` per class. "Only leaves remain" would need a walk written once and
+  driven by each class, which the two-explicit-classes ruling rules out.
+- **C2, settings half:** honor `overrides["branch_buffer"]` at every tee site and
+  `strict`; write the `strict` tripwire first. Flips the branch-buffer override
+  tripwire.
+- **C3a, pool hosting** (built 2026-12-04): `async_map_stream`/`async_merge` are async
+  context managers (`riko/bado/_concurrent.py`) hosting their workers in the `with`
+  scope; flipped both cross-task close rows. The private generator path behind
+  `async_flat_map` stays for C3b.
+- **C3b, execution host:** the execution hosts the unordered map's workers in its own
+  task. Flips `[asyncio-unordered]`.
+- **C4, concurrent fan-in:** puller tasks per fan-in input; `get_thread_demand` gains
+  the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids.
+- **C5, close ownership:** the execution owns the skipped worker closes, the
+  `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go
+  and the five close-and-note sites fold into one sync and one async helper. Flips the
+  split-source shutdown bound and `[asyncio-worker]` (reshaped to set an owner, since
+  that row builds no execution).
+- **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
+  borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
+  mapped-node streaming in both colors.
+
+Sequencing: C2 after C1; C3b after C3a; C4 and C5 after C3b; C6's nested demand needs
+only C1, and its async streaming needs C3b.
+
+Facts the design rests on (verified 2026-12-04):
+
+- AnyIO has no backend-neutral detached spawn: a task group is entered and exited in
+  one task, and bare iteration enters the execution from `__anext__`, so a group in
+  `AsyncExecution.__aenter__` reproduces the bare-break defect. Every fan-in tripwire
+  iterates bare, so scoping the group to `Pipeline.open()` alone flips none of them.
+- Trio is not installed or tested; every async test id is `[asyncio-…]`.
+- `ExecutionPlan.index.upstream` is a set of node ids, so a demand sum must iterate
+  `node.incoming` edges (two edges from one splitter count twice).
+- `PreparedSplitter.validate_streams` already checks the stream count on every run, so
+  `strict` must check something else.
+- The split module builds its own tee from `riko.modules.split.settings`, which the
+  override tripwire patches, so the override must reach the module call.
+- Ordered `union` over a split's branches holds about N − B items in the later branch's
+  lag buffer for a per-source read-ahead of B. Concurrent pulling overlaps first reads
+  but never bounds that lag (correct the R7.union paragraph above when C4 lands).
+
+Decided:
+
+- The driver hosts only leaf work (branch pullers, pool workers, owed closes); the
+  consumer's task still pulls the plan, so laziness and cancellation on the main path
+  are unchanged. Proposed; confirm at C3b.
+- Its root may be AnyIO- or backend-specific: backend neutrality is not a goal (user).
+  Re-ask at C3b between a native root in `riko/bado/_backend.py`
+  (`asyncio.get_running_loop().create_task(...)`, with `trio.lowlevel.spawn_system_task`
+  only if trio joins the test matrix) and a parked thread running
+  `anyio.from_thread.run(host_main, token=token)`. Show both calls in the options.
+
+Open, for the sub-slice that needs each (planner's recommendation first):
+
+- `strict` (C2): branch item counts equal input counts, checked at natural exhaustion,
+  plus overflow reported only after the upstream read; or overflow timing only.
+- Getting `branch_buffer` into the split module's tee (C2): an `ExecutionExtras`
+  `fanout` keyword carrying the limit and `strict`; or a `Context` field (leaks
+  execution state onto a definition); or the execution bypassing the built-in `split`
+  (contradicts "split stays an ordinary module").
+- Close-owner seam (C5): a `ContextVar` in `riko.bado` that the execution sets, which
+  covers wrappers modules build themselves; or an explicit `owe=` at about 20 sites; or
+  a bounded shield on the process timeout, which ignores the per-execution timeout and
+  fails the split-source tripwire. Owed closes run in the host, not in a list drained
+  at exit.
+- Stopping a puller mid-read (C4): cancel at once (an awaiting cleanup inside the
+  source is interrupted); or let the read finish within the shutdown window.
+- Per-source read-ahead (C4): one item; or reuse `branch_buffer`; or a new override
+  (belongs with `merge`, execution-semantics §8.2).
+- Ceiling semantics (C4): `concurrency` caps speculatively open branches per fan-in
+  node, and the consumer may always open the branch it reads. A cap on in-flight pulls
+  would peak at 3 of 3 in `test_more_branches_than_limit_stay_bounded`, and a hard
+  open-branch cap deadlocks a zip of three at width 2. It stays separate from
+  `_concurrency_budget`, since a branch holding a budget slot for its lifetime deadlocks
+  nested maps.
+- Sync fan-in: not in R7.fan-in; it needs puller threads and decides the `Tee` lock.
+  Give it its own slice, and say in the changelog that sync runs still pull branches
+  in turn.
+- `Tee` lock: keep it. Removing it needs sync fan-in plus narrowing `Tee` to
+  `itertools.tee`'s "not thread-safe", and a pump thread with bounded queues
+  deadlocks split → union.
+- Detached `AsyncTee` read (one task per advance, or one pump task per tee): not now;
+  revisit when a test shows a truncating node's close latching a sibling branch.
+- Ordered sliding-window map: a hosted ordered pool for the execution only;
+  `async_map_ordered_stream` keeps its generator shape (2026-11-27).
+- Per-task thread holdings (C6): a precise self-check that raises when demand exceeds
+  the budget minus the current task's holdings (flips
+  `test_async_run_beside_own_open_stream_of_another_execution_raises`); the two-task
+  deadlock then needs a tripwire of its own.
+
+Risks: the shutdown window with hosted closes is unproven until the split-source
+tripwire flips; speculative branch opens may break tests that pin pull counts under
+`concurrency=`, so sweep those before C4; counting demand per edge over-counts a
+sync-only splitter (k·(U+1) against a true U + k) and may newly reject plans near the
+budget.
+
 A cancelled `aauto_close.aclose()` on an `inline=False` wrapper skips its remaining
 worker-run sync closes, since a cancelled scope never starts a worker; async and inline
 closes are still called (triage 2026-11-25), but in the cancelled scope: a closer that
@@ -2745,8 +2850,9 @@ Subscriber scheduling). Queue bounds follow the shipped bounds rule (user, 2026-
 a bound is a `Limit` (whole number of at least 1, or `math.inf`), never `None` or `0`
 for unbounded. The shipped generator-coroutine decorator and `receive`'s
 `register_receiver` still take `maxlen=None` for an unbounded `deque`; the rewrite
-replaces that with `inf` (a `docs/CHANGES.rst` rename-of-meaning line, since it shipped
-in v0.77.3).
+renames it `buffer: Limit = inf` under the bound/count naming policy (user, 2026-12-05;
+a queue capacity is a `buffer`), with a `docs/CHANGES.rst` rename line since it shipped
+in v0.77.3. Tripwire: `TestReceiverQueue` in `tests/internal/test_modules.py`.
 
 Commit subjects call it Slice D.
 
@@ -3472,6 +3578,23 @@ Its two seams:
   `tests/internal/test_resources.py::TestResourceAcquisition::test_sync_acquire_passes_a_credential_reference_to_its_factory`;
 - export `ResourceView` (`riko/execution/_resource_view.py`) on `riko.ext` so
   `riko-msp` factories can annotate `resources`.
+
+It also renames the public surfaces where "resources" means something other than a
+definition (user, 2026-12-04), so the supported spelling is fixed once with the
+`ResourceView` export. Only `Context.resources` (the definitions a Context provides)
+keeps the name. The renames:
+
+- a node's alias → Context-name map (the binding): `ModuleNode.resources`,
+  `CallableNode`'s and `Pipeline.map`'s `resources=`, and `PreparedNode.resources`
+  become `bindings`;
+- a workflow's declared Context names: `Workflow.resources` becomes
+  `resource_names`. It and the node field are workflow-document keys, so they migrate
+  with a document version bump;
+- the values acquired for one node: the `resources=` keyword a pipe and a factory
+  declared `(ctx, resources)` receive (`ExecutionExtras.resources`, the callable-node
+  call helpers in `riko/execution/_prepared.py`) takes a name chosen with the export.
+  The execution already calls them acquired values internally
+  (`_BaseExecution._build_extras(..., acquired, ...)`).
 
 **R11.read-only: Read-only connector slices.** The slices M3 needs: the shared
 credential-reference contract, rest-incremental's `source-plan`, `rest-module`,
