@@ -279,7 +279,12 @@ next actions in the handoff sections first, then the generated next-up block
 order from row 1; never skip a row that a later row is scheduled after. Below it, a
 **Suggested command** line: the one prompt to paste after `/clear` that starts docket
 item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file, function,
-or test named).
+or test named). Use `/architect …` instead of `/go …` when the item is too big for `/go`
+by the triggers in its **Too big for /go** section (`~/.claude/commands/go.md`): it
+spans several components or more than about six source files, reshapes a public surface,
+data model, or serialized format, needs a design pass first, splits into parallel
+pieces, or won't fit one session. A whole slice or gameplan section is usually
+`/architect`; a single named fix or follow-up is usually `/go`.
 
 **Merge check.** On a phase branch, judge from the step-1 merge evidence whether the
 phase should merge into `next` soon. No threshold decides it; weigh: the phase's planned
