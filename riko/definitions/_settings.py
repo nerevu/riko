@@ -183,7 +183,7 @@ class ExecutionSettings:
     concurrency: int | Literal["auto"] | None = field(
         default=None, converter=_concurrency
     )
-    ordered: bool = field(default=False, validator=_is_bool)
+    ordered: bool = field(default=True, validator=_is_bool)
     event_sink: EventSink | None = field(default=None, repr=False)
     shutdown_timeout: float = field(
         default=config.shutdown_timeout, validator=_is_timeout

@@ -1605,14 +1605,18 @@ never silently relaxed.
 
 **Open gap (R7, 2026-10-20).** The sync pool (`_map_ordered` in
 `riko/execution/_pools.py`) already slides its window, but async
-`async_map_ordered_stream` still maps fixed `limit + buffer` batches: one slow item
-holds back every result in its batch and stops new work from starting. A sliding window
-needs worker tasks alive across a `yield`. On the default async processor path
+`async_map_stream(ordered=True)` still maps fixed `limit + buffer` batches: one slow
+item holds back every result in its batch and stops new work from starting. A sliding
+window needs worker tasks alive across a `yield`. On the default async processor path
 (`_aprocess_stream`) those tasks would sit in the consumer's task, which the
 abandoned-iteration constraint in §6.5 forbids. An attempt over `_pool_stream` broke a
 bare `break`, `afirst`, and plain-exception propagation. So the port waits for R7's
 dedicated-task hosting. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_ordered_yields_ready_results_while_a_later_item_runs`.
+The same hosting would let another task close a source-order stream map, as the
+completion-order pool already allows. Tripwire:
+`tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
+(its `map` row).
 
 ### 6.4 Cancellation
 
@@ -2090,13 +2094,14 @@ group is entered in the consumer's task and stays open across every `yield`, so 
 `break` cancels the caller and an `aclose()` from another task raises `RuntimeError`.
 The reshape (`async with async_map_stream(fn, source) as stream:`) hosts the worker task
 group in the `with` scope instead, which makes a bare `break` and a cross-task close
-safe, matching AnyIO/trio practice and `Pipeline.open()`. `async_map_ordered_stream`
-holds no task group across its yields (each batch is gathered and joined before it
-yields), so it keeps its generator shape. The reshape rides R7.fan-in, which already
-reworks `_pool_stream` for dedicated-task hosting and the sliding-window ordered port.
-It changes the STABLE `riko` surface, so its `docs/CHANGES.rst` and `docs/MIGRATION.rst`
-entries land with it; until then the docstrings tell callers to close the stream in the
-task that iterates it. Tripwire (strict xfail):
+safe, matching AnyIO/trio practice and `Pipeline.open()`. The ordered windowed map holds
+no task group across its yields (each batch is gathered and joined before it yields);
+since 2026-12-05 it is `async_map_stream(ordered=True)`, a thin context manager over
+that generator. The reshape rides R7.fan-in, which already reworks `_pool_stream` for
+dedicated-task hosting and the sliding-window ordered port. It changes the STABLE `riko`
+surface, so its `docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it; until
+then the docstrings tell callers to close the stream in the task that iterates it.
+Tripwire (strict xfail):
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 (`[asyncio-map]` and `[asyncio-merge]` rows).
 

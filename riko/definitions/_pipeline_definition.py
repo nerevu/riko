@@ -367,8 +367,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
                 across the whole run. ``"auto"`` selects a size based on the machine.
                 (default: None, i.e., sequential processing).
 
-            ordered: Whether results keep source order (default: False, i.e., completion
-                order).
+            ordered: Whether results keep source order (default: True). ``False``
+                yields them in completion order.
 
             event_sink: The sink that receives the run's events (default: None, i.e.,
                 events are discarded).

@@ -129,17 +129,19 @@ entry even when the block reads nothing.
 
 ## 6. Async execution and backpressure
 
-The streaming async maps, `async_map_stream` / `async_map_ordered_stream`
-(`riko/bado/_concurrent.py`), use **bounded worker concurrency**: never one task per
-input item, never whole-source materialization, never unbounded result buffering.
-`async_map_stream` yields results in completion order; `async_map_ordered_stream`
-keeps source order. `async_map_stream` is an async context manager: its workers live
-in the `async with` block and stop when the block exits or the stream is closed from
-any task. Their `limit` is a fixed worker count and must be at least 1. The
-eager `async_map` is for bounded sources: it reads the whole source upfront, caps the
-number of concurrent calls with a limiter, and returns the results as a list in source
-order. It also rejects `limit=0` and takes `math.inf` for no limit. Legitimate `None`
-results are preserved.
+The streaming async map, `async_map_stream` (`riko/bado/_concurrent.py`), uses
+**bounded concurrency**: with finite `limit` and `buffer`, never one task per input
+item, never whole-source materialization, never unbounded result buffering. By default
+(`ordered=True`) it keeps source order and maps fixed windows of `limit + buffer` items;
+`ordered=False` yields results in completion order from a fixed worker pool.
+`async_map_stream` is an async context manager: its calls live in the `async with` block
+and stop when the block exits. With `ordered=False` the workers run in a task of their
+own, so closing the stream from any task also stops them. Its `limit` must be at least
+
+1. The eager `async_map` is for bounded sources: it reads the whole source upfront,
+caps the number of concurrent calls with a limiter, and returns the results as a list
+in source order. It also rejects `limit=0` and takes `math.inf` for no limit.
+Legitimate `None` results are preserved.
 
 ## 7. Timeout
 

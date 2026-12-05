@@ -3,10 +3,12 @@
 Provides concurrent mapping and merging helpers over a bounded worker pool.
 
 Choosing a mapper: ``async_map`` awaits an async ``func`` over every item at once and
-returns the list in source order. ``async_map_stream`` and ``async_map_ordered_stream``
-do the same as a bounded stream, in completion or source order, for large or unbounded
-sources. ``async_map_stream`` and ``async_merge`` are async context managers: their
-workers live in the ``async with`` block and end when it exits.
+returns the list. ``async_map_stream`` instead returns a bounded stream. Use it for
+large or unbounded sources.
+
+Both keep source order. Use ``ordered=False`` for higher throughput to return results in
+completion order. Both are async context managers: their workers live in the
+``async with`` block and end when it exits.
 
 Examples:
     Basic usage::
@@ -20,7 +22,7 @@ Examples:
         ...     print(await async_map(double, range(4), limit=2))
         ...
         ...     async with async_map_stream(double, range(4), limit=2) as stream:
-        ...         print(sorted([result async for result in stream]))
+        ...         print([result async for result in stream])
         >>>
         >>> run(main)
         [0, 2, 4, 6]
@@ -30,11 +32,12 @@ Examples:
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from math import isinf
 from typing import TYPE_CHECKING, Self
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
+from riko.base._iterutils import raise_failures
 
 from ._aiterutils import as_async, async_flatten, maybe_aclosing
 from ._backend import (
@@ -120,9 +123,9 @@ async def async_map[T, S](
     """
     Maps an async ``func`` over ``source`` concurrently and collects every result.
 
-    Use ``async_map_stream`` or ``async_map_ordered_stream`` instead for a large or
-    unbounded ``source``. This one reads the whole source upfront. Use ``amap`` for a
-    sync ``func`` that needs no concurrency.
+    Use ``async_map_stream`` instead for a large or unbounded ``source``. This one reads
+    the whole source upfront. Use ``amap`` for a sync ``func`` that needs no
+    concurrency.
 
     Args:
         func: An async function applied to each source item.
@@ -409,10 +412,50 @@ async def _host_pool[T, S](
             await stream.aclose()
 
 
+@asynccontextmanager
+async def _host_windows[T, S](
+    func: Callable[[T], Awaitable[S]],
+    source: AnyIterable[T],
+    *,
+    limit: Limit,
+    buffer: Limit,
+    budget: Semaphore | None,
+) -> AsyncGenerator[AsyncIterator[S], None]:
+    """
+    Hosts the windowed source-order map for the length of an ``async with`` block.
+
+    Args:
+        func: An async function applied to each source item.
+        source: Iterable to map over.
+
+    Keyword Args:
+        limit: Maximum number of concurrent calls (>= 1, or ``math.inf``).
+        buffer: Extra items per window beyond ``limit`` (>= 0, or ``math.inf``).
+        budget: A shared cap on simultaneous calls, or ``None``.
+
+    Yields:
+        A stream of each ``func(item)`` result, in ``source`` order.
+
+    Raises:
+        TypeError: On entering the block if ``limit`` or ``buffer`` is a bool, or
+            neither is an int nor ``math.inf``.
+
+        ValueError: On entering the block if ``limit`` is less than 1 or ``buffer`` is
+            negative.
+
+    """
+    _validate_pool_bounds(limit, buffer)
+    windows = _gen_windows(func, source, limit=limit, buffer=buffer, budget=budget)
+
+    async with aclosing(windows) as stream:
+        yield stream
+
+
 def async_map_stream[T, S](
     func: Callable[[T], Awaitable[S]],
     source: AnyIterable[T],
     *,
+    ordered: bool = True,
     limit: Limit = DEF_CONCURRENCY_LIMIT,
     buffer: Limit = 0,
     budget: Semaphore | None = None,
@@ -420,30 +463,44 @@ def async_map_stream[T, S](
     """
     Maps an async ``func`` over ``source`` concurrently as a bounded stream.
 
-    ``limit`` and ``buffer`` bound in-flight memory. This suits large or unbounded
-    sources. The workers run inside the ``async with`` block and stop when it exits.
+    By default, the calls run in windows of ``limit + buffer`` items. This suits large
+    or unbounded sources since the next window starts once the current one finishes. The
+    calls run inside the ``async with`` block and stop when it exits.
+
     Leaving the block early (with a bare ``break`` or an error) stops them and closes
     ``source``.
 
-    Closing the stream, from any task, also stops the workers and waits until they exit.
-    Never close it from inside ``func`` it will wait on itself forever.
-
-    Use ``async_map_ordered_stream`` instead when results must keep source order. Use
-    ``async_map`` when you want the results in a list.
+    Use ``async_map`` when you want the results in a list.
 
     Args:
         func: An async function applied to each source item.
         source: Iterable to map over.
 
     Keyword Args:
+        ordered: Whether results keep ``source`` order rather than completion order
+            (default: True). When ``False``, a worker pool starts the next item as soon
+            as any call finishes. Closing that stream, from any task, also stops the
+            workers and waits until they exit.
+
+            Never close it from inside ``func``: it will wait on itself forever.
+
         limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            ``math.inf`` starts each call once its item is read. Default:
+            ``math.inf`` means no limit and starts each call once its item is read. With
+            ``ordered=True``, it reads the whole source into one window. Default:
             ``DEF_CONCURRENCY_LIMIT`` (16).
 
-        buffer: Size of the completed-results queue (>= 0, or ``math.inf``). ``0`` means
-            unbuffered: each worker waits for the consumer to take its result before
-            starting its next item. ``math.inf`` queues every result without waiting,
-            and grows memory with the unread results. Default: 0.
+        buffer: With ``ordered=False``, it is the size of the completed-results queue
+            (>= 0, or ``math.inf``). ``0`` means unbuffered: each worker waits for the
+            consumer to take its result before starting its next item. ``math.inf``
+            queues every result without waiting, and grows memory with the unread
+            results.
+
+            With ``ordered=True``, it is the extra items per window beyond ``limit``.
+            ``0`` makes each window exactly ``limit`` items. ``math.inf`` reads the
+            whole source into one window before mapping it, like ``async_map``. It
+            grows memory with the source.
+
+            Default: 0.
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
             map by its own ``limit``. Never share it with an outer map whose ``func``
@@ -453,7 +510,7 @@ def async_map_stream[T, S](
 
     Returns:
         An async context manager whose stream yields each ``func(item)`` result, in
-        completion order.
+        source order, or in completion order with ``ordered=False``.
 
     Raises:
         TypeError: On entering the block if ``limit`` or ``buffer`` is a bool, or
@@ -470,52 +527,74 @@ def async_map_stream[T, S](
         >>>
         >>> async def main():
         ...     async with async_map_stream(double, range(4), limit=2) as stream:
-        ...         print(sorted([result async for result in stream]))
+        ...         print([result async for result in stream])
         >>>
         >>> run(main)
         [0, 2, 4, 6]
 
     """
-    drain = _build_map_drain(func, budget)
-    return _host_pool(drain, source, limit=limit, buffer=buffer)
+    hosted: AbstractAsyncContextManager[AsyncIterator[S]]
+
+    if ordered:
+        hosted = _host_windows(func, source, limit=limit, buffer=buffer, budget=budget)
+    else:
+        drain = _build_map_drain(func, budget)
+        hosted = _host_pool(drain, source, limit=limit, buffer=buffer)
+
+    return hosted
 
 
-async def async_map_ordered_stream[T, S](
+async def _map_window[T, S](
+    func: Callable[[T], Awaitable[S]],
+    batch: list[T],
+    *,
+    limit: Limit,
+    budget: Semaphore | None,
+) -> list[S]:
+    """
+    Maps ``func`` over one window.
+
+    The first failing call cancels its siblings.
+
+    Returns:
+        The window's results, in ``batch`` order.
+
+    Raises:
+        Exception: The first exception a call raises, with any other exceptions noted.
+
+    """
+    try:
+        results = await async_map(func, batch, limit=limit, budget=budget)
+    except ExceptionGroup as group:
+        first, *rest = group.exceptions
+        raise_failures("mapping a window", *rest, primary=first)
+        raise first from None
+
+    return results
+
+
+async def _gen_windows[T, S](
     func: Callable[[T], Awaitable[S]],
     source: AnyIterable[T],
     *,
-    limit: Limit = DEF_CONCURRENCY_LIMIT,
-    buffer: Limit = 0,
-    budget: Semaphore | None = None,
+    limit: Limit,
+    buffer: Limit,
+    budget: Semaphore | None,
 ) -> AsyncGenerator[S, None]:
     """
-    Maps an async ``func`` over ``source`` concurrently in bounded windows.
+    Streams ``func`` over ``source`` concurrently in windows of ``limit + buffer``.
 
-    An order-preserving :func:`async_map_stream`. In-flight memory stays within
-    ``limit + buffer`` items.
-
-    Use ``async_map_stream`` instead when order does not matter. It starts the next item
-    as soon as any call finishes, rather than once per window.
+    Each window maps through ``async_map``, so no task group stays open across a
+    ``yield``.
 
     Args:
         func: An async function applied to each source item.
         source: Iterable to map over.
 
     Keyword Args:
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            ``math.inf`` means no limit and reads the whole source into one window.
-            Default: ``DEF_CONCURRENCY_LIMIT`` (16).
-
-        buffer: Extra items (>= 0, or ``math.inf``) per window beyond ``limit``. ``0``
-            makes each window exactly ``limit`` items. ``math.inf`` reads the whole
-            source into one window before mapping it, like ``async_map``. It
-            grows memory with the source. Default: 0.
-
-        budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
-            map by its own ``limit``. Never share it with an outer map whose ``func``
-            starts an inner map. Once the outer calls fill every slot, the inner calls
-            they await never get one and may deadlock. A call holds a slot only while
-            ``func`` runs (default: None).
+        limit: Maximum number of concurrent calls (>= 1, or ``math.inf``).
+        buffer: Extra items per window beyond ``limit`` (>= 0, or ``math.inf``).
+        budget: A shared cap on simultaneous calls, or ``None``.
 
     Yields:
         Each ``func(item)`` result, in ``source`` order.
@@ -527,16 +606,6 @@ async def async_map_ordered_stream[T, S](
         ValueError: On the first read if ``limit`` is less than 1 or ``buffer`` is
             negative.
 
-    Examples:
-        >>> from riko import alist, run
-        >>>
-        >>> async def double(x):
-        ...     return x * 2
-        >>>
-        >>> stream = async_map_ordered_stream(double, range(4), limit=2)
-        >>> run(alist, stream)
-        [0, 2, 4, 6]
-
     """
     _validate_pool_bounds(limit, buffer)
     window = max(limit + buffer, 1)
@@ -547,12 +616,14 @@ async def async_map_ordered_stream[T, S](
             batch.append(item)
 
             if len(batch) >= window:
-                for result in await async_map(func, batch, limit=limit, budget=budget):
+                args = (func, batch)
+
+                for result in await _map_window(*args, limit=limit, budget=budget):
                     yield result
 
                 batch = []
 
-        for result in await async_map(func, batch, limit=limit, budget=budget):
+        for result in await _map_window(func, batch, limit=limit, budget=budget):
             yield result
 
 
@@ -612,7 +683,7 @@ def async_flat_map[T, S](
 
     """
     if ordered:
-        batches = async_map_ordered_stream(func, source, limit=limit, budget=budget)
+        batches = _gen_windows(func, source, limit=limit, buffer=0, budget=budget)
     else:
         drain = _build_map_drain(func, budget)
         batches = _pool_stream(drain, source, limit=limit, buffer=0)

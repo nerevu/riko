@@ -599,9 +599,9 @@ Bounded parallelism
 
 Bounded ``concurrency`` with backpressure is an execution-wide setting declared with
 ``with_execution``. It caps the number of in-flight ``items`` across the whole run,
-and ``ordered`` determines whether items keep source order. By default, items
-arrive as they complete. Here ``hash`` processes each token the ``tokenizer`` emits,
-at most two at a time, in source order.
+and ``ordered`` determines whether items keep source order. By default, they do.
+``ordered=False`` yields items as they complete. Here ``hash`` processes each token the
+``tokenizer`` emits, at most two at a time, in source order.
 
 .. code-block:: python
 
@@ -1198,9 +1198,9 @@ Keep the following execution behaviors in mind:
 - By default, ``processors`` process one ``item`` at a time, whether
   iterated sync or async. Use ``with_execution`` to set ``concurrency``. This does not affect
   ``operators`` such as ``sort``/``count``.
-- Parallel execution is unordered by default. Ordering can reduce throughput since slow
-  items can block the entire stream. See `Bounded parallelism`_ for how far ahead the
-  ``source`` is pulled.
+- Parallel execution keeps source order by default. Ordering can reduce throughput
+  since slow items can block the entire stream. Pass ``ordered=False`` to yield items as
+  they complete. See `Bounded parallelism`_ for how far ahead the ``source`` is pulled.
 - ``split`` reads the upstream ``stream`` once. A branch may read up to
   ``RIKO_BRANCH_BUFFER`` ``items`` (1024 by default) behind its siblings, and a run that
   falls further behind fails (see `Splitting into branches`_).

@@ -126,7 +126,7 @@ class TestWithExecution:
         assert pipeline.settings == ExecutionSettings()
         assert pipeline.settings.executor is Executor.AUTO
         assert pipeline.settings.concurrency is None
-        assert pipeline.settings.ordered is False
+        assert pipeline.settings.ordered is True
         assert pipeline.settings.event_sink is None
         assert pipeline.settings.shutdown_timeout == pytest.approx(30)
         assert pipeline.settings.strict is False
@@ -291,7 +291,10 @@ class TestExecutionSettings:
     ) -> None:
         mapped = Pipeline().map(_wait_or_block)
         pipeline = mapped.with_execution(
-            executor="process", concurrency=2, shutdown_timeout=shutdown_timeout
+            executor="process",
+            concurrency=2,
+            ordered=False,
+            shutdown_timeout=shutdown_timeout,
         )
         items = [
             {"dir": str(tmp_path), "role": blocker},
@@ -336,11 +339,13 @@ class TestExecutionSettings:
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncBoundedParallel:
+    @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_parallel_matches_sequential_as_multiset(self):
+    async def test_parallel_matches_sequential_as_multiset(self, ordered):
         pipeline = tokenized("a,bb,ccc,dddd", hashed=True)
         sequential = [item async for item in pipeline]
-        parallel = [item async for item in pipeline.with_execution(concurrency=4)]
+        settings = {"concurrency": 4, "ordered": ordered}
+        parallel = [item async for item in pipeline.with_execution(**settings)]
         assert len(parallel) == len(sequential) == 4
         assert _by_content(parallel) == _by_content(sequential)
 

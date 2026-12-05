@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import threading
 import warnings
-from contextlib import aclosing
 from functools import partial
 from inspect import iscoroutinefunction
 from math import inf
@@ -25,12 +24,7 @@ from riko.bado._backend import (
     lowlevel,
 )
 from riko.bado._backend import asyncify as backend_asyncify
-from riko.bado._concurrent import (
-    async_map,
-    async_map_ordered_stream,
-    async_map_stream,
-    async_merge,
-)
+from riko.bado._concurrent import async_map, async_map_stream, async_merge
 from riko.bado._util import (
     as_awaitable,
     async_partial,
@@ -78,10 +72,10 @@ async def _double(x: int) -> int:
     return x * 2
 
 
-def _hosted_ordered[T, S](
+def _hosted_unordered[T, S](
     func: Callable[[T], Awaitable[S]], source: AnyIterable[T], **kwargs
-) -> AbstractAsyncContextManager[AsyncGenerator[S]]:
-    return aclosing(async_map_ordered_stream(func, source, **kwargs))
+) -> AbstractAsyncContextManager[AsyncIterator[S]]:
+    return async_map_stream(func, source, ordered=False, **kwargs)
 
 
 async def _collect[T](hosted: AbstractAsyncContextManager[AsyncIterator[T]]) -> list[T]:
@@ -89,8 +83,8 @@ async def _collect[T](hosted: AbstractAsyncContextManager[AsyncIterator[T]]) -> 
         return await alist(stream)
 
 
-_MAP = partial(async_map_stream, _double, range(3))
-_ORDERED = partial(_hosted_ordered, _double, range(3))
+_MAP = partial(_hosted_unordered, _double, range(3))
+_ORDERED = partial(async_map_stream, _double, range(3))
 _MERGE = partial(async_merge, [])
 _HELPERS = ("has_open_resource", "warn_unclosed")
 _ITERUTILS = "riko.base._iterutils"
@@ -680,26 +674,32 @@ def _sync_forever(closed: list[bool]):
 
 
 MAP_STREAMS = [
-    pytest.param(async_map_stream, id="unordered"),
-    pytest.param(_hosted_ordered, id="ordered"),
+    pytest.param(_hosted_unordered, id="unordered"),
+    pytest.param(async_map_stream, id="ordered"),
 ]
 
 
 INFLIGHT_BOUNDS = [
-    pytest.param(async_map_stream, 3 + 2 + 2, id="unordered"),
-    pytest.param(_hosted_ordered, 2 * (3 + 2), id="ordered"),
+    pytest.param(_hosted_unordered, 3 + 2 + 2, id="unordered"),
+    pytest.param(async_map_stream, 2 * (3 + 2), id="ordered"),
 ]
 
 
 BUDGET_ARRANGEMENTS = [
-    pytest.param(async_map_stream, sorted, id="unordered"),
-    pytest.param(_hosted_ordered, list, id="ordered"),
+    pytest.param(_hosted_unordered, sorted, id="unordered"),
+    pytest.param(async_map_stream, list, id="ordered"),
 ]
 
 
 EARLY_CLOSE_FIRSTS = [
-    pytest.param(async_map_stream, {0, 2}, id="unordered"),
-    pytest.param(_hosted_ordered, {0}, id="ordered"),
+    pytest.param(_hosted_unordered, {0, 2}, id="unordered"),
+    pytest.param(async_map_stream, {0}, id="ordered"),
+]
+
+
+WORKER_FAILURES = [
+    pytest.param(_hosted_unordered, 1, id="lone-worker"),
+    pytest.param(async_map_stream, 2, id="two-in-a-window"),
 ]
 
 
@@ -727,6 +727,20 @@ CROSS_TASK_CLOSES = [
             partial(_logged, log), _forever(closed), limit=2
         ),
         id="map",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=TimeoutError,
+            reason=(
+                "closing a source-order stream map from another task is not yet "
+                "implemented"
+            ),
+        ),
+    ),
+    pytest.param(
+        lambda closed, log: _hosted_unordered(
+            partial(_logged, log), _forever(closed), limit=2
+        ),
+        id="unordered-map",
     ),
     pytest.param(
         lambda closed, log: async_merge(
@@ -762,8 +776,9 @@ class TestAsyncMapStream:
     """
     Test the bounded-memory async map streams.
 
-    ``async_map_stream`` is concurrent, order-independent, and bounded-memory;
-    ``async_map_ordered_stream`` keeps the same bound while preserving source order.
+    ``async_map_stream(ordered=False)`` is concurrent, order-independent, and
+    bounded-memory; the default ``async_map_stream`` keeps the same bound while
+    preserving source order.
     """
 
     @skipif_sync
@@ -811,7 +826,7 @@ class TestAsyncMapStream:
             await async_sleep((5 - i) * 0.01)
             return i
 
-        result = run(_collect, _hosted_ordered(slow_first, range(6), limit=3))
+        result = run(_collect, async_map_stream(slow_first, range(6), limit=3))
         assert result == list(range(6))
 
     @async_test
@@ -849,14 +864,15 @@ class TestAsyncMapStream:
         assert [arrange(result) for result in results] == [list(range(10))] * 2
         assert 1 < state["peak"] <= 3
 
+    @pytest.mark.parametrize(("stream", "limit"), WORKER_FAILURES)
     @async_test
-    async def test_a_lone_worker_failure_raises_its_own_error(self):
+    async def test_a_worker_failure_raises_its_own_error(self, stream, limit):
         async def fail(item: int) -> int:
             await lowlevel.checkpoint()
             raise ValueError(f"bad item {item}")
 
         with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
-            await _collect(async_map_stream(fail, range(3), limit=1))
+            await _collect(stream(fail, range(3), limit=limit))
 
     @pytest.mark.parametrize(("stream", "firsts"), EARLY_CLOSE_FIRSTS)
     @pytest.mark.parametrize(
@@ -935,8 +951,9 @@ class TestAsyncMapStream:
             log.append(f"done {i}")
             return i
 
-        async for i in async_map_ordered_stream(slow_second, range(4), limit=2):
-            log.append(f"yield {i}")
+        async with async_map_stream(slow_second, range(4), limit=2) as stream:
+            async for i in stream:
+                log.append(f"yield {i}")
 
         assert log.index("yield 0") < log.index("done 1")
         assert log.index("start 2") < log.index("done 1")

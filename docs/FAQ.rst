@@ -596,7 +596,7 @@ The ways to consume one ``Pipeline``:
 | ``with pipeline.open(items)``         | context manager; ``async with`` for    | closes the run when the block exits,           |
 |                                       | async                                  | including on ``break``                         |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
-| ``pipeline.with_execution(...)``      | thread/process executor                | ``concurrency`` limit; optionally ordered      |
+| ``pipeline.with_execution(...)``      | thread/process executor                | ``concurrency`` limit; ordered by default      |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
 | ``pipeline.split(n)``                 | streaming fan-out                      | one ``pipeline`` per branch                    |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
@@ -624,8 +624,8 @@ across the whole run. Every ``processor`` step shares that limit. ``operators`` 
 - ``executor``: where each ``item``'s work runs. ``"inline"`` runs it in the calling
   thread without workers, ``"thread"`` uses a thread pool, and ``"process"`` uses
   worker processes. The default, ``"auto"``, picks for you.
-- ``ordered``: whether results keep their source order (default: False, i.e.,
-  results arrive as they finish).
+- ``ordered``: whether results keep their source order (default: True). Pass
+  ``False`` to get results as they finish.
 
 When you iterate with ``for``, the default executor uses a thread pool once
 ``concurrency`` > 1. ``"auto"`` concurrency sizes the pool based on the machine's number

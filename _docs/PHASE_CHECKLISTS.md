@@ -10,7 +10,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4928 passed / 116 xfailed**. The user commits.
+Suite: **4932 passed / 117 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -456,7 +456,7 @@ homes.) **Carryover:** the non-P9A P9 work — installed-env aggregate
 ## P10: Bounded parallelism + backpressure
 
 Bounded parallel mapping with bounded in-flight memory:
-unordered `async_map_stream` + ordered `async_map_ordered_stream`
+`async_map_stream`, ordered by default or unordered with `ordered=False`
 (`riko/bado/_concurrent.py`, in-flight memory within `limit + buffer`); a sync executor
 abstraction (now `riko/execution/_pools.py`: `_PoolLifetime`, with `get_worker_cnt` in
 `riko/base/_config.py`; the `Executor` enum is in `riko/types/_enums.py`); and a

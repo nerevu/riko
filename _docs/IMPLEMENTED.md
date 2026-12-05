@@ -320,9 +320,9 @@ authoritative. Synchronous `Items` retain their ordinary iterable semantics.
 
 Async mapping uses **bounded worker concurrency**: it does not create one task per
 source item, materialize the entire source, or permit unbounded result buffering.
-Order-preserving streaming ships through `async_map_stream` / `async_map_ordered_stream`
-(`riko/bado/_concurrent.py`). Async ordering currently uses batched windows rather than
-a true indexed reorder buffer; the sync pool keeps order with a sliding
+Order-preserving streaming ships through `async_map_stream` (`ordered=True`, the
+default; `riko/bado/_concurrent.py`). Async ordering currently uses batched windows
+rather than a true indexed reorder buffer; the sync pool keeps order with a sliding
 `Executor.submit` look-ahead window (`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
@@ -1197,7 +1197,7 @@ deferred.
 > stops only queued work, and waits out busy threads, which cannot be stopped; the
 > execution releases the pool before unwinding its exit stack, so no worker outlives a
 > resource); async maps through `async_flat_map` over
-> `_pool_stream`/`async_map_ordered_stream` (fixed ordered batches; the sliding
+> `_pool_stream`/`_gen_windows` (fixed ordered batches; the sliding
 > window waits on R7's dedicated-task hosting) under one shared `Semaphore` budget, and
 > the process executor is refused under async. Concurrent pulling of fan-in branches is
 > deferred to R7. Cutover steps 2–5 are done (ordered checklist:

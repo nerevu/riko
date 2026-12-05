@@ -2755,7 +2755,8 @@ Open, for the sub-slice that needs each (planner's recommendation first):
 - Detached `AsyncTee` read (one task per advance, or one pump task per tee): not now;
   revisit when a test shows a truncating node's close latching a sibling branch.
 - Ordered sliding-window map: a hosted ordered pool for the execution only;
-  `async_map_ordered_stream` keeps its generator shape (2026-11-27).
+  the windowed ordered map keeps its generator shape (2026-11-27), wrapped as
+  `async_map_stream(ordered=True)` (2026-12-05).
 - Per-task thread holdings (C6): a precise self-check that raises when demand exceeds
   the budget minus the current task's holdings (flips
   `test_async_run_beside_own_open_stream_of_another_execution_raises`); the two-task
@@ -3427,9 +3428,10 @@ R10 therefore owns:
   (`riko/execution/_pools.py`) becomes a lazy `concurrent.futures.Executor` that opens
   on its first `submit` and chooses wait or terminate from its pending futures,
   replacing `track()`, `_active`/`abandoned`, and `SyncExecution._open_pool`; the
-  windowed `flat_map` turns generic (`flat_map(func, source, *, ordered, pool, window)`)
-  and moves to `riko/base/_iterutils.py`, the sync counterpart of `async_flat_map` in
-  `riko/bado/itertools.py`. Until then `flat_map` stays in `_pools.py`, where it takes
+  windowed `flat_map` turns generic
+  (`flat_map(func, source, *, ordered=True, pool, window)`) and moves to
+  `riko/base/_iterutils.py`, the sync counterpart of `async_flat_map` in
+  `riko/bado/_concurrent.py`. Until then `flat_map` stays in `_pools.py`, where it takes
   an `open_pool` opener so a run that is never read opens no pool.
 
 Naming (2026-10-10 naming triage): `_materialize_terminal`/`_materialize_terminals`
