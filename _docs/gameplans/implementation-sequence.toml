@@ -27,38 +27,16 @@ landed = 2026-08-13
 [phases.P9A]
 landed = 2026-08-16
 
-[phases.P9]
-doc = "module-enums.md"
-blocked_by = ["P9A", "R5C"]
-
 [phases.P10]
 landed = 2026-08-04
 
-[phases.P11]
-doc = "fanout-topology.md"
-slices = [
-  { id = "pubsub", lands_with = ["R7.pubsub"] },
-  { id = "poll", deferred = true },
-]
-
 [phases.P12]
 doc = "events.md"
-slices = [
-  { id = "transport", lands_with = ["R1", "R4B"] },
-  { id = "payloads", lands_with = ["R5B", "R5C", "R6", "R7.pubsub"] },
-]
+landed = 2026-10-05
 
 [phases.P13]
 doc = "testing.md"
-slices = [
-  { id = "layering", landed = 2026-10-13 },
-  { id = "typing" },
-]
-
-[phases.P14]
-doc = "extensibility.md"
-blocked_by = ["P8", "P11", "P12"]
-issues = [9]
+landed = 2026-10-13
 
 # R-track phases
 
@@ -233,7 +211,7 @@ blocked_by = ["R11", "mcp.plan-validation", "microsoft-administration.change-pla
 
 [phases.R12]
 area = "ecosystem"
-blocked_by = ["R11", "P9", "P14", "extensibility.plugin-ecosystem"]
+blocked_by = ["R11", "module-enums.fluent-discoverability", "extensibility.external-packages", "extensibility.plugin-ecosystem"]
 scheduled_after = ["R11A"]
 
 # milestones
@@ -251,7 +229,7 @@ blocked_by = ["M2", "R11.read-only"]
 blocked_by = ["M3", "R6", "R11.remaining", "R10.parser-protocol"]
 
 [milestones.M5]
-blocked_by = ["M4", "R12", "R5B", "P13.typing"]
+blocked_by = ["M4", "R12", "R5B", "testing.typing"]
 
 [milestones.M6]
 blocked_by = ["R11A"]
@@ -317,4 +295,5 @@ slices = [
     "tests/internal/test_planning.py::TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus",
   ] },
   { id = "exit-criteria" },
+  { id = "p-track-history", started = 2026-12-05 },
 ]

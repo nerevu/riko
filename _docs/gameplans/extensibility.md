@@ -190,14 +190,6 @@ extension, and no core edit.
 Note the division of labor with R4B: R4B proves the **runtime architecture** can hold
 real external resources early. R12 proves the **external package API**.
 
-### P14: Extensions outside core
-
-Ship provider integrations as separate packages, `riko-microsoft` and
-`riko-ai`, that plug into riko through its entry-point seam without landing in core.
-The [Autopilot provisioning](autopilot-provisioning.md) scenario is the first
-`riko-microsoft` proof; `riko-ai`'s inference contract is owned by
-[ai-inference.md](ai-inference.md).
-
 ## 3. Canonical Workflow v2 specification
 
 Workflow v2 is the single normalized graph/storage contract consumed by validation,
@@ -892,6 +884,7 @@ below specialize that foundation rather than form a competing core sequence.
 | [integrations · Integrations and connectors](#slices) |  | Planned |
 | [execution-drivers · Experimental execution drivers](#slices) |  | Planned |
 | [visual-tooling · Visual tooling](#slices) |  | Planned |
+| [external-packages · Extensions outside core](#slices) |  | Planned |
 <!-- /planning-slices -->
 
 **module-contract: Module contract.** One self-describing module definition for
@@ -940,6 +933,14 @@ Earlier notes call it E6.
 only.
 
 Earlier notes call it E7.
+
+**external-packages: Extensions outside core.** Provider integrations ship as separate
+packages, `riko-microsoft` and `riko-ai`, that plug into riko through its entry-point
+seam without landing in core. The [Autopilot provisioning](autopilot-provisioning.md)
+scenario is the first `riko-microsoft` proof; `riko-ai`'s inference contract is owned by
+[ai-inference.md](ai-inference.md).
+
+Earlier notes call it P14.
 
 ---
 

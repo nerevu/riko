@@ -18,7 +18,7 @@ lands_with = ["extensibility.module-contract"]
 
 [[slices]]
 id = "observability"
-blocked_by = ["extensibility.module-contract", "P12.payloads"]
+blocked_by = ["extensibility.module-contract", "R5B", "R6", "R7.pubsub"]
 
 [[slices]]
 id = "integrations"
@@ -32,3 +32,8 @@ blocked_by = ["extensibility.module-contract", "R6", "R7"]
 id = "visual-tooling"
 blocked_by = ["extensibility.module-contract", "extensibility.workflow-v2"]
 issues = [17]
+
+[[slices]]
+id = "external-packages"
+blocked_by = ["R7.pubsub"]
+issues = [9]

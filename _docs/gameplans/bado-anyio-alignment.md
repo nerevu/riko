@@ -246,7 +246,8 @@ AnyIO.
 * **Unsequenced** — no phase owns this yet; slot it as refinement alongside P10's async
   carryovers.
 * **`async_return` deprecation is SemVer-gated** (stable surface) → schedule with the
-  P12+ stable-error/ public-surface work and the migration-shim log tracked in
-  [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), not a patch release.
+  pre-1.0 surface removals in [release-readiness.md](release-readiness.md) and the
+  migration-shim log tracked in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), not a
+  patch release.
 * **Live status** (done/next/suite count) lives only in the
   [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md) tracker — do not restate it here.

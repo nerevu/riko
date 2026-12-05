@@ -1009,6 +1009,8 @@ and no private event loop.
 
 Earlier notes call it M1.
 
+Earlier notes call it P11.poll.
+
 **bootstrap: Bootstrap and backfill policy.** The explicit `all`, `latest`, `none`, and
 `count` first-observation behaviors, plus a timestamp lower bound where the source
 supports one.

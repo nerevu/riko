@@ -781,21 +781,10 @@ F7  Branch-to-union/join ergonomic contracts
 
 These F labels do not create a parallel implementation sequence.
 
-### P11: Publish and subscribe protocols
-
-Give publish/subscribe execution-owned publisher and subscription objects in
-place of the global hub. The tracker first named this contract
-`Publisher`/`Subscription`; this plan and
-[execution-semantics.md](execution-semantics.md) reshape it into the object-first
-`publish`/`subscribe` contract (§ 4) over `SubscribeNode`/`PublishEdge` topology
-(§ 14.1), with execution-owned lifecycle and receive-time `func` semantics (F5).
-
-**P11.pubsub: Object-first publish and subscribe.** The object-first contract lands with
-R7's object-first publish/subscribe slice.
-
-**P11.poll: Source polling.** `Pipeline.poll` recurrence is specified in
-[feed-monitoring.md](feed-monitoring.md) and stays unscheduled; its `periodic-polling`
-slice delivers it.
+R7.pubsub ([implementation-sequence.md](implementation-sequence.md)) delivers the
+object-first `publish`/`subscribe` contract (§ 4) over `SubscribeNode`/`PublishEdge`
+topology (§ 14.1), with execution-owned lifecycle and receive-time `func` semantics
+(F5), in place of the global hub. The P-track called this work P11.
 
 ## 17. Definition of done
 

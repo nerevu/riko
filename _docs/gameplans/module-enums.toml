@@ -1,0 +1,13 @@
+# slices
+
+[[slices]]
+id = "fluent-discoverability"
+blocked_by = ["R5C"]
+
+[[slices]]
+id = "stored-workflow-listing"
+deferred = true
+
+[[slices]]
+id = "identifier-sanitizer"
+flips = ["tests/internal/test_codegen.py::TestPythonise::test_pythonise_yields_valid_identifiers"]

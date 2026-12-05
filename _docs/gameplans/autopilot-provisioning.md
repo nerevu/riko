@@ -39,7 +39,7 @@ Related authoritative plans (this scenario **consumes**, it does not redefine th
 - [connectors.md](connectors.md) — credential references (never serialized secrets).
 
 This scenario is the first `riko-microsoft` proof of
-[P14: Extensions outside core](extensibility.md#p14-extensions-outside-core).
+[`extensibility.external-packages`](extensibility.md#slices).
 
 ## 2. Ownership boundary
 

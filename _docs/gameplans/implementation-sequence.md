@@ -26,9 +26,11 @@ individual gameplans, especially:
 - `module-enums.md` — generated discoverability;
 - `testing.md` — test-layer ownership.
 
-The P-track remains useful as history/status, but its older P11/P12 sketches are not an
-API contract. Where this dependency graph conflicts with a pending-phase sketch, the
-reconciled gameplan owner and this graph win.
+The P-track is dated history: every P-phase in the planning data has landed, and the
+work its unlanded phases named now belongs to R7.pubsub and to the `module-enums`,
+`feed-monitoring`, `testing`, and `extensibility` plans. Its older sketches are not an
+API contract; where one conflicts with this dependency graph, the reconciled gameplan
+owner and this graph win.
 
 Operations as Code is deliberately sequenced **after** the shared
 Core/provider/capability seams it consumes. This document may say when its scaffolding
@@ -206,21 +208,15 @@ flowchart TD
     n_P8["P8 · Module registry + resolution seam"]
     n_P9A["P9A · enum + taxonomy discoverability"]
     n_P10["P10 · Bounded parallelism + backpressure"]
+    n_P12["P12 · Stable errors and events"]
     n_P13["P13 · Public, typing, and internal test split"]
-    n_P11["P11 · Publish and subscribe protocols"]
     n_M1["M1 · v1-parity merge"]
     n_M2["M2 · Announcement release"]
-    n_P9["P9 · Fluent discoverability"]
     n_M3["M3 · Monthly-invoicing release"]
-    n_P12["P12 · Stable errors and events"]
-    n_P14["P14 · Extensions outside core"]
     n_M4["M4 · Monthly-reports release"]
     n_M6["M6 · riko-ops preview"]
     n_M5["M5 · Core 1.0"]
-    n_P8 --> n_P14
-    n_P9A --> n_P9
     n_P10 --> n_R4B
-    n_P13 --> n_M5
     n_R0 --> n_R1
     n_R1 --> n_R2A
     n_R1 --> n_R3
@@ -239,7 +235,6 @@ flowchart TD
     n_R4L --> n_R4E
     n_R4L --> n_M2
     n_R4L -.-> n_R10
-    n_P11 --> n_P14
     n_R7 -.-> n_R4L
     n_R7 --> n_M1
     n_M1 -.-> n_R4E
@@ -247,13 +242,11 @@ flowchart TD
     n_R4E -.-> n_R5C
     n_R4E --> n_M2
     n_R5C --> n_M2
-    n_R5C --> n_P9
     n_R5C --> n_R6
     n_M2 --> n_M3
     n_M2 -.-> n_R8
     n_M2 -.-> n_R10
     n_M2 -.-> n_R11
-    n_P9 --> n_R12
     n_M3 -.-> n_R2B
     n_M3 --> n_M4
     n_R2B --> n_R5B
@@ -262,8 +255,6 @@ flowchart TD
     n_R6 --> n_R9
     n_R6 --> n_M4
     n_R6 --> n_R11
-    n_P12 --> n_P14
-    n_P14 --> n_R12
     n_R9 --> n_R10
     n_M4 -.-> n_R8
     n_M4 --> n_M5
@@ -293,7 +284,8 @@ flowchart TD
     class n_P8 complete
     class n_P9A complete
     class n_P10 complete
-    class n_P13 in_progress
+    class n_P12 complete
+    class n_P13 complete
     class n_R0 complete
     class n_R1 complete
     class n_R2A complete
@@ -304,19 +296,15 @@ flowchart TD
     class n_R4D complete
     class n_R5A complete
     class n_R4L complete
-    class n_P11 planned
     class n_R7 in_progress
     class n_M1 in_progress
     class n_R4E planned
     class n_R5C planned
     class n_M2 in_progress
-    class n_P9 planned
     class n_M3 planned
     class n_R2B planned
     class n_R5B planned
     class n_R6 planned
-    class n_P12 in_progress
-    class n_P14 planned
     class n_R9 planned
     class n_M4 planned
     class n_R8 planned
@@ -2171,9 +2159,9 @@ release gate.
 uses the finalized Mezmoize-backed CacheNode contract and never publishes an incomplete
 fill.
 
-**P13.typing: the typing test tier.** [Completion criterion 20](#7-completion-criteria)
-(§ 7): the public API's types are proven by the `tests/typing/{valid,invalid}/`
-type-check tier P13 introduces.
+**testing.typing: the typing test tier.**
+[Completion criterion 20](#7-completion-criteria) (§ 7): the public API's types are
+proven by the `tests/typing/{valid,invalid}/` type-check tier.
 
 ### M6: riko-ops preview
 
@@ -2522,6 +2510,9 @@ Deliver public semantic types/protocols:
   failure;
 - no generic leases.
 
+R6 reports checkpoint and state outcomes as event payloads on the R4B `EventSink`
+transport.
+
 Central execution derives idempotency keys from
 `(node_id, fingerprint, item_key, generation, iteration)` and injects them into R5C
 side-effecting nodes that declare support. The `fingerprint` there, and in `StateKey`,
@@ -2846,7 +2837,8 @@ remaining twin pairs: `.claude/skills/drafts/twin_diff.sh`.
 
 **R7.pubsub: Object-first publish/subscribe.** Object-first publish/subscribe, with the
 event-sink failure rule (events §6) and subscriber offload (execution-semantics,
-Subscriber scheduling). Queue bounds follow the shipped bounds rule (user, 2026-11-17):
+Subscriber scheduling). Publish and subscription lifecycle payloads ride the R4B
+`EventSink` transport. Queue bounds follow the shipped bounds rule (user, 2026-11-17):
 a bound is a `Limit` (whole number of at least 1, or `math.inf`), never `None` or `0`
 for unbounded. The shipped generator-coroutine decorator and `receive`'s
 `register_receiver` still take `maxlen=None` for an unbounded `deque`; the rewrite
@@ -3746,8 +3738,9 @@ Microsoft plan, or runtime execution model.
 Prove the architecture with an external plugin and pass the release-readiness
 gates.
 
-**P14: an external extension proves the surface.** The extension surface is frozen only
-once a plugin outside Core uses it without a core edit.
+**extensibility.external-packages: an external extension proves the surface.** The
+extension surface is frozen only once a plugin outside Core uses it without a core
+edit.
 
 **extensibility.plugin-ecosystem: the plugin policy it freezes.** The plugin conflict,
 provenance, and compatibility policy must exist before the extension surface freezes.
@@ -3758,8 +3751,8 @@ Prove the architecture with at least one external plugin before freezing 1.0:
 - declared Resource dependency;
 - sync-only or async-only implementation adapted in the opposite execution mode;
 - external Publisher/Subscription or StateStore implementation;
-- generated P9 discoverability includes the extension and contains no removed
-  `Sinks`/legacy-module surface;
+- generated discoverability (`module-enums.fluent-discoverability`) includes the
+  extension and contains no removed `Sinks`/legacy-module surface;
 - no core edit required.
 
 Operations as Code scaffolding may provide an additional ecosystem proof, but it does
@@ -3822,9 +3815,9 @@ After R0/R1:
 - R2A encoding work and most R3 Context/Resource definition work may proceed in parallel
   if their shared `identity_encoder` interface is kept narrow. R2B may proceed beside
   both;
-- remaining P9 generated discoverability work can proceed independently of
-  R2A/R2B/R3/R4A, provided stubs target final `Pipeline` names only when R4A is
-  available and do not preserve the old `Sinks` bucket;
+- the remaining generated discoverability work (`module-enums.fluent-discoverability`)
+  can proceed independently of R2A/R2B/R3/R4A, provided stubs target final `Pipeline`
+  names only when R4A is available and do not preserve the old `Sinks` bucket;
 - CLI command registry/Click plugin mechanics can proceed independently, but execution
   commands must wait for R4B.
 
@@ -4083,6 +4076,13 @@ planning-data entry, and count as met when the phase lands. A phase without slic
 uses its implicit phase slice, carrying `landed`/`started` at phase level. The progress
 view shows each phase's slices, or "Not sliced yet", beside a "Closes when" list of its
 exit criteria.
+
+**planning-data.p-track-history: P-track as dated history.** Every P-phase left in the
+planning data has landed. P9, P11, and P14 left it; P12 and P13 carry their landing
+dates; and their open work became slices in the module-enums, feed-monitoring, testing,
+and extensibility plans or R-phase work (R7.pubsub, and the event-payload owners R5B,
+R5C, and R6). The testing and module-enums plans got their TOML here, outside the
+migration batches.
 
 ## 6. Next implementation slice
 

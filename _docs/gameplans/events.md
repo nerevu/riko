@@ -30,13 +30,13 @@ Implementation ordering is owned by `implementation-sequence.md`.
 Give every runtime failure a stable error type and every out-of-band
 observation one execution-owned event channel.
 
-**P12.transport: Error tree and event transport.** The `RikoError` tree
-(`riko/base/_exceptions.py`) and the `Event`/`EventSink` transport
-(`riko/types/_events.py`, exported) with its no-op default (§ 2–§ 4).
+The `RikoError` tree (`riko/base/_exceptions.py`) and the `Event`/`EventSink` transport
+(`riko/types/_events.py`, exported) with its no-op default (§ 2–§ 4) shipped with R1
+and R4B.
 
-**P12.payloads: Feature-owned event payloads.** Each feature owner defines its own
-payloads on that transport: cache diagnostics, write/action results, publish/subscribe
-lifecycle, and checkpoint/state outcomes (§ 1, § 7).
+Payloads are not this phase's work. Each feature owner defines its own on that transport
+(§ 1, § 7): cache diagnostics with R5B, write and action results with R5C, checkpoint
+and state outcomes with R6, and publish and subscription lifecycle with R7.pubsub.
 
 ## 2. Public execution setting
 
