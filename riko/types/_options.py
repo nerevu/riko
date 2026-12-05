@@ -31,6 +31,7 @@ from riko.base._require_guards import (
 from ._pipedef import CountValues
 
 if TYPE_CHECKING:
+    from riko.base._config import Limit
     from riko.base._require_guards import TypeRequire
     from riko.coercion._dynamic_conf import DynamicConf
     from riko.definitions._workflow_definition import Inputs
@@ -69,7 +70,7 @@ class Defaults(TypedDict, total=False):
     html5: bool
     join_key: str | None
     length: int
-    limit: int
+    limit: Limit
     lower: bool
     max_wait: int
     max_len: int

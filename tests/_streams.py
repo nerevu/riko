@@ -21,11 +21,11 @@ async def gen_items[T](items: Iterable[T], delay: float = 0.0) -> AsyncGenerator
         yield item
 
 
-def gen_capped_count(limit: int = 1000) -> Iterator[int]:
-    """Counts up from 0 and raises past ``limit``, so a source read whole fails fast."""
+def gen_capped_count(stop: int = 1000) -> Iterator[int]:
+    """Counts up from 0 and raises past ``stop``, so a source read whole fails fast."""
     for index in count():
-        if index > limit:
-            raise RuntimeError(f"the source was read past {limit} items")
+        if index > stop:
+            raise RuntimeError(f"the source was read past {stop} items")
 
         yield index
 

@@ -10,13 +10,14 @@ from decimal import Decimal
 from functools import partial
 from inspect import isawaitable
 from itertools import count
+from math import inf
 from time import struct_time
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import create_task_group, fail_after
-from riko.bado._util import maybe_aclosing
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
 from riko.base._exceptions import InvalidPipelineError, RemovedOptionError
@@ -641,7 +642,24 @@ class TestHash:
         assert {probes["hash"] for probes in hash_seed_probes.values()} == {913045020}
 
 
+UNIQ_BAD_LIMITS = [
+    pytest.param(0, ValueError, "limit must be at least 1", id="zero"),
+    pytest.param(True, TypeError, "limit must be an integer or math.inf", id="bool"),
+]
+
+
 class TestUniq:
+    def test_an_infinite_limit_remembers_every_value(self):
+        items = [{"k": k} for k in "ABACA"]
+        conf: UniqConf = {"uniq_key": "k", "limit": inf}
+        stream = uniq_pipe(items, conf=conf)
+        assert get_values(stream, "k") == ["A", "B", "C"]
+
+    @pytest.mark.parametrize(("limit", "error", "match"), UNIQ_BAD_LIMITS)
+    def test_rejects_a_bad_limit(self, limit, error, match):
+        with pytest.raises(error, match=match):
+            list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
+
     def test_values_of_different_types_stay_distinct(self):
         items = [{"k": k} for k in [0, False, "", 1, True, 1.0]]
         stream = uniq_pipe(items, conf={"uniq_key": "k"})

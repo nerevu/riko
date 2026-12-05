@@ -143,15 +143,15 @@ Changes
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
   - ``riko.async_map``'s ``limit`` is keyword-only
-  - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
-    take ``inf``, not ``0``, for no limit/timeout.
-  - ``async_map_stream``'s ``limit`` and ``buffer`` must be integers: a boolean,
-    fractional, or infinite value raises ``TypeError``.
+  - ``async_map``'s ``limit`` and ``async_url_open``'s ``timeout`` now take ``inf``, not
+    ``0``, for no limit/timeout
+  - ``async_map_stream``'s ``limit`` and ``buffer`` take an integer or ``inf``
 
 - Modules:
 
   - ``sort`` orders strings numerically when every value is a number or numeric string.
   - ``split`` streams instead of materializing its source.
+  - ``uniq``'s ``limit`` takes ``inf`` to remember every value. ``0`` raises instead.
   - A ``split`` branch may read up to ``RIKO_BRANCH_BUFFER`` items behind its siblings,
     and a run that falls further behind fails.
   - ``hash`` now gives the same value in every process, whatever ``PYTHONHASHSEED`` is.

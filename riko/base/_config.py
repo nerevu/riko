@@ -128,10 +128,10 @@ def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Li
         >>>
         >>> require_limit(4), require_limit(inf)
         (4, inf)
-        >>> require_limit(0, "max_lag")
+        >>> require_limit(0, "buffer")
         Traceback (most recent call last):
         ...
-        ValueError: max_lag must be at least 1, got 0
+        ValueError: buffer must be at least 1, got 0
         >>> require_limit(2.5)
         Traceback (most recent call last):
         ...
@@ -151,7 +151,7 @@ def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Li
 
 def as_maxsize(bound: Limit) -> int | None:
     """
-    Gets the ``lru_cache`` ``maxsize`` for a cache bound; ``inf`` means unbounded.
+    Gets the ``lru_cache`` or ``deque`` ``maxsize`` for a bound; ``inf`` is unbounded.
 
     Args:
         bound: A whole-number bound, or ``inf`` for no bound.
@@ -174,7 +174,7 @@ def as_maxsize(bound: Limit) -> int | None:
 class Settings:
     """Operator-tunable runtime defaults, overridable via ``RIKO_*`` env vars."""
 
-    concurrency_limit: int = 16
+    concurrency_limit: Limit = 16
     node_threads: int = 40
     streaming_threshold: int = 1 * 1024 * 1024
     encoding: str = "utf-8"
@@ -317,7 +317,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     defaults = Settings()
 
     return Settings(
-        concurrency_limit=_env_int(
+        concurrency_limit=_env_bound(
             source, "RIKO_CONCURRENCY_LIMIT", defaults.concurrency_limit, minimum=1
         ),
         node_threads=_env_int(

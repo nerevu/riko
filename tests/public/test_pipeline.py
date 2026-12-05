@@ -27,8 +27,9 @@ from riko.bado._backend import (
     fail_after,
     run,
 )
-from riko.bado.itertools import alist, as_async, async_map
-from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT
+from riko.bado._concurrent import async_map
+from riko.bado.itertools import alist, as_async
+from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT, require_int
 from riko.base._config import settings as config
 from riko.base._exceptions import (
     EmptyPipelineError,
@@ -128,7 +129,7 @@ _STRR_ASSIGN = methodcaller(
 )
 
 _SMOKE = pytest.mark.smoke
-_IN_FLIGHT = DEF_CONCURRENCY_LIMIT + 4
+_IN_FLIGHT = require_int(DEF_CONCURRENCY_LIMIT) + 4
 _CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
 _CLEANUP_NOTE = "also failed: RuntimeError('cleanup failed')"
 _A, _BB, _CCC = {"content": "a"}, {"content": "bb"}, {"content": "ccc"}

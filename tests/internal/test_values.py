@@ -143,6 +143,7 @@ _INVALID: list[tuple[Func[object], object]] = [
 ]
 
 _UNSORTABLE = object()
+_LIMIT_ENV = "RIKO_CONCURRENCY_LIMIT"
 NOON_UTC = datetime(2020, 6, 15, 12, tzinfo=UTC)
 NOON_TT = time.struct_time((2020, 6, 15, 12, 0, 0, 0, 0, -1))
 NOON_EST = datetime(2020, 6, 15, 7, tzinfo=timezone(timedelta(hours=-5)))
@@ -1098,7 +1099,8 @@ class TestWorkflowIndex:
 ENV_OVERRIDES = [
     pytest.param("RIKO_NODE_THREADS", "-1", "node_threads", 40, id="int-below-min"),
     pytest.param("RIKO_NODE_THREADS", "many", "node_threads", 40, id="int-malformed"),
-    pytest.param("RIKO_CONCURRENCY_LIMIT", "0", "concurrency_limit", 16, id="limit-0"),
+    pytest.param(_LIMIT_ENV, "0", "concurrency_limit", 16, id="limit-0"),
+    pytest.param(_LIMIT_ENV, "inf", "concurrency_limit", inf, id="limit-inf"),
     pytest.param("RIKO_DISCOVERY_TIMEOUT", "0", "discovery_timeout", 10, id="disc-0"),
     pytest.param(
         "RIKO_STREAMING_THRESHOLD", "-5", "streaming_threshold", 1024**2, id="neg-int"

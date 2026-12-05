@@ -25,6 +25,7 @@ from riko.base._config import get_worker_cnt
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._iterutils import sort_stably
+from riko.definitions import _settings as settings_module
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import ModuleNode, StreamEdge
@@ -581,6 +582,25 @@ class TestAsyncPolicy:
         result = await arun_plan(plan, settings=TWO_WORKERS, seed=ITEMS)
 
         assert Counter(map(_key, result)) == Counter(map(_key, ITEMS * 2))
+
+    @async_test
+    async def test_infinite_concurrency_limit_maps_without_a_cap(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(
+            settings_module, "config", replace(config, concurrency_limit=inf)
+        )
+
+        async def echo(item, **_):
+            return iter([item])
+
+        definition = build_async_definition(mark_async_loopable(echo), name="echo")
+        plan = build_module_plan(build_dispatcher(definition), "echo")
+        settings = ExecutionSettings(concurrency="auto")
+        result = await arun_plan(plan, settings=settings, seed=ITEMS)
+
+        assert settings.async_policy.limit == inf
+        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
 
     @async_test
     async def test_async_concurrency_is_one_ceiling_across_nodes(self) -> None:

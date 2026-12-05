@@ -177,6 +177,14 @@ new permanent bullet here.
   constants on adjacent lines; a helper a constant calls goes just above the first
   constant that needs it. Only test `pytest.param` tables stay above their class.
   `.claude/skills/tidy/lift_constants.py` applies the order.
+- **Bounds vs counts** — a *bound* caps what may pile up or run at once: typed `Limit`,
+  checked with `require_limit`, `math.inf` lifts it (never `0` or `None`), and its
+  default is finite. Its name is `limit` (calls or tasks in flight), `buffer` (items
+  held for a consumer), or `*_cache_size`. Its minimum is the smallest value that still
+  makes progress: `1` for a `limit` or a tee's `buffer`, `0` (unbuffered handoff) for a
+  stream's `buffer`. A *count* says how many things to create or take: plain `int`,
+  never infinite, named for the thing counted (`workers`, `threads`, `count`, `stop`),
+  never `limit` or `buffer`. A name implies its type.
 - **One-line conditional expressions only** — use `a if cond else b` only when it
   fits on one line; otherwise bind a named variable with a plain `if`/`else`
   statement and use the name. Never splice a multi-line conditional dict into a

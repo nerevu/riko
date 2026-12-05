@@ -67,15 +67,15 @@ class AsyncPolicy(NamedTuple):
     How an asynchronous run maps a loopable node's items.
 
     Attributes:
-        limit: The limit on items in flight at once. Shared by every loopable node.
-            ``None`` runs items sequentially.
+        limit: The limit on items in flight at once, or ``math.inf`` for no limit.
+            Shared by every loopable node. ``None`` runs items sequentially.
 
         inline: Whether a synchronous pipe runs on the event-loop thread instead of a
             worker thread.
 
     """
 
-    limit: int | None
+    limit: Limit | None
     inline: bool
 
 
