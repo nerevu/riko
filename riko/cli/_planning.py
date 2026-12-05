@@ -59,7 +59,7 @@ type Container = Node | Lane | PlanFile
 type ProblemKind = Literal[
     "ids", "graph", "progress", "date", "markdown", "missing_home"
 ]
-type _HomeKind = Literal["home", "area", "reason", "problem"]
+type _HomeKind = Literal["home", "area", "exit", "reason", "problem"]
 
 _ID = re.compile(r"[A-Za-z0-9-]+")
 _TRACK = re.compile(r"[A-Za-z]*")
@@ -97,6 +97,7 @@ _STARTED: frozenset[Status] = frozenset({"in_progress", "complete"})
 _DONE: frozenset[Status] = frozenset({"complete", "deferred"})
 _MET = frozenset({"complete", "settled"})
 
+EXIT_IDS = ("add", "migrate", "delete")
 NEXT_COUNT = 5
 
 
@@ -158,8 +159,8 @@ class Problem(NamedTuple):
 
     Attributes:
         message: A one-line message naming the offending id.
-        kind: What sort of problem it is; ``missing_home`` marks an id or area
-            whose Markdown home is not written yet.
+        kind: What sort of problem it is; ``missing_home`` marks an id, area, or
+            exit lead-in whose Markdown home is not written yet or not in place.
 
     """
 
@@ -461,7 +462,7 @@ class Section:
     A titled piece of planning prose in a Markdown file.
 
     A heading is a planning phase or milestone's home, and a lead-in paragraph is a
-    slice, decision, area, lane, or edge reason's home.
+    slice, decision, area, lane, edge reason, or ``R`` track exit criterion's home.
 
     Attributes:
         kind: Whether it is a heading or a lead-in paragraph.
@@ -730,7 +731,7 @@ class Node:
 
         Raises:
             PlanningError: If the table breaks the schema, or an ``R`` track planning
-                phase has no area.
+                phase has no area or lists an exit criterion as a slice.
 
         """
         table = _require_table(value, what, _PHASE_KEYS)
@@ -740,9 +741,18 @@ class Node:
         decisions = require_listlike(
             table.get("decisions", ()), where, error=PlanningError
         )
+        slices = _build_slices(node_id, what, **table)
+        exits = [item.id for item in slices if item.id in EXIT_IDS]
+        is_main = _get_track(node_id) == "R"
 
-        if area is None and _get_track(node_id) == "R":
+        if area is None and is_main:
             raise PlanningError(f"{what}: missing 'area'")
+        elif exits and is_main:
+            msg = (
+                f"{what}: slice {exits[0]!r} is an exit criterion; write it as a "
+                "lead-in, not a slice"
+            )
+            raise PlanningError(msg)
 
         return cls(
             kind="phase",
@@ -751,7 +761,7 @@ class Node:
             area=area,
             blocked_by=_require_refs(table, "blocked_by", what),
             scheduled_after=_require_refs(table, "scheduled_after", what),
-            slices=_build_slices(node_id, what, **table),
+            slices=slices,
             decisions=tuple(
                 Decision.from_table(node_id, entry, f"{what}.decisions[{index}]")
                 for index, entry in enumerate(decisions)
@@ -1260,6 +1270,13 @@ class PlanningData:
                     pass
                 case "heading":
                     yield "problem", f"{where} names no planning id", section
+                case "lead_in" if (
+                    owner is not None
+                    and _get_track(owner) == "R"
+                    and isinstance(self.containers.get(owner), Node)
+                    and ref in {f"{owner}.{slug}" for slug in EXIT_IDS}
+                ):
+                    yield "exit", ref, section
                 case "lead_in" if owner is not None and ref.startswith(f"{owner}."):
                     if ref in self.slices or ref in self.decisions:
                         yield "home", ref, section
@@ -1311,7 +1328,7 @@ class PlanningData:
 
     @property
     def sections(self) -> Mapping[str, Section]:
-        """Each Markdown home keyed by planning phase, slice, area, or lane id."""
+        """Each Markdown home keyed by planning phase, slice, area, lane, or exit id."""
         return self._homes.sections
 
     @property
@@ -1323,6 +1340,23 @@ class PlanningData:
     def areas(self) -> frozenset[str]:
         """The area keys declared in Markdown; each one's home is in ``sections``."""
         return self._homes.areas
+
+    def get_exits(self, ref: str) -> tuple[Section, ...]:
+        """
+        Gets an ``R`` track planning phase's exit lead-ins, in ``EXIT_IDS`` order.
+
+        An exit criterion has no status of its own: it is met when its planning phase
+        lands.
+
+        Args:
+            ref: The planning phase id.
+
+        Returns:
+            The exit lead-ins present in Markdown, missing ones skipped.
+
+        """
+        found = (self.sections.get(f"{ref}.{slug}") for slug in EXIT_IDS)
+        return tuple(gen_non_null(found))
 
     def _gen_id_problems(self) -> Iterator[str]:
         """Generates duplicate ids, unknown refs, decision hosts, and bad flips."""
@@ -1452,6 +1486,28 @@ class PlanningData:
             if area is not None and area not in self.areas:
                 yield f"planning phase {owner.id} names unknown area {area}"
 
+    def _gen_exit_problems(self) -> Iterator[str]:
+        """Generates ``R`` track planning phases whose exits do not close them."""
+        for owner in self._owners:
+            home = self.sections.get(owner.id)
+
+            if isinstance(owner, Node) and owner.track == "R" and home is not None:
+                items = chain(owner.slices, owner.decisions)
+                refs = (item.ref for item in items if item.id is not None)
+                found = gen_non_null(self.sections.get(ref) for ref in refs)
+                others = gen_non_null(s.line for s in found if s.doc == home.doc)
+                lines = list(gen_non_null(s.line for s in self.get_exits(owner.id)))
+
+                if (
+                    len(lines) < len(EXIT_IDS)
+                    or lines != sorted(lines)
+                    or max(others, default=0) > lines[0]
+                ):
+                    yield (
+                        f"planning phase {owner.id} exit lead-ins must be its last "
+                        "three, ordered add, migrate, delete"
+                    )
+
     def gen_problems(self, today: date) -> Iterator[Problem]:
         """
         Generates every planning problem as a one-line message naming its id.
@@ -1464,8 +1520,9 @@ class PlanningData:
             that unlock nothing, landings out of step with their prerequisites, work
             started under an open decision, future dates, Markdown naming no planning
             id, lead-ins whose bold title lacks a final period, plan files with no
-            Markdown file, and ids or areas with no Markdown home, each tagged with
-            its kind.
+            Markdown file, ids or areas with no Markdown home, and ``R`` track
+            planning phases whose last three lead-ins are not their exits ordered
+            add, migrate, delete, each tagged with its kind.
 
         """
         found: tuple[tuple[ProblemKind, Iterable[str]], ...] = (
@@ -1475,6 +1532,7 @@ class PlanningData:
             ("date", self._gen_date_problems(today)),
             ("markdown", self._gen_markdown_problems()),
             ("missing_home", self._gen_missing_homes()),
+            ("missing_home", self._gen_exit_problems()),
         )
 
         for kind, messages in found:

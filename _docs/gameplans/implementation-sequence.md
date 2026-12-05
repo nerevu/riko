@@ -379,6 +379,10 @@ A phase's exit answers them in order as its last three lead-ins,
 genuinely has nothing to migrate or delete, its exit criteria say `none` explicitly
 rather than omitting the category.
 
+Exit criteria are not slices: they have no planning-data entry, and they count as met
+when the phase lands. A phase that is not sliced yet plans its work as the phase itself
+until it is.
+
 ## Areas
 
 Each R-phase belongs to one area which the §3 graph groups phases by.
@@ -657,10 +661,8 @@ definition and land the type/normalization boundary, not the execution lifecycle
 - `state_store` → R6;
 - identity-encoder selection and resource identity metadata → R2B.
 
-**R3.module-definitions: Context-local module definitions.** Context-local module
-definitions, `with_module()`, and child-Context shadowing are unscheduled: the target
-semantics stay in `execution-semantics.md` §Context and resources and
-`module-registry.md`, and no R-phase owns them yet.
+Context-local module definitions are owned by the extensibility plan
+([extensibility.md](extensibility.md)), not by R3.
 
 R3 classifies and normalizes what can be known from the definition. It must **not**
 inspect a not-yet-created factory result to guess its runtime lifecycle. Context
@@ -1339,6 +1341,9 @@ module) are unscheduled; they need R2B's `version=` for durable identity, and
 [callable-pipes.md](callable-pipes.md) §Existing decorator model keeps the target.
 Strict xfail
 `tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor`.
+
+**R4C.callable-map: Callable nodes on map.** `Pipeline.map` builds a mode-neutral
+callable node, and the bare decorator form wraps the same way as the called form.
 
 **R4C.add: Callable nodes and open streams.** `Pipeline.map` exists as a mode-neutral
 callable node; the callable-node tripwires in `tests/public/test_pipeline.py` flip to
@@ -3936,7 +3941,7 @@ file name).
 
 **planning-data.forward-track-links: Located, labelled work items.** Every planning
 home records the line its lead-in or heading starts on, and the `--json`
-export gives each slice, decision, and exit item a `line`, a `doc`, its enclosing
+export gives each slice and decision a `line`, a `doc`, its enclosing
 heading's text as `section`, and a `plan_url` pinned to the export's commit
 (`blob/<sha>/<path>?plain=1#L<line>`; phases and milestones keep their rendered heading
 links). The forward-track adapter labels every work item with its ref and title
@@ -3971,7 +3976,7 @@ Each migrated gameplan names its slices by what they deliver
 (`database-transforms.pushdown`, not `S3`). A letter-and-number label in the old text
 (`S0`–`S5`, `D0`–`D3`, `Slice C`) becomes a name, and its lead-in's following paragraph
 records the old label once ("Earlier notes call it S3.") so older prose and commit
-subjects still resolve. Exit slices keep `add`, `migrate`, and `delete`.
+subjects still resolve. Exit lead-ins keep `add`, `migrate`, and `delete`.
 
 The rest of the gameplans with slices migrate in five themed batches that alternate
 with the coding slices: one batch, then one coding slice, then the next batch (user,
@@ -4071,6 +4076,13 @@ optional across the generator, `_docs/forward-track.schema.json`, and the templa
 adds an overview for the completed state. It flips
 `TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus` in
 `tests/internal/test_planning.py`.
+
+**planning-data.exit-criteria: Exit criteria outside the slices.** An R-phase's ADD,
+MIGRATE, and DELETE exit criteria live only in its last three lead-ins, with no
+planning-data entry, and count as met when the phase lands. A phase without slices
+uses its implicit phase slice, carrying `landed`/`started` at phase level. The progress
+view shows each phase's slices, or "Not sliced yet", beside a "Closes when" list of its
+exit criteria.
 
 ## 6. Next implementation slice
 

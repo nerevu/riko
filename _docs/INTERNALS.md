@@ -72,8 +72,9 @@ at call sites.
   areas, lanes, decisions) to the titles and prose in their Markdown homes
   (`### <id>: name` headings, whose summary is the first sentence of the paragraph right
   after them unless it is a lead-in, and `**<id>: title.**` lead-ins, whose title is
-  the bold text minus its final period; a phase's exit items are its
-  `**<phase>.add: title.**`, `.migrate`, and `.delete` lead-ins) by id, and derives
+  the bold text minus its final period; an R-phase's exit criteria are its last three
+  lead-ins, `**<phase>.add: title.**`, `.migrate`, and `.delete`, which have no TOML
+  entry and count as met when the phase lands) by id, and derives
   status, landing dates, order, next-up, and unlocks. Edit the TOML or the lead-in,
   never a block. `manage lint --docs` reports planning-data problems (unknown refs,
   cycles, dead ends, missing Markdown homes, landed before a predecessor) and stale,
@@ -87,9 +88,11 @@ at call sites.
   external page's contract, `_docs/forward-track.schema.json`, with its page copy in
   `_docs/forward-track.toml`. Run as a module it prints the view for the current commit
   and exits 1 when the view breaks the schema or its cross-reference checks. Work items
-  read `<ref> · <title>` (a rider takes the ref of the slice it rides and keeps its own
-  tag; an exit item reads `<phase> · ADD`) and carry the optional `planUrl` and
-  `location` (`implementation-sequence.md › R7 › R7.fan-in`). Open phases become
+  read `<ref> · <title>` (a phase's work items are its slices and riders; a rider takes
+  the ref of the slice it rides and keeps its own tag) and carry the optional `planUrl`
+  and `location` (`implementation-sequence.md › R7 › R7.fan-in`). A phase's exit
+  criteria are not work items: they are its "Closes when" list, read from its last
+  three lead-ins and met when the phase lands. Open phases become
   `areas`: one card per phase (its open milestones and the other-area phases it really
   `needs`), placed by `_place` on a grid of real in-area `edges`; `areaEdges` are the
   cross-area dependencies, transitively reduced. `plans` is the shelf: each plan

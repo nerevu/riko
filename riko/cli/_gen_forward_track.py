@@ -57,7 +57,6 @@ type _Event = tuple[date, str, str, str, str | None]
 _PHASE = re.compile(r"R[0-9]+[A-Z]*")
 _MILESTONE = re.compile(r"M[0-9]+")
 _UNSAFE = re.compile(r"[^a-z0-9_-]+")
-_EXITS = ("add", "migrate", "delete")
 _PLAIN_RELEASE = re.compile(r"Version \S+ Release")
 _TAG_FORMAT = "%(refname:short)|%(creatordate:short)|%(contents:subject)"
 _WORK_STATUSES: dict[str, _WorkStatus] = {
@@ -193,12 +192,11 @@ def _gen_work_entries(data: PlanningData, node: Node) -> Iterator[_Entry]:
     """
     Generates a planning phase's work entries: each ref, key, label, and tag.
 
-    A phase with named slices lists them, each followed by the plan-file slices that
-    land with it; otherwise it lists its three exit items. Each entry is labelled
-    ``<ref> · <title>``: a rider takes the ref of the slice it rides beside its own
-    tag, and an exit item the phase id beside its exit word.
+    A phase lists its named slices, each followed by the plan-file slices that land
+    with it; the plan-file slices that land with the phase itself follow its implicit
+    slice. Each entry is labelled ``<ref> · <title>``: a rider takes the ref of the
+    slice it rides beside its own tag.
     """
-    named = [(s, s.id) for s in node.slices if s.id is not None and s.id not in _EXITS]
     riders = [
         item
         for item in data.slices.values()
@@ -206,8 +204,9 @@ def _gen_work_entries(data: PlanningData, node: Node) -> Iterator[_Entry]:
     ]
     seen: set[str] = set()
 
-    for item, item_id in named:
-        yield (item.ref, item_id, f"{item.ref} · {_get_title(data, item.ref)}", None)
+    for item in node.slices:
+        if item.id is not None:
+            yield item.ref, item.id, f"{item.ref} · {_get_title(data, item.ref)}", None
 
         for rider in riders:
             if item.ref in rider.lands_with and rider.ref not in seen:
@@ -216,10 +215,15 @@ def _gen_work_entries(data: PlanningData, node: Node) -> Iterator[_Entry]:
                 label = f"{item.ref} · {_get_title(data, rider.ref)}"
                 yield rider.ref, rider.ref, label, tag
 
-    if not named:
-        for item in node.slices:
-            if item.id is not None and item.id in _EXITS:
-                yield item.ref, item.id, f"{node.id} · {item.id.upper()}", None
+
+def _get_home(snapshot: Snapshot, section: Section) -> dict[str, str]:
+    """Gets a Markdown home's paragraph link and the location trail that names it."""
+    place = section.heading if section.owner is None else section.owner
+    parts = (section.doc, place, section.id)
+    return {
+        "planUrl": build_plan_url(snapshot, section),
+        "location": " › ".join(gen_non_null(parts)),
+    }
 
 
 def _gen_work_items(
@@ -237,16 +241,7 @@ def _gen_work_items(
     for ref, key, label, tag in entries:
         found = _WORK_STATUSES.get(data.get_status(ref), "planned")
         section = data.sections.get(ref)
-
-        if section is None:
-            home: dict[str, str] = {}
-        else:
-            place = section.heading if section.owner is None else section.owner
-            parts = (section.doc, place, section.id)
-            home = {
-                "planUrl": build_plan_url(snapshot, section),
-                "location": " › ".join(gen_non_null(parts)),
-            }
+        home = {} if section is None else _get_home(snapshot, section)
 
         yield {
             "id": _normalize_id(key),
@@ -427,9 +422,7 @@ def _build_areas(
         n.id: {
             data.get_leg(item.ref)
             for item in n.slices
-            if item.id not in _EXITS
-            and not item.deferred
-            and data.get_status(item.ref) != "complete"
+            if not item.deferred and data.get_status(item.ref) != "complete"
         }
         or {data.get_leg(n.id)}
         for n in nodes
@@ -640,7 +633,8 @@ def build_forward_track(
 
     Returns:
         The ``snapshot``, ``page``, ``focus``, ``phases``, ``milestones``,
-        ``history``, ``areas``, ``areaEdges``, and ``plans`` of the view.
+        ``history``, ``areas``, ``areaEdges``, and ``plans`` of the view; each phase
+        lists its ``work`` and the ``exits`` that close it, met once it lands.
 
     Raises:
         ValueError: If no ready slice belongs to a main-track planning phase.
@@ -689,6 +683,7 @@ def build_forward_track(
     landed = {n.id: "landed" for n in phases if data.get_status(n.id) == "complete"}
     current = {n.id: "next_up" for n in phases if n.id == owner}
     statuses = {**{n.id: "pending" for n in phases}, **current, **landed}
+    closed = {n.id: "complete" if n.id in landed else "planned" for n in phases}
     repository = snapshot.repository.rstrip("/")
     releases = _gen_release_events(repository, *history)
     landings = (
@@ -706,9 +701,6 @@ def build_forward_track(
     drawn, areas = _build_areas(data, *not_landed, **statuses)
     boxes = _place(drawn, list(areas))
     entries = {n.id: list(_gen_work_entries(data, n)) for n in phases}
-    exits = {
-        ref for ref, found in entries.items() if {e[1] for e in found}.issubset(_EXITS)
-    }
 
     if decision is None:
         open_decision: dict[str, dict[str, str]] = {}
@@ -747,8 +739,17 @@ def build_forward_track(
                 "status": statuses[n.id],
                 "planUrl": _get_plan_url(data, snapshot, n),
                 "dependency": _build_dependency(data, n, shown),
-                "workKind": "implementation" if n.id in exits else "slices",
                 "work": list(_gen_work_items(data, snapshot, focus, *entries[n.id])),
+                "exits": [
+                    {
+                        "id": _normalize_id(section.id.partition(".")[2]),
+                        "title": _get_title(data, section.id),
+                        "status": closed[n.id],
+                        "body": _get_detail(data, section.id),
+                        **_get_home(snapshot, section),
+                    }
+                    for section in data.get_exits(n.id)
+                ],
             }
             for n in phases
         ],

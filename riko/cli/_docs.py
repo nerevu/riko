@@ -24,7 +24,6 @@ from riko.base._paths import (
     PACKAGE_DIR,
     PYPROJECT,
     ROOT_DIR,
-    SEQUENCE_PATH,
     TESTS_DIR,
     TRACKER_PATH,
 )
@@ -86,7 +85,6 @@ _API_SURFACE_GROUPS = frozenset(
 )
 
 _GIT: str | None = which("git")
-_EXIT_SLUGS = ["add", "migrate", "delete"]
 
 _STATUS_BANNER = re.compile(
     r"^\s*>?\s*\*\*status\b\s*(?::|\*\*)", re.IGNORECASE | re.MULTILINE
@@ -103,13 +101,6 @@ _NON_AUTHORITATIVE_HEADER = re.compile(
 
 _NON_AUTHORITATIVE_TABLE_LINK = re.compile(r"\]\((?:archive|research)/")
 
-_R_PHASE = re.compile(
-    r"^### (?P<phase>R\d+[A-Z]?):.*?(?=^### R\d+[A-Z]?:|^## |\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-_PHASE_LEAD_IN = re.compile(
-    r"^\*\*(?P<phase>R\d+[A-Z]?)\.(?P<slug>[\w-]+):", re.MULTILINE
-)
 _BLOCK_START = re.compile(r"\s*(?:[-*+]|\d+[.)]|\||(?P<heading>#{1,6}))\s")
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
@@ -295,27 +286,6 @@ def _authority_namespace_offenders() -> list[str]:
             offenders.append(path.name)
 
     return offenders
-
-
-def _phase_closure_offenders() -> list[str]:
-    """
-    Finds R-phases whose last lead-ins are not their ordered ADD/MIGRATE/DELETE exit.
-
-    A sequence with no phase heading is itself an offender, so a heading-format change
-    cannot leave the check passing while it inspects nothing.
-    """
-    offenders: list[str] = []
-    matches = list(_R_PHASE.finditer(read_doc(SEQUENCE_PATH)))
-
-    for match in matches:
-        phase = match.group("phase")
-        leads = _PHASE_LEAD_IN.finditer(match.group(0))
-        slugs = [lead.group("slug") for lead in leads if lead.group("phase") == phase]
-
-        if slugs[-3:] != _EXIT_SLUGS:
-            offenders.append(phase)
-
-    return offenders if matches else ["no phase heading found"]
 
 
 def gen_paragraphs(lines: Sequence[str]) -> Iterator[tuple[int, Sequence[str]]]:
@@ -1007,9 +977,6 @@ def lint_docs() -> int:
         ),
         f"{GAMEPLANS_DIR}: status banners belong only in PHASE_CHECKLISTS.md": (
             _status_banner_offenders
-        ),
-        f"{SEQUENCE_PATH}: R-phase exits must contain ADD/MIGRATE/DELETE": (
-            _phase_closure_offenders
         ),
         f"{INTERNAL_DOCS_DIR}: completion claimed above packaged version": partial(
             _version_claim_offenders, _packaged_version()

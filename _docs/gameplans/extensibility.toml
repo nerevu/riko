@@ -5,6 +5,10 @@ id = "module-contract"
 blocked_by = ["R4E"]
 
 [[slices]]
+id = "module-definitions"
+deferred = true
+
+[[slices]]
 id = "plugin-ecosystem"
 blocked_by = ["extensibility.module-contract"]
 

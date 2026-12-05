@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Riko Forward Track snapshot",
-  "description": "Content contract for the forward-track page. Arrays preserve display order. The renderer supplies visual styles, status captions, controls, standard headings, and the snapshot marker; it derives counts and filters from phase status. Work-item status is independent of phase status. Strings are plain text with optional inline backticks, never executable HTML.",
+  "description": "Content contract for the forward-track page. Arrays preserve display order. The renderer supplies visual styles, status captions, controls, standard headings, and the snapshot marker; it derives counts and filters from phase status. Work-item status is independent of phase status, except that an exit is complete once its phase lands. Strings are plain text with optional inline backticks, never executable HTML.",
   "$comment": "Application checks: phase and milestone IDs are unique, as are area IDs and card IDs. Focus references resolve; focus.phase is the sole next_up phase. Work IDs are unique within a phase. Every card need names a card ref, every prerequisite card names a card ID, and every area edge names area IDs. Plan IDs share the area IDs' namespace and shelf-slice IDs the card IDs'; every plan edge names one of that plan's slice IDs.",
   "type": "object",
   "additionalProperties": false,
@@ -98,10 +98,10 @@
         "status": {"enum": ["landed", "next_up", "pending"]},
         "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://"},
         "dependency": {"$ref": "#/$defs/dependency"},
-        "workKind": {"enum": ["implementation", "slices"]},
-        "work": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "minItems": 1}
+        "work": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "minItems": 0, "description": "Named slices, each followed by the plan slices that land with it; empty while the phase is not sliced."},
+        "exits": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "maxItems": 3, "description": "Exit criteria in add, migrate, delete order, met once the phase lands."}
       },
-      "required": ["id", "title", "purpose", "status", "planUrl", "dependency", "workKind", "work"]
+      "required": ["id", "title", "purpose", "status", "planUrl", "dependency", "work", "exits"]
     },
     "milestone": {
       "type": "object", "additionalProperties": false,

@@ -885,6 +885,7 @@ below specialize that foundation rather than form a competing core sequence.
 | Slice | Lands with | Status |
 | --- | --- | --- |
 | [module-contract · Module contract](#slices) |  | Planned |
+| [module-definitions · Context-local module definitions](#slices) |  | Deferred |
 | [plugin-ecosystem · Plugin ecosystem](#slices) |  | Planned |
 | [workflow-v2 · Canonical Workflow v2](#slices) | extensibility.module-contract | Planned |
 | [observability · Observability integrations](#slices) |  | Planned |
@@ -900,6 +901,11 @@ with configuration JSON Schema, declared ports, and catalog export. Decorator me
 arrive with typed module configuration.
 
 Earlier notes call it E1.
+
+**module-definitions: Context-local module definitions.** Context-local module
+definitions, `with_module()`, and child-Context shadowing are unscheduled. The target
+semantics stay in [execution-semantics.md](execution-semantics.md) §Context and
+resources and [module-registry.md](module-registry.md).
 
 **plugin-ecosystem: Plugin ecosystem.** Conflict policy, provenance, isolated load
 failures, compatibility checks, and allow/deny policy on top of the shipped entry-point

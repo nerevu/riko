@@ -64,83 +64,51 @@ issues = [9]
 
 [phases.R0]
 area = "foundations"
-slices = [
-  { id = "add", landed = 2026-09-21 },
-  { id = "migrate", landed = 2026-09-21 },
-  { id = "delete", landed = 2026-09-21 },
-]
+landed = 2026-09-21
 
 [phases.R1]
 area = "foundations"
 blocked_by = ["R0"]
-slices = [
-  { id = "add", landed = 2026-09-21 },
-  { id = "migrate", landed = 2026-09-21 },
-  { id = "delete", landed = 2026-09-21 },
-]
+landed = 2026-09-21
 
 [phases.R2A]
 area = "identity"
 blocked_by = ["R1"]
-slices = [
-  { id = "add", landed = 2026-09-22 },
-  { id = "migrate", landed = 2026-09-22 },
-  { id = "delete", landed = 2026-09-22 },
-]
+landed = 2026-09-22
 
 [phases.R2B]
 area = "identity"
 blocked_by = ["R1", "R2A"]
 scheduled_after = ["M3"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R3]
 area = "definitions"
 blocked_by = ["R1"]
-slices = [
-  { id = "add", landed = 2026-09-24 },
-  { id = "migrate", landed = 2026-09-24 },
-  { id = "delete", landed = 2026-09-24 },
-  { id = "module-definitions", deferred = true },
-]
+landed = 2026-09-24
 
 [phases.R4A]
 area = "definitions"
 blocked_by = ["R3"]
-slices = [
-  { id = "add", landed = 2026-10-03 },
-  { id = "migrate", landed = 2026-10-03 },
-  { id = "delete", landed = 2026-10-03 },
-]
+landed = 2026-10-03
 
 [phases.R4B]
 area = "execution"
 blocked_by = ["R4A", "P10"]
-slices = [
-  { id = "add", landed = 2026-10-05 },
-  { id = "migrate", landed = 2026-10-05 },
-  { id = "delete", landed = 2026-10-05 },
-]
+landed = 2026-10-05
 
 [phases.R4C]
 area = "definitions"
 blocked_by = ["R4B"]
 slices = [
   { id = "seeds", landed = 2026-10-26 },
-  { id = "add", landed = 2026-11-03 },
-  { id = "migrate", landed = 2026-11-03 },
-  { id = "delete", landed = 2026-11-03 },
+  { id = "callable-map", landed = 2026-11-03 },
   { id = "decorated-or", deferred = true },
 ]
 
 [phases.R4D]
 area = "definitions"
 blocked_by = ["R4C"]
-slices = [
-  { id = "add", landed = 2026-11-10 },
-  { id = "migrate", landed = 2026-11-10 },
-  { id = "delete", landed = 2026-11-10 },
-]
+landed = 2026-11-10
 
 [phases.R4L]
 area = "config"
@@ -152,14 +120,18 @@ slices = [
   { id = "fast-construction", started = 2026-12-04, landed = 2026-12-04 },
   { id = "base-move", started = 2026-12-04, landed = 2026-12-04 },
   { id = "casefold-retire", started = 2026-12-04, landed = 2026-12-04 },
-  { id = "add", landed = 2026-12-04 },
-  { id = "migrate", landed = 2026-12-04 },
-  { id = "delete", landed = 2026-12-04 },
 ]
 
 [phases.R4E]
 area = "config"
-blocked_by = ["R4L"]
+blocked_by = [
+  "R4L",
+  "R4E.conf-reader",
+  "R4E.conf-immutability",
+  "R4E.legacy-keys",
+  "R4E.config-docstrings",
+  "R4E.conf-validator",
+]
 scheduled_after = ["M1"]
 decisions = [
   { id = "conf-reader" },
@@ -169,60 +141,23 @@ decisions = [
   { id = "conf-validator" },
 ]
 
-[[phases.R4E.slices]]
-id = "add"
-blocked_by = [
-  "R4E.conf-reader",
-  "R4E.conf-immutability",
-  "R4E.legacy-keys",
-  "R4E.config-docstrings",
-  "R4E.conf-validator",
-]
-
-[[phases.R4E.slices]]
-id = "migrate"
-blocked_by = [
-  "R4E.conf-reader",
-  "R4E.conf-immutability",
-  "R4E.legacy-keys",
-  "R4E.config-docstrings",
-  "R4E.conf-validator",
-]
-
-[[phases.R4E.slices]]
-id = "delete"
-blocked_by = [
-  "R4E.conf-reader",
-  "R4E.conf-immutability",
-  "R4E.legacy-keys",
-  "R4E.config-docstrings",
-  "R4E.conf-validator",
-]
-
 [phases.R5A]
 area = "feed-native"
 blocked_by = ["R4D"]
-slices = [
-  { id = "add", landed = 2026-11-14 },
-  { id = "migrate", landed = 2026-11-14 },
-  { id = "delete", landed = 2026-11-14 },
-]
+landed = 2026-11-14
 
 [phases.R5B]
 area = "state"
 blocked_by = ["R2B"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R5C]
 area = "state"
 blocked_by = ["R5A"]
 scheduled_after = ["R4E"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R6]
 area = "state"
 blocked_by = ["R2B", "R5C"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R7]
 area = "execution"
@@ -245,9 +180,6 @@ slices = [
     "tests/public/test_pipeline.py::TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open",
   ] },
   { id = "output-types", scheduled_after = ["planning-data.data-tomls"] },
-  { id = "add", lands_with = ["R7.fan-in", "R7.pubsub"] },
-  { id = "migrate", lands_with = ["R7.pubsub", "R7.output-types"] },
-  { id = "delete", lands_with = ["R7.pubsub"] },
   { id = "seed-handoff", scheduled_after = ["R7.fan-in"] },
   { id = "async-seed-close", scheduled_after = ["R7.seed-handoff"], flips = [
     "tests/internal/test_plan_closes.py::TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed",
@@ -268,16 +200,12 @@ area = "execution"
 slices = [
   { id = "spike", scheduled_after = ["M2"] },
   { id = "batching", scheduled_after = ["M4"] },
-  { id = "add", lands_with = ["R8.batching"] },
-  { id = "migrate", lands_with = ["R8.batching"] },
-  { id = "delete", lands_with = ["R8.batching"] },
 ]
 decisions = [{ id = "negotiation" }]
 
 [phases.R9]
 area = "execution"
 blocked_by = ["R6"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R10]
 area = "feed-native"
@@ -288,9 +216,6 @@ slices = [
   { id = "parity-batch", scheduled_after = ["M2"] },
   { id = "parser-protocol" },
   { id = "cleanup", blocked_by = ["R8", "R9"] },
-  { id = "add", lands_with = ["R10.cleanup"] },
-  { id = "migrate", lands_with = ["R10.cleanup"] },
-  { id = "delete", lands_with = ["R10.cleanup"] },
 ]
 
 [phases.R11]
@@ -300,21 +225,16 @@ slices = [
   { id = "read-only", blocked_by = ["R11.resource-seams"] },
   { id = "remaining", blocked_by = ["R6"] },
   { id = "adapters", blocked_by = ["R10"] },
-  { id = "add", lands_with = ["R11.adapters"] },
-  { id = "migrate", lands_with = ["R11.adapters"] },
-  { id = "delete", lands_with = ["R11.adapters"] },
 ]
 
 [phases.R11A]
 area = "ecosystem"
 blocked_by = ["R11", "mcp.plan-validation", "microsoft-administration.change-plan"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 [phases.R12]
 area = "ecosystem"
 blocked_by = ["R11", "P9", "P14", "extensibility.plugin-ecosystem"]
 scheduled_after = ["R11A"]
-slices = [{ id = "add" }, { id = "migrate" }, { id = "delete" }]
 
 # milestones
 
@@ -396,4 +316,5 @@ slices = [
   { id = "empty-focus", flips = [
     "tests/internal/test_planning.py::TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus",
   ] },
+  { id = "exit-criteria" },
 ]

@@ -54,8 +54,6 @@ _RUN_BINDING = (
 
 _RUN_DOC = ">>> from riko import run\n>>> g = list\n>>> x = run(g())"
 _BLOCK = ".. code-block:: python\n\n"
-_OPEN = "### R90: Open\n\n"
-_EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
 
 EXAMPLE_PROSE = [
     pytest.param(">>> a\n1\n\nWith b\nand c:\n\n>>> b", ["With b"], id="multi-line"),
@@ -665,36 +663,6 @@ class TestBindingLint:
         assert [issue.path.name for issue in gen_binding_issues(tmp_path)] == [
             "GUIDE.rst"
         ]
-
-
-PHASE_CLOSURES = [
-    pytest.param(f"### R90: Done\n\n**R90.slice: S.** s\n\n{_EXIT}", [], id="closed"),
-    pytest.param(
-        "### R90: Open\n\n**R90.delete: C.** c\n\n**R90.migrate: B.** b\n\n"
-        "**R90.add: A.** a\n",
-        ["R90"],
-        id="unordered",
-    ),
-    pytest.param(f"{_OPEN}{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"),
-    pytest.param("### R90 — Old\n\nNo exit.\n", ["no phase heading found"], id="none"),
-]
-
-
-class TestPhaseClosure:
-    """The sequence lint over each planning phase's exit items."""
-
-    @pytest.mark.parametrize(("text", "expected"), PHASE_CLOSURES)
-    def test_offenders_name_each_open_phase(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-        text: str,
-        expected: list[str],
-    ) -> None:
-        path = tmp_path / "sequence.md"
-        path.write_text(text, encoding="utf-8")
-        monkeypatch.setattr(_docs, "SEQUENCE_PATH", path)
-        assert _docs._phase_closure_offenders() == expected
 
 
 TERM_PATTERNS = [

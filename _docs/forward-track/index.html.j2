@@ -46,8 +46,8 @@
 <h2>{{ focus.heading }}</h2><p>{{ prose(focus.summary) }}</p>
 {% if focus.decision is defined %}<aside><b>{{ focus.decision.heading }}</b><p>{{ prose(focus.decision.body) }}</p></aside>{% endif %}
 </div>
-<div class="focus-work"><h3>Ready to start</h3>{{ worklist(current.work|selectattr('status', 'equalto', 'next_up')) }}
-<details><summary>All {{ current.work|length }} {{ current.id }} {{ 'slices' if current.workKind == 'slices' else 'work items' }}</summary>{{ worklist(current.work) }}</details></div>
+<div class="focus-work">{% if current.work %}<h3>Ready to start</h3>{{ worklist(current.work|selectattr('status', 'equalto', 'next_up')) }}
+<details><summary>All {{ current.work|length }} {{ current.id }} slices</summary>{{ worklist(current.work) }}</details>{% else %}<h3>Not sliced yet</h3>{% if current.exits %}<h3>Closes when</h3>{{ worklist(current.exits) }}{% endif %}{% endif %}</div>
 </section>
 <section id="phases"><h2>Phases</h2><nav class="filters" aria-label="Filter phases">
 {%- for key, label in [('all', 'All'), ('next_up', 'Next up'), ('pending', 'Pending'), ('landed', 'Landed')] %}<button aria-pressed="{{ 'true' if loop.first else 'false' }}" data-filter="{{ key }}">{{ label }} <span>{{ phases|length if key == 'all' else phases|selectattr('status', 'equalto', key)|list|length }}</span></button>{% endfor %}</nav>
@@ -86,7 +86,7 @@
 <footer>Generated from {% for l in snapshot.sources %}<a href="{{ l.url }}">{{ l.label }}</a>{{ ' · ' if not loop.last }}{% endfor %}.</footer>
 </main>
 {% for p in phases %}
-<dialog id="detail-{{ p.id }}" aria-labelledby="title-{{ p.id }}"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>{{ p.id }} · {{ phase_labels[p.status]|join(' ') }}</small><h2 id="title-{{ p.id }}">{{ p.title }}</h2><p>{{ prose(p.purpose) }}</p><p class="dep"><b>{{ p.dependency.badge }}</b> · {{ prose(p.dependency.detail) }}</p><h3>{{ 'Slices' if p.workKind == 'slices' else 'Exit work' }}</h3>{{ worklist(p.work, body=true) }}<a class="plan" href="{{ p.planUrl }}">Read the plan ↗</a></dialog>
+<dialog id="detail-{{ p.id }}" aria-labelledby="title-{{ p.id }}"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>{{ p.id }} · {{ phase_labels[p.status]|join(' ') }}</small><h2 id="title-{{ p.id }}">{{ p.title }}</h2><p>{{ prose(p.purpose) }}</p><p class="dep"><b>{{ p.dependency.badge }}</b> · {{ prose(p.dependency.detail) }}</p>{% if p.work %}<h3>Slices</h3>{{ worklist(p.work, body=true) }}{% else %}<h3>Not sliced yet</h3>{% endif %}{% if p.exits %}<h3>Closes when</h3>{{ worklist(p.exits, body=true) }}{% endif %}<a class="plan" href="{{ p.planUrl }}">Read the plan ↗</a></dialog>
 {% endfor %}
 {% for m in milestones %}
 <dialog id="detail-{{ m.id }}" aria-labelledby="title-{{ m.id }}"><form method="dialog"><button class="close" aria-label="Close">×</button></form><small>{{ m.id }}{% if m.date is defined %} · Landed <time>{{ m.date }}</time>{% endif %}</small><h2 id="title-{{ m.id }}">{{ m.title }}</h2><p>{{ prose(m.summary) }}</p><h3>Prerequisites</h3><ul class="prereqs">{% for r in (m.prerequisites if m.prerequisites is defined else []) %}{% set row = gate_rows[r.status] %}<li class="{{ row[0] }}"><span class="g">{{ row[1] }}</span>{% if r.card is defined and r.status != 'landed' %}<a href="#{{ r.card }}"><b>{{ r.ref }}</b> {{ r.title }}</a>{% else %}<span><b>{{ r.ref }}</b> {{ r.title }}</span>{% endif %}{% if r.detail %}<p>{{ prose(r.detail) }}</p>{% endif %}</li>{% endfor %}</ul><a class="plan" href="{{ m.planUrl }}">Read the plan ↗</a></dialog>

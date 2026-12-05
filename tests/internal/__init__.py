@@ -22,7 +22,7 @@ Index (file, then the subjects it owns, in file order):
                               PipelineDefinitionFields, WriteOperation, NormalizeTarget,
                               ResolveFormat, ValidateTargetMode, BuildWrite
     test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
-                              RstLint, BindingLint, PhaseClosure, TermLint, LiteralLint
+                              RstLint, BindingLint, TermLint, LiteralLint
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,

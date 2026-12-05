@@ -94,8 +94,6 @@ _RENDER_DOCS = {
     "stream.md": "**S1: Local slice.** Prose.\n",
 }
 
-_EXITS = [{"id": "add"}, {"id": "migrate"}, {"id": "delete"}]
-
 _TRACK_TEXT = """## Areas
 
 **core: Core work.** Context.
@@ -107,6 +105,12 @@ _TRACK_TEXT = """## Areas
 Lay the base.
 
 **R90.p: Base question.** Prose.
+
+**R90.add: Add the base.** Prose.
+
+**R90.migrate: Move to the base.** Prose.
+
+**R90.delete: Drop the old base.** Prose.
 
 ### R91: Split
 
@@ -120,13 +124,19 @@ Split it.
 
 **R91.q: Split question.** Why split.
 
+**R91.add: Add the split.** Prose.
+
 ### R92: Side
 
 **R90: needs the base.** Detail.
 
-### R93: Later
+**R92.add: Add the side.** Prose.
 
-### R94: Early
+**R92.migrate: Move to the side.** Prose.
+
+**R92.delete: Drop the old side.** Prose.
+
+### R93: Later
 
 ### M90: First release
 
@@ -140,8 +150,6 @@ Maybe ship.
 
 ### R95: Fork
 
-### R96: Left
-
 ### R97: Right
 """
 
@@ -150,7 +158,7 @@ _LANDED = {"landed": _DAY1}
 
 _TRACK_DOCS = {
     "plan.md": _TRACK_TEXT,
-    "stream.md": "**S90: Riding slice.** Prose.\n",
+    "stream.md": "**S90: Riding slice.** Prose.\n\n**S91: Later rider.** Prose.\n",
     "shelf.md": "# Shelf gameplan\n\n**a: First shelf slice.** Prose.\n",
 }
 
@@ -181,6 +189,24 @@ _FOCUS_PLAN = {
     },
     "lanes": {"L1": {"owner": "user", "slices": [{"id": key} for key in "abcde"]}},
 }
+_EXIT_PLAN = {
+    "phases": {
+        "R80": {
+            "doc": "plan.md",
+            "area": "core",
+            "blocked_by": ["R81"],
+            "slices": [{"id": "a"}],
+        },
+        "R81": {"area": "core"},
+    }
+}
+_R80_HEADING = "### R80: Main\n\n"
+_R80_EXITS = "**R80.add: A.** a\n\n**R80.migrate: B.** b\n\n**R80.delete: C.** c\n\n"
+_R80_SLICE = "**R80.a: S.** s\n\n"
+_R80_CLOSURE = (
+    "planning phase R80 exit lead-ins must be its last three, ordered add, migrate, "
+    "delete"
+)
 
 
 def _plan(phases: dict[str, object], **tables: object) -> PlanningData:
@@ -350,6 +376,15 @@ PLANNING_HOMES = [
         "More.",
         id="unclosed-title",
     ),
+    pytest.param(
+        {"phases": {"R80": {"doc": "plan.md", "area": "core"}}},
+        "### R80: Main\n\n**R80.add: Add it.** More.",
+        "R80.add",
+        "Add it",
+        "r80-main",
+        "More.",
+        id="exit-lead-in",
+    ),
 ]
 
 
@@ -502,6 +537,12 @@ PLANNING_PROBLEMS = [
         id="bare-id-lead-in",
     ),
     pytest.param(
+        {"phases": {"P20": {"doc": "plan.md"}}},
+        "## P20: Track\n\n**P20.add: Add it.** Text.",
+        "lead-in 'P20.add' in plan.md names no planning id",
+        id="exit-lead-in-off-the-main-track",
+    ),
+    pytest.param(
         {"phases": {"X1": {}}}, "", "planning phase X1 unlocks nothing", id="dead-end"
     ),
     pytest.param(
@@ -597,6 +638,27 @@ PLANNING_UNLOCKS = [
     pytest.param(
         {"X1": {}, "X2": {"blocked_by": ["X1"]}}, "X2", (), id="prerequisites-excluded"
     ),
+]
+
+
+EXIT_CLOSURES = [
+    pytest.param(
+        f"{_R80_HEADING}{_R80_SLICE}{_R80_EXITS}**R81: Needs it.** r\n",
+        False,
+        id="closed-before-an-edge-reason",
+    ),
+    pytest.param(
+        f"{_R80_HEADING}{_R80_SLICE}**R80.add: A.** a\n\n**R80.migrate: B.** b\n",
+        True,
+        id="missing-one",
+    ),
+    pytest.param(
+        f"{_R80_HEADING}{_R80_SLICE}**R80.delete: C.** c\n\n**R80.migrate: B.** b\n\n"
+        "**R80.add: A.** a\n",
+        True,
+        id="unordered",
+    ),
+    pytest.param(f"{_R80_HEADING}{_R80_EXITS}{_R80_SLICE}", True, id="not-last"),
 ]
 
 
@@ -699,6 +761,12 @@ class TestPlanningData:
             _TODAY
         )
         assert problem in "\n".join(map(str, problems))
+
+    @pytest.mark.parametrize(("text", "is_open"), EXIT_CLOSURES)
+    def test_exits_must_close_the_phase(self, text, is_open):
+        data = PlanningData.from_documents({"plan": _EXIT_PLAN}, {"plan.md": text})
+        problems = list(data.gen_problems(_TODAY))
+        assert (Problem(_R80_CLOSURE, "missing_home") in problems) is is_open
 
     @pytest.mark.parametrize(("phases", "problem"), MISSING_HOMES)
     def test_missing_homes_have_their_own_kind(self, phases, problem):
@@ -806,6 +874,11 @@ PLAN_FILE_ERRORS = [
     pytest.param(
         {"X1": {"title": "First"}}, "plan.toml phases.X1 has ['title']", id="title-key"
     ),
+    pytest.param(
+        {"R80": {"area": "core", "slices": [{"id": "add"}]}},
+        "plan.toml phases.R80: slice 'add' is an exit criterion",
+        id="exit-slice",
+    ),
 ]
 
 
@@ -894,42 +967,23 @@ class TestGeneratePlanningBlocks:
 _SNAPSHOT = Snapshot("main", "abc123", _TODAY, "https://example.com/repo")
 
 _TRACK_PHASES = {
-    "R90": {
-        "area": "core",
-        "slices": [{**item, **_LANDED} for item in _EXITS],
-        "decisions": [{"id": "p"}],
-    },
+    "R90": {"area": "core", **_LANDED, "decisions": [{"id": "p"}]},
     "R91": {
         "area": "core",
         "blocked_by": ["R90"],
         "decisions": [{"id": "q"}],
-        "slices": [
-            {"id": "a"},
-            {"id": "b"},
-            {"id": "c", "deferred": True},
-            *({**item, "lands_with": ["R91.b"]} for item in _EXITS),
-        ],
+        "slices": [{"id": "a"}, {"id": "b"}, {"id": "c", "deferred": True}],
     },
     "R92": {
         "area": "edge",
         "blocked_by": ["R90"],
         "decisions": [{"id": "s", "settled": _DAY1}],
-        "slices": _EXITS,
     },
-    "R93": {
-        "area": "edge",
-        "blocked_by": ["R91.b"],
-        "scheduled_after": ["R92", "R94"],
-        "slices": _EXITS,
-    },
-    "R94": {
-        "area": "edge",
-        "scheduled_after": ["R91"],
-        "slices": [{"id": "add", "designing": _DAY1}, *_EXITS[1:]],
-    },
-    "R95": {"area": "tail", "blocked_by": ["R91", "R92"], "slices": _EXITS},
-    "R96": {"area": "tail", "blocked_by": ["R95", "R91.q"], "slices": _EXITS},
-    "R97": {"area": "tail", "blocked_by": ["R95", "R92.s"], "slices": _EXITS},
+    "R93": {"area": "edge", "blocked_by": ["R91.b"], "scheduled_after": ["R92", "R94"]},
+    "R94": {"area": "edge", "scheduled_after": ["R91"], "designing": _DAY1},
+    "R95": {"area": "tail", "blocked_by": ["R91", "R92"]},
+    "R96": {"area": "tail", "blocked_by": ["R95", "R91.q"]},
+    "R97": {"area": "tail", "blocked_by": ["R95", "R92.s"]},
 }
 
 
@@ -954,9 +1008,9 @@ class TestBuildExport:
         assert isinstance(found, list)
         item = next(item for item in found if item["ref"] == "R91.a")
         docs = GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()
-        url = f"https://example.com/repo/blob/abc123/{docs}/plan.md?plain=1#L17"
+        url = f"https://example.com/repo/blob/abc123/{docs}/plan.md?plain=1#L23"
         location = (item["doc"], item["section"], item["line"], item["plan_url"])
-        assert location == ("plan.md", "R91: Split", 17, url)
+        assert location == ("plan.md", "R91: Split", 23, url)
 
 
 _TRACK_PLANS = {
@@ -974,7 +1028,12 @@ _TRACK_PLANS = {
             },
         },
     },
-    "stream": {"slices": [{"id": "S90", "lands_with": ["R91.a"]}]},
+    "stream": {
+        "slices": [
+            {"id": "S90", "lands_with": ["R91.a"]},
+            {"id": "S91", "lands_with": ["R93"], "designing": _DAY1},
+        ]
+    },
     "shelf": {
         "slices": [
             {"id": "a"},
@@ -1017,23 +1076,34 @@ FORWARD_TRACK_FIELDS = [
     pytest.param(("phases", "R91", "status"), "next_up", id="phase-next-up"),
     pytest.param(("phases", "R92", "status"), "pending", id="phase-pending"),
     pytest.param(
-        ("phases", "R90", "work", "add", "status"), "complete", id="work-complete"
+        ("phases", "R90", "exits", "add", "status"), "complete", id="exit-complete"
     ),
     pytest.param(
         ("phases", "R91", "work", "a", "status"), "next_up", id="work-next-up"
     ),
     pytest.param(
-        ("phases", "R94", "work", "add", "status"), "in_progress", id="work-in-design"
+        ("phases", "R91", "exits", "add", "status"), "planned", id="exit-never-next-up"
     ),
     pytest.param(
-        ("phases", "R93", "work", "add", "status"), "planned", id="work-planned"
+        ("phases", "R93", "work", "stream-s91", "status"),
+        "in_progress",
+        id="work-in-design",
     ),
+    pytest.param(("phases", "R92", "work"), [], id="unsliced-work"),
     pytest.param(
         ("phases", "R91", "work", "c", "status"), "deferred", id="work-deferred"
     ),
-    pytest.param(("phases", "R91", "workKind"), "slices", id="work-kind-slices"),
-    pytest.param(("phases", "R92", "workKind"), "implementation", id="work-kind-exits"),
-    pytest.param(("phases", "R92", "work", "add", "title"), "R92 · ADD", id="exit"),
+    pytest.param(
+        ("phases", "R92", "exits", "add", "title"), "Add the side", id="exit-title"
+    ),
+    pytest.param(
+        ("phases", "R92", "exits", "add", "location"),
+        "plan.md › R92 › R92.add",
+        id="exit-location",
+    ),
+    pytest.param(
+        ("phases", "R92", "exits", "ids"), ["add", "migrate", "delete"], id="exit-order"
+    ),
     pytest.param(
         ("phases", "R91", "work", "a", "title"), "R91.a · First slice", id="work-label"
     ),
@@ -1046,6 +1116,11 @@ FORWARD_TRACK_FIELDS = [
         ("phases", "R91", "work", "a", "location"),
         "plan.md › R91 › R91.a",
         id="work-location",
+    ),
+    pytest.param(
+        ("phases", "R93", "work", "stream-s91", "title"),
+        "R93 · Later rider",
+        id="rider-on-a-bare-phase",
     ),
     pytest.param(
         ("phases", "R91", "work", "stream-s90", "location"),
@@ -1262,11 +1337,14 @@ class TestBuildForwardTrack:
 FORWARD_TRACK_PAGE_MARKUP = [
     pytest.param(
         '<a href="https://example.com/org/repo/blob/abc1234/'
-        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md?plain=1#L17" '
+        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md?plain=1#L23" '
         'title="plan.md › R91 › R91.a">R91.a · First slice</a>',
         id="work-links-its-paragraph",
     ),
-    pytest.param('<span class="w-title">R92 · ADD</span>', id="unlinked-work"),
+    pytest.param(
+        "needs the side</p><h3>Not sliced yet</h3><h3>Closes when</h3>",
+        id="unsliced-phase",
+    ),
     pytest.param('<span class="tag">S90</span>', id="rider-tag"),
     pytest.param('<span class="w-status">Deferred</span>', id="deferred-label"),
     pytest.param(

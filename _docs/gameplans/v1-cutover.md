@@ -320,7 +320,7 @@ the same step (triage 2026-10-28).
 | [cli-consumers · Console scripts on Workflow v2](#slices) |  | Complete |
 | [v1-classes · v1 pipe and collection classes removed](#slices) |  | Complete |
 | [v1-compiler · v1 compiler core removed](#slices) |  | Complete |
-| [sink-names · Sink names and the Sinks bucket removed](#slices) | R5C.delete | Planned |
+| [sink-names · Sink names and the Sinks bucket removed](#slices) | R5C | Planned |
 <!-- /planning-slices -->
 
 **gate: Fluent surface gate.** The v2 fluent `Pipeline` surface and end-to-end

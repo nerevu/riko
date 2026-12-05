@@ -25,7 +25,7 @@ lands_with = ["R7.fan-in"]
 
 [[slices]]
 id = "streaming-write"
-lands_with = ["R5C.add"]
+lands_with = ["R5C"]
 
 [[slices]]
 id = "streaming-fetch"
