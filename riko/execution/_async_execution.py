@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 
 from attrs import define, field
 
+from riko.bado._aiterutils import aauto_close, as_async, maybe_aclosing
+from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     CancelScope,
     Event,
@@ -27,24 +29,10 @@ from riko.bado._backend import (
     lowlevel,
     move_on_after,
 )
-from riko.bado._util import (
-    amap_values,
-    as_awaitable,
-    asyncify,
-    maybe_aclosing,
-    maybe_async,
-    syncify,
-)
-from riko.bado.itertools import (
-    AsyncTee,
-    aauto_close,
-    aislice,
-    amap,
-    as_async,
-    async_flat_map,
-)
+from riko.bado._concurrent import async_flat_map
+from riko.bado._util import amap_values, as_awaitable, asyncify, maybe_async, syncify
+from riko.bado.itertools import aislice, amap
 from riko.base._config import DEFAULT_OUTPUT
-from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner
 from riko.base._guards import AsyncClosable
@@ -93,7 +81,6 @@ from ._provenance import (
     run_tracked_item,
 )
 from ._resource_acquisition import build_context_manager, call_factory
-from ._resource_view import ResourceView
 from ._sync_execution import take_streams
 
 if TYPE_CHECKING:
@@ -177,16 +164,16 @@ async def _aclose_streams(primary: BaseException | None, *streams: object) -> No
 
 
 async def _atake_streams(
-    limit: int, streams: AsyncIterable[AsyncStreamOf[object]]
+    count: int, streams: AsyncIterable[AsyncStreamOf[object]]
 ) -> list[AsyncStreamOf[object]]:
     """
-    Takes up to ``limit`` of a splitter's async streams.
+    Takes up to ``count`` of a splitter's async streams.
 
     Closes ``streams`` after taking. When taking one fails, closes each stream it took.
     """
     _streams: list[AsyncStreamOf[object]] = []
 
-    async with aclosing(aislice(streams, limit)) as taken:
+    async with aclosing(aislice(streams, count)) as taken:
         try:
             async for stream in taken:
                 _streams.append(stream)
@@ -367,13 +354,17 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
     is_async: ClassVar[bool] = True
 
     @cached_property
-    def _concurrency_budget(self) -> Semaphore:
-        """A cap shared by all mappable nodes on the number of items in flight."""
+    def _concurrency_budget(self) -> Semaphore | None:
+        """
+        A cap shared by all mappable nodes on the number of items in flight.
+
+        ``None`` when the limit is ``math.inf``.
+        """
         if (limit := self.settings.async_policy.limit) is None:
             msg = "only a concurrent execution has an item limit to share"
             raise InvalidPipelineError(msg)
 
-        return Semaphore(limit)
+        return Semaphore(limit) if isinstance(limit, int) else None
 
     async def __aenter__(self) -> Self:
         return self
@@ -848,13 +839,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         node_id = node.node.id
         active = [port for port in node.output_ports if demand[node_id, port]]
-        tee = AsyncTee(stream, max_lag=config.branch_buffer)
+        tee = AsyncTee(stream, buffer=self._branch_buffer)
         feed = tee.branch()
         parents = {port: tee.branch() for port in active}
         run.add(tee, *parents.values())
         _values = _aunwrap(feed)
         named_values = extras.map_inputs(_aunwrap, named)
-        limit = node.splits + 1
+        count = node.splits + 1
 
         name = node.module.name
 
@@ -863,7 +854,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             def take(streams: Cascade) -> list[StreamOf[object]]:
                 cascade = map(require_stream, streams, repeat(name))
                 _streams = auto_close(cascade, streams, bridge=syncify)
-                return take_streams(limit, _streams)
+                return take_streams(count, _streams)
 
             _interface = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
             run.add(_values, *named_values.streams)
@@ -879,7 +870,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             extra = extras.build_kwargs(named_values)
             cascade = interface.call(_values, run.context, **extra)
             require = compose_inner(aauto_close, require_async_stream, name)
-            streams = await _atake_streams(limit, amap(require, cascade))
+            streams = await _atake_streams(count, amap(require, cascade))
 
         try:
             node.validate_streams(*streams)
@@ -933,8 +924,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         if readers == 1:
             steps[key] = [stream]
         else:
-            max_lag = config.branch_buffer
-            tee = AsyncTee(stream, isolate=True, max_lag=max_lag)
+            buffer = self._branch_buffer
+            tee = AsyncTee(stream, isolate=True, buffer=buffer)
             branches = [tee.branch() for _ in range(readers)]
             run.add(tee, *branches)
             steps[key] = [*branches]
@@ -978,31 +969,27 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         node = plan.nodes[node_id]
         roots = None if seed is None else agen_result_envelopes(node_id, seed)
-        closables = self._resolve_node_inputs(steps, node.incoming, roots)
-        named, others = closables.named, closables.others
+        inputs = self._resolve_node_inputs(steps, node.incoming, roots)
+        named, others = inputs.named, inputs.others
 
         if node.resources:
             bindings = self._require_bindings(node.resources)
-            resources = ResourceView(await amap_values(self.aacquire, bindings))
+            values = await amap_values(self.aacquire, bindings)
         else:
-            resources = None
+            values = None
 
-        if closables.stream is None:
+        if inputs.stream is None:
             _envelopes = as_async(DEFAULT_ENVELOPES if others is None else ())
         else:
-            _envelopes = closables.stream
+            _envelopes = inputs.stream
+
+        extras = self._build_extras(node, inputs, values, self._to_sync)
 
         match node:
             case PreparedSplitter():
-                extras = ExecutionExtras(others=others, resources=resources)
                 args = (run, node, _envelopes, named, extras)
                 ports = await self._abuild_splitter_ports(*args, demand=demand)
             case PreparedNode():
-                embed = self._select_embed(node, self._to_sync)
-                extras = ExecutionExtras(
-                    others=others, resources=resources, embed=embed
-                )
-
                 args = (run, node, _envelopes, named, extras)
 
                 if node.is_mappable:
@@ -1015,13 +1002,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                     named_values = extras.map_inputs(provenance.agen_values, named)
                     extra = extras.build_kwargs(named_values)
                     normalizer = interface.item_normalizer
-                    values = provenance.agen_values(_envelopes, normalizer)
-                    raw = interface.call(values, run.context, **extra)
+                    items = provenance.agen_values(_envelopes, normalizer)
+                    raw = interface.call(items, run.context, **extra)
 
                     stream = require_async_stream(raw, node.module.name)
                     results = aauto_close(stream, inline=False)
                     envelope_gen = provenance.agen_envelopes(results)
-                    closables = (results, *named_values.streams, values)
+                    closables = (results, *named_values.streams, items)
                     envelopes = aauto_close(envelope_gen, *closables, inline=False)
 
                 ports = {OUT: envelopes}

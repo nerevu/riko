@@ -12,8 +12,9 @@ from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self
 
+from riko.bado._aiterutils import aauto_close
 from riko.bado._util import maybe_async
-from riko.bado.itertools import aauto_close, aiter_sentinel
+from riko.bado.itertools import aiter_sentinel
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._iterutils import log_failure
 from riko.base._sentinels import MISSING, MissingType

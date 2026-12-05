@@ -19,8 +19,7 @@ from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
-from riko.execution import _async_execution as async_execution_module
-from riko.execution import _sync_execution as sync_execution_module
+from riko.execution import _execution as execution_module
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
@@ -1109,7 +1108,7 @@ class TestPlanRun:
         self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(sync_execution_module, "settings", capped)
+        monkeypatch.setattr(execution_module, "config", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 
@@ -1564,7 +1563,7 @@ class TestAsyncPlanRun:
         self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(async_execution_module, "config", capped)
+        monkeypatch.setattr(execution_module, "config", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 

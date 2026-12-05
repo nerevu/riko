@@ -12,8 +12,10 @@ from collections.abc import AsyncIterable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from riko.bado._util import maybe_aclosing, maybe_async, maybe_closing
-from riko.bado.itertools import aislice, as_async
+from riko.bado._aiterutils import as_async, maybe_aclosing
+from riko.bado._util import maybe_async
+from riko.bado.itertools import aislice
+from riko.base._iterutils import maybe_closing
 from riko.base._logging import get_logger
 from riko.types._wrappers import is_subpipe
 

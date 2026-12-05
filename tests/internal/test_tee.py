@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from riko.bado._async_tee import AsyncTee, AsyncTeeBranch
 from riko.bado._backend import (
     CancelScope,
     Event,
@@ -16,9 +17,9 @@ from riko.bado._backend import (
     create_task_group,
     fail_after,
 )
-from riko.bado.itertools import AsyncTee, AsyncTeeBranch, alist
+from riko.bado.itertools import alist
 from riko.base._exceptions import PipelineError, PipelineStateError
-from riko.base._iterutils import Tee
+from riko.base._tee import Tee
 from tests import async_test, skipif_sync
 from tests._streams import AsyncPullLog, PullLog, gen_capped_count, gen_items
 
@@ -197,12 +198,6 @@ _ADEFERRED_CLOSES = [
 ]
 
 
-_BAD_LAGS = [
-    pytest.param(0, ValueError, "at least 1", id="zero"),
-    pytest.param(2.5, TypeError, "an integer or math.inf", id="fraction"),
-]
-
-
 async def _collect(
     read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
     branch: AsyncTeeBranch[object],
@@ -235,10 +230,10 @@ class TestTee:
         assert original == {"n": [1]}
         tee.close()
 
-    def test_max_lag_overflow_discards_every_buffer_and_keeps_raising(self):
+    def test_buffer_overflow_discards_every_buffer_and_keeps_raising(self):
         """An overflow empties every queue, closes the source, and fails each read."""
         log: list[str] = []
-        tee = Tee(_Source(list(range(5)), log), max_lag=2)
+        tee = Tee(_Source(list(range(5)), log), buffer=2)
         first, second = tee.branch(), tee.branch()
         assert [next(first), next(first)] == [0, 1]
 
@@ -521,7 +516,7 @@ class TestTee:
     def test_cleanup_failure_beside_an_overflow_keeps_the_overflow(self, riko_warnings):
         """The overflow stays primary and notes and logs the close failure."""
         failure = OSError("close failed")
-        tee = Tee(_Source([0, 1], [], close_error=failure), max_lag=1)
+        tee = Tee(_Source([0, 1], [], close_error=failure), buffer=1)
         first, _ = tee.branch(), tee.branch()
         assert next(first) == 0
 
@@ -538,7 +533,7 @@ class TestTee:
     ):
         """The overflow stays primary and discards when its cleanup is interrupted."""
         interrupt = KeyboardInterrupt()
-        tee = Tee(_Source([0, 1], [], close_error=interrupt), max_lag=1)
+        tee = Tee(_Source([0, 1], [], close_error=interrupt), buffer=1)
         first, second = tee.branch(), tee.branch()
         assert next(first) == 0
 
@@ -641,17 +636,16 @@ class TestTee:
         tee = Tee(_Source([0, KeyboardInterrupt()], []))
         first, _ = tee.branch(), tee.branch()
         assert next(first) == 0
-        monkeypatch.setattr("riko.base._iterutils.PipelineError", interrupt_again)
+        monkeypatch.setattr("riko.base._tee.PipelineError", interrupt_again)
 
         with pytest.raises(KeyboardInterrupt):
             next(first)
 
         assert tee._advancer is None
 
-    @pytest.mark.parametrize(("max_lag", "error", "message"), _BAD_LAGS)
-    def test_rejects_an_invalid_max_lag(self, max_lag, error, message):
-        with pytest.raises(error, match=f"max_lag must be {message}"):
-            Tee([], max_lag=max_lag)
+    def test_rejects_an_invalid_buffer(self):
+        with pytest.raises(ValueError, match="buffer must be at least 1"):
+            Tee([], buffer=0)
 
     @pytest.mark.parametrize(("state", "act"), _LATE_BRANCHES)
     def test_branch_after_first_read_or_close_raises(self, state, act):
@@ -694,10 +688,10 @@ class TestAsyncTee:
         await tee.aclose()
 
     @async_test
-    async def test_max_lag_overflow_discards_every_buffer_and_keeps_raising(self):
+    async def test_buffer_overflow_discards_every_buffer_and_keeps_raising(self):
         """An overflow empties every queue, closes the source, and fails each read."""
         log: list[str] = []
-        tee = AsyncTee(_ASource(list(range(5)), log), max_lag=2)
+        tee = AsyncTee(_ASource(list(range(5)), log), buffer=2)
         first, second = tee.branch(), tee.branch()
         assert [await anext(first), await anext(first)] == [0, 1]
 
@@ -1082,7 +1076,7 @@ class TestAsyncTee:
         tee = AsyncTee(_ASource([0, KeyboardInterrupt()], []))
         first, _ = tee.branch(), tee.branch()
         assert await anext(first) == 0
-        monkeypatch.setattr("riko.base._iterutils.PipelineError", interrupt_again)
+        monkeypatch.setattr("riko.base._tee.PipelineError", interrupt_again)
 
         with pytest.raises(KeyboardInterrupt):
             await anext(first)
@@ -1130,7 +1124,7 @@ class TestAsyncTee:
     ):
         """The overflow stays primary and notes and logs the close failure."""
         failure = OSError("close failed")
-        tee = AsyncTee(_ASource([0, 1], [], close_error=failure), max_lag=1)
+        tee = AsyncTee(_ASource([0, 1], [], close_error=failure), buffer=1)
         first, _ = tee.branch(), tee.branch()
         assert await anext(first) == 0
 
@@ -1148,7 +1142,7 @@ class TestAsyncTee:
     ):
         """The overflow stays primary and discards when its cleanup is interrupted."""
         interrupt = KeyboardInterrupt()
-        tee = AsyncTee(_ASource([0, 1], [], close_error=interrupt), max_lag=1)
+        tee = AsyncTee(_ASource([0, 1], [], close_error=interrupt), buffer=1)
         first, second = tee.branch(), tee.branch()
         assert await anext(first) == 0
 
@@ -1182,10 +1176,9 @@ class TestAsyncTee:
         await tee.aclose()
 
     @skipif_sync
-    @pytest.mark.parametrize(("max_lag", "error", "message"), _BAD_LAGS)
-    def test_rejects_an_invalid_max_lag(self, max_lag, error, message):
-        with pytest.raises(error, match=f"max_lag must be {message}"):
-            AsyncTee(_ASource([], []), max_lag=max_lag)
+    def test_rejects_an_invalid_buffer(self):
+        with pytest.raises(ValueError, match="buffer must be at least 1"):
+            AsyncTee(_ASource([], []), buffer=0)
 
     @pytest.mark.parametrize(("state", "act"), _ALATE_BRANCHES)
     @async_test

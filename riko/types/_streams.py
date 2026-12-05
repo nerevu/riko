@@ -161,7 +161,7 @@ def require_async_stream[T](value: AnyIterable[T], name: str) -> AsyncStreamOf[T
         TypeError: If ``value`` isn't an async iterator.
 
     Examples:
-        >>> from riko.bado.itertools import as_async
+        >>> from riko import as_async
         >>>
         >>> stream = require_async_stream(as_async([1]), "count")
         >>> require_async_stream([1], "count")

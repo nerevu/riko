@@ -32,7 +32,8 @@ from collections.abc import AsyncIterator, Generator, Iterable, Iterator
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any, Self
 
-from riko.bado.itertools import as_async, materialize
+from riko.bado._aiterutils import as_async
+from riko.bado.itertools import materialize
 from riko.base._dateutils import Deadline
 from riko.base._logging import get_logger
 from riko.types._enums import BasicCastType

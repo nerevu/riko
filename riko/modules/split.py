@@ -27,10 +27,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from riko.bado.itertools import AsyncTee, as_async
+from riko.bado._aiterutils import as_async
+from riko.bado._async_tee import AsyncTee
 from riko.base._config import settings
-from riko.base._iterutils import Tee
 from riko.base._logging import get_logger
+from riko.base._tee import Tee
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import splitter
@@ -87,8 +88,8 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
         ({'x': 0}, {'x': 0})
 
     """
-    isolate, max_lag = bool(objconf.isolate), settings.branch_buffer
-    tee = AsyncTee(as_async(stream), isolate=isolate, max_lag=max_lag)
+    isolate, buffer = bool(objconf.isolate), settings.branch_buffer
+    tee = AsyncTee(as_async(stream), isolate=isolate, buffer=buffer)
     branches = tuple(tee.branch() for _ in range(int(objconf.splits)))
     return as_async(branches)
 
@@ -124,8 +125,8 @@ def parser(
         {'x': 0}
 
     """
-    isolate, max_lag = bool(objconf.isolate), settings.branch_buffer
-    tee = Tee(stream, isolate=isolate, max_lag=max_lag)
+    isolate, buffer = bool(objconf.isolate), settings.branch_buffer
+    tee = Tee(stream, isolate=isolate, buffer=buffer)
     return iter(tuple(tee.branch() for _ in range(int(objconf.splits))))
 
 

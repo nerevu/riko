@@ -20,10 +20,10 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 
 from attrs import define, field
 
+from riko.bado._aiterutils import aauto_close
 from riko.bado._backend import fail_after, move_on_after, start_blocking_portal
-from riko.bado._util import as_awaitable, maybe_async, maybe_closing, run_bridged
-from riko.bado.itertools import aauto_close
-from riko.base._config import DEFAULT_OUTPUT, settings
+from riko.bado._util import as_awaitable, maybe_async, run_bridged
+from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner, map_values
 from riko.base._guards import (
@@ -32,8 +32,9 @@ from riko.base._guards import (
     is_async_callable,
     is_awaitable,
 )
-from riko.base._iterutils import Tee, auto_close, partition, raise_failures
+from riko.base._iterutils import auto_close, maybe_closing, partition, raise_failures
 from riko.base._require_guards import require_non_null
+from riko.base._tee import Tee
 from riko.coercion._sequences import listize
 from riko.types._enums import Executor
 from riko.types._feed import (
@@ -75,7 +76,6 @@ from ._prepared import (
 )
 from ._provenance import NodeProvenance, gen_result_envelopes
 from ._resource_acquisition import build_context_manager, call_factory
-from ._resource_view import ResourceView
 
 if TYPE_CHECKING:
     from collections import Counter
@@ -156,10 +156,10 @@ def _close_streams(primary: BaseException | None, *streams: StreamOf[object]) ->
 
 
 def take_streams(
-    limit: int, streams: Iterable[StreamOf[object]]
+    count: int, streams: Iterable[StreamOf[object]]
 ) -> list[StreamOf[object]]:
     """
-    Takes up to ``limit`` of a splitter's streams.
+    Takes up to ``count`` of a splitter's streams.
 
     Closes ``streams`` after taking. When taking one fails, closes each stream it took.
     """
@@ -167,7 +167,7 @@ def take_streams(
 
     with maybe_closing(streams):
         try:
-            for stream in islice(streams, limit):
+            for stream in islice(streams, count):
                 _streams.append(stream)  # noqa: PERF402 (kept on a failed take)
         except BaseException as primary:
             _close_streams(primary, *_streams)
@@ -825,13 +825,13 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         """
         node_id = node.node.id
         active = (port for port in node.output_ports if demand[node_id, port])
-        tee = Tee(stream, max_lag=settings.branch_buffer)
+        tee = Tee(stream, buffer=self._branch_buffer)
         feed = tee.branch()
         parents = {port: tee.branch() for port in active}
         run.add(tee, *parents.values())
         _values = _unwrap(feed)
         named_values = extras.map_inputs(_unwrap, named)
-        limit = node.splits + 1
+        count = node.splits + 1
 
         name = node.module.name
 
@@ -857,7 +857,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
             require = compose_inner(auto_close, require_stream, name)
             cascade = map(require, _streams)
 
-        streams = take_streams(limit, auto_close(cascade, _streams))
+        streams = take_streams(count, auto_close(cascade, _streams))
 
         try:
             node.validate_streams(*streams)
@@ -907,8 +907,8 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         if readers == 1:
             steps[key] = [stream]
         else:
-            max_lag = settings.branch_buffer
-            tee = Tee(stream, isolate=True, max_lag=max_lag)
+            buffer = self._branch_buffer
+            tee = Tee(stream, isolate=True, buffer=buffer)
             branches = [tee.branch() for _ in range(readers)]
             steps[key] = [*branches]
             run.add(tee, *branches)
@@ -950,31 +950,26 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         """
         node = plan.nodes[node_id]
         roots = None if seed is None else gen_result_envelopes(node_id, seed)
-        closables = self._resolve_node_inputs(steps, node.incoming, roots)
-        named, others = closables.named, closables.others
+        inputs = self._resolve_node_inputs(steps, node.incoming, roots)
+        named, others = inputs.named, inputs.others
 
         if node.resources:
-            bindings = self._require_bindings(node.resources)
-            resources = ResourceView(map_values(self.acquire, bindings))
+            values = map_values(self.acquire, self._require_bindings(node.resources))
         else:
-            resources = None
+            values = None
 
-        if closables.stream is None:
+        if inputs.stream is None:
             _envelopes = iter(DEFAULT_ENVELOPES if others is None else ())
         else:
-            _envelopes = closables.stream
+            _envelopes = inputs.stream
+
+        extras = self._build_extras(node, inputs, values, self._to_sync)
 
         match node:
             case PreparedSplitter():
-                extras = ExecutionExtras(others=others, resources=resources)
                 args = (run, node, _envelopes, named, extras)
                 ports = self._build_splitter_ports(*args, demand=demand)
             case PreparedNode():
-                embed = self._select_embed(node, self._to_sync)
-                extras = ExecutionExtras(
-                    others=others, resources=resources, embed=embed
-                )
-
                 args = (run, node, _envelopes, named, extras)
 
                 if node.is_mappable:
@@ -987,12 +982,12 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                     named_values = extras.map_inputs(provenance.gen_values, named)
                     extra = extras.build_kwargs(named_values)
                     normalizer = interface.item_normalizer
-                    values = provenance.gen_values(_envelopes, normalizer)
-                    raw = interface.call(values, run.context, **extra)
+                    items = provenance.gen_values(_envelopes, normalizer)
+                    raw = interface.call(items, run.context, **extra)
 
                     results = auto_close(require_stream(raw, node.module.name))
                     envelope_gen = provenance.gen_envelopes(results)
-                    closables = (results, values, *named_values.streams)
+                    closables = (results, items, *named_values.streams)
                     envelopes = auto_close(envelope_gen, *closables)
 
                 ports = {OUT: envelopes}

@@ -457,7 +457,7 @@ homes.) **Carryover:** the non-P9A P9 work — installed-env aggregate
 
 Bounded parallel mapping with bounded in-flight memory:
 unordered `async_map_stream` + ordered `async_map_ordered_stream`
-(`riko/bado/itertools.py`, in-flight memory within `limit + buffer`); a sync executor
+(`riko/bado/_concurrent.py`, in-flight memory within `limit + buffer`); a sync executor
 abstraction (now `riko/execution/_pools.py`: `_PoolLifetime`, with `get_worker_cnt` in
 `riko/base/_config.py`; the `Executor` enum is in `riko/types/_enums.py`); and a
 shared-budget foundation (anyio `Semaphore` threaded through `async_map*` as opt-in

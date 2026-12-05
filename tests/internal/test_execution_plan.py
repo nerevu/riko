@@ -13,15 +13,11 @@ import pytest
 from attrs import evolve
 
 from riko.bado import run
-from riko.bado._util import (
-    asyncify,
-    maybe_aclosing,
-    maybe_async,
-    maybe_closing,
-    syncify,
-)
+from riko.bado._aiterutils import maybe_aclosing
+from riko.bado._util import asyncify, maybe_async, syncify
 from riko.bado.itertools import as_async
 from riko.base._exceptions import InvalidPipelineError, UnsupportedModuleError
+from riko.base._iterutils import maybe_closing
 from riko.definitions import _inputs as inputs_module
 from riko.definitions import _workflow_definition as workflow_definitions
 from riko.definitions._context import Context

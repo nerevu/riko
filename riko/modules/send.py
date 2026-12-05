@@ -30,8 +30,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from riko.bado._util import maybe_aclosing
-from riko.bado.itertools import as_async
+from riko.bado._aiterutils import as_async, maybe_aclosing
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_arg
 from riko.runtime._pubsub import async_hub, sync_hub

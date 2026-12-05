@@ -34,7 +34,18 @@ from itertools import chain, pairwise
 from operator import attrgetter
 from typing import TYPE_CHECKING, NamedTuple
 
-from riko.base._api_surface import EXT_CODEGEN, EXTENSION, STABLE, TYPES
+from riko.base._api_surface import (
+    BADO,
+    EXT_CODEGEN,
+    EXT_MODULES,
+    EXT_TARGETS,
+    EXT_WORKFLOWS,
+    EXTENSION,
+    IO_,
+    MODULES,
+    STABLE,
+    TYPES,
+)
 from riko.base._config import ASYNC_DOCTEST_MARKERS
 from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import ROOT_DIR
@@ -66,6 +77,12 @@ _PUBLIC_PATHS: tuple[tuple[str, frozenset[str]], ...] = (
     ("riko.ext", EXTENSION),
     ("riko.ext.codegen", EXT_CODEGEN),
     ("riko.types", TYPES),
+    ("riko.bado", BADO),
+    ("riko.io", IO_),
+    ("riko.modules", MODULES),
+    ("riko.ext.modules", EXT_MODULES),
+    ("riko.ext.targets", EXT_TARGETS),
+    ("riko.ext.workflows", EXT_WORKFLOWS),
 )
 
 BANNED_LEADS: tuple[str, ...] = ("Return", "Yield")
@@ -471,8 +488,9 @@ def resolve_public_path(name: str) -> str | None:
         name: An importable name.
 
     Returns:
-        The first of ``riko``, ``riko.ext``, ``riko.ext.codegen``, or ``riko.types``
-        that exports ``name``, or ``None`` when no supported path does.
+        The first supported namespace that exports ``name`` (``riko``, ``riko.ext``,
+        ``riko.ext.codegen``, and ``riko.types`` before the narrower namespaces), or
+        ``None`` when none does.
 
     Examples:
         >>> resolve_public_path("Pipeline")
@@ -485,10 +503,9 @@ def resolve_public_path(name: str) -> str | None:
     return next((path for path, names in _PUBLIC_PATHS if name in names), None)
 
 
-def _is_private_path(module: str) -> bool:
-    """Detects a ``riko`` module path with an underscore-prefixed segment."""
-    segments = module.split(".")
-    return segments[0] == "riko" and any(seg.startswith("_") for seg in segments[1:])
+def _is_supported_path(module: str, name: str) -> bool:
+    """Detects whether ``module`` is a supported namespace that exports ``name``."""
+    return any(module == path and name in names for path, names in _PUBLIC_PATHS)
 
 
 def _gen_example_trees(doc: str) -> Iterator[Module]:
@@ -502,9 +519,12 @@ def _gen_example_trees(doc: str) -> Iterator[Module]:
         yield tree
 
 
-def gen_private_imports(doc: str) -> Iterator[tuple[str, str, str]]:
+def gen_unsupported_imports(doc: str) -> Iterator[tuple[str, str, str]]:
     """
-    Finds doctest imports of public names through private module paths.
+    Finds doctest imports of public names through paths that don't export them.
+
+    A public name imports only from a supported namespace that exports it, never from
+    its defining module, private or not.
 
     Args:
         doc: A cleaned docstring.
@@ -514,27 +534,26 @@ def gen_private_imports(doc: str) -> Iterator[tuple[str, str, str]]:
 
     Examples:
         >>> doc = ">>> from riko.runtime._pipeline import Pipeline"
-        >>> list(gen_private_imports(doc))
+        >>> list(gen_unsupported_imports(doc))
         [('from riko.runtime._pipeline import Pipeline', 'Pipeline', 'riko')]
-        >>> list(gen_private_imports(">>> from riko import Pipeline"))
+        >>> doc = ">>> from riko.bado.itertools import aauto_close"
+        >>> list(gen_unsupported_imports(doc))
+        [('from riko.bado.itertools import aauto_close', 'aauto_close', 'riko.ext')]
+        >>> list(gen_unsupported_imports(">>> from riko.bado import run"))
         []
 
     """
     for tree in _gen_example_trees(doc):
-        nodes = gen_instances(walk(tree), ImportFrom)
-
-        imports = (
-            node
-            for node in nodes
-            if node.module is not None and _is_private_path(node.module)
-        )
-
-        for node in imports:
+        for node in gen_instances(walk(tree), ImportFrom):
+            module = "" if node.module is None else node.module
+            names = (alias.name for alias in node.names)
             text = unparse(node)
 
-            for alias in node.names:
-                if (public := resolve_public_path(alias.name)) is not None:
-                    yield text, alias.name, public
+            for name in names if module.split(".")[0] == "riko" else ():
+                public = resolve_public_path(name)
+
+                if public is not None and not _is_supported_path(module, name):
+                    yield text, name, public
 
 
 def _get_import_name(node: Import | ImportFrom, name: str, asname: str | None) -> str:
@@ -752,8 +771,7 @@ def _gen_function_issues(
         summary_verb = get_summary_verb(summary)
 
         if name_verb is not None and summary_verb not in {None, name_verb}:
-            problem = "summary verb does not match the name verb "
-            problem += name_verb
+            problem = f"summary verb does not match the name verb {name_verb}"
             yield DocstringIssue(path, lineno, name, problem, summary)
 
     for note in gen_misplaced_params(node):
@@ -847,9 +865,9 @@ def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
                 problem += "(move it to an async example)"
                 yield DocstringIssue(path, lineno, name, problem, binding)
 
-            for line, imported, public in gen_private_imports(doc):
-                _problem = 'imports {0} privately (use "from {1} import {0}")'
-                problem = _problem.format(imported, public)
+            for line, imported, public in gen_unsupported_imports(doc):
+                problem = f'imports {imported} outside its public path (use "from '
+                problem += f'{public} import {imported}")'
                 yield DocstringIssue(path, lineno, name, problem, line)
 
             is_module = node is tree
@@ -881,13 +899,13 @@ __all__ = [
     "gen_misplaced_params",
     "gen_null_checks",
     "gen_own_name_imports",
-    "gen_private_imports",
     "gen_review_notes",
     "gen_run_bindings",
     "gen_section_names",
     "gen_starred_entries",
     "gen_unbound_names",
     "gen_unordered_params",
+    "gen_unsupported_imports",
     "get_name_verb",
     "get_summary_verb",
     "resolve_public_path",

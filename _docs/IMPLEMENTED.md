@@ -109,8 +109,8 @@ directly to an async operator now flows through the wrapper as an `AsyncIterator
 `AsyncPipe` collection path buffered non-Feed-native parsers at the
 `_materialize_legacy_source` seam until the move to `Pipeline` removed it (2026-10-02).
 
-**Tees (R7.tee, sync and async).** `Tee` (`riko/base/_iterutils.py`) and `AsyncTee`
-(`riko/bado/itertools.py`) wrap their source in `auto_close`/`aauto_close`, each of
+**Tees (R7.tee, sync and async).** `Tee` (`riko/base/_tee.py`) and `AsyncTee`
+(`riko/bado/_async_tee.py`) wrap their source in `auto_close`/`aauto_close`, each of
 which claims its close with one atomic pop of a one-item list, and share one lifecycle
 state (`_TeeState`: idle, reading, done, closed). Every upstream read publishes one
 `TeeRead` (`from_lag` for an overflow, `from_interrupt` for a read cut short,
@@ -321,9 +321,9 @@ authoritative. Synchronous `Items` retain their ordinary iterable semantics.
 Async mapping uses **bounded worker concurrency**: it does not create one task per
 source item, materialize the entire source, or permit unbounded result buffering.
 Order-preserving streaming ships through `async_map_stream` / `async_map_ordered_stream`
-(`riko/bado/itertools.py`). Async ordering currently uses batched windows rather than a
-true indexed reorder buffer; the sync pool keeps order with a sliding `Executor.submit`
-look-ahead window (`riko/execution/_pools.py`).
+(`riko/bado/_concurrent.py`). Async ordering currently uses batched windows rather than
+a true indexed reorder buffer; the sync pool keeps order with a sliding
+`Executor.submit` look-ahead window (`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
 `math.inf` for no limit, and rejects `limit=0` like the streaming variants (which take a
@@ -365,7 +365,7 @@ receiver's execution settings; an operand with other settings, inputs, or a test
 refused. Since union reads in turn, later split branches buffer up to
 `RIKO_BRANCH_BUFFER` items and a longer stream raises `PipelineError`.
 
-The internal `async_merge` primitive (`riko/bado/itertools.py`) also ships — bounded,
+The internal `async_merge` primitive (`riko/bado/_concurrent.py`) also ships — bounded,
 arrival-order — but has no production caller since the collection classes were deleted.
 The user-facing `merge` operator is not yet built.
 
@@ -1197,7 +1197,7 @@ deferred.
 > stops only queued work, and waits out busy threads, which cannot be stopped; the
 > execution releases the pool before unwinding its exit stack, so no worker outlives a
 > resource); async maps through `async_flat_map` over
-> `async_map_stream`/`async_map_ordered_stream` (fixed ordered batches; the sliding
+> `_pool_stream`/`async_map_ordered_stream` (fixed ordered batches; the sliding
 > window waits on R7's dedicated-task hosting) under one shared `Semaphore` budget, and
 > the process executor is refused under async. Concurrent pulling of fan-in branches is
 > deferred to R7. Cutover steps 2–5 are done (ordered checklist:
@@ -1216,7 +1216,7 @@ a group entered in the consumer's task would sit open across every `yield` of
 the caller's scope. The ordered (default) run path holds no task group across a `yield`
 (an ordered concurrent map joins each batch's tasks before yielding), but an
 `ordered=False` concurrent map does, through `_pool_stream`'s task group
-(`riko/bado/itertools.py`), and a bare `break` out of it still cancels the caller
+(`riko/bado/_concurrent.py`), and a bare `break` out of it still cancels the caller
 (tripwire
 `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`).
 Task hosting for fan-out, this path included, belongs to R7.fan-in.
@@ -1458,7 +1458,7 @@ run:
   `embed=<callable>` with each call. The embed is re-selected against
   **whether the host pipe actually runs sync or async**
   (`select_embed(embed, host_is_async=, run_sync=, to_sync=)` in `_adapt.py`, which the
-  shared base execution's `_select_embed` calls once, with each execution's own
+  shared base execution's `_build_extras` calls once, with each execution's own
   async-to-sync drain), so an adapted loop node gets an embed matching
   how it really runs. On adaptation the runner forwards a synthesized wrapper matching
   the host: `adapt_embed(embed, to_sync)` / `async_adapt_embed(embed, run_sync)` copy

@@ -26,8 +26,9 @@ from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
 from riko.types._workflow import parse_port
 
 from ._adapt import select_embed
-from ._prepared import NodeInputs
+from ._prepared import ExecutionExtras, NodeInputs, PreparedSplitter
 from ._provenance import PLACEHOLDER
+from ._resource_view import ResourceView
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Mapping
@@ -38,12 +39,13 @@ if TYPE_CHECKING:
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
-    from riko.definitions._resource_definition import Resource
+    from riko.base._config import Limit
+    from riko.definitions._resource_definition import Resource, Values
     from riko.types._events import EventSink
     from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
     from riko.types._frozendict import FrozenWorkflowEdges
     from riko.types._workflow import OutputName, PortKey, PortName, ResourceName
-    from riko.types._wrappers import AnyModuleWrapper, Func
+    from riko.types._wrappers import Func
 
     from ._adapt import Drain, WorkerCall
     from ._prepared import ExecutionPlan, PreparedNode
@@ -377,24 +379,37 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
     def _worker(self, limiter: CapacityLimiter | None = None) -> WorkerCall:
         return partial(self._run_on_node_thread, asyncify.using(limiter=limiter))
 
-    def _select_embed(
-        self, node: PreparedNode, to_sync: Drain[object]
-    ) -> AnyModuleWrapper | None:
+    @property
+    def _branch_buffer(self) -> Limit:
+        """The most items a split branch may fall behind its siblings."""
+        return config.branch_buffer
+
+    def _build_extras[V](
+        self,
+        node: PreparedNode | PreparedSplitter,
+        inputs: NodeInputs[V],
+        values: Values | None,
+        to_sync: Drain[object],
+    ) -> ExecutionExtras[V]:
         """
+        Builds the keyword arguments the execution adds to a node's call.
+
         Selects a loop node's embed for the mode its host pipe runs in.
 
         Args:
-            node: The prepared node whose embed to select.
+            node: The prepared node or splitter being built.
+            inputs: The streams wired onto the node's input ports.
+            values: The values acquired for the node's bindings, keyed by slot.
             to_sync: Pulls an async-only embed's output stream under a sync host.
 
         Returns:
-            The embed's callable for the host pipe's mode, else ``None`` when the node
-            has no embed.
+            The node's positional input streams, its acquired values as a resource view,
+            and its embed for the host's mode.
 
         """
         module = node.module
 
-        if node.embed is None:
+        if isinstance(node, PreparedSplitter) or node.embed is None:
             embed = None
         else:
             is_async = self.is_async and module.async_pipe is not None
@@ -406,7 +421,8 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
                 to_sync=to_sync,
             )
 
-        return embed
+        view = None if values is None else ResourceView(values)
+        return ExecutionExtras(others=inputs.others, resources=view, embed=embed)
 
     @overload
     def enter_context(
@@ -438,8 +454,8 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         available = {} if context is None else context.resources
 
         if missing := sorted(set(binding.values()).difference(available)):
-            names = ", ".join(repr(name) for name in missing)
-            msg = f"resource(s) {names} not provided by the context"
+            names = ", ".join(map(repr, missing))
+            msg = f"the context doesn't provide resource(s) {names}"
             raise InvalidPipelineError(msg)
 
         return map_values(available.__getitem__, binding)

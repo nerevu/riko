@@ -1164,7 +1164,7 @@ adaptation helpers live in `riko/execution/_adapt.py` (regressions in
    against the **host pipe's actual mode**
    (`select_embed(embed, host_is_async=, run_sync=, to_sync=)` in
    `riko/execution/_adapt.py`, called once by the shared base execution's
-   `_select_embed` with each execution's own async-to-sync drain) and,
+   `_build_extras` with each execution's own async-to-sync drain) and,
    when the embed is adapted, forward a synthesized host-mode wrapper instead of the raw
    other-mode one. `adapt_embed(embed, to_sync)` and
    `async_adapt_embed(embed, run_sync)` copy the wrapper's discovery metadata (`name`,
@@ -2698,21 +2698,22 @@ source-close failure joins the execution's cleanup errors, so `raise_failures` r
 it under the one cleanup-error rule, and that test changes from logged-not-raised to
 reported by the execution. Once every close has a caller, the five hand-written
 close-and-note sites (`to_sync.__next__` in `riko/execution/_adapt.py`,
-`auto_close.__next__` and `Tee._close_source` in `riko/base/_iterutils.py`, and
-`aauto_close.__anext__` and `AsyncTee._aclose_source` in `riko/bado/itertools.py`) fold
-into one sync and one async helper over `raise_failures`; a helper with fewer than three
-callers is exempt from the single-use-helper rule here (user, 2026-11-27). No tripwire:
-today's behavior is the documented design.
+`auto_close.__next__` in `riko/base/_iterutils.py`, `Tee._close_source` in
+`riko/base/_tee.py`, `aauto_close.__anext__` in `riko/bado/_aiterutils.py`, and
+`AsyncTee._aclose_source` in `riko/bado/_async_tee.py`) fold into one sync and one async
+helper over `raise_failures`; a helper with fewer than three callers is exempt from the
+single-use-helper rule here (user, 2026-11-27). No tripwire: today's behavior is the
+documented design.
 
 **R7.pool-hosting: Task-hosted pool helpers.** The public pool helpers ride R7.fan-in:
 `async_map_stream`/`async_merge` become async context managers that host their worker
 task group in the `with` scope (user, 2026-11-27;
 [execution-semantics.md Appendix A](execution-semantics.md#concurrent-map-and-merge-streams)).
 The unordered async map path already spawns tasks: an `ordered=False` concurrent run
-maps through `async_flat_map` → `async_map_stream` → `_pool_stream`
-(`riko/bado/itertools.py`), whose task group stays open across each `yield` in the
-consumer's task, so a bare `break` out of `async for` cancels the caller (triage
-2026-11-27). R7.fan-in's dedicated-task hosting must cover that path too. Tripwires:
+maps through `async_flat_map` → `_pool_stream` (`riko/bado/_concurrent.py`), whose task
+group stays open across each `yield` in the consumer's task, so a bare `break` out of
+`async for` cancels the caller (triage 2026-11-27). R7.fan-in's dedicated-task hosting
+must cover that path too. Tripwires:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 and
 `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`.

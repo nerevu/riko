@@ -290,8 +290,9 @@ openers now own that iterator beside the seed (`CLOSING_SEEDS` rows `cursor-hand
 close/cleanup on a worker; seeds close inline; a sync node's returned stream keeps its
 worker); under sync execution `shutdown_timeout` bounds every portal close made while
 the execution is closing, async-stream closes included. There is no stage 3.
-`aauto_close` (`riko/bado/itertools.py`) and `maybe_closing`/`maybe_aclosing` use
-`run_bridged`/`maybe_async`/`asyncify` (`riko/bado/_util.py`); closers come only from
+`aauto_close` and `maybe_aclosing` (`riko/bado/_aiterutils.py`) run each close through
+`maybe_async` (`riko/bado/_util.py`), and `maybe_closing` (`riko/base/_iterutils.py`)
+calls a sync close directly and rejects an async-only one; closers come only from
 `get_sync_closer`/`get_async_closer`. Close-once invariant: a value is close-once or has
 one closer, with dedupe state in the value, never a registry.
 
@@ -1652,7 +1653,7 @@ replaced by dedicated-task hosting: the abandoned generator now holds only the e
 stack, and its finalizer unwinds resources without touching the consumer's scopes. A
 bare `break` out of the ordered (default) path is therefore safe but releases the run
 only at garbage collection. An `ordered=False` concurrent map is the exception: it maps
-through `_pool_stream` (`riko/bado/itertools.py`), whose task group stays open in the
+through `_pool_stream` (`riko/bado/_concurrent.py`), whose task group stays open in the
 consumer's task across each `yield`, so a bare `break` out of it still cancels the
 caller until R7.fan-in hosts that group in a dedicated task (triage 2026-11-27; strict
 xfail

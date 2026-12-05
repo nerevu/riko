@@ -8,10 +8,11 @@ from io import StringIO
 from pathlib import Path
 from typing import TYPE_CHECKING, BinaryIO
 
+from riko.bado._aiterutils import as_async
 from riko.bado._backend import Path as AsyncPath
 from riko.bado._backend import async_open
 from riko.bado._util import asyncify
-from riko.bado.itertools import alist, as_async
+from riko.bado.itertools import alist
 from riko.base._config import ENCODING
 from riko.base._exceptions import PipelineStateError, UnsupportedTargetError
 from riko.base._guards import is_mapping

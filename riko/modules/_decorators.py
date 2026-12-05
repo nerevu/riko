@@ -37,14 +37,10 @@ from typing import (
 
 from attrs import define, fields_dict
 
-from riko.bado._util import amap_values, as_awaitable, maybe_aclosing, maybe_closing
-from riko.bado.itertools import (
-    aauto_close,
-    as_async,
-    async_flat_map,
-    async_iter,
-    materialize,
-)
+from riko.bado._aiterutils import aauto_close, as_async, async_iter, maybe_aclosing
+from riko.bado._concurrent import async_flat_map
+from riko.bado._util import amap_values, as_awaitable
+from riko.bado.itertools import materialize
 from riko.base._dotdict import DotDict
 from riko.base._guards import (
     get_async_closer,
@@ -54,7 +50,7 @@ from riko.base._guards import (
     is_mapping,
     is_streamlike,
 )
-from riko.base._iterutils import auto_close
+from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_from_typed_dict, typed_dict_keys
 from riko.definitions._context import Context

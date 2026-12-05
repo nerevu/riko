@@ -321,7 +321,9 @@ class TestPipelineMap:
     def test_map_requires_the_context_to_provide_its_resources(self):
         pipeline = Pipeline().map(_enrich, resources="db")
 
-        with pytest.raises(InvalidPipelineError, match="'db' not provided"):
+        with pytest.raises(
+            InvalidPipelineError, match=r"doesn't provide resource\(s\) 'db'"
+        ):
             list(pipeline(X_ROW))
 
     @pytest.mark.parametrize(("kwargs", "match"), _MAP_ERRORS)

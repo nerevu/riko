@@ -11,7 +11,7 @@ The names are grouped by extension point in the ``modules``, ``targets``, and
 names for plugins.
 """
 
-from riko.bado.itertools import aauto_close
+from riko.bado._aiterutils import aauto_close
 from riko.base._iterutils import auto_close
 from riko.coercion._dynamic_conf import DynamicConf
 from riko.definitions._inputs import CompiledInputSchemas

@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Never, Self
 
 from attrs import define, field
 
-from riko.bado._util import maybe_aclosing, maybe_closing
+from riko.bado._aiterutils import maybe_aclosing
 from riko.base._exceptions import PipelineStateError
-from riko.base._iterutils import warn_unclosed
+from riko.base._iterutils import maybe_closing, warn_unclosed
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution

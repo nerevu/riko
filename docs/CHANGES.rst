@@ -139,6 +139,7 @@ Changes
 
 - I/O and async:
 
+  - ``riko.async_map_stream`` is an async context manager that stops its workers on exit
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
   - ``riko.async_map``'s ``limit`` is keyword-only

@@ -82,15 +82,32 @@ EXAMPLE_RULES = [
     pytest.param(
         "mod.py",
         _doctest("from riko.runtime._pipeline import Pipeline"),
-        ['imports Pipeline privately (use "from riko import Pipeline")'],
+        ['imports Pipeline outside its public path (use "from riko import Pipeline")'],
         id="stable-name",
     ),
     pytest.param(
         "mod.py",
         _doctest("from riko.modules._decorators import processor"),
-        ['imports processor privately (use "from riko.ext import processor")'],
+        [
+            (
+                "imports processor outside its public path "
+                '(use "from riko.ext import processor")'
+            )
+        ],
         id="extension-name",
     ),
+    pytest.param(
+        "mod.py",
+        _doctest("from riko.bado.itertools import aauto_close"),
+        [
+            (
+                "imports aauto_close outside its public path "
+                '(use "from riko.ext import aauto_close")'
+            )
+        ],
+        id="public-module-not-exporting",
+    ),
+    pytest.param("mod.py", _doctest("from riko.bado import run"), [], id="subpackage"),
     pytest.param(
         "mod.py", _doctest("from riko.cli._docs import gen_todo_lines"), [], id="nopub"
     ),

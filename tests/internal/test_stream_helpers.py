@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 import warnings
+from contextlib import aclosing
 from functools import partial
 from inspect import iscoroutinefunction
 from math import inf
@@ -24,6 +25,12 @@ from riko.bado._backend import (
     lowlevel,
 )
 from riko.bado._backend import asyncify as backend_asyncify
+from riko.bado._concurrent import (
+    async_map,
+    async_map_ordered_stream,
+    async_map_stream,
+    async_merge,
+)
 from riko.bado._util import (
     as_awaitable,
     async_partial,
@@ -31,7 +38,6 @@ from riko.bado._util import (
     asyncify,
     gather_results,
     maybe_async,
-    maybe_closing,
 )
 from riko.bado.itertools import (
     aauto_close,
@@ -39,16 +45,12 @@ from riko.bado.itertools import (
     alist,
     amap,
     async_iter,
-    async_map,
-    async_map_ordered_stream,
-    async_map_stream,
-    async_merge,
     async_reduce,
     coop_reduce,
 )
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import is_async_callable
-from riko.base._iterutils import auto_close
+from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING
 from riko.definitions._pipeline_definition import PipelineDefinition
 from riko.runtime._resolver import dispatcher
@@ -66,7 +68,9 @@ if TYPE_CHECKING:
         Callable,
         Iterator,
     )
+    from contextlib import AbstractAsyncContextManager
 
+    from riko.types._streams import AnyIterable
     from riko.types._wrappers import AsyncFunc
 
 
@@ -74,8 +78,19 @@ async def _double(x: int) -> int:
     return x * 2
 
 
+def _hosted_ordered[T, S](
+    func: Callable[[T], Awaitable[S]], source: AnyIterable[T], **kwargs
+) -> AbstractAsyncContextManager[AsyncGenerator[S]]:
+    return aclosing(async_map_ordered_stream(func, source, **kwargs))
+
+
+async def _collect[T](hosted: AbstractAsyncContextManager[AsyncIterator[T]]) -> list[T]:
+    async with hosted as stream:
+        return await alist(stream)
+
+
 _MAP = partial(async_map_stream, _double, range(3))
-_ORDERED = partial(async_map_ordered_stream, _double, range(3))
+_ORDERED = partial(_hosted_ordered, _double, range(3))
 _MERGE = partial(async_merge, [])
 _HELPERS = ("has_open_resource", "warn_unclosed")
 _HELPER_WARNINGS = ("riko.base._iterutils.warnings",)
@@ -283,7 +298,7 @@ FINALIZERS = [
     ),
     pytest.param(
         _open_async,
-        [f"riko.bado.itertools.{name}" for name in _HELPERS],
+        [f"riko.bado._aiterutils.{name}" for name in _HELPERS],
         id="async",
         marks=skipif_sync,
     ),
@@ -667,40 +682,67 @@ def _sync_forever(closed: list[bool]):
 
 MAP_STREAMS = [
     pytest.param(async_map_stream, id="unordered"),
-    pytest.param(async_map_ordered_stream, id="ordered"),
+    pytest.param(_hosted_ordered, id="ordered"),
 ]
 
 
 INFLIGHT_BOUNDS = [
     pytest.param(async_map_stream, 3 + 2 + 2, id="unordered"),
-    pytest.param(async_map_ordered_stream, 2 * (3 + 2), id="ordered"),
+    pytest.param(_hosted_ordered, 2 * (3 + 2), id="ordered"),
 ]
 
 
 BUDGET_ARRANGEMENTS = [
     pytest.param(async_map_stream, sorted, id="unordered"),
-    pytest.param(async_map_ordered_stream, list, id="ordered"),
+    pytest.param(_hosted_ordered, list, id="ordered"),
 ]
 
 
 EARLY_CLOSE_FIRSTS = [
     pytest.param(async_map_stream, {0, 2}, id="unordered"),
-    pytest.param(async_map_ordered_stream, {0}, id="ordered"),
+    pytest.param(_hosted_ordered, {0}, id="ordered"),
 ]
 
 
+async def _logged(log: list[tuple[str, int]], index: int) -> int:
+    log.append(("enter", index))
+
+    try:
+        await async_sleep(10 if index else 0)
+    finally:
+        with CancelScope(shield=True):
+            await async_sleep(0.01 if index else 0)
+
+        log.append(("exit", index))
+
+    return index
+
+
+async def _gen_logged(log: list[tuple[str, int]], index: int) -> AsyncIterator[int]:
+    yield await _logged(log, index)
+
+
 CROSS_TASK_CLOSES = [
-    pytest.param(partial(async_map_stream, _double, limit=2), id="map"),
-    pytest.param(lambda items: async_merge([items], limit=2), id="merge"),
+    pytest.param(
+        lambda closed, log: async_map_stream(
+            partial(_logged, log), _forever(closed), limit=2
+        ),
+        id="map",
+    ),
+    pytest.param(
+        lambda closed, log: async_merge(
+            [_forever(closed), _gen_logged(log, 1)], limit=2
+        ),
+        id="merge",
+    ),
 ]
 
 
 STREAM_OPTION_REJECTIONS = [
     pytest.param({"limit": 0}, ValueError, "limit must be at least 1", id="limit"),
-    pytest.param({"buffer": -1}, ValueError, "buffer cannot be negative", id="buffer"),
+    pytest.param({"buffer": -1}, ValueError, "buffer must be at least 0", id="buffer"),
     pytest.param({"limit": True}, TypeError, _SLOTS, id="limit-bool"),
     pytest.param({"limit": 2.5}, TypeError, _SLOTS, id="limit-fractional"),
-    pytest.param({"limit": inf}, TypeError, _SLOTS, id="limit-infinite"),
     pytest.param({"buffer": True}, TypeError, _SLOTS, id="buffer-bool"),
     pytest.param({"buffer": 1.5}, TypeError, _SLOTS, id="buffer-fractional"),
 ]
@@ -728,7 +770,7 @@ class TestAsyncMapStream:
     @skipif_sync
     @pytest.mark.parametrize("stream", MAP_STREAMS)
     def test_empty_source_yields_nothing(self, stream):
-        assert run(alist, stream(_double, [], limit=4)) == []
+        assert run(_collect, stream(_double, [], limit=4)) == []
 
     @skipif_sync
     def test_accepts_async_source(self):
@@ -736,7 +778,7 @@ class TestAsyncMapStream:
             for i in range(5):
                 yield i
 
-        results = run(alist, async_map_stream(_double, gen(), limit=2))
+        results = run(_collect, async_map_stream(_double, gen(), limit=2))
         assert sorted(results) == [0, 2, 4, 6, 8]
 
     @pytest.mark.parametrize(("stream", "bound"), INFLIGHT_BOUNDS)
@@ -754,10 +796,11 @@ class TestAsyncMapStream:
 
         seen = 0
 
-        async for _ in stream(_double, gen(), limit=3, buffer=2):
-            seen += 1
-            assert produced - seen <= bound
-            await lowlevel.checkpoint()
+        async with stream(_double, gen(), limit=3, buffer=2) as mapped:
+            async for _ in mapped:
+                seen += 1
+                assert produced - seen <= bound
+                await lowlevel.checkpoint()
 
         assert produced == total == seen
 
@@ -769,7 +812,7 @@ class TestAsyncMapStream:
             await async_sleep((5 - i) * 0.01)
             return i
 
-        result = run(alist, async_map_ordered_stream(slow_first, range(6), limit=3))
+        result = run(_collect, _hosted_ordered(slow_first, range(6), limit=3))
         assert result == list(range(6))
 
     @async_test
@@ -785,11 +828,11 @@ class TestAsyncMapStream:
         budget = Semaphore(3)
 
         async def source(i: int) -> list[int]:
-            leaves = async_map_stream(leaf, range(5), limit=10, budget=budget)
-            return [r async for r in leaves]
+            return await _collect(
+                async_map_stream(leaf, range(5), limit=10, budget=budget)
+            )
 
-        outer = async_map_stream(source, range(4), limit=10)
-        results = [r async for r in outer]
+        results = await _collect(async_map_stream(source, range(4), limit=10))
         assert len(results) == 4
         assert state["peak"] <= 3
 
@@ -800,9 +843,8 @@ class TestAsyncMapStream:
         state, leaf = _budgeted_probe()
         budget = Semaphore(3)
 
-        async def collect() -> list[int]:
-            mapped = stream(leaf, range(10), limit=4, budget=budget)
-            return [r async for r in mapped]
+        def collect() -> Awaitable[list[int]]:
+            return _collect(stream(leaf, range(10), limit=4, budget=budget))
 
         results = await gather_results([collect(), collect()])
         assert [arrange(result) for result in results] == [list(range(10))] * 2
@@ -815,7 +857,7 @@ class TestAsyncMapStream:
             raise ValueError(f"bad item {item}")
 
         with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
-            await alist(async_map_stream(fail, range(3), limit=1))
+            await _collect(async_map_stream(fail, range(3), limit=1))
 
     @pytest.mark.parametrize(("stream", "firsts"), EARLY_CLOSE_FIRSTS)
     @pytest.mark.parametrize(
@@ -829,9 +871,8 @@ class TestAsyncMapStream:
         items = source(closed)
 
         with fail_after(1):
-            mapped = stream(_double, items, limit=2)
-            first = await anext(mapped)
-            await mapped.aclose()
+            async with stream(_double, items, limit=2) as mapped:
+                first = await anext(mapped)
 
         assert first in firsts
         assert closed == [True]
@@ -843,25 +884,41 @@ class TestAsyncMapStream:
     @pytest.mark.parametrize(("kwargs", "error", "match"), STREAM_OPTION_REJECTIONS)
     def test_rejects_bad_limit_or_buffer(self, build, kwargs, error, match):
         with pytest.raises(error, match=match):
-            run(alist, build(**kwargs))
+            run(_collect, build(**kwargs))
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=RuntimeError,
-        reason="closing a concurrent map stream from another task is not yet "
-        "implemented",
+    @skipif_sync
+    @pytest.mark.parametrize(
+        ("build", "expected"),
+        [(_MAP, [0, 2, 4]), (_ORDERED, [0, 2, 4]), (_MERGE, [])],
+        ids=["map", "ordered", "merge"],
     )
+    @pytest.mark.parametrize("bound", ["limit", "buffer"])
+    def test_infinite_bound_lifts_the_cap(self, build, expected, bound):
+        assert sorted(run(_collect, build(**{bound: inf}))) == expected
+
     @pytest.mark.parametrize("build", CROSS_TASK_CLOSES)
     @async_test
     async def test_aclose_from_another_task_stops_the_stream(self, build):
+        """The close leaves the caller's scopes intact and outlives no worker."""
         closed: list[bool] = []
+        log: list[tuple[str, int]] = []
+        reached = False
 
-        with fail_after(1):
-            mapped = build(_forever(closed))
-            await anext(mapped)
-            await gather_results([mapped.aclose()])
-            assert closed == [True]
-            assert await anext(mapped, None) is None
+        async with build(closed, log) as stream:
+            with fail_after(1):
+                await anext(stream)
+                await async_sleep(0.01)
+                closer = require_closer(stream, is_async=True)
+                assert closer is not None
+                await gather_results([maybe_async(closer)])
+                entered = {index for tag, index in log if tag == "enter"}
+                assert 1 in entered
+                assert entered == {index for tag, index in log if tag == "exit"}
+                assert closed == [True]
+                assert await anext(stream, None) is None
+                reached = True
+
+        assert reached
 
     @pytest.mark.xfail(
         strict=True,
@@ -893,9 +950,10 @@ class TestAsyncMerge:
         closed: list[bool] = []
 
         with fail_after(1):
-            merged = async_merge([_forever(closed), _forever(closed)], limit=2)
-            await anext(merged)
-            await merged.aclose()
+            async with async_merge(
+                [_forever(closed), _forever(closed)], limit=2
+            ) as merged:
+                await anext(merged)
 
         assert closed == [True, True]
 
@@ -907,20 +965,20 @@ class TestAsyncMerge:
             raise ValueError("bad source")
 
         with pytest.raises(ValueError, match="bad source"), fail_after(1):
-            await alist(async_merge([fail(), gen_items([2])], limit=1))
+            await _collect(async_merge([fail(), gen_items([2])], limit=1))
 
     @skipif_sync
     def test_async_merge_yields_every_value(self):
         """More iterables than ``limit`` still merge in full."""
         iterables = [gen_items([1, 2]), gen_items([3, 4]), gen_items([5])]
-        assert sorted(run(alist, async_merge(iterables, limit=2))) == [1, 2, 3, 4, 5]
+        assert sorted(run(_collect, async_merge(iterables, limit=2))) == [1, 2, 3, 4, 5]
 
     @async_test
     async def test_async_merge_interleaves_across_iterables(self):
         """A fast iterable's items surface before a slow one finishes (incremental)."""
         slow = gen_items(["slow1", "slow2"], delay=0.05)
         fast = gen_items(["fast1", "fast2"])
-        out = [item async for item in async_merge([slow, fast], limit=2)]
+        out = await _collect(async_merge([slow, fast], limit=2))
         assert sorted(out) == ["fast1", "fast2", "slow1", "slow2"]
         assert out.index("fast2") < out.index("slow2")
 

@@ -1020,7 +1020,7 @@ class TestPlanClose:
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
         with (
-            pytest.raises(InvalidPipelineError, match="not provided"),
+            pytest.raises(InvalidPipelineError, match="doesn't provide"),
             SyncExecution() as execution,
         ):
             execution.run(plan)
@@ -1034,7 +1034,7 @@ class TestPlanClose:
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
         with (
-            pytest.raises(InvalidPipelineError, match="not provided") as info,
+            pytest.raises(InvalidPipelineError, match="doesn't provide") as info,
             SyncExecution() as execution,
         ):
             execution.run(plan)
@@ -1337,7 +1337,7 @@ class TestAsyncPlanClose:
 
         async def run_failing() -> None:
             async with AsyncExecution(settings=settings) as execution:
-                with pytest.raises(InvalidPipelineError, match="not provided"):
+                with pytest.raises(InvalidPipelineError, match="doesn't provide"):
                     await execution.arun(plan)
 
         with pytest.raises(TimeoutError):
@@ -1510,7 +1510,7 @@ class TestAsyncPlanClose:
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
-        with pytest.raises(InvalidPipelineError, match="not provided"):
+        with pytest.raises(InvalidPipelineError, match="doesn't provide"):
             async with AsyncExecution() as execution:
                 await execution.arun(plan)
 
@@ -1523,7 +1523,7 @@ class TestAsyncPlanClose:
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
-        with pytest.raises(InvalidPipelineError, match="not provided") as info:
+        with pytest.raises(InvalidPipelineError, match="doesn't provide") as info:
             async with AsyncExecution() as execution:
                 await execution.arun(plan)
 

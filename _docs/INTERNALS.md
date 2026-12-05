@@ -525,7 +525,7 @@ sync when source is moved between package groups.
   "Define once" applies per release section, so each section glosses its own first
   ``PipeDef`` as "pipe definition (``PipeDef``)".
 - **One citation form per name.** A name importable from two places is cited by its
-  stable path (``riko.async_map``, not ``riko.bado.itertools.async_map``) unless the
+  stable path (``riko.async_map``, not ``riko.bado._concurrent.async_map``) unless the
   change is specific to the other location (a re-export removal). A method carries its
   receiver, spelled by the variable-naming rule (``pipeline.open(items)``,
   ``flow.serialize``, ``resource.strategy``); a classmethod or constructor carries its

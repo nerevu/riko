@@ -19,8 +19,8 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from attrs import asdict, define, evolve, field, fields_dict
 
+from riko.bado._aiterutils import aauto_close, as_async
 from riko.bado._util import async_partial
-from riko.bado.itertools import aauto_close, as_async
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
