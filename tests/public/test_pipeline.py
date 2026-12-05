@@ -968,11 +968,6 @@ IN_FLIGHT_LIMITS = [
     pytest.param(None, DEF_CONCURRENCY_LIMIT, id="default"),
     pytest.param(inf, _IN_FLIGHT, id="unbounded"),
 ]
-BAD_LIMITS = [
-    pytest.param(-1, ValueError, "at least 1", id="negative"),
-    pytest.param(0, ValueError, "at least 1", id="zero"),
-    pytest.param(2.5, TypeError, "an integer or math.inf", id="fraction"),
-]
 
 
 class TestAsyncMap:
@@ -1008,11 +1003,10 @@ class TestAsyncMap:
 
         assert len(caught.value.exceptions) == 2
 
-    @pytest.mark.parametrize(("limit", "error", "message"), BAD_LIMITS)
     @async_test
-    async def test_async_map_rejects_an_invalid_limit(self, limit, error, message):
-        with pytest.raises(error, match=f"limit must be {message}"):
-            await async_map(_fail, range(3), limit=limit)
+    async def test_async_map_rejects_an_invalid_limit(self):
+        with pytest.raises(ValueError, match="limit must be at least 1"):
+            await async_map(_fail, range(3), limit=0)
 
 
 UNION_NODE_IDS = [

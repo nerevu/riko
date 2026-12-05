@@ -77,6 +77,7 @@ from tests._execution import (
     arun_plan,
     build_async_definition,
     build_chain_plan,
+    build_definition_plan,
     build_dispatcher,
     build_module_plan,
     build_sync_definition,
@@ -258,9 +259,7 @@ BUILD_REJECTIONS = [
         r"node 's' has no output port 'out:2'; it produces \('out', 'out:1'\)",
         id="split-port-past-its-count",
     ),
-    pytest.param(
-        _NO_SPLITS, "node 's' needs at least one split, got 0", id="no-splits"
-    ),
+    pytest.param(_NO_SPLITS, "node 's' needs at least one split, got 0", id="no-split"),
     pytest.param(
         _split_workflow("x", "out"),
         "a split count must be an integer, got 'x'",
@@ -440,8 +439,7 @@ class TestExecutionPlan:
         assert (prepared.node, prepared.module, prepared.embed) == (node, _HASH, _HASH)
 
     def test_a_lone_source_is_the_seed_target(self) -> None:
-        dispatcher = build_dispatcher(SRC_DEFINITION)
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(SRC_DEFINITION)
 
         assert plan.require_seed_target("default") == "n"
 
@@ -1256,9 +1254,7 @@ IDENTITIES = [
     pytest.param("hash", {}, IdentityMode.PRESERVE, id="hash"),
     pytest.param("strtransform", {}, IdentityMode.PRESERVE, id="strtransform"),
     pytest.param("tokenizer", {}, IdentityMode.DERIVE, id="tokenizer-emits"),
-    pytest.param(
-        "tokenizer", {"emit": False}, IdentityMode.PRESERVE, id="tokenizer-assigns"
-    ),
+    pytest.param("tokenizer", {"emit": False}, IdentityMode.PRESERVE, id="tokenizer"),
     pytest.param("count", {}, IdentityMode.COMBINE, id="count"),
     pytest.param("sum", {}, IdentityMode.COMBINE, id="sum"),
     pytest.param("filter", {}, IdentityMode.PRESERVE, id="filter"),

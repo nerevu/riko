@@ -49,9 +49,9 @@ from tests._execution import (
     arelay_pipe,
     arun_items,
     build_async_definition,
+    build_definition_plan,
     build_dispatcher,
     build_doubler_plan,
-    build_module_plan,
     build_sync_definition,
     build_workflow,
     gen_closing_seed,
@@ -281,9 +281,7 @@ CLOSING_SEEDS = [
     pytest.param(
         _ClosingAsyncCursorHandle, _BOTH, id="closing-async-cursor-handle", marks=_SKIP
     ),
-    pytest.param(
-        AsyncCloseAsyncIterator, _CLOSED, id="async-close-iterator", marks=_SKIP
-    ),
+    pytest.param(AsyncCloseAsyncIterator, _CLOSED, id="async-close-iter", marks=_SKIP),
 ]
 
 # A generator closes itself when drained, and the asyncio runner finalizes an async
@@ -291,12 +289,10 @@ CLOSING_SEEDS = [
 _SELF_CLOSING_SEEDS = frozenset({"generator", "async-generator"})
 RUN_CLOSING_SEEDS = [seed for seed in CLOSING_SEEDS if seed.id != "async-generator"]
 ARUN_SEED_CASES = [
-    pytest.param(
-        *reader.values, *seed.values, id=f"{reader.id}-{seed.id}", marks=seed.marks
-    )
-    for reader in SEED_READERS
-    for seed in CLOSING_SEEDS
-    if not (reader.values[1] and seed.id in _SELF_CLOSING_SEEDS)
+    pytest.param(*read.values, *src.values, id=f"{read.id}-{src.id}", marks=src.marks)
+    for read in SEED_READERS
+    for src in CLOSING_SEEDS
+    if not (read.values[1] and src.id in _SELF_CLOSING_SEEDS)
 ]
 
 
@@ -389,8 +385,7 @@ def _seeded(make, closed: list[str]):
 
 def _returned(make, closed: list[str]):
     returned = tag_source(lambda _=None, **__: make(closed))
-    dispatcher = build_dispatcher(build_sync_definition(returned))
-    return build_module_plan(dispatcher), None
+    return build_definition_plan(build_sync_definition(returned)), None
 
 
 def _streamed(make, closed: list[str]):
@@ -462,8 +457,7 @@ def _endless_input(closed: list[str]):
 
 def _closing_return(closed: list[str]):
     returned = tag_source(lambda _=None, **__: ClosingIterator(closed))
-    dispatcher = build_dispatcher(build_sync_definition(returned))
-    plan = build_module_plan(dispatcher)
+    plan = build_definition_plan(build_sync_definition(returned))
     return plan, [{"x": 1}, {"x": 2}]
 
 
@@ -807,9 +801,7 @@ _SEED_KINDS = [
     pytest.param(None, [], _CLOSED, id="source"),
 ]
 _ASYNC_ONLY_SEED_KINDS = [
-    pytest.param(
-        ClosingAsyncIterator, _CLOSED, _CLOSED, id="async-cursor", marks=skipif_sync
-    ),
+    pytest.param(ClosingAsyncIterator, _CLOSED, _CLOSED, id="aio-cursor", marks=_SKIP),
     pytest.param(
         _ClosingAsyncCursorHandle,
         ["handle"],
@@ -817,9 +809,7 @@ _ASYNC_ONLY_SEED_KINDS = [
         id="closing-async-cursor-handle",
         marks=skipif_sync,
     ),
-    pytest.param(
-        _AsyncCursorHandle, [], _CLOSED, id="async-cursor-handle", marks=skipif_sync
-    ),
+    pytest.param(_AsyncCursorHandle, [], _CLOSED, id="aio-cursor-handle", marks=_SKIP),
     pytest.param(
         AsyncCloseAsyncIterator,
         _CLOSED,
@@ -916,8 +906,7 @@ class TestPlanClose:
         def src(_items=None, **_):
             return ClosingAsyncIterator(closed)
 
-        dispatcher = build_dispatcher(build_async_definition(src, name="asrc"))
-        plan = build_module_plan(dispatcher, "asrc")
+        plan = build_definition_plan(build_async_definition(src, name="asrc"))
 
         with SyncExecution() as execution:
             stream = execution.run(plan)
@@ -952,8 +941,7 @@ class TestPlanClose:
         closed: list[str] = []
         src = mark_async_loopable(lambda _items=None, **_: _agen_endless(closed))
         pipe = tag_source(src)
-        dispatcher = build_dispatcher(build_async_definition(pipe))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(pipe))
 
         with SyncExecution() as execution:
             stream = run_items(execution, plan)
@@ -965,8 +953,7 @@ class TestPlanClose:
     def test_run_closes_an_unfinished_async_only_stream_on_the_portal(self) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: _agen_endless(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             stream = run_items(execution, plan)
@@ -978,8 +965,7 @@ class TestPlanClose:
     def test_run_closes_an_async_only_value_whose_first_read_fails(self) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: _FailingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             with pytest.raises(RuntimeError, match="read failed"):
@@ -993,8 +979,7 @@ class TestPlanClose:
     ) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             assert next(execution.build_envelope_stream(plan)).value == {"x": 1}
@@ -1006,8 +991,7 @@ class TestPlanClose:
         # Not an async generator, so only an explicit aclose can end it.
         closed: list[str] = []
         pipe = mark_async_loopable(lambda _item, **_: ClosingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(pipe, name="m"))
-        plan = build_module_plan(dispatcher, "m")
+        plan = build_definition_plan(build_async_definition(pipe, name="m"))
 
         with SyncExecution() as execution:
             assert list(execution.run(plan, seed={"x": 0})) == [{"x": 1}, {"x": 2}]
@@ -1153,8 +1137,7 @@ class TestPlanClose:
         closed: list[str] = []
         make = partial(AwaitableCloseIterator, closed)
         src = _tag_loopable_source(lambda _items=None, **_: make())
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
 
         with (
             SyncExecution() as execution,
@@ -1316,8 +1299,7 @@ class TestAsyncPlanClose:
             syncify(maybe_async, scope.cancel)
             return ClosingIterator(closed)
 
-        dispatcher = build_dispatcher(build_sync_definition(tag_source(src)))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(tag_source(src)))
 
         async with AsyncExecution() as execution:
             with scope:
@@ -1484,8 +1466,7 @@ class TestAsyncPlanClose:
     ):
         closed = []
         src = tag(lambda _items=None, **_: build(closed))
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
         seen = []
 
         with fail_after(1):
@@ -1701,8 +1682,7 @@ class TestAsyncPlanClose:
                 pulled.append(index)
                 yield {"x": index}
 
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
 
         with fail_after(1):
             async with AsyncExecution() as execution:

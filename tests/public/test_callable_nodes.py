@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 _THREAD = {"executor": "thread", "concurrency": 2, "ordered": True}
 _PROCESS = {"executor": "process", "concurrency": 2, "ordered": True}
+_SLOW_PROCESS = (pytest.mark.slow, pytest.mark.timeout(8))
 STRR_CONF = StrReplaceConf({"rule": StrReplaceConfRule(find="is", replace="was")})
 
 
@@ -82,12 +83,7 @@ def _count(value: Iterable[object]) -> int:
 _LISTLIKE_ITEMS = [
     pytest.param(_to_list, {}, id="list-inline"),
     pytest.param(_to_list, _THREAD, id="list-thread"),
-    pytest.param(
-        _to_list,
-        _PROCESS,
-        id="list-process",
-        marks=(pytest.mark.slow, pytest.mark.timeout(8)),
-    ),
+    pytest.param(_to_list, _PROCESS, id="list-process", marks=_SLOW_PROCESS),
     pytest.param(_to_tuple, {}, id="tuple-inline"),
     pytest.param(_to_tuple, _THREAD, id="tuple-thread"),
     pytest.param(_to_generator, {}, id="generator-inline"),
@@ -143,9 +139,7 @@ _BAD_VERSIONS = [
 _EXECUTIONS = [
     pytest.param({}, id="inline"),
     pytest.param(_THREAD, id="thread"),
-    pytest.param(
-        _PROCESS, id="process", marks=(pytest.mark.slow, pytest.mark.timeout(8))
-    ),
+    pytest.param(_PROCESS, id="process", marks=_SLOW_PROCESS),
 ]
 
 

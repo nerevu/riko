@@ -93,6 +93,7 @@ _MAP = partial(async_map_stream, _double, range(3))
 _ORDERED = partial(_hosted_ordered, _double, range(3))
 _MERGE = partial(async_merge, [])
 _HELPERS = ("has_open_resource", "warn_unclosed")
+_ITERUTILS = "riko.base._iterutils"
 _HELPER_WARNINGS = ("riko.base._iterutils.warnings",)
 _SLOTS = "must be an integer"
 
@@ -293,9 +294,7 @@ AUTO_CLOSE_DRAINS = [
 
 # A started instance, and the module globals interpreter exit has set to None.
 FINALIZERS = [
-    pytest.param(
-        _open_sync, [f"riko.base._iterutils.{name}" for name in _HELPERS], id="sync"
-    ),
+    pytest.param(_open_sync, [f"{_ITERUTILS}.{name}" for name in _HELPERS], id="sync"),
     pytest.param(
         _open_async,
         [f"riko.bado._aiterutils.{name}" for name in _HELPERS],

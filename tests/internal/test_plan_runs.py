@@ -61,6 +61,7 @@ from tests._execution import (
     arun_plan,
     awaitable_source,
     build_async_definition,
+    build_definition_plan,
     build_dispatcher,
     build_doubler_plan,
     build_module_plan,
@@ -88,6 +89,7 @@ if TYPE_CHECKING:
 
 _MERGE_NODE = ModuleNode(id="m", name="merge")
 _PROBE = build_sync_definition(passthrough_pipe, name="probe")
+_SRC_PROBE = (SRC_DEFINITION, _PROBE)
 _DOUBLED = [{"x": 2}, {"x": 4}]
 _SOURCE_ROWS = [{"x": index} for index in range(3)]
 _PORT_1_EDGE = StreamEdge(Endpoint("a", "out:1"), Endpoint("b", "in"))
@@ -337,7 +339,7 @@ RUN_REJECTIONS = [
     ),
     pytest.param(
         _named_port_workflow(),
-        (SRC_DEFINITION, _PROBE),
+        _SRC_PROBE,
         _NEEDS_SEED,
         id="transformer-fed-only-through-a-named-port",
     ),
@@ -352,9 +354,7 @@ RUN_REJECTIONS = [
         id="unseeded-workflow-output-node",
     ),
     *(
-        pytest.param(
-            _named_port_workflow(name), (SRC_DEFINITION, _PROBE), _RESERVED, id=name
-        )
+        pytest.param(_named_port_workflow(name), _SRC_PROBE, _RESERVED, id=name)
         for name in (
             "conf",
             "context",
@@ -375,7 +375,7 @@ RUN_REJECTIONS = [
     ),
     pytest.param(
         _named_port_workflow("source"),
-        (SRC_DEFINITION, _PROBE),
+        _SRC_PROBE,
         _RESERVED,
         id="plain-pipe-first-parameter",
     ),
@@ -499,9 +499,7 @@ async def _alist_item(item=None, **_):
 # A pipe that returns a list instead of an iterator, over its whole input or per item.
 LIST_RETURNS = [
     pytest.param(tag_source(lambda _=None, **__: [{"x": 1}]), id="whole-stream"),
-    pytest.param(
-        tag_source(mark_loopable(lambda _=None, **__: [{"x": 1}])), id="per-item"
-    ),
+    pytest.param(tag_source(mark_loopable(lambda _=None, **__: [{"x": 1}])), id="item"),
 ]
 ASYNC_LIST_RETURNS = [
     pytest.param(tag_source(lambda _=None, **__: [{"x": 1}]), id="whole-stream"),
@@ -956,8 +954,7 @@ class TestPlanRun:
             lowlevel.current_token()
             return agen_source()
 
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         assert run_plan(plan) == [{"x": 1}, {"x": 2}]
 
@@ -968,8 +965,7 @@ class TestPlanRun:
             return agen_source()
 
         pipe = mark_async_loopable(cast("AsyncPipeFunc", item))
-        dispatcher = build_dispatcher(build_async_definition(pipe, name="m"))
-        plan = build_module_plan(dispatcher, "m")
+        plan = build_definition_plan(build_async_definition(pipe, name="m"))
 
         assert run_plan(plan, seed={"x": 0}) == [{"x": 1}, {"x": 2}]
 
@@ -1025,8 +1021,7 @@ class TestPlanRun:
             seen.extend(source)
             return iter(())
 
-        dispatcher = build_dispatcher(build_sync_definition(probe, name="probe"))
-        plan = build_module_plan(dispatcher, "probe")
+        plan = build_definition_plan(build_sync_definition(probe, name="probe"))
 
         assert run_plan(plan) == []
 
@@ -1094,8 +1089,7 @@ class TestPlanRun:
 
     @pytest.mark.parametrize("pipe", LIST_RETURNS)
     def test_run_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
-        resolver = build_dispatcher(build_sync_definition(pipe))
-        plan = build_module_plan(resolver)
+        plan = build_definition_plan(build_sync_definition(pipe))
 
         with (
             SyncExecution() as execution,
@@ -1456,8 +1450,7 @@ class TestAsyncPlanRun:
             for item in ():
                 yield item
 
-        dispatcher = build_dispatcher(build_async_definition(aprobe, name="aprobe"))
-        plan = build_module_plan(dispatcher, "aprobe")
+        plan = build_definition_plan(build_async_definition(aprobe, name="aprobe"))
 
         assert await arun_plan(plan) == []
 
@@ -1473,8 +1466,7 @@ class TestAsyncPlanRun:
             yield {"x": 2}
             raise RuntimeError("later")
 
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
         seen = []
 
         async with AsyncExecution() as execution:
@@ -1550,8 +1542,7 @@ class TestAsyncPlanRun:
     @pytest.mark.parametrize("pipe", ASYNC_LIST_RETURNS)
     @async_test
     async def test_arun_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
-        resolver = build_dispatcher(build_async_definition(pipe))
-        plan = build_module_plan(resolver)
+        plan = build_definition_plan(build_async_definition(pipe))
 
         async with AsyncExecution() as execution:
             with pytest.raises(TypeError, match=_NOT_ASYNC_ITERATOR):

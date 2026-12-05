@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import typing
 from contextlib import contextmanager
@@ -52,7 +53,7 @@ from riko.base._canonical import (
     digest,
     repr_cache,
 )
-from riko.base._config import load_settings
+from riko.base._config import load_settings, require_limit
 from riko.base._dateutils import TZINFOS
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import (
@@ -1286,6 +1287,15 @@ class TestGetAsyncCloser:
         assert [closer is None for closer in closers] == [False, False, True]
 
 
+LIMIT_REJECTIONS = [
+    pytest.param(0, 1, ValueError, "at least 1, got 0", id="zero"),
+    pytest.param(-1, 1, ValueError, "at least 1, got -1", id="negative"),
+    pytest.param(-1, 0, ValueError, "at least 0, got -1", id="below-minimum-zero"),
+    pytest.param(True, 1, TypeError, "an integer or math.inf, got True", id="bool"),
+    pytest.param(2.5, 1, TypeError, "an integer or math.inf, got 2.5", id="fraction"),
+]
+
+
 class TestRequireGuards:
     @pytest.mark.parametrize(("require", "value"), _INVALID)
     def test_document_error_is_the_default(self, require, value):
@@ -1296,6 +1306,19 @@ class TestRequireGuards:
     def test_caller_can_pick_the_error(self, require, value):
         with pytest.raises(ValueError, match="field"):
             require(value, "field", error=ValueError)
+
+    @pytest.mark.parametrize(("value", "minimum"), [(inf, 1), (4, 1), (0, 0)])
+    def test_require_limit_passes_a_valid_limit_through(self, value, minimum):
+        assert require_limit(value, minimum=minimum) == value
+
+    def test_require_limit_names_the_limit_in_its_error(self):
+        with pytest.raises(ValueError, match=r"^buffer must be at least 1, got 0$"):
+            require_limit(0, "buffer")
+
+    @pytest.mark.parametrize(("value", "minimum", "error", "tail"), LIMIT_REJECTIONS)
+    def test_require_limit_rejects_a_bad_limit(self, value, minimum, error, tail):
+        with pytest.raises(error, match=f"^limit must be {re.escape(tail)}$"):
+            require_limit(value, minimum=minimum)
 
 
 _UNSUPPORTED_FORMS = [
@@ -1511,9 +1534,7 @@ ERRORS = [
     pytest.param(errors.PipelineError("plain"), id="pipeline"),
     pytest.param(errors.InvalidPipelineError("bad"), id="invalid"),
     pytest.param(errors.EmptyPipelineError(), id="empty"),
-    pytest.param(
-        errors.PipelineStateError("closed", "read", subject="run"), id="state"
-    ),
+    pytest.param(errors.PipelineStateError("done", "read", subject="run"), id="state"),
     pytest.param(
         errors.UnsupportedModuleError("trunkate", "why", candidates=iter(["truncate"])),
         id="module",

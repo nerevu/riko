@@ -127,6 +127,8 @@ _NESTED = {"a": {"b": 1, "c": 2}}
 _TYPED_SHAPED = {"type": "text/html", "value": "<b>"}
 _FALLBACK = {"content": "fallback"}
 _ZY = {"match": "z", "replace": "y"}
+_AGG = "aggregator"
+_XFORM = "transformer"
 
 _COUNT_THEN_UPPER = StrTransformConf(
     rule=[
@@ -317,6 +319,7 @@ class TestRename:
 
 _rule = partial(RegexConfRule, field="content")
 _parallel = partial(_rule, seriesmatch=False)
+_ZY_RULE = _rule(match="z", replace="y")
 
 # Each row: a field path into ``rows`` and the rows the rewrite leaves.
 REGEX_LIST_PATHS = [
@@ -361,12 +364,8 @@ REGEX_CASES = [
         "say hello costs $5 world",
         id="native-replace-keeps-dollar",
     ),
-    pytest.param(
-        [_rule(match="$", replace="!")], {}, "say hi", "say hi!", id="end-anchor"
-    ),
-    pytest.param(
-        [_rule(match="^", replace="!")], {}, "say hi", "!say hi", id="start-anchor"
-    ),
+    pytest.param([_rule(match="$", replace="!")], {}, "say hi", "say hi!", id="dollar"),
+    pytest.param([_rule(match="^", replace="!")], {}, "say hi", "!say hi", id="caret"),
     pytest.param(
         [_rule(match="(h)(e)", replace="$2$1"), _rule(match="(o)", replace="<$1>")],
         {},
@@ -440,14 +439,10 @@ REGEX_CASES = [
         "aa",
         id="serial-chain",
     ),
+    pytest.param([_ZY_RULE], _FALLBACK, "abc", "fallback", id="default"),
+    pytest.param([_rule(match="a", replace="b")], _FALLBACK, "a", "b", id="matched"),
     pytest.param(
-        [_rule(match="z", replace="y")], _FALLBACK, "abc", "fallback", id="default"
-    ),
-    pytest.param(
-        [_rule(match="a", replace="b")], _FALLBACK, "a", "b", id="default-unused"
-    ),
-    pytest.param(
-        [_rule(match="a", replace="b"), _rule(match="z", replace="y")],
+        [_rule(match="a", replace="b"), _ZY_RULE],
         _FALLBACK,
         "a",
         "b",
@@ -460,12 +455,8 @@ REGEX_CASES = [
         "b",
         id="default-unused-when-a-parallel-rule-matched",
     ),
-    pytest.param(
-        [_rule(match="^$", replace="X")], {}, "", "X", id="whole-anchor-on-empty"
-    ),
-    pytest.param(
-        [_rule(match="^", replace="!")], {}, "", "!", id="start-anchor-on-empty"
-    ),
+    pytest.param([_rule(match="^$", replace="X")], {}, "", "X", id="whole-on-empty"),
+    pytest.param([_rule(match="^", replace="!")], {}, "", "!", id="caret-on-empty"),
     pytest.param(
         [_rule(match="^$", replace="X")],
         _FALLBACK,
@@ -474,11 +465,7 @@ REGEX_CASES = [
         id="default-unused-when-empty-text-matches",
     ),
     pytest.param(
-        [_rule(match="z", replace="y")],
-        {"title": "fallback"},
-        "abc",
-        "abc",
-        id="default-for-another-field",
+        [_ZY_RULE], {"title": "fallback"}, "abc", "abc", id="default-for-another-field"
     ),
     pytest.param(
         [
@@ -526,9 +513,7 @@ REGEX_RULE_REJECTIONS = [
         r"conf\['default'\]",
         id="rule-default",
     ),
-    pytest.param(
-        {"field": None, **_ZY}, "requires the 'field' conf key", id="null-field"
-    ),
+    pytest.param({"field": None, **_ZY}, "requires the 'field' conf key", id="null"),
 ]
 
 
@@ -663,7 +648,7 @@ class TestUniq:
     def test_values_of_different_types_stay_distinct(self):
         items = [{"k": k} for k in [0, False, "", 1, True, 1.0]]
         stream = uniq_pipe(items, conf={"uniq_key": "k"})
-        assert [item.get("k") for item in stream] == [0, False, "", 1, True, 1.0]
+        assert get_values(stream, "k") == [0, False, "", 1, True, 1.0]
 
     @pytest.mark.xfail(
         strict=True,
@@ -675,7 +660,7 @@ class TestUniq:
         items = [{"k": k} for k in "ABACA"]
         conf: UniqConf = {"uniq_key": "k", "limit": 2}
         stream = uniq_pipe(items, conf=conf)
-        assert [item.get("k") for item in stream] == ["A", "B", "C"]
+        assert get_values(stream, "k") == ["A", "B", "C"]
 
 
 SLUGIFY_CASES = [
@@ -937,9 +922,7 @@ SUM_GROUPS = [
         ["sum skipped 2 missing or non-numeric 'v' values"],
         id="bad-values-in-two-groups-warn-once",
     ),
-    pytest.param(
-        [{"v": 1}, {}, {"v": "2.5"}], _V, _VALID_TOTAL, _ONE_BAD, id="missing-value"
-    ),
+    pytest.param([{"v": 1}, {}, {"v": "2.5"}], _V, _VALID_TOTAL, _ONE_BAD, id="no-key"),
     pytest.param(
         [{"v": 1}, {"v": None}, {"v": "2.5"}],
         _V,
@@ -1116,12 +1099,8 @@ MISSING_OPERANDS = [
 
 # Each row: the pipe, its falsy operand, and the output over ``[{"x": 0}]``.
 FALSY_OPERANDS = [
-    pytest.param(
-        udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf-func"
-    ),
-    pytest.param(
-        aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate-func"
-    ),
+    pytest.param(udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf"),
+    pytest.param(aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate"),
     pytest.param(join_pipe, {"other": []}, [], id="join-empty-other"),
 ]
 
@@ -1235,13 +1214,9 @@ LOOPABLE_MODULES = [
 
 # Each row: a built-in module of one kind, and its type, subtype, and subtypes.
 KIND_METADATA = [
-    pytest.param(
-        "count", "operator", "aggregator", {"aggregator", "composer"}, id="operator"
-    ),
+    pytest.param("count", "operator", _AGG, {_AGG, "composer"}, id="operator"),
     pytest.param("fetch", "processor", "source", {"source"}, id="source"),
-    pytest.param(
-        "dateformat", "processor", "transformer", {"transformer"}, id="transformer"
-    ),
+    pytest.param("dateformat", "processor", _XFORM, {_XFORM}, id="transformer"),
     pytest.param("split", "splitter", "splitter", {"splitter"}, id="splitter"),
 ]
 

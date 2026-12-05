@@ -53,6 +53,8 @@ _RUN_BINDING = (
 )
 
 _RUN_DOC = ">>> from riko import run\n>>> g = list\n>>> x = run(g())"
+_BLOCK = ".. code-block:: python\n\n"
+_OPEN = "### R90: Open\n\n"
 _EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
 
 EXAMPLE_PROSE = [
@@ -518,9 +520,7 @@ class TestLabelStragglers:
 
 
 PLAIN_BLOCK_CASES = [
-    pytest.param(
-        ".. code-block:: python\n\n    # pipe.py\n    x = 1\n", [], id="file-comment"
-    ),
+    pytest.param(f"{_BLOCK}    # pipe.py\n    x = 1\n", [], id="file-comment"),
     pytest.param(
         ".. code-block:: python\n\n    x = 1\n\n.. note::\n\n   Pending. Soon.\n",
         [],
@@ -594,15 +594,9 @@ BINDING_CASES = [
     pytest.param("def f(workflow: WorkflowLike | None): ...\n", [1], id="like-param"),
     pytest.param("def f(workflow: RawWorkflow): ...\n", [], id="raw-param"),
     pytest.param("def f(workflow: list[Workflow]): ...\n", [], id="container-param"),
-    pytest.param(
-        "def f(workflow: Callable[..., Workflow]): ...\n", [], id="callable-param"
-    ),
-    pytest.param(
-        "def f(workflow: Optional[Workflow]): ...\n", [1], id="optional-param"
-    ),
-    pytest.param(
-        "def f() -> list[Workflow]: ...\nworkflow = f()\n", [], id="container-helper"
-    ),
+    pytest.param("def f(workflow: Callable[..., Workflow]): ...\n", [], id="callable"),
+    pytest.param("def f(workflow: Optional[Workflow]): ...\n", [1], id="optional"),
+    pytest.param("def f() -> list[Workflow]: ...\nworkflow = f()\n", [], id="in-list"),
     pytest.param("workflow = Workflow.parse(dag)\n", [1], id="parsed-local"),
     pytest.param("workflow = pipeline.workflow\n", [1], id="attribute-local"),
     pytest.param("workflow = load(dag)\n", [], id="unknown-call"),
@@ -681,9 +675,7 @@ PHASE_CLOSURES = [
         ["R90"],
         id="unordered",
     ),
-    pytest.param(
-        f"### R90: Open\n\n{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"
-    ),
+    pytest.param(f"{_OPEN}{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"),
     pytest.param("### R90 — Old\n\nNo exit.\n", ["no phase heading found"], id="none"),
 ]
 

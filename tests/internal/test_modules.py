@@ -125,7 +125,7 @@ BARE_ROWS = [{"content": "hi"}]
 DECORATORS = [processor, operator, splitter]
 FIXED_ROWS = [{"x": 1}]
 FIXED_SPLITTER = splitter(objectify=False)
-FIXED_CONTEXT = {"context": Context()}
+FIXED_CTX = {"context": Context()}
 STREAM = OperatorReturnKind.STREAM
 NONSTREAM = OperatorReturnKind.NONSTREAM
 UNKNOWN = OperatorReturnKind.UNKNOWN
@@ -233,9 +233,7 @@ def _fixed_splitter(stream: Stream, extraction: object, tuples: object) -> Casca
 FIXED_ARITY = [
     pytest.param(processor(), _fixed_processor, {"content": "hi"}, {}, id="processor"),
     pytest.param(operator(), _fixed_operator, FIXED_ROWS, {}, id="operator"),
-    pytest.param(
-        FIXED_SPLITTER, _fixed_splitter, FIXED_ROWS, FIXED_CONTEXT, id="splitter"
-    ),
+    pytest.param(FIXED_SPLITTER, _fixed_splitter, FIXED_ROWS, FIXED_CTX, id="splitter"),
 ]
 PARSER_PROTOCOLS = [
     pytest.param(SyncProcessorParser, id="sync-processor"),
@@ -822,9 +820,7 @@ MODULELESS_FLAGS = [
     pytest.param(
         processor, "def double(item, *a, **k) -> str: ...", "name", "double", id="name"
     ),
-    pytest.param(
-        processor, "f = lambda item, *a, **k: ''", "name", "pipe", id="lambda"
-    ),
+    pytest.param(processor, "f = lambda item, *a, **k: 0", "name", "pipe", id="lambda"),
     pytest.param(
         processor, "def input(item, *a, **k) -> str: ...", "loopable", True, id="input"
     ),
@@ -835,9 +831,7 @@ MODULELESS_FLAGS = [
         False,
         id="union",
     ),
-    pytest.param(
-        splitter, "def twice(stream, *a, **k): ...", "name", "twice", id="splitter"
-    ),
+    pytest.param(splitter, "def f(stream, *a, **k): ...", "name", "f", id="splitter"),
 ]
 MODULELESS_RAISES = [
     pytest.param(

@@ -162,6 +162,11 @@ def build_module_plan(resolver: ResolverDispatcher, name: str = "src") -> Execut
     return ExecutionPlan.from_workflow(module_workflow(name), resolver)
 
 
+def build_definition_plan(definition: ModuleDefinition) -> ExecutionPlan:
+    """Builds the plan of a one-node workflow running ``definition`` alone."""
+    return build_module_plan(build_dispatcher(definition), definition.name)
+
+
 def run_items(
     execution: SyncExecution, plan: ExecutionPlan, *, seed: object = None
 ) -> Generator[Item]:

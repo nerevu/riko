@@ -53,8 +53,8 @@ from tests._execution import (
     arun_plan,
     build_async_definition,
     build_chain_plan,
+    build_definition_plan,
     build_dispatcher,
-    build_module_plan,
     build_sync_definition,
     build_workflow,
     echo_pipe,
@@ -190,7 +190,7 @@ def _build_echo() -> Func[object]:
 def _local_pipe_refusal(pipe=None) -> tuple[ExecutionPlan, Context | None]:
     sync_pipe = mark_loopable(pipe or _build_echo())
     definition = build_sync_definition(sync_pipe, name="local")
-    plan = build_module_plan(build_dispatcher(definition), "local")
+    plan = build_definition_plan(definition)
     return plan, None
 
 
@@ -215,9 +215,7 @@ SYNC_POLICIES = [
     pytest.param({"concurrency": "auto"}, SyncPolicy(THREAD, THREADS), id="auto"),
     pytest.param({**_INLINE, "concurrency": 4}, _INLINE_POLICY, id="inline-4"),
     pytest.param({**_THREAD, "concurrency": 3}, SyncPolicy(THREAD, 3), id="thread-3"),
-    pytest.param(
-        {**_PROCESS, "concurrency": 2}, SyncPolicy(PROCESS, 2), id="process-2"
-    ),
+    pytest.param({**_PROCESS, "concurrency": 2}, SyncPolicy(PROCESS, 2), id="proc-2"),
     pytest.param(
         {**_THREAD, "concurrency": "auto"},
         SyncPolicy(THREAD, THREADS),
@@ -416,10 +414,9 @@ class TestSyncPolicy:
 
             return iter([item])
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_sync_definition(mark_loopable(explode), name="explode")
         )
-        plan = build_module_plan(dispatcher, "explode")
 
         with pytest.raises(ValueError, match="boom"):
             run_plan(
@@ -466,10 +463,9 @@ class TestSyncPolicy:
         def fan(item, **_):
             yield from outputs
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_sync_definition(mark_loopable(fan), name="fan")
         )
-        plan = build_module_plan(dispatcher, "fan")
 
         with SyncExecution(settings=TWO_WORKERS) as execution:
             stream = cast("Generator", execution.run(plan, seed=[{"x": 0}]))
@@ -550,7 +546,7 @@ def _thread_probe():
         return iter([item])
 
     definition = build_sync_definition(mark_loopable(probe), name="probe")
-    return threads, build_module_plan(build_dispatcher(definition), "probe")
+    return threads, build_definition_plan(definition)
 
 
 # A mappable node, one that reads its whole input in one call, and no nodes.
@@ -578,7 +574,7 @@ class TestAsyncPolicy:
             yield item
 
         definition = build_async_definition(mark_async_loopable(twice), name="twice")
-        plan = build_module_plan(build_dispatcher(definition), "twice")
+        plan = build_definition_plan(definition)
         result = await arun_plan(plan, settings=TWO_WORKERS, seed=ITEMS)
 
         assert Counter(map(_key, result)) == Counter(map(_key, ITEMS * 2))
@@ -595,7 +591,7 @@ class TestAsyncPolicy:
             return iter([item])
 
         definition = build_async_definition(mark_async_loopable(echo), name="echo")
-        plan = build_module_plan(build_dispatcher(definition), "echo")
+        plan = build_definition_plan(definition)
         settings = ExecutionSettings(concurrency="auto")
         result = await arun_plan(plan, settings=settings, seed=ITEMS)
 
@@ -680,7 +676,7 @@ class TestAsyncPolicy:
                 stopped.append(item["x"])
 
         definition = build_async_definition(mark_async_loopable(stall), name="stall")
-        plan = build_module_plan(build_dispatcher(definition), "stall")
+        plan = build_definition_plan(definition)
         settings = ExecutionSettings(concurrency=3, ordered=ordered)
 
         with fail_after(1):
@@ -714,10 +710,9 @@ class TestAsyncPolicy:
             async for output in outputs:
                 yield output
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_async_definition(mark_async_loopable(fan), name="fan")
         )
-        plan = build_module_plan(dispatcher, "fan")
         settings = ExecutionSettings(**kwargs)
         pulled_before_first: int | None = None
 

@@ -242,9 +242,7 @@ class TestGetText:
 
 
 FEED_LINKS = [
-    pytest.param(
-        {}, ["http://x/rss", "http://x/atom", "http://x/json"], id="default-types"
-    ),
+    pytest.param({}, ["http://x/rss", "http://x/atom", "http://x/json"], id="defaults"),
     pytest.param({"link_type": "xml"}, [], id="xml-subtype-only"),
     pytest.param({"link_type": "feed+json"}, ["http://x/json"], id="json-feed"),
 ]
@@ -391,12 +389,8 @@ HTTP_READERS = [
 HTTP_STATUS_READERS = [
     pytest.param(_read_sync, HTTPError, id="sync"),
     pytest.param(_read_async, HTTPStatusError, id="async-get", marks=skipif_sync),
-    pytest.param(
-        _read_async_url, HTTPStatusError, id="async-url-read", marks=skipif_sync
-    ),
-    pytest.param(
-        _open_async_url, HTTPStatusError, id="async-url-open", marks=skipif_sync
-    ),
+    pytest.param(_read_async_url, HTTPStatusError, id="async-read", marks=skipif_sync),
+    pytest.param(_open_async_url, HTTPStatusError, id="async-open", marks=skipif_sync),
 ]
 
 URL_READERS = [
@@ -822,9 +816,7 @@ FOREIGN_NEWLINES = [
     pytest.param(b"abc\rdef\r", ["abc", "def", ""], id="trailing-cr"),
 ]
 PARTIAL_READS = [
-    pytest.param(
-        b"abc\nde\n", BytesReencoder, list, [b"c\n", b"de\n"], id="bytes-iter"
-    ),
+    pytest.param(b"abc\nde\n", BytesReencoder, list, [b"c\n", b"de\n"], id="byte-iter"),
     pytest.param(b"abc\nde\n", BytesReencoder, bytes, b"c\nde\n", id="bytes-buffer"),
     pytest.param("abc\nde\n", TextReencoder, list, ["c\n", "de\n"], id="text-iter"),
 ]
