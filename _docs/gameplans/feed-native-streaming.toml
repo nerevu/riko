@@ -28,6 +28,9 @@ id = "streaming-write"
 lands_with = ["R5C.add"]
 
 [[slices]]
+id = "streaming-fetch"
+
+[[slices]]
 id = "legacy-seams"
 lands_with = ["R10.cleanup"]
 

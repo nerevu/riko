@@ -152,15 +152,14 @@ slices = [
   { id = "fast-construction", started = 2026-12-04, landed = 2026-12-04 },
   { id = "base-move", started = 2026-12-04, landed = 2026-12-04 },
   { id = "casefold-retire", started = 2026-12-04, landed = 2026-12-04 },
-  { id = "merge", scheduled_after = ["M1"] },
-  { id = "add", lands_with = ["R4L.merge"] },
-  { id = "migrate", lands_with = ["R4L.merge"] },
-  { id = "delete", lands_with = ["R4L.merge"] },
+  { id = "add", landed = 2026-12-04 },
+  { id = "migrate", landed = 2026-12-04 },
+  { id = "delete", landed = 2026-12-04 },
 ]
 
 [phases.R4E]
 area = "config"
-blocked_by = ["R4L.merge"]
+blocked_by = ["R4L"]
 scheduled_after = ["M1"]
 decisions = [
   { id = "conf-reader" },

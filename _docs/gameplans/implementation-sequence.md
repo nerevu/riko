@@ -183,8 +183,8 @@ flowchart TD
         n_R10["R10 · Feed-native cleanup and parity proof"]
     end
     subgraph a_config["Module configuration"]
-        n_R4E["R4E · Module configuration contracts"]
         n_R4L["R4L · DotDict literal access"]
+        n_R4E["R4E · Module configuration contracts"]
     end
     subgraph a_state["Cache, effects & state"]
         n_R5C["R5C · Write and action effects"]
@@ -236,17 +236,16 @@ flowchart TD
     n_R5A --> n_R7
     n_R5A --> n_M1
     n_R5A --> n_R5C
-    n_P11 --> n_P14
-    n_R7 --> n_M1
-    n_R7 -.-> n_R4L
-    n_M1 -.-> n_R4E
-    n_M1 -.-> n_R4L
-    n_M1 --> n_M2
-    n_R4E -.-> n_R5C
-    n_R4E --> n_M2
     n_R4L --> n_R4E
     n_R4L --> n_M2
     n_R4L -.-> n_R10
+    n_P11 --> n_P14
+    n_R7 -.-> n_R4L
+    n_R7 --> n_M1
+    n_M1 -.-> n_R4E
+    n_M1 --> n_M2
+    n_R4E -.-> n_R5C
+    n_R4E --> n_M2
     n_R5C --> n_M2
     n_R5C --> n_P9
     n_R5C --> n_R6
@@ -304,13 +303,13 @@ flowchart TD
     class n_R4C complete
     class n_R4D complete
     class n_R5A complete
+    class n_R4L complete
     class n_P11 planned
     class n_R7 in_progress
     class n_M1 in_progress
     class n_R4E planned
-    class n_R4L in_progress
     class n_R5C planned
-    class n_M2 planned
+    class n_M2 in_progress
     class n_P9 planned
     class n_M3 planned
     class n_R2B planned
@@ -1496,19 +1495,15 @@ here for merge sequencing; its correctness-audit rows remain the gate's defect h
 
 ### R4L: DotDict literal access
 
-Stop `DotDict.get` from interpreting stored business data as configuration.
+Stop `DotDict.get` from interpreting stored business data as configuration. It moves
+from `next` to `features` right after M1 (user, 2026-11-22).
 
 **R7.definition: no execution code.** R4L touches no execution code, so it is built
 between the R7 slices rather than after them (user, 2026-11-22), taking its turn in the
 alternation with the TOML migration batches (user, 2026-11-27).
 
-**M1: merged after the parity merge.** Rescheduled (user, 2026-11-22): R4L merges right
-after M1.
-
 **R4L.build: Build beside R7.** Built between R7.definition and R7.fan-in, with a TOML
 migration batch on either side.
-
-**R4L.merge: Merge after M1.** The merge that closes the phase's exit items.
 
 **R4L.fast-construction: Faster `DotDict` construction.** Replace the `OrderedDict`
 store inherited from `CaseInsensitiveDict` with a plain dict built in one step, with a
@@ -1578,9 +1573,8 @@ classification.
 
 **M1: after the parity merge.** Scheduled 2026-10-04 after the v1-parity merge.
 
-**R4L.merge: literal data access first.** Strict conf validation builds on literal data
-access rather than under it, and both phases edit `riko/parsing/config.py`; it waits for
-the R4L merge, not for R4L's later `DotDict` follow-ups.
+**R4L: literal data access first.** Strict conf validation builds on literal data
+access rather than under it, and both phases edit `riko/parsing/config.py`.
 
 [extensibility.md](extensibility.md) §1
 owns the module contract ("generate configuration JSON Schema from typed configs";
