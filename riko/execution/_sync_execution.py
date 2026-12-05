@@ -429,15 +429,15 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
         """
         self._stack.push(self._pools)
+        msg = SHUTDOWN_MSG
 
         try:
             suppressed = bool(self._stack.__exit__(exc_type, exc, traceback))
-        except Exception as raised:
-            raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=raised)
-            raise
+        except Exception as raised:  # noqa: BLE001 (re-raised after noting)
+            raise_failures(msg, *self._cleanup_errors, primary=raised, reraise=True)
         else:
             primary = None if suppressed else exc
-            raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=primary)
+            raise_failures(msg, *self._cleanup_errors, primary=primary)
             return suppressed
 
     def close(

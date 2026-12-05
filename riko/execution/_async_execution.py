@@ -394,22 +394,20 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                 was suppressed, is ``None``, or is a ``GeneratorExit``.
 
         """
-        suppressed = False
-        timeout = self.settings.shutdown_timeout
+        suppressed, timeout, msg = False, self.settings.shutdown_timeout, SHUTDOWN_MSG
 
         with CancelScope(shield=True), move_on_after(timeout) as scope:
             try:
                 suppressed = bool(await self._stack.__aexit__(exc_type, exc, traceback))
-            except Exception as raised:
-                raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=raised)
-                raise
+            except Exception as raised:  # noqa: BLE001 (re-raised after noting)
+                raise_failures(msg, *self._cleanup_errors, primary=raised, reraise=True)
 
         if scope.cancelled_caught:
-            msg = f"{SHUTDOWN_MSG} took longer than {timeout} seconds"
-            self._cleanup_errors.append(TimeoutError(msg))
+            timeout_msg = f"{msg} took longer than {timeout} seconds"
+            self._cleanup_errors.append(TimeoutError(timeout_msg))
 
         primary = None if suppressed else exc
-        raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=primary)
+        raise_failures(msg, *self._cleanup_errors, primary=primary)
         return suppressed
 
     async def _shutdown(

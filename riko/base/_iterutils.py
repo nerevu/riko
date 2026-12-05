@@ -20,7 +20,7 @@ import warnings
 from inspect import isawaitable
 from itertools import chain, dropwhile, takewhile
 from types import GeneratorType
-from typing import TYPE_CHECKING, Literal, Self, overload
+from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
 
 from ._exceptions import InvalidPipelineError, PipelineError
 from ._guards import (
@@ -568,8 +568,22 @@ def log_failure(error: BaseException | None, failure: BaseException, msg: str) -
         logger.warning(" ".join(error.__notes__), exc_info=failure)
 
 
+@overload
 def raise_failures(
-    msg: str, *failures: Exception, primary: BaseException | None = None
+    msg: str, *failures: Exception, primary: BaseException, reraise: Literal[True]
+) -> NoReturn: ...
+@overload
+def raise_failures(
+    msg: str,
+    *failures: Exception,
+    primary: BaseException | None = None,
+    reraise: Literal[False] = ...,
+) -> None: ...
+def raise_failures(
+    msg: str,
+    *failures: Exception,
+    primary: BaseException | None = None,
+    reraise: bool = False,
 ) -> None:
     """
     Notes and logs failures on the primary error when there is one, else raises them.
@@ -583,8 +597,10 @@ def raise_failures(
 
     Keyword Args:
         primary: The main error, if any.
+        reraise: Whether to raise ``primary`` after noting failures (default: False).
 
     Raises:
+        BaseException: ``primary``, when ``reraise`` is True.
         Exception: Failure, when there is only one and no ``primary``.
         ExceptionGroup: All failures, when there are multiple and no ``primary``.
 
@@ -608,6 +624,9 @@ def raise_failures(
         raise failures[0]
     elif failures:
         raise ExceptionGroup(f"multiple errors {msg}", failures)
+
+    if reraise and primary is not None:
+        raise primary
 
 
 def has_open_resource(values: Iterable[object], *ignored: type) -> bool:
