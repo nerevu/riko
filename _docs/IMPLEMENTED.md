@@ -1845,7 +1845,7 @@ Owner:
   first-in-first-out when one object is read more than once, and a miss derives from the
   last input. A processor or callable node fed a secondary input stream runs
   whole-stream too, so the table applies and its declared `preserve`/`derive` mode does
-  not (owned by feed-native-streaming.lazy-operators/R10 beside `join`; tripwire
+  not (owned by feed-native-streaming.lazy-operators beside `join`; tripwire
   `tests/internal/test_execution.py::TestBuildEnvelopeStream::test_keeps_a_fan_in_node_s_declared_identity`).
   Riko's operators declare `normalize_item` (`NormalizesItems`), applied before tracking
   so dicts and scalars keep identity; a node's mode comes from `DeclaresIdentity`

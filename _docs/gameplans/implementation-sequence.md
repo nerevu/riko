@@ -2260,7 +2260,7 @@ Decided design (2026-11-11):
 - measured overhead budget: ≤10 % for processor chains and roots (measured 0–4 %);
   derive costs about 13–15 % (`tokenizer`: building each child's generation and
   envelope, inherent per child; any further cut belongs to
-  feed-native-streaming.lazy-operators/R8); pass-through operators may cost up to about
+  feed-native-streaming.lazy-operators); pass-through operators may cost up to about
   25 % (measured 24 %) until lazy-operators makes the built-ins envelope-native and they
   bypass the table (lazy-operators exit item);
 - mappable nodes (loopable, no secondary input streams) always run per item in both
@@ -2273,11 +2273,11 @@ Decided design (2026-11-11):
   `run`/`arun` strip envelopes to plain values;
 - `FeedResult`, `Metadata`, and `FeedState` stay private (absent from the API surface)
   until a consumer lands;
-- exact provenance for `join` is owned by feed-native-streaming.lazy-operators/R10, for
+- exact provenance for `join` is owned by feed-native-streaming.lazy-operators, for
   `loop`/embeds by R9, and for `receive` by R7; until then their outputs derive from the
   last input consumed. The same holds for any processor or callable node fed a secondary
   input stream (it runs whole-stream, so the identity table applies and its declared or
-  inferred `preserve`/`derive` mode does not): lazy-operators/R10 owns honoring the mode
+  inferred `preserve`/`derive` mode does not): lazy-operators owns honoring the mode
   there, beside `join` (triage 2026-11-13; tripwire
   `tests/internal/test_execution.py::TestBuildEnvelopeStream::test_keeps_a_fan_in_node_s_declared_identity`).
 
