@@ -278,7 +278,7 @@ Same principle for optional parser/frame/finance/connector dependencies.
   `Context`, `Resource`, `Publisher`/`Subscription`, `Backends`/`Formats`, and normal
   iteration rather than private runtime helpers or removed compatibility APIs.
 
-## 9. Pre-public-release triage (the gate)
+## 9. Pre-1.0 triage (the gate)
 
 **Must land:** `module-enums.fluent-discoverability` (stubs aligned to
 `Sources`/`Transforms`/`Backends`/`Formats`); strict configuration validation; the

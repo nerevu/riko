@@ -2189,7 +2189,7 @@ uses the finalized Mezmoize-backed CacheNode contract and never publishes an inc
 fill.
 
 **testing.typing: the typing test tier.**
-[Completion criterion 20](#7-completion-criteria) (§ 7): the public API's types are
+[Completion criterion 18](#7-completion-criteria) (§ 7): the public API's types are
 proven by the `tests/typing/{valid,invalid}/` type-check tier.
 
 ### M6: riko-ops preview
@@ -4191,11 +4191,7 @@ The implementation reconciliation is complete when:
     `Backends`/`Formats`, with no `Sinks` compatibility bucket;
 16. external packages can use resources/state/pubsub/targets/actions without core
     changes;
-17. Operations as Code scaffolding lives outside Core and composes
-    provider/capability/orchestration owners without duplicate contracts;
-18. the SuperOps→GitHub Actions and Autopilot fixtures prove import/deploy and
-    plan/approval/wait/verify composition respectively;
-19. the release docs and generated public surface contain none of the superseded
+17. the release docs and generated public surface contain none of the superseded
     abstractions listed in §2;
-20. the public API's types are proven by the `tests/typing/{valid,invalid}/` type-check
+18. the public API's types are proven by the `tests/typing/{valid,invalid}/` type-check
     tier, which pyright checks instead of pytest.
