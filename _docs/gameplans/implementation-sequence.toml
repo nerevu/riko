@@ -207,8 +207,8 @@ area = "ecosystem"
 slices = [
   { id = "resource-seams", scheduled_after = ["M2"] },
   { id = "read-only", blocked_by = ["R11.resource-seams"] },
-  { id = "remaining", blocked_by = ["R6"] },
-  { id = "adapters", blocked_by = ["R10"] },
+  { id = "remaining", blocked_by = ["R6", "connectors.connector-contracts"] },
+  { id = "adapters", blocked_by = ["R10", "cli.core-commands"] },
 ]
 
 [phases.R11A]

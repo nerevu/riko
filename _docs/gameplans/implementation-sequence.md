@@ -194,8 +194,8 @@ flowchart TD
         n_R6["R6 · Checkpoints and durable state"]
     end
     subgraph a_ecosystem["Adapters, ecosystem & release"]
-        n_R11["R11 · Adapters and providers"]
         n_R11A["R11A · Operations as Code scaffolding"]
+        n_R11["R11 · Adapters and providers"]
         n_R12["R12 · External proof and release gate"]
     end
     n_P1["P1 · API boundaries"]
@@ -261,12 +261,12 @@ flowchart TD
     n_R8 --> n_R10
     n_R10 --> n_M4
     n_R10 --> n_R11
+    n_R11A --> n_M6
+    n_R11A -.-> n_R12
     n_R11 --> n_M3
     n_R11 --> n_M4
     n_R11 --> n_R11A
     n_R11 --> n_R12
-    n_R11A --> n_M6
-    n_R11A -.-> n_R12
     n_R12 --> n_M5
     classDef planned fill:#ffffff,stroke:#8c959f
     classDef in_design fill:#fff8c5,stroke:#9a6700
@@ -309,9 +309,9 @@ flowchart TD
     class n_M4 planned
     class n_R8 planned
     class n_R10 in_progress
-    class n_R11 planned
     class n_R11A planned
     class n_M6 planned
+    class n_R11 planned
     class n_R12 planned
     class n_M5 planned
     class n_M6 proposed
@@ -3588,6 +3588,13 @@ derived idempotency keys, and REST/monitoring persist source state through R6.
 
 **R10: only after the core contracts are stable.** The CLI, orchestration, and MCP
 adapters wait until the Feed-native cleanup has settled the core contracts above.
+
+**connectors.connector-contracts: the Target adapter protocol.** The Airtable keyed
+record-store adapter is a Target adapter, so the protocol and its conformance fixtures
+must exist first.
+
+**cli.core-commands: the unified CLI.** The Click-native CLI adapter ships the unified
+`riko` command set that release-readiness §9 requires for 1.0.
 
 **R11.resource-seams: Credential and resource-view seams.** The core slice builds the
 two resource seams R3 left unbuilt (user, 2026-11-22).
