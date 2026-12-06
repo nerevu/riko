@@ -932,8 +932,8 @@ continues. The subscription's ``func`` will see each ``item`` as it is published
    Pending. ``Pipeline.subscribe`` and ``publish`` exist but raise
    ``NotImplementedError`` until local subscriptions and publishing land.
 
-``publish`` is designed to compose in a ``Pipeline`` chain via ``.publish(...)``.
-The ``stream`` will continue down the main ``pipeline`` while a copy flows to each
+``publish`` is designed to compose in a ``Pipeline`` chain via ``.publish(…)``. The
+``stream`` will continue down the main ``pipeline`` while a copy flows to each
 subscription. A subscription's ``func`` will run as each ``item`` is received. Its
 return value is discarded and the ``item`` passes through unchanged. ``isolate`` will
 keep a subscriber's failures out of the main ``pipeline``:
@@ -993,7 +993,7 @@ handles the ``items`` published to it.
 |                               |                           | ``subscribe``; its return  |
 |                               |                           | value is discarded         |
 +-------------------------------+---------------------------+----------------------------+
-| ``Pipeline`` chain            | ``split(2)`` ends the     | ``.publish(...)`` stays in |
+| ``Pipeline`` chain            | ``split(2)`` ends the     | ``.publish(…)`` stays in   |
 |                               | chain with N branches     | the chain                  |
 +-------------------------------+---------------------------+----------------------------+
 
@@ -1102,7 +1102,7 @@ the ``WorkflowModule`` above.
     run-pipe -p flow.json
 
 ``build-workflow`` also converts a serialized pipe definition (``PipeDef``, the older
-``{"src": ..., "tgt": ...}`` wire format). ``compile-workflow`` takes ``WorkflowDocument``\s
+``{"src": …, "tgt": …}`` wire format). ``compile-workflow`` takes ``WorkflowDocument``\s
 only. ``run-pipe -p`` runs a ``WorkflowDocument``, a ``WorkflowModule`` such as
 ``flow.py``, or a pipe script (a Python file that defines ``pipe(test=False)``).
 

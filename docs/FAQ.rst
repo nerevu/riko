@@ -596,11 +596,11 @@ The ways to consume one ``Pipeline``:
 | ``with pipeline.open(items)``         | context manager; ``async with`` for    | closes the run when the block exits,           |
 |                                       | async                                  | including on ``break``                         |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
-| ``pipeline.with_execution(...)``      | thread/process executor                | ``concurrency`` limit; ordered by default      |
+| ``pipeline.with_execution(…)``        | thread/process executor                | ``concurrency`` limit; ordered by default      |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
 | ``pipeline.split(n)``                 | streaming fan-out                      | one ``pipeline`` per branch                    |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
-| ``pipeline.publish(...)``             | local subscriptions (pending)          | the main stream continues while a copy flows   |
+| ``pipeline.publish(…)``               | local subscriptions (pending)          | the main stream continues while a copy flows   |
 |                                       |                                        | to each subscription                           |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
 
@@ -726,7 +726,7 @@ multiple times).
 A ``pipeline`` that starts from a ``source`` ``module`` such as ``fetch`` or
 ``itembuilder`` needs no seed, and each run recreates the source. The stream a run
 returns is single-use. Like any Python iterator, once it is consumed, iterating it
-again yields nothing. Exhausting a run, or leaving its ``with pipeline.open(...)``
+again yields nothing. Exhausting a run, or leaving its ``with pipeline.open(…)``
 block, closes it.
 
 .. code-block:: python
@@ -849,7 +849,7 @@ to ``sw-{n}``. The terse form is just:
     }
 
 A scalar ``conf`` value may be written plainly, as ``count`` is above, or as a
-``{"type": ..., "value": ...}`` mapping (the Yahoo! Pipes form) to have it cast
+``{"type": …, "value": …}`` mapping (the Yahoo! Pipes form) to have it cast
 from a string. E.g., ``{"count": {"type": "int", "value": "3"}}``. A **bare**
 ``{"value": "3"}`` is neither: it carries no ``type``, so it stays an ordinary
 nested mapping rather than being unwrapped to ``3``.
@@ -862,7 +862,7 @@ input stream with
 ``["f2", "u", "in:1"]``.
 
 ``build-workflow`` detects which form it was handed—a serialized ``PipeDag``, a
-serialized ``PipeDef`` (the older ``{"src": ..., "tgt": ...}`` wire format), or a
+serialized ``PipeDef`` (the older ``{"src": …, "tgt": …}`` wire format), or a
 ``WorkflowDocument``—and always emits a ``WorkflowDocument``. So it is also how a
 stored ``PipeDef`` is brought forward. Pass ``--format {dag,v1,v2}`` to pin the reading,
 and ``-c``/``--compact`` for the byte-stable condensed single-line form.
@@ -920,7 +920,7 @@ Yes. ``riko.ext`` exposes ``processor``, ``operator``, and ``splitter``
 decorators plus supported protocols and metadata types. Decorated functions can
 be called directly and composed with ordinary Python.
 
-To make a module resolvable by name (so ``Pipeline.from_module('your.module', ...)``,
+To make a module resolvable by name (so ``Pipeline.from_module('your.module', …)``,
 ``.pipe('your.module')``, and the ``|`` operator can find it), package it so it
 exposes ``pipe`` and/or ``async_pipe`` functions, then either register it with the
 module registry at runtime or declare an entry point.
