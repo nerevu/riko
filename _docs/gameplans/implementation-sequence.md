@@ -371,6 +371,22 @@ Exit criteria are not slices: they have no planning-data entry, and they count a
 when the phase lands. A phase that is not sliced yet plans its work as the phase itself
 until it is.
 
+### Slicing and deferral
+
+A phase that reaches the next-slice table (§6) is sliced before any of it is built: its
+slices go in the planning TOML, each with a lead-in, and `manage codegen --planning`
+regenerates the tables. An edge names the smallest work its downstream needs: a slice
+when one slice is enough, the whole phase only when all of it is.
+
+Deferral means no known trigger. Once a slice has a blocker it is not deferred, and a
+deferred slice's lead-in names the condition that would revive it. A landed phase never
+holds a deferred slice: before the phase lands, a slice whose trigger is now known is
+scheduled under the work that triggers it, and one still without a trigger moves to an
+open plan with its revival condition. `manage lint --docs` reports a complete phase,
+plan, or lane that still holds one. Planned work never waits in prose: only a deferred
+slice's lead-in may call its work `unscheduled` or `unsequenced`, which
+`manage lint --docs` also checks.
+
 ## Areas
 
 Each R-phase belongs to one area which the §3 graph groups phases by.
@@ -4098,6 +4114,14 @@ dates; and their open work became slices in the module-enums, feed-monitoring, t
 and extensibility plans or R-phase work (R7.pubsub, and the event-payload owners R5B,
 R5C, and R6). The testing and module-enums plans got their TOML here, outside the
 migration batches.
+
+**planning-data.slicing-and-deferral: Slicing and deferral rules.** Phases are sliced
+when they reach the next-slice table, and deferral means no known trigger (§ Slicing and
+deferral). R2B gained its slices and took R4C's decorated-or, R5B, R6, and R11A wait on
+the one slice they need, and planning validation reports a complete container that
+still holds a deferred slice. The extensibility plan took the preview, dry-run,
+node-lifecycle-events, and one-store-kind slices from prose-only `unscheduled` notes,
+and the docs lint now rejects such notes outside a deferred slice's lead-in.
 
 ## 6. Next implementation slice
 

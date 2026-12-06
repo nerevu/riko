@@ -284,7 +284,9 @@ by the triggers in its **Too big for /go** section (`~/.claude/commands/go.md`):
 spans several components or more than about six source files, reshapes a public surface,
 data model, or serialized format, needs a design pass first, splits into parallel
 pieces, or won't fit one session. A whole slice or gameplan section is usually
-`/architect`; a single named fix or follow-up is usually `/go`.
+`/architect`; a single named fix or follow-up is usually `/go`. When docket item 1 is an
+unsliced phase (its `planning-next` row names the phase itself, not a slice), the
+Suggested command is `/architect Slice <phase>`.
 
 **Merge check.** On a phase branch, judge from the step-1 merge evidence whether the
 phase should merge into `next` soon. No threshold decides it; weigh: the phase's planned

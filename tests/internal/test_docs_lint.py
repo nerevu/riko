@@ -27,7 +27,7 @@ from riko.cli._lint_rst import (
     gen_unrendered_literal_lines,
 )
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
-from riko.cli._planning import PlanningError
+from riko.cli._planning import PlanningData, PlanningError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -515,6 +515,50 @@ class TestLabelStragglers:
         monkeypatch.setattr(_docs, "_tracked_docs", lambda: tracked)
         offenders = _docs._gen_label_straggler_offenders(PlanningError("unloaded"))
         assert list(offenders) == [f"{parent}/_docs/ROADMAP.md:1: cli C2"]
+
+
+UNSCHEDULED_CASES = [
+    pytest.param("**a: Old work.** Unscheduled for now.\n", [], id="deferred-lead-in"),
+    pytest.param(
+        "**b: New work.** Unscheduled for now.\n", ["plan.md:1: Unscheduled"], id="open"
+    ),
+    pytest.param(
+        "Intro.\n\n* **Unsequenced** - no owner.\n",
+        ["plan.md:3: Unsequenced"],
+        id="bullet",
+    ),
+    pytest.param("Scheduled work only.\n", [], id="no-marker"),
+    pytest.param("Say `unscheduled` only in a lead-in.\n", [], id="code-span"),
+    pytest.param(
+        "Example:\n\n```text\nstatus: unscheduled\n```\n\n~~~\nunsequenced\n~~~\n",
+        [],
+        id="fenced",
+    ),
+    pytest.param(
+        "```\nx\n```\n\nStill unscheduled.\n",
+        ["plan.md:5: unscheduled"],
+        id="after-fence",
+    ),
+]
+
+
+class TestUnscheduledLint:
+    """The internal-docs lint over work marked unscheduled outside a deferred slice."""
+
+    @pytest.mark.parametrize(("text", "expected"), UNSCHEDULED_CASES)
+    def test_only_a_deferred_lead_in_may_say_unscheduled(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        docs_root: Path,
+        text: str,
+        expected: list[str],
+    ) -> None:
+        path = docs_root / "plan.md"
+        path.write_text(text, encoding="utf-8")
+        slices = [{"id": "a", "deferred": True}, {"id": "b"}]
+        data = PlanningData.from_documents({"plan": {"slices": slices}}, {})
+        monkeypatch.setattr(_docs, "_gameplan_paths", lambda: [path])
+        assert list(_docs._gen_unscheduled_offenders(data)) == expected
 
 
 PLAIN_BLOCK_CASES = [

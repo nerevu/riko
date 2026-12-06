@@ -1412,7 +1412,12 @@ class PlanningData:
                 yield f"planning phase {owner.id} unlocks nothing"
 
     def _gen_progress_problems(self) -> Iterator[str]:
-        """Generates landings out of step with their prerequisites and decisions."""
+        """
+        Generates landings out of step with their prerequisites and decisions.
+
+        A complete planning phase, plan, or lane holding a deferred slice is one too:
+        the slice moves to the work its revival condition belongs to first.
+        """
         open_decisions = {
             ref for ref, item in self.decisions.items() if item.settled is None
         }
@@ -1442,6 +1447,12 @@ class PlanningData:
             if isinstance(owner, Node) and owner.landed is not None:
                 unmet = self._get_unmet(*owner.blocked_by)
                 yield from (f"{owner.id} landed before {r} completed" for r in unmet)
+
+            if self._progress[owner.id].status == "complete":
+                deferred = (item.ref for item in owner.slices if item.deferred)
+                yield from (
+                    f"{owner.id} is complete but holds deferred {r}" for r in deferred
+                )
 
     def _gen_date_problems(self, today: date) -> Iterator[str]:
         """Generates dates after ``today``."""
@@ -1518,7 +1529,8 @@ class PlanningData:
         Yields:
             Duplicate ids, unknown refs, malformed test ids, cycles, planning phases
             that unlock nothing, landings out of step with their prerequisites, work
-            started under an open decision, future dates, Markdown naming no planning
+            started under an open decision, complete containers holding a deferred
+            slice, future dates, Markdown naming no planning
             id, lead-ins whose bold title lacks a final period, plan files with no
             Markdown file, ids or areas with no Markdown home, and ``R`` track
             planning phases whose last three lead-ins are not their exits ordered

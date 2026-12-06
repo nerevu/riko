@@ -77,7 +77,8 @@ at call sites.
   entry and count as met when the phase lands) by id, and derives
   status, landing dates, order, next-up, and unlocks. Edit the TOML or the lead-in,
   never a block. `manage lint --docs` reports planning-data problems (unknown refs,
-  cycles, dead ends, missing Markdown homes, landed before a predecessor) and stale,
+  cycles, dead ends, missing Markdown homes, landed before a predecessor, a complete
+  phase, plan, or lane still holding a deferred slice) and stale,
   missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json` prints
   the whole model with links pinned to the current commit instead of writing any
   document. Each Markdown home records the line it starts on and its heading's text,

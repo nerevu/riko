@@ -91,6 +91,12 @@ _STATUS_BANNER = re.compile(
 )
 
 _SECTION_ROW = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
+_UNSCHEDULED = re.compile(r"(?<!`)\b(?:unscheduled|unsequenced)\b(?!`)", re.IGNORECASE)
+_LEAD_IN_ID = re.compile(r"\*\*(?P<id>[A-Za-z0-9.-]+): ")
+_FENCED_BLOCK = re.compile(
+    r"^ {0,3}(?P<run>(?P<ch>[`~])(?P=ch){2,}).*?(?:^ {0,3}(?P=run)(?P=ch)*[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
 _GAMEPLAN_LINK = re.compile(r"gameplans/([A-Za-z0-9._-]+\.md)")
 
 _NON_AUTHORITATIVE_HEADER = re.compile(
@@ -918,6 +924,33 @@ def _gen_label_straggler_offenders(data: PlanningData | PlanningError) -> Iterat
                 yield f"{get_posix_root(path)}:{lineno}: {plan} {label}"
 
 
+def _gen_unscheduled_offenders(data: PlanningData | PlanningError) -> Iterator[str]:
+    """
+    Finds gameplan prose that marks work unscheduled instead of deferring a slice.
+
+    Only a deferred slice's lead-in paragraph may call its work unscheduled; any other
+    planned work becomes a slice, scheduled behind its blockers or deferred. A word in a
+    code span or fenced code block names the marker rather than using it.
+    """
+    slices = {} if isinstance(data, PlanningError) else data.slices
+    deferred = frozenset(ref for ref, item in slices.items() if item.deferred)
+
+    for path in _gameplan_paths():
+        text = _FENCED_BLOCK.sub(lambda m: "\n" * m[0].count("\n"), read_doc(path))
+        lines = text.splitlines()
+
+        for start, block in gen_paragraphs(lines):
+            found = _UNSCHEDULED.search(" ".join(block))
+            lead_in = _LEAD_IN_ID.match(block[0])
+            refs = ()
+
+            if lead_in is not None:
+                refs = (lead_in["id"], f"{path.stem}.{lead_in['id']}")
+
+            if found is not None and deferred.isdisjoint(refs):
+                yield f"{get_posix_root(path)}:{start + 1}: {found[0]}"
+
+
 def _gen_planning_problems(data: PlanningData | PlanningError) -> Iterator[str]:
     """Finds planning-data problems, or the one error that stops it loading."""
     if isinstance(data, PlanningError):
@@ -985,6 +1018,9 @@ def lint_docs() -> int:
         "verb tables drift": _gen_verb_table_offenders,
         "planning data problems": partial(_gen_planning_problems, planning),
         "planning blocks drift": partial(_gen_planning_block_offenders, planning),
+        "work marked unscheduled outside a deferred slice": partial(
+            _gen_unscheduled_offenders, planning
+        ),
         "migrated plans' old slice labels still cited": partial(
             _gen_label_straggler_offenders, planning
         ),

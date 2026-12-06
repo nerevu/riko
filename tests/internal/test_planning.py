@@ -243,20 +243,9 @@ PLANNING_STATUSES = [
     pytest.param(
         {
             "X1": {
-                "slices": [{"id": "a", "landed": _DAY1}, {"id": "b", "deferred": True}]
-            }
-        },
-        {},
-        "X1",
-        "complete",
-        id="landed-and-deferred",
-    ),
-    pytest.param(
-        {
-            "X1": {
                 "slices": [
                     {"id": "a", "landed": _DAY1, "issues": [60, 82]},
-                    {"id": "b", "deferred": True, "issues": [60]},
+                    {"id": "b", "landed": _DAY1, "issues": [60]},
                 ]
             }
         },
@@ -435,6 +424,18 @@ PLANNING_PROBLEMS = [
         "",
         "X1.b landed before X1.a completed",
         id="landed-before-chain",
+    ),
+    pytest.param(
+        {
+            "phases": {
+                "X1": {
+                    "slices": [{"id": "a", **_LANDED}, {"id": "b", "deferred": True}]
+                }
+            }
+        },
+        "",
+        "X1 is complete but holds deferred X1.b",
+        id="complete-holds-deferred",
     ),
     pytest.param(
         {
@@ -750,7 +751,7 @@ class TestPlanningData:
         assert "unlocks nothing" not in "\n".join(map(str, problems))
 
     def test_deferred_slice_leaves_the_chain(self):
-        slices = [{"id": "a", "deferred": True}, {"id": "b", **_LANDED}]
+        slices = [{"id": "a", "deferred": True}, {"id": "b", **_LANDED}, {"id": "c"}]
         problems = _plan({"X1": {"slices": slices}}).gen_problems(_TODAY)
         assert "landed before" not in "\n".join(map(str, problems))
 
