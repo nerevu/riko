@@ -424,6 +424,10 @@ async def _host_windows[T, S](
     """
     Hosts the windowed source-order map for the length of an ``async with`` block.
 
+    A single pool worker maps one whole window at a time and hands each result straight
+    to the reader, so it reads the next window only once the reader takes the last
+    result of the current one. Any task may close the stream.
+
     Args:
         func: An async function applied to each source item.
         source: Iterable to map over.
@@ -445,9 +449,21 @@ async def _host_windows[T, S](
 
     """
     _validate_pool_bounds(limit, buffer)
-    windows = _gen_windows(func, source, limit=limit, buffer=buffer, budget=budget)
 
-    async with aclosing(windows) as stream:
+    async def drain(
+        results: AsyncGenerator[S, None], sender: MemoryObjectSendStream[S]
+    ) -> None:
+        async with aclosing(results) as stream:
+            async for result in stream:
+                await sender.send(result)
+
+    async with (
+        maybe_aclosing(as_async(source)) as items,
+        aclosing(
+            _gen_windows(func, items, limit=limit, buffer=buffer, budget=budget)
+        ) as windows,
+        _host_pool(drain, [windows], limit=1, buffer=0) as stream,
+    ):
         yield stream
 
 
@@ -465,10 +481,11 @@ def async_map_stream[T, S](
 
     By default, the calls run in windows of ``limit + buffer`` items. This suits large
     or unbounded sources since the next window starts once the current one finishes. The
-    calls run inside the ``async with`` block and stop when it exits.
+    calls start on entering the ``async with`` block and stop when it exits.
 
-    Leaving the block early (with a bare ``break`` or an error) stops them and closes
-    ``source``.
+    Leaving the block early (e.g., a bare ``break`` or an error) stops them and closes
+    ``source``. So does closing the stream from any task. The close waits until the
+    calls exit. Never close it from inside ``func``: it will wait on itself forever.
 
     Use ``async_map`` when you want the results in a list.
 
@@ -479,10 +496,7 @@ def async_map_stream[T, S](
     Keyword Args:
         ordered: Whether results keep ``source`` order rather than completion order
             (default: True). When ``False``, a worker pool starts the next item as soon
-            as any call finishes. Closing that stream, from any task, also stops the
-            workers and waits until they exit.
-
-            Never close it from inside ``func``: it will wait on itself forever.
+            as any call finishes.
 
         limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
             ``math.inf`` means no limit and starts each call once its item is read. With
@@ -544,6 +558,30 @@ def async_map_stream[T, S](
     return hosted
 
 
+async def _gen_batches[T](
+    source: AnyIterable[T], window: Limit
+) -> AsyncGenerator[list[T], None]:
+    """
+    Reads ``source`` in batches of ``window`` items, and closes it when done.
+
+    Yields:
+        Each full batch, then any shorter remainder.
+
+    """
+    batch: list[T] = []
+
+    async with maybe_aclosing(as_async(source)) as stream:
+        async for item in stream:
+            batch.append(item)
+
+            if len(batch) >= window:
+                yield batch
+                batch = []
+
+        if batch:
+            yield batch
+
+
 async def _map_window[T, S](
     func: Callable[[T], Awaitable[S]],
     batch: list[T],
@@ -584,8 +622,8 @@ async def _gen_windows[T, S](
     """
     Streams ``func`` over ``source`` concurrently in windows of ``limit + buffer``.
 
-    Each window maps through ``async_map``, so no task group stays open across a
-    ``yield``.
+    Each window maps through ``async_map`` in the iterating task, so no task group
+    stays open across a ``yield``.
 
     Args:
         func: An async function applied to each source item.
@@ -608,23 +646,12 @@ async def _gen_windows[T, S](
 
     """
     _validate_pool_bounds(limit, buffer)
-    window = max(limit + buffer, 1)
-    batch: list[T] = []
+    batches = _gen_batches(source, max(limit + buffer, 1))
 
-    async with maybe_aclosing(as_async(source)) as stream:
-        async for item in stream:
-            batch.append(item)
-
-            if len(batch) >= window:
-                args = (func, batch)
-
-                for result in await _map_window(*args, limit=limit, budget=budget):
-                    yield result
-
-                batch = []
-
-        for result in await _map_window(func, batch, limit=limit, budget=budget):
-            yield result
+    async with aclosing(batches) as stream:
+        async for batch in stream:
+            for result in await _map_window(func, batch, limit=limit, budget=budget):
+                yield result
 
 
 def async_flat_map[T, S](

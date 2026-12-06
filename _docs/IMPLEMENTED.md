@@ -322,7 +322,9 @@ Async mapping uses **bounded worker concurrency**: it does not create one task p
 source item, materialize the entire source, or permit unbounded result buffering.
 Order-preserving streaming ships through `async_map_stream` (`ordered=True`, the
 default; `riko/bado/_concurrent.py`). Async ordering currently uses batched windows
-rather than a true indexed reorder buffer; the sync pool keeps order with a sliding
+rather than a true indexed reorder buffer: `async_map_stream(ordered=True)` maps each
+window on one pool-hosted worker (so any task may close it), while `async_flat_map`
+keeps the `_gen_windows` generator path. The sync pool keeps order with a sliding
 `Executor.submit` look-ahead window (`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes

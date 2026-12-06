@@ -681,7 +681,7 @@ MAP_STREAMS = [
 
 INFLIGHT_BOUNDS = [
     pytest.param(_hosted_unordered, 3 + 2 + 2, id="unordered"),
-    pytest.param(async_map_stream, 2 * (3 + 2), id="ordered"),
+    pytest.param(async_map_stream, 3 + 2, id="ordered"),
 ]
 
 
@@ -724,15 +724,21 @@ async def _gen_logged(log: list[tuple[str, int]], index: int) -> AsyncIterator[i
 CROSS_TASK_CLOSES = [
     pytest.param(
         lambda closed, log: async_map_stream(
-            partial(_logged, log), _forever(closed), limit=2
+            partial(_logged, log), _forever(closed), limit=1
         ),
         id="map",
+    ),
+    pytest.param(
+        lambda closed, log: async_map_stream(
+            partial(_logged, log), _forever(closed), limit=2
+        ),
+        id="map-window",
         marks=pytest.mark.xfail(
             strict=True,
             raises=TimeoutError,
             reason=(
-                "closing a source-order stream map from another task is not yet "
-                "implemented"
+                "a source-order stream map yields nothing until its whole window "
+                "finishes"
             ),
         ),
     ),
@@ -817,6 +823,47 @@ class TestAsyncMapStream:
                 await lowlevel.checkpoint()
 
         assert produced == total == seen
+
+    @async_test
+    async def test_ordered_reads_one_window_before_the_first_result(self):
+        pulled = 0
+
+        async def gen():
+            nonlocal pulled
+            for i in range(30):
+                pulled += 1
+                yield i
+
+        async def slow(x: int) -> int:
+            await async_sleep(0.01)
+            return x
+
+        async with async_map_stream(slow, gen(), limit=3, buffer=2) as mapped:
+            first = await anext(mapped)
+            assert (first, pulled) == (0, 3 + 2)
+
+    @async_test
+    async def test_ordered_yields_each_result_before_a_source_error(self):
+        async def gen():
+            yield 0
+            yield 1
+            raise ValueError("boom")
+
+        async def identity(x: int) -> int:
+            await lowlevel.checkpoint()
+            return x
+
+        results: list[int] = []
+
+        async def collect() -> None:
+            async with async_map_stream(identity, gen(), limit=2) as mapped:
+                async for result in mapped:
+                    results.append(result)
+
+        with pytest.raises(ValueError, match="boom"):
+            await collect()
+
+        assert results == [0, 1]
 
     @skipif_sync
     def test_ordered_preserves_source_order_under_skew(self):

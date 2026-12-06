@@ -2780,8 +2780,10 @@ Open, for the sub-slice that needs each (planner's recommendation first):
 - Detached `AsyncTee` read (one task per advance, or one pump task per tee): not now;
   revisit when a test shows a truncating node's close latching a sibling branch.
 - Ordered sliding-window map: a hosted ordered pool for the execution only;
-  the windowed ordered map keeps its generator shape (2026-11-27), wrapped as
-  `async_map_stream(ordered=True)` (2026-12-05).
+  the windowed ordered map keeps its window shape (2026-11-27). The public
+  `async_map_stream(ordered=True)` runs its windows through the pool host (C2,
+  2026-12-05); `_gen_windows` remains the generator path for `async_flat_map`. The
+  sliding window owns the `[map-window]` tripwire.
 - Per-task thread holdings (C6): a precise self-check that raises when demand exceeds
   the budget minus the current task's holdings (flips
   `test_async_run_beside_own_open_stream_of_another_execution_raises`); the two-task
@@ -2840,15 +2842,11 @@ group stays open across each `yield` in the consumer's task, so a bare `break` o
 `async for` cancels the caller (triage 2026-11-27). R7.fan-in's dedicated-task hosting
 must cover that path too. Tripwires:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
-and
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`.
-The cross-task tripwire asserts only that the close raises nothing, closes the source
-once, and exhausts the stream. No backend-neutral task listing exists to prove that no
-worker outlives the close, so the test that replaces it must add that check. A
-cross-task `aclose()` today also breaks a `fail_after` scope the caller entered: the
-stray cancel-scope exit surfaces at that scope's exit as the same `RuntimeError`. The
-tripwire leaves its close outside `fail_after` for that reason, and the replacement test
-must close inside one to prove the caller's scopes stay intact.
+(its `[merge]` row flipped with C3a and its `[map]` row with C2, 2026-12-05; the
+`[map-window]` row remains, owned by the ordered sliding-window map) and
+`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`
+(C3b). The cross-task test closes inside the caller's `fail_after` scope, so the
+caller's scopes stay intact, and checks that every worker call that entered also exited.
 
 Shape (repository audit 2026-11-21): the port and run builders (`_build_splitter_ports`,
 `_register_port`, `_build_node_ports`, and `build_envelope_stream`, which absorbed
