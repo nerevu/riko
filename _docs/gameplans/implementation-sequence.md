@@ -4003,7 +4003,9 @@ P9).
 orchestration, rdp-connect, twisted-protocol-servers, bado-anyio-alignment, and
 performance; the last two list numbered steps rather than labelled slices. It adds the
 edge from `microsoft-administration.certificate-lifecycle` to orchestration's scheduling
-slice.
+slice. Work these plans leave without an owner (bado-anyio-alignment and performance as
+a whole, orchestration's run manifest) becomes slices under § Slicing and deferral:
+scheduled behind its blockers, or deferred with a revival condition.
 
 **planning-data.data-tomls: Data and conversion plans.** TOML sources for
 artifact-conversion, tabular-interop, entity-resolution, enrichment-modules, and

@@ -110,7 +110,8 @@ ancestors (`GraphIndex`) before planning. The side-effect-aware half — refusin
 stubbing upstream write/action nodes during a preview — depends on R5C's
 `WriteNode`/`ActionNode` and the side-effect classification in
 [extensibility.md](extensibility.md) §1, so do not build an interim preview mode before
-those land. Unscheduled; previews are ordinary executions with no implicit caching.
+those land. Previews are ordinary executions with no implicit caching; the
+[extensibility.md](extensibility.md) preview slice owns building it.
 
 Dry run (ruled 2026-11-09, when the describe modes were retired): a future dry run, one
 that plans and walks a workflow without performing its writes or actions, waits for the
@@ -118,7 +119,8 @@ same R5C `WriteNode`/`ActionNode` and extensibility.module-contract side-effect
 classification. It will be an `ExecutionSettings` knob (`with_execution(...)`), never a
 `Context` mode: a `Context` carries a run's inputs, test flag, and resources, and a pipe
 only runs. Static introspection is `describe_module()` and the
-`Workflow.input_schemas`/`.dependencies` attributes. Unscheduled.
+`Workflow.input_schemas`/`.dependencies` attributes. The extensibility dry-run slice
+owns building it.
 
 **Seeds are run arguments, not definition state (direction adopted 2026-10-10, shipped
 2026-10-24; replaces the earlier "immutability does not imply source replayability"
@@ -1909,10 +1911,11 @@ execution start/finish, node start/finish, and per-node input/output counts and
 active/wait time. No phase in [implementation-sequence.md](implementation-sequence.md)
 schedules those payloads; only cache, effect, and fanout events have owning phases. They
 are the foundation for node-level run traces (which node dropped records, where time
-went) consumed by CLI/debugger/GUI through the one `EventSink`. Unscheduled; when
-scheduled, define them as aggregate per-node counters plus lifecycle events (not
-per-item events), emitted with the no-op default so they cost nothing unobserved, and
-never altering ordering, resource lifetimes, or write behavior.
+went) consumed by CLI/debugger/GUI through the one `EventSink`. The extensibility
+node-lifecycle-events slice owns them, ahead of observability: define them as aggregate
+per-node counters plus lifecycle events (not per-item events), emitted with the no-op
+default so they cost nothing unobserved, and never altering ordering, resource
+lifetimes, or write behavior.
 
 ---
 

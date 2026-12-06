@@ -17,8 +17,17 @@ id = "workflow-v2"
 lands_with = ["extensibility.module-contract"]
 
 [[slices]]
+id = "node-lifecycle-events"
+
+[[slices]]
 id = "observability"
-blocked_by = ["extensibility.module-contract", "R5B", "R6", "R7.pubsub"]
+blocked_by = [
+  "extensibility.module-contract",
+  "R5B",
+  "R6",
+  "R7.pubsub",
+  "extensibility.node-lifecycle-events",
+]
 
 [[slices]]
 id = "integrations"
@@ -37,3 +46,15 @@ issues = [17]
 id = "external-packages"
 blocked_by = ["R7.pubsub"]
 issues = [9]
+
+[[slices]]
+id = "preview"
+blocked_by = ["R5C", "extensibility.module-contract"]
+
+[[slices]]
+id = "dry-run"
+blocked_by = ["R5C", "extensibility.module-contract"]
+
+[[slices]]
+id = "one-store-kind"
+deferred = true

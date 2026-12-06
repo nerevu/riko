@@ -1,6 +1,7 @@
 # bado ↔ AnyIO alignment gameplan
 
-> **Scope:** An unsequenced refinement — not yet a P-track phase; touches the P7 (true
+> **Scope:** A refinement with no slice until planning-data.runtime-tomls gives it one;
+> touches the P7 (true
 > async streaming) and P10 (bounded parallelism/backpressure) as-built primitives
 > without changing their contract. Purely a cleanup plan: trim `bado` helpers that AnyIO
 > 4.14 now subsumes, measured through the harness [performance.md](performance.md) owns
@@ -243,8 +244,8 @@ AnyIO.
 
 ## 6. Relationship to the P-track
 
-* **Unsequenced** — no phase owns this yet; slot it as refinement alongside P10's async
-  carryovers.
+* **No owner yet** — planning-data.runtime-tomls turns its steps into slices, scheduled
+  behind their blockers or deferred with a revival condition.
 * **`async_return` deprecation is SemVer-gated** (stable surface) → schedule with the
   pre-1.0 surface removals in [release-readiness.md](release-readiness.md) and the
   migration-shim log tracked in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), not a

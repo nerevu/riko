@@ -880,11 +880,15 @@ below specialize that foundation rather than form a competing core sequence.
 | [module-definitions · Context-local module definitions](#slices) |  | Deferred |
 | [plugin-ecosystem · Plugin ecosystem](#slices) |  | Planned |
 | [workflow-v2 · Canonical Workflow v2](#slices) | extensibility.module-contract | Planned |
+| [node-lifecycle-events · Execution and node lifecycle payloads](#slices) |  | Planned |
 | [observability · Observability integrations](#slices) |  | Planned |
 | [integrations · Integrations and connectors](#slices) |  | Planned |
 | [execution-drivers · Experimental execution drivers](#slices) |  | Planned |
 | [visual-tooling · Visual tooling](#slices) |  | Planned |
 | [external-packages · Extensions outside core](#slices) |  | Planned |
+| [preview · Preview to a node](#slices) |  | Planned |
+| [dry-run · Dry run](#slices) |  | Planned |
+| [one-store-kind · One workflow-store kind](#slices) |  | Deferred |
 <!-- /planning-slices -->
 
 **module-contract: Module contract.** One self-describing module definition for
@@ -915,6 +919,12 @@ and target configuration checks, and format inference from a locator.
 
 Earlier notes call it E3.
 
+**node-lifecycle-events: Execution and node lifecycle payloads.** Execution start and
+finish, node start and finish, and per-node input/output counts and active/wait time,
+as aggregate per-node counters plus lifecycle events on the one `EventSink`, with the
+no-op default so they cost nothing unobserved; [events.md](events.md) §7 lists the
+taxonomy. Observability waits on it, since node-level traces are what it exports.
+
 **observability: Observability integrations.** Ecosystem consumers of the execution
 event transport, such as optional OpenTelemetry, with bounded, redacted payload logging.
 
@@ -943,6 +953,24 @@ scenario is the first `riko-microsoft` proof; `riko-ai`'s inference contract is 
 [ai-inference.md](ai-inference.md).
 
 Earlier notes call it P14.
+
+**preview: Preview to a node.** Run a workflow up to a selected node and read a bounded
+sample there without running downstream nodes, truncating the graph to the node and its
+ancestors before planning, and refusing or stubbing upstream write and action nodes.
+[execution-semantics.md](execution-semantics.md) owns the semantics; it waits
+on R5C's `WriteNode`/`ActionNode` and module-contract's side-effect classification.
+
+**dry-run: Dry run.** An `ExecutionSettings` knob that plans and walks a workflow
+without performing its writes or actions, never a `Context` mode;
+[execution-semantics.md](execution-semantics.md) owns the semantics. It waits on the
+same R5C nodes and side-effect classification as preview.
+
+**one-store-kind: One workflow-store kind.** An adapter `ModuleStore` wraps a
+`DocumentStore`, so `WorkflowResolver` keeps one store slot instead of
+`module_store`/`document_store`, as [module-registry.md](module-registry.md) §Open ideas
+describes.
+Deferred: nothing needs it. Revive it when a third workflow-store kind arrives or the
+resolver's two slots and their module-first precedence get in the way.
 
 ---
 
