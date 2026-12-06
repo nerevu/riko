@@ -33,7 +33,7 @@ from riko.bado._concurrent import async_flat_map
 from riko.bado._util import amap_values, as_awaitable, asyncify, maybe_async, syncify
 from riko.bado.itertools import aislice, amap
 from riko.base._config import DEFAULT_OUTPUT
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner
 from riko.base._guards import AsyncClosable
 from riko.base._iterutils import auto_close, partition, raise_failures
@@ -65,6 +65,7 @@ from riko.types._wrappers import RunsItems
 from ._adapt import to_async, to_sync
 from ._concurrency import build_item_call
 from ._execution import (
+    BRANCH_COUNT_MSG,
     DEFAULT_ENVELOPES,
     SHUTDOWN_MSG,
     Acquisition,
@@ -96,7 +97,7 @@ if TYPE_CHECKING:
     from riko.types._feed import EnvelopeGenerator
     from riko.types._resource import Cleanup
     from riko.types._streams import AnyIterable, AsyncStreamOf, Cascade, StreamOf
-    from riko.types._workflow import NodeId, OutputName, PortKey
+    from riko.types._workflow import NodeId, OutputName, Port, PortKey
     from riko.types._wrappers import AsyncFunc
 
     from ._adapt import WorkerCall
@@ -115,37 +116,53 @@ async def _agen_envelopes[T](
     call: AsyncItemCall[T],
     node_id: NodeId,
     identity: IdentityMode | None,
-    stream: AsyncEnvelopeStream[T],
+    envelopes: AsyncEnvelopeStream[T],
 ) -> AsyncEnvelopeStream[T]:
     """
     Runs a mappable node's per-item call on each envelope's value, one item at a time.
 
-    The item being read is closed when the stream is closed early.
+    Closes the item being read when ``envelopes`` is closed early.
     """
-    async for parent in stream:
+    async for parent in envelopes:
         results = call(parent.value)
         args = (node_id, results, parent, identity)
 
-        async with aclosing(agen_result_envelopes(*args)) as envelopes:
-            async for envelope in envelopes:
+        async with aclosing(agen_result_envelopes(*args)) as _envelopes:
+            async for envelope in _envelopes:
                 yield envelope
 
 
 async def _awrap[T](
-    values: AsyncStreamOf[T], stream: AsyncEnvelopeStream[object]
+    values: AsyncStreamOf[T],
+    envelopes: AsyncEnvelopeStream[object],
+    *,
+    strict: bool,
+    node_id: NodeId,
+    port: Port,
 ) -> AsyncEnvelopeStream[T]:
     """
-    Matches each splitter stream value with the input envelope it came from.
+    Matches each ``values`` with the input envelope it came from.
 
-    Stops at whichever runs out first and drops stream values past the last input item.
+    By default, stops when either ``values`` or ``envelopes`` run out, like ``zip``.
+    With ``strict``, it works like ``zip(…, strict=True)`` and verifies neither
+    ``values`` nor ``envelopes`` runs out before the other.
+
+    Raises:
+        PipelineError: If ``strict``, and the port yields a different number of items
+            than the splitter read.
+
     """
     async for value in values:
-        try:
-            envelope = await anext(stream)
-        except StopAsyncIteration:
+        if (envelope := await anext(envelopes, None)) is None:
+            if strict:
+                raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "more"))
+
             break
 
         yield envelope.with_value(value)
+    else:
+        if strict and await anext(envelopes, None) is not None:
+            raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "fewer"))
 
 
 async def _aclose_streams(primary: BaseException | None, *streams: object) -> None:
@@ -681,7 +698,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         self,
         run: _RunStream[_ItemEnvelope[object]],
         node: PreparedNode,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         named: AsyncPortMap[object],
         extras: ExecutionExtras[AsyncEnvelopeStream[object]],
         /,
@@ -690,8 +707,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Builds a mappable node's envelope stream by running its call once per item.
 
         When the settings allow concurrency, runs several item calls at once while
-        adhering to the execution's item limit. Closing the stream early stops any
-        in-progress calls. The stream closes its input when it ends.
+        adhering to the execution's item limit. Closing the resulting envelope stream
+        early stops any in-progress calls. The stream closes its input when it ends.
         """
         node_id = node.node.id
         context = run.context
@@ -707,17 +724,17 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             else:
                 identity = interface.identity
 
-            envelopes = _agen_envelopes(call, node_id, identity, stream)
+            _envelopes = _agen_envelopes(call, node_id, identity, envelopes)
         else:
             self._require_open("map items in")
             tracked_call = self._build_async_tracked_call(context, node, **extra)
             ordered = self.settings.ordered
             budget = self._concurrency_budget
-            envelopes = async_flat_map(
-                tracked_call, stream, ordered=ordered, limit=limit, budget=budget
+            _envelopes = async_flat_map(
+                tracked_call, envelopes, ordered=ordered, limit=limit, budget=budget
             )
 
-        return aauto_close(envelopes, stream)
+        return aauto_close(_envelopes, envelopes)
 
     async def _acall_and_take[R, S, **P](
         self,
@@ -801,7 +818,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         self,
         run: _RunStream[_ItemEnvelope[object]],
         node: PreparedSplitter,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         named: AsyncPortMap[object],
         extras: ExecutionExtras[AsyncEnvelopeStream[object]],
         /,
@@ -818,7 +835,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Args:
             run: The run the node is built in, with its context and limiter.
             node: The splitter being run.
-            stream: The splitter's primary input stream.
+            envelopes: The splitter's primary input stream.
             named: The splitter's named input streams, keyed by port name.
             extras: Keyword arguments the execution adds to the splitter's call.
 
@@ -837,14 +854,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         node_id = node.node.id
         active = [port for port in node.output_ports if demand[node_id, port]]
-        tee = AsyncTee(stream, buffer=self._branch_buffer)
+        tee = AsyncTee(envelopes, limits=self.settings.tee_limits)
         feed = tee.branch()
         parents = {port: tee.branch() for port in active}
         run.add(tee, *parents.values())
         _values = _aunwrap(feed)
         named_values = extras.map_inputs(_aunwrap, named)
         count = node.splits + 1
-
         name = node.module.name
 
         if (interface := node.async_interface) is None:
@@ -876,12 +892,19 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             await _aclose_streams(primary, *streams)
             raise
 
+        strict = self.settings.strict
         pairs = zip(node.output_ports, streams, strict=True)
         read, unread = partition(compose(parents.__contains__, itemgetter(0)), pairs)
 
+        def wrap(
+            port: Port, stream: AsyncStreamOf[object]
+        ) -> AsyncStreamOf[_ItemEnvelope[object]]:
+            branch = parents[port]
+            wrapped = _awrap(stream, branch, port=port, strict=strict, node_id=node_id)
+            return aauto_close(wrapped, stream, branch)
+
         ports: AsyncOutputPorts[object] = {
-            port: aauto_close(_awrap(_stream, parents[port]), _stream, parents[port])
-            for port, _stream in read
+            port: wrap(port, _stream) for port, _stream in read
         }
 
         try:
@@ -897,11 +920,11 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         steps: AsyncExecSteps[object],
         run: _RunStream[_ItemEnvelope[object]],
         key: PortKey,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         readers: int,
     ) -> None:
         """
-        Registers a port's stream so that each of its readers gets its own.
+        Registers a port's envelope stream so that each of its readers gets its own.
 
         A port with several readers is shared. Each reader gets its own branch, and
         every reader except the first gets a deep copy of each item.
@@ -910,20 +933,19 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             steps: The streams each upstream port has left to hand out.
             run: The run that closes the port's streams if their reader never does.
             key: The port's node id and canonical port.
-            stream: The port's envelope stream.
+            envelopes: The port's envelope stream.
             readers: The number of readers of the port in the run.
 
         """
-        if not isinstance(stream, AsyncClosable):
+        if not isinstance(envelopes, AsyncClosable):
             raise TypeError(f"port {key!r} must be closable")
 
-        run.add(stream)
+        run.add(envelopes)
 
         if readers == 1:
-            steps[key] = [stream]
+            steps[key] = [envelopes]
         else:
-            buffer = self._branch_buffer
-            tee = AsyncTee(stream, isolate=True, buffer=buffer)
+            tee = AsyncTee(envelopes, isolate=True, limits=self.settings.tee_limits)
             branches = [tee.branch() for _ in range(readers)]
             run.add(tee, *branches)
             steps[key] = [*branches]

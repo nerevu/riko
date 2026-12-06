@@ -31,6 +31,7 @@ from riko.base._require_guards import (
     require_instance,
     validator_from_require,
 )
+from riko.base._tee import TeeLimits
 from riko.base._typing import require_enum
 from riko.types._enums import Executor
 from riko.types._frozendict import FrozenDict, mapping_converter
@@ -138,31 +139,41 @@ class ExecutionSettings:
     How a pipeline run executes its per-item work.
 
     Attributes:
-        executor: Where per-item work runs, as an ``Executor`` or its string value.
+        executor: Where per-item work runs: ``"auto"``, ``"inline"``, ``"thread"``, or
+            ``"process"``.
 
-        concurrency: The limit on items in flight at once. Shared by every loopable
-            node. Use ``"auto"`` to size it for the machine, or ``None`` to run items
-            sequentially.
+        concurrency: Max number of items a module can work on at once across the whole
+            run. Shared by every item-wise (loopable) node. ``"auto"`` sizes it based on
+            the machine. ``None`` runs items sequentially.
 
-        ordered: Whether mapped results keep source order.
+        ordered: Whether mapped results retain source order.
 
-        event_sink: The sink that receives events emitted during a run, or ``None`` to
-            discard them.
+        event_sink: The sink that receives the run's events, or ``None`` to discard
+            them.
 
         shutdown_timeout: The bound, in seconds, on cleanup under asynchronous
-            iteration, and on how long stopped worker processes get, together, before
-            any still running are killed under synchronous iteration. ``math.inf`` means
-            no bound. Default: 30 seconds, or ``RIKO_SHUTDOWN_TIMEOUT`` when set.
+            iteration, and on how long to give stopped worker processes, cumulatively,
+            before killing under synchronous iteration any that are still running.
+            ``math.inf`` means no bound. Default: 30 seconds, or
+            ``RIKO_SHUTDOWN_TIMEOUT`` when set.
 
-        strict: Whether split nodes check their branch counts strictly. Not yet honored.
+        strict: How split nodes check their branches. It sets two independent checks:
 
-        overrides: Process settings this run replaces. Must be one of:
+            - Counts: ``True`` requires each splitter port to yield the same number of
+              items it consumes (similar to ``zip(…, strict=True)``). ``False`` works
+              like ``zip``, and yields until whichever of the input or output runs out
+              first.
+
+            - Buffer: determines what happens when a ``split`` branch needs a new item
+              while a sibling already has the maximum number of items queued. ``True``
+              checks if source has another item, and fails if it does. ``False`` fails
+              immediately, even if the source has no items left.
+
+        overrides: Process settings this run replaces. A ``None`` value removes that
+            override. Must be one of:
 
             - ``branch_buffer``: the max number of items a split branch may fall behind,
-              or ``math.inf`` for no limit.
-
-            ``None`` drops that override. Not yet honored: a run still uses
-            ``RIKO_BRANCH_BUFFER``.
+              or ``math.inf`` for no limit. Replaces ``RIKO_BRANCH_BUFFER``.
 
     Raises:
         ValueError: If ``concurrency`` is below one, ``shutdown_timeout`` is negative or
@@ -231,6 +242,28 @@ class ExecutionSettings:
             policy = SyncPolicy(chosen, workers)
 
         return policy
+
+    @property
+    def tee_limits(self) -> TeeLimits:
+        """
+        A run's branch buffer and ``strict`` setting, for its split nodes.
+
+        The buffer is the most items a branch may queue: the ``branch_buffer`` override,
+        else ``RIKO_BRANCH_BUFFER``. ``strict`` decides whether a full branch first
+        checks the source for another item before failing (see ``TeeLimits``).
+
+        Examples:
+            >>> from riko.base._config import settings
+            >>>
+            >>> overrides = {"branch_buffer": 8}
+            >>> ExecutionSettings(strict=True, overrides=overrides).tee_limits
+            TeeLimits(buffer=8, strict=True)
+            >>> ExecutionSettings().tee_limits.buffer == settings.branch_buffer
+            True
+
+        """
+        buffer = self.overrides.get("branch_buffer", config.branch_buffer)
+        return TeeLimits(buffer=buffer, strict=self.strict)
 
     def validate_async(self) -> None:
         """

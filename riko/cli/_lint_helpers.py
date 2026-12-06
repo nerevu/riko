@@ -62,7 +62,6 @@ KEPT_HELPERS: frozenset[tuple[str, str]] = frozenset(
         ("riko/execution/_sync_execution.py", "SyncExecution._acquire_entry"),
         ("riko/execution/_sync_execution.py", "SyncExecution._build_envelope_stream"),
         ("riko/execution/_sync_execution.py", "SyncExecution._build_node_ports"),
-        ("riko/execution/_sync_execution.py", "SyncExecution._build_splitter_ports"),
     }
 )
 

@@ -686,7 +686,8 @@ or ``inf``.
 - ``RIKO_SHUTDOWN_TIMEOUT``: seconds a run's cleanup, and its stopped worker processes,
   get before being killed (``30``).
 - ``RIKO_BRANCH_BUFFER``: the most items one ``split`` branch may fall behind its
-  siblings before the run fails (1024; ``inf`` for no limit).
+  siblings before the run fails (1024; ``inf`` for no limit). To replace a pipeline
+  run's cap, call ``with_execution(overrides={"branch_buffer": …})``.
 - ``RIKO_EXCHANGE_API``: the ``exchangerate`` module's rates API URL.
 - ``RIKO_PICKLED_CALL_CACHE_SIZE``: how many prepared calls are cached for worker
   processes (``32``).

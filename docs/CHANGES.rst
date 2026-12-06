@@ -26,6 +26,8 @@ New
     ``pipeline | name``, or ``pipeline.map(fn, identity=…)`` (``riko.IdentityMode``)
   - configure it with ``with_context``, ``with_resource``, ``with_input_schemas``, and
     ``with_execution``
+  - cap its runs' ``split`` branches with ``with_execution(overrides={"branch_buffer": …})``,
+    or check them with ``with_execution(strict=True)``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
   - merge it with other pipelines with ``pipeline.union(*others)``
@@ -152,9 +154,9 @@ Changes
 
   - ``sort`` orders strings numerically when every value is a number or numeric string.
   - ``split`` streams instead of materializing its source.
-  - ``uniq``'s ``limit`` takes ``inf`` to remember every value. ``0`` raises instead.
-  - A ``split`` branch may read up to ``RIKO_BRANCH_BUFFER`` items behind its siblings,
-    and a run that falls further behind fails.
+  - ``uniq``'s ``limit`` takes ``inf`` to remember every value. ``0`` or a bool raises.
+  - A ``split`` branch may fall up to ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+    A run where a sibling falls further behind fails with a ``PipelineError``.
   - ``hash`` now gives the same value in every process, whatever ``PYTHONHASHSEED`` is.
   - ``fetchtext`` drops byte order markers (BOM). Unset ``strip_bom`` to keep them.
   - ``rename`` with an empty ``newval`` renames the field instead of deleting it.

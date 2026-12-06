@@ -68,7 +68,7 @@ from riko.types._options import (
     OperatorDecorationOptions,
     ProcessorDecorationOptions,
     RawCallOptions,
-    SharedDecorationOptions,
+    SplitterDecorationOptions,
     build_require_raw_call_options,
 )
 from riko.types._pipedef import CountValues, EmbedKwargs
@@ -168,8 +168,8 @@ type AsyncItemProcessor = Callable[
 ]
 
 _SPLITTER_OPTS: frozenset[str] = frozenset(
-    SharedDecorationOptions.__required_keys__
-    | SharedDecorationOptions.__optional_keys__
+    SplitterDecorationOptions.__required_keys__
+    | SplitterDecorationOptions.__optional_keys__
 )
 
 _OPERATOR_OPTS: frozenset[str] = frozenset(
@@ -1987,6 +1987,9 @@ class splitter[B: bool](Module[B]):  # noqa: N801
 
             assign (str): Field the streams are assigned to (default: the module name).
 
+            takes_tee_limits (bool): Passes a run's branch buffer and ``strict`` setting
+                to the pipe as its ``tee_limits`` keyword argument (default: False).
+
         Raises:
             TypeError: When an option the splitter does not read is passed, such as the
                 processor/operator-only ``pollable``, ``emit``, or ``skip_if``, or the
@@ -2172,4 +2175,5 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
         wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
+        vars(wrapper)["takes_tee_limits"] = self._opts.get("takes_tee_limits", False)
         return wrapper

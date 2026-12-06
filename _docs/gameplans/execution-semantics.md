@@ -1681,14 +1681,15 @@ regression trips.
   is in flight (the advancer finishes the source close), and execution cancellation is
   prompt the same way (fanout-topology § 7).
 - R7.settings: `Pipeline.with_execution` gains `strict: bool = False` and
-  `overrides: Mapping[str, object] | None`. Override keys are `Settings` attribute
-  names (not env names) with native values, validated at definition time; unknown keys
-  are rejected, and only `branch_buffer` is supported in R7. Successive calls merge,
+  `overrides: Mapping[str, object] | None`. Override keys are `Settings` attribute names
+  (not env names) with native values, validated at definition time; unknown keys are
+  rejected, and only `branch_buffer` is supported in R7. Successive calls merge,
   `overrides=None` clears them all, and `{"branch_buffer": None}` removes that one
-  override (falling back to process settings). Right-hand composition operands keep
-  the default-execution-settings rule. `strict` checks splitter cardinality only
-  (fanout-topology § 7); R7.settings adds the settings, and R7.fan-in's shared plan walk
-  enforces them at each tee site (user, 2026-11-22).
+  override (falling back to process settings). Right-hand composition operands keep the
+  default-execution-settings rule. `strict` checks splitter cardinality and reports an
+  overflow only after the upstream read (fanout-topology § 7); R7.settings adds the
+  settings, and R7.fan-in's shared plan walk enforces them at each tee site (user,
+  2026-11-22; enforced since C2, 2026-12-05).
 - Under `AsyncExecution`, a sync-only splitter branch runs each `next()` as its own
   worker call: no indefinitely held per-branch thread and no same-thread affinity.
   Cleanup gets bounded worker capacity separate from read/compute workers and reuses

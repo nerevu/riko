@@ -1543,15 +1543,12 @@ class TestSplit:
         with pytest.raises(InvalidPipelineError, match=match):
             Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=PipelineError,
-        reason="per-run branch buffer overrides are not honored yet",
-    )
     def test_a_branch_buffer_override_lets_a_branch_lag_past_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(split_module, "settings", replace(config, branch_buffer=1))
+        capped = replace(config, branch_buffer=1)
+        monkeypatch.setattr("riko.definitions._settings.config", capped)
+        monkeypatch.setattr(split_module, "settings", capped)
         split = ModuleNode(id="split-1", name="split", conf={"splits": 2})
         union = ModuleNode(id="union-1", name="union")
         ports = [("out", "in"), ("out:1", "in:1")]

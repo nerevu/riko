@@ -3,10 +3,12 @@
 Splits a stream into branches that each yield every item.
 
 A branch read later than its siblings buffers the items in between, so it still sees
-every item. ``RIKO_BRANCH_BUFFER`` caps that buffer, and a run whose branch falls
-further behind fails rather than dropping items. Each reader gets its own branch, and
-every reader except the first to read an item gets a deep copy of the item. Set
-``isolate`` to false to pass the item instead of a copy.
+every item. ``RIKO_BRANCH_BUFFER`` caps that buffer, and a pipeline run's
+``branch_buffer`` override replaces that cap. A run whose branch falls further behind
+fails rather than dropping items.
+
+Each reader gets its own branch, and every reader except the first to read an item gets
+a deep copy of it. Set ``isolate`` to false to pass the item instead of a copy.
 
 Examples:
     Basic usage::
@@ -31,7 +33,7 @@ from riko.bado._aiterutils import as_async
 from riko.bado._async_tee import AsyncTee
 from riko.base._config import settings
 from riko.base._logging import get_logger
-from riko.base._tee import Tee
+from riko.base._tee import Tee, TeeLimits
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import splitter
@@ -45,32 +47,43 @@ if TYPE_CHECKING:
 
 logger: Logger = get_logger(__name__)
 
-OPTS: DecorationOptions = DecorationOptions()
+OPTS: DecorationOptions = DecorationOptions(takes_tee_limits=True)
 DEFAULTS: Defaults = {"splits": 2, "isolate": True}
 
 
 async def async_parser(  # noqa: RUF029 (async pipe contract)
-    stream: Feed, objconf: SplitObjconf, tuples: PipeTuples, **kwargs: object
+    stream: Feed,
+    objconf: SplitObjconf,
+    tuples: PipeTuples,
+    *,
+    tee_limits: TeeLimits | None = None,
+    **kwargs: object,
 ) -> AsyncCascade:
     """
     Asynchronously splits the source into ``splits`` streaming branches.
 
     Args:
-        stream: The sync or async input stream. Note: this shares the `tuples`
-            iterator, so consuming it consumes `tuples` as well.
+        stream: The sync or async input stream. Note: this shares the `tuples` iterator,
+            so consuming it consumes `tuples` as well.
 
         objconf: The module configuration: `splits` and `isolate`.
 
-        tuples: Iterable of tuples of (item, objconf): `item` is an element in the
-            input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it consumes `stream` as well.
+        tuples: Iterable of tuples of (item, objconf): `item` is an element in the input
+            stream and `objconf` is the item configuration. Note: this shares the
+            `stream` iterator, so consuming it consumes `stream` as well.
+
+    Keyword Args:
+        tee_limits: The most items a branch may queue, and whether a full branch first
+            checks the source for another item before failing (see ``TeeLimits``). A
+            pipeline run passes its ``branch_buffer`` override and ``strict`` setting.
+            Default: None, i.e., ``RIKO_BRANCH_BUFFER`` items, not strict.
 
     Returns:
         An async iterator over the branches. Each is an async stream of the input.
 
     Raises:
-        PipelineError: On read, if a returned branch falls more than
-            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+        PipelineError: On read, if a returned branch falls more than the buffer items
+            behind its siblings.
 
     Examples:
         >>> from riko import run
@@ -88,14 +101,20 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
         ({'x': 0}, {'x': 0})
 
     """
-    isolate, buffer = bool(objconf.isolate), settings.branch_buffer
-    tee = AsyncTee(as_async(stream), isolate=isolate, buffer=buffer)
+    buffer = settings.branch_buffer
+    limits = TeeLimits(buffer=buffer) if tee_limits is None else tee_limits
+    tee = AsyncTee(as_async(stream), isolate=bool(objconf.isolate), limits=limits)
     branches = tuple(tee.branch() for _ in range(int(objconf.splits)))
     return as_async(branches)
 
 
 def parser(
-    stream: Stream, objconf: SplitObjconf, tuples: PipeTuples, **kwargs: object
+    stream: Stream,
+    objconf: SplitObjconf,
+    tuples: PipeTuples,
+    *,
+    tee_limits: TeeLimits | None = None,
+    **kwargs: object,
 ) -> Cascade:
     """
     Splits the source into ``splits`` streaming branches.
@@ -106,14 +125,22 @@ def parser(
 
         objconf: The module configuration: `splits` and `isolate`.
 
-        tuples: Iterable of tuples of (item, objconf): `item` is an element in the
-            input stream and `objconf` is the item configuration. Note: this shares
-            the `stream` iterator, so consuming it consumes `stream` as well.
+        tuples: Iterable of tuples of (item, objconf): `item` is an element in the input
+            stream and `objconf` is the item configuration. Note: this shares the
+            `stream` iterator, so consuming it consumes `stream` as well.
+
+    Keyword Args:
+        tee_limits: The most items a branch may queue, and whether a full branch first
+            checks the source for another item before failing (see ``TeeLimits``). A
+            pipeline run passes its ``branch_buffer`` override and ``strict`` setting.
+            Default: None, i.e., ``RIKO_BRANCH_BUFFER`` items, not strict.
 
     Returns:
-        An iterator over the branches, each a stream of every input item. Reading a
-        branch raises ``PipelineError`` once it falls more than ``RIKO_BRANCH_BUFFER``
-        items behind its siblings.
+        An iterator over the branches, each a stream of every input item.
+
+    Raises:
+        PipelineError: On read, if a returned branch falls more than the buffer items
+            behind its siblings.
 
     Examples:
         >>> from meza.fntools import Objectify
@@ -125,8 +152,9 @@ def parser(
         {'x': 0}
 
     """
-    isolate, buffer = bool(objconf.isolate), settings.branch_buffer
-    tee = Tee(stream, isolate=isolate, buffer=buffer)
+    buffer = settings.branch_buffer
+    limits = TeeLimits(buffer=buffer) if tee_limits is None else tee_limits
+    tee = Tee(stream, isolate=bool(objconf.isolate), limits=limits)
     return iter(tuple(tee.branch() for _ in range(int(objconf.splits))))
 
 
@@ -136,7 +164,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
     Asynchronously splits a stream into branches that each yield every item.
 
     A result branch read later than its siblings buffers the items in between.
-    ``RIKO_BRANCH_BUFFER`` caps that buffer, and a run exceeding it fails.
+    ``RIKO_BRANCH_BUFFER`` caps that buffer, a pipeline run's ``branch_buffer``
+    override replaces that cap, and a run exceeding it fails.
 
     Args:
         items (Feed): The input stream.
@@ -157,7 +186,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
 
     Raises:
         PipelineError: On read, if a returned branch falls more than
-            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+            ``RIKO_BRANCH_BUFFER``, or a pipeline run's ``branch_buffer`` override,
+            items behind its siblings.
 
     Examples:
         >>> from riko import run
@@ -180,7 +210,8 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
     Splits a stream into branches that each yield every item.
 
     A result branch read later than its siblings buffers the items in between.
-    ``RIKO_BRANCH_BUFFER`` caps that buffer, and a run exceeding it fails.
+    ``RIKO_BRANCH_BUFFER`` caps that buffer, a pipeline run's ``branch_buffer``
+    override replaces that cap, and a run exceeding it fails.
 
     Args:
         items (Items): The input stream.
@@ -201,7 +232,8 @@ def pipe(*args: Any, **kwargs: object) -> Cascade:
 
     Raises:
         PipelineError: On read, if a returned branch falls more than
-            ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+            ``RIKO_BRANCH_BUFFER``, or a pipeline run's ``branch_buffer`` override,
+            items behind its siblings.
 
     Examples:
         >>> from itertools import count

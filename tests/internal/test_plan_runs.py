@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from functools import partial
+from itertools import tee
 from threading import get_ident
 from typing import TYPE_CHECKING, Self, cast
 
@@ -11,7 +11,6 @@ import pytest
 
 from riko.bado._backend import async_sleep, lowlevel
 from riko.bado.itertools import alist, as_async
-from riko.base._config import settings
 from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
@@ -19,11 +18,9 @@ from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
-from riko.execution import _execution as execution_module
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
-from riko.modules import split as split_module
 from riko.modules._decorators import operator, splitter
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
@@ -80,7 +77,7 @@ from tests._execution import (
 from tests._streams import AsyncPullLog, PullLog
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable
 
     from riko.definitions._workflow_definition import DocumentLike
     from riko.types._streams import AsyncStream, Cascade, Item, Stream
@@ -92,6 +89,11 @@ _PROBE = build_sync_definition(passthrough_pipe, name="probe")
 _SRC_PROBE = (SRC_DEFINITION, _PROBE)
 _DOUBLED = [{"x": 2}, {"x": 4}]
 _SOURCE_ROWS = [{"x": index} for index in range(3)]
+_ONE_ROW = _SOURCE_ROWS[:1]
+_STRICT_SETTINGS = ExecutionSettings(strict=True)
+_CAPPED_SETTINGS = ExecutionSettings(overrides={"branch_buffer": 1})
+_CAPPED_STRICT_SETTINGS = ExecutionSettings(strict=True, overrides={"branch_buffer": 1})
+_OVERFLOW = r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
 _PORT_1_EDGE = StreamEdge(Endpoint("a", "out:1"), Endpoint("b", "in"))
 _PORT_1_OUTPUT = {"default": Endpoint("a", "out:1")}
 _NEEDS_SEED = r"'b'.*requires a seed"
@@ -154,6 +156,48 @@ def _doubled_branches(stream: Stream, _: object, __: object, **___: object) -> C
 
 
 _DOUBLED_SPLIT = build_sync_definition(_doubled_branches, name="split")
+
+
+@splitter(objectify=False)
+def _lazy_branches(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+    return iter(tee(stream))
+
+
+@splitter(objectify=False)
+def _short_branches(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+    items = list(stream)
+    return iter([iter(items), iter(items[:-1])])
+
+
+@splitter(objectify=False)
+def _long_branches(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+    items = list(stream)
+    return iter([iter(items), iter([*items, *items[-1:]])])
+
+
+def _select_branch(*, inputs: object, test: object) -> int:
+    """Selects the second branch; accepts only the run's ``inputs`` and ``test``."""
+    return 0 if inputs is test else 1
+
+
+@splitter(objectify=False)
+def _forwarding_branches(
+    stream: Stream, _: object, __: object, **kwargs: object
+) -> Cascade:
+    branches: list[Stream] = [iter(()), iter(())]
+    branches[_select_branch(**kwargs)] = stream
+    return iter(branches)
+
+
+_LAZY_SPLIT = build_sync_definition(_lazy_branches, name="split")
+_SHORT_SPLIT = build_sync_definition(_short_branches, name="split")
+_LONG_SPLIT = build_sync_definition(_long_branches, name="split")
+_FORWARDING_SPLIT = build_sync_definition(_forwarding_branches, name="split")
+_SELECTED_BRANCH_FLOW = build_workflow(
+    [SRC_NODE, SPLIT_NODE],
+    edges=(StreamEdge(Endpoint("a", "out"), Endpoint("s", "in")),),
+    outputs={"default": Endpoint("s", "out:1")},
+)
 
 
 def _fan_out_workflow(*, split: bool, output: str = "u") -> Workflow:
@@ -374,6 +418,12 @@ RUN_REJECTIONS = [
         id="in:count-processor",
     ),
     pytest.param(
+        _named_port_workflow("tee_limits"),
+        (SRC_DEFINITION, _SPLIT_PROBE),
+        _RESERVED,
+        id="in:tee_limits-splitter",
+    ),
+    pytest.param(
         _named_port_workflow("source"),
         _SRC_PROBE,
         _RESERVED,
@@ -490,6 +540,44 @@ STREAM_COUNTS = [
     pytest.param(3, _EXTRA_STREAM, 3, id="more"),
     pytest.param(10, _EXTRA_STREAM, 3, id="pull-count"),
 ]
+
+# Each row: an id, a fan-out workflow over one item, the builder of its modules, and
+# its marks. One branch reads to the end of input while its sibling waits one behind.
+_EOF_LAGS = (
+    ("split", _SPLIT_FLOW, partial(_fan_out_dispatcher, _ONE_ROW), ()),
+    (
+        "async-split",
+        _SPLIT_FLOW,
+        partial(_fan_out_dispatcher, _ONE_ROW, native=True),
+        (skipif_sync,),
+    ),
+    (
+        "custom-split",
+        _SPLIT_FLOW,
+        partial(build_dispatcher, _rows_source(_ONE_ROW), _PROBE, _LAZY_SPLIT, _UNION),
+        (),
+    ),
+    (
+        "one-port",
+        _fan_out_workflow(split=False),
+        partial(_fan_out_dispatcher, _ONE_ROW),
+        (),
+    ),
+)
+EOF_LAGS = [
+    pytest.param(flow, build, id=id_, marks=marks)
+    for id_, flow, build, marks in _EOF_LAGS
+]
+# A splitter whose second branch yields one item fewer or more than it reads.
+BRANCH_MISCOUNTS = [
+    pytest.param(_SHORT_SPLIT, "fewer", id="fewer"),
+    pytest.param(_LONG_SPLIT, "more", id="more"),
+]
+
+
+def _miscount_dispatcher(split: ModuleDefinition) -> ResolverDispatcher:
+    """Builds the fan-out modules over three items with ``split`` as the splitter."""
+    return build_dispatcher(_rows_source(_SOURCE_ROWS), _PROBE, split, _UNION)
 
 
 async def _alist_item(item=None, **_):
@@ -717,6 +805,22 @@ class TestPlanRun:
         assert seen["source"] == [{"forever": True}]
         assert seen["part"] == [{"t": "a"}]
 
+    def test_run_delivers_a_tee_limits_port_to_an_ordinary_node(self) -> None:
+        seen: dict[str, object] = {}
+
+        @tag_source
+        def probe(source, tee_limits=None, **_):
+            seen["tee_limits"] = list(tee_limits or ())
+            return iter(())
+
+        dispatcher = build_dispatcher(
+            SRC_DEFINITION, build_sync_definition(probe, name="probe")
+        )
+        flow = _named_port_workflow("tee_limits")
+
+        assert run_plan(flow, dispatcher=dispatcher) == []
+        assert seen["tee_limits"] == [{"t": "a"}]
+
     def test_run_seeds_the_transformer_fed_only_through_a_named_port(self) -> None:
         seen: dict[str, object] = {}
         ran: list[str] = []
@@ -803,16 +907,14 @@ class TestPlanRun:
 
     @pytest.mark.parametrize("native", SPLITTERS)
     def test_run_reads_one_split_branch_without_buffering_its_sibling(
-        self, native: bool, monkeypatch: pytest.MonkeyPatch
+        self, native: bool
     ) -> None:
         # Its unread sibling would queue every item and overrun a one-item buffer.
-        capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(split_module, "settings", capped)
         source = PullLog(_SOURCE_ROWS)
         dispatcher = _fan_out_dispatcher(source, native=native)
         plan = ExecutionPlan.from_workflow(_SPLIT_BRANCH_FLOW, dispatcher)
 
-        with SyncExecution() as execution:
+        with SyncExecution(settings=_CAPPED_SETTINGS) as execution:
             stream = execution.run(plan)
             assert next(stream) == {"x": 0}
             assert source.pulled == tuple(_SOURCE_ROWS[:1])
@@ -886,11 +988,15 @@ class TestPlanRun:
         assert not pulled & relayed
 
     def test_run_drops_split_branch_values_past_the_last_input_item(self) -> None:
-        dispatcher = build_dispatcher(
-            _rows_source(_SOURCE_ROWS), _PROBE, _DOUBLED_SPLIT, _UNION
-        )
+        dispatcher = _miscount_dispatcher(_DOUBLED_SPLIT)
 
         assert run_plan(_SPLIT_BRANCH_FLOW, dispatcher=dispatcher) == _SOURCE_ROWS
+
+    def test_run_passes_no_tee_limits_to_a_kwargs_splitter(self) -> None:
+        dispatcher = build_dispatcher(_rows_source(_ONE_ROW), _FORWARDING_SPLIT)
+        flow = _SELECTED_BRANCH_FLOW
+
+        assert run_plan(flow, dispatcher=dispatcher) == _ONE_ROW
 
     @pytest.mark.parametrize("reader", READERS)
     def test_run_module_reads_execution_resources(self, reader) -> None:
@@ -1099,17 +1205,38 @@ class TestPlanRun:
 
     @pytest.mark.parametrize(("flow", "native"), LAGGING_FLOWS)
     def test_run_fails_a_branch_lagging_past_the_branch_buffer(
-        self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
+        self, flow: Workflow, native: bool
     ) -> None:
-        capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(execution_module, "config", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 
-        with pytest.raises(
-            PipelineError, match=r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
-        ):
-            run_plan(flow, dispatcher=dispatcher)
+        with pytest.raises(PipelineError, match=_OVERFLOW):
+            run_plan(flow, dispatcher=dispatcher, settings=_CAPPED_SETTINGS)
+
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    def test_run_fails_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        with pytest.raises(PipelineError, match=_OVERFLOW):
+            run_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
+
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    def test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = run_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
+    @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
+    def test_strict_run_rejects_a_split_branch_of_another_length(
+        self, split: ModuleDefinition, word: str
+    ) -> None:
+        dispatcher = _miscount_dispatcher(split)
+
+        with pytest.raises(PipelineError, match=rf"'out:1' yielded {word} items"):
+            run_plan(_SPLIT_FLOW, dispatcher=dispatcher, settings=_STRICT_SETTINGS)
 
     @pytest.mark.parametrize(("flow", "definitions", "match"), RUN_REJECTIONS)
     def test_run_rejects(self, flow, definitions, match) -> None:
@@ -1350,17 +1477,14 @@ class TestAsyncPlanRun:
     @pytest.mark.parametrize("native", SPLITTERS)
     @async_test
     async def test_arun_reads_one_split_branch_without_buffering_its_sibling(
-        self, native: bool, monkeypatch: pytest.MonkeyPatch
+        self, native: bool
     ) -> None:
         # Its unread sibling would queue every item and overrun a one-item buffer.
-        monkeypatch.setattr(
-            split_module, "settings", replace(settings, branch_buffer=1)
-        )
         source = PullLog(_SOURCE_ROWS)
         dispatcher = _fan_out_dispatcher(source, native=native)
         plan = ExecutionPlan.from_workflow(_SPLIT_BRANCH_FLOW, dispatcher)
 
-        async with AsyncExecution() as execution:
+        async with AsyncExecution(settings=_CAPPED_SETTINGS) as execution:
             stream = await execution.arun(plan)
             assert await anext(stream) == {"x": 0}
             assert source.pulled == tuple(_SOURCE_ROWS[:1])
@@ -1381,12 +1505,17 @@ class TestAsyncPlanRun:
     async def test_arun_drops_split_branch_values_past_the_last_input_item(
         self,
     ) -> None:
-        dispatcher = build_dispatcher(
-            _rows_source(_SOURCE_ROWS), _PROBE, _DOUBLED_SPLIT, _UNION
-        )
+        dispatcher = _miscount_dispatcher(_DOUBLED_SPLIT)
         flow = _SPLIT_BRANCH_FLOW
 
         assert await arun_plan(flow, dispatcher=dispatcher) == _SOURCE_ROWS
+
+    @async_test
+    async def test_arun_passes_no_tee_limits_to_a_kwargs_splitter(self) -> None:
+        dispatcher = build_dispatcher(_rows_source(_ONE_ROW), _FORWARDING_SPLIT)
+        flow = _SELECTED_BRANCH_FLOW
+
+        assert await arun_plan(flow, dispatcher=dispatcher) == _ONE_ROW
 
     @async_test
     async def test_arun_sync_worker_node_adapts_secondary_inputs(self) -> None:
@@ -1551,14 +1680,40 @@ class TestAsyncPlanRun:
     @pytest.mark.parametrize(("flow", "native"), LAGGING_FLOWS)
     @async_test
     async def test_arun_fails_a_branch_lagging_past_the_branch_buffer(
-        self, flow: Workflow, native: bool, monkeypatch: pytest.MonkeyPatch
+        self, flow: Workflow, native: bool
     ) -> None:
-        capped = replace(settings, branch_buffer=1)
-        monkeypatch.setattr(execution_module, "config", capped)
         events: list[str] = []
         dispatcher = _recording_split_dispatcher(events, native=native)
 
-        with pytest.raises(
-            PipelineError, match=r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
-        ):
-            await arun_plan(flow, dispatcher=dispatcher)
+        with pytest.raises(PipelineError, match=_OVERFLOW):
+            await arun_plan(flow, dispatcher=dispatcher, settings=_CAPPED_SETTINGS)
+
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    @async_test
+    async def test_arun_fails_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        with pytest.raises(PipelineError, match=_OVERFLOW):
+            await arun_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
+
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    @async_test
+    async def test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = await arun_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
+    @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
+    @async_test
+    async def test_strict_arun_rejects_a_split_branch_of_another_length(
+        self, split: ModuleDefinition, word: str
+    ) -> None:
+        dispatcher = _miscount_dispatcher(split)
+
+        with pytest.raises(PipelineError, match=rf"'out:1' yielded {word} items"):
+            await arun_plan(
+                _SPLIT_FLOW, dispatcher=dispatcher, settings=_STRICT_SETTINGS
+            )

@@ -39,7 +39,6 @@ if TYPE_CHECKING:
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
-    from riko.base._config import Limit
     from riko.definitions._resource_definition import Resource, Values
     from riko.types._events import EventSink
     from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
@@ -78,6 +77,7 @@ class _NullEventSink:
 
 _NULL_EVENT_SINK = _NullEventSink()
 DEFAULT_ENVELOPES: tuple[_ItemEnvelope[object], ...] = (PLACEHOLDER,)
+BRANCH_COUNT_MSG = "splitter node {!r} port {!r} yielded {} items than it read"
 SHUTDOWN_MSG = "shutting down the execution"
 
 
@@ -379,11 +379,6 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
     def _worker(self, limiter: CapacityLimiter | None = None) -> WorkerCall:
         return partial(self._run_on_node_thread, asyncify.using(limiter=limiter))
 
-    @property
-    def _branch_buffer(self) -> Limit:
-        """The most items a split branch may fall behind its siblings."""
-        return config.branch_buffer
-
     def _build_extras[V](
         self,
         node: PreparedNode | PreparedSplitter,
@@ -404,7 +399,7 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
 
         Returns:
             The node's positional input streams, its acquired values as a resource view,
-            and its embed for the host's mode.
+            its embed for the host's mode, and a splitter's split limits.
 
         """
         module = node.module
@@ -422,7 +417,11 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
             )
 
         view = None if values is None else ResourceView(values)
-        return ExecutionExtras(others=inputs.others, resources=view, embed=embed)
+        tee_limits = self.settings.tee_limits if module.takes_tee_limits else None
+
+        return ExecutionExtras(
+            others=inputs.others, resources=view, embed=embed, tee_limits=tee_limits
+        )
 
     @overload
     def enter_context(

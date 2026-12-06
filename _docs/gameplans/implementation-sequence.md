@@ -2663,10 +2663,16 @@ timing, a strict flag on `Tee`/`AsyncTee`; execution-semantics § 6.5, fanout-to
 §7) folds into R7.fan-in's shared plan walk, so the four tee sites and two cardinality
 sites in the sync/async twins are edited once.
 
-The definition half landed with R7.definition: `strict` and `overrides` (only
-`branch_buffer`) are stored but not yet honored. The per-run override's tripwire is
-`tests/public/test_pipeline.py::TestSplit::test_a_branch_buffer_override_lets_a_branch_lag_past_the_default`;
-`strict` has none yet, so R7.fan-in adds one before honoring it.
+The definition half landed with R7.definition, storing `strict` and `overrides` (only
+`branch_buffer`); R7.fan-in C2 (built 2026-12-05) honors both. The per-run override's
+tripwire,
+`tests/public/test_pipeline.py::TestSplit::test_a_branch_buffer_override_lets_a_branch_lag_past_the_default`,
+flipped. `strict` is pinned by
+`tests/internal/test_plan_runs.py::TestPlanRun::test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input`,
+`tests/internal/test_plan_runs.py::TestPlanRun::test_strict_run_rejects_a_split_branch_of_another_length`,
+and their `TestAsyncPlanRun` twins
+(`test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input`,
+`test_strict_arun_rejects_a_split_branch_of_another_length`).
 
 Commit subjects call it Slice B.
 
@@ -2692,14 +2698,21 @@ lands as sub-slices, each leaving the suite green (user):
 
 - **C1, shared walk** (built 2026-12-04): both executions build their call extras
   through `_BaseExecution._build_extras(node, inputs, values, to_sync)` and read the
-  process branch buffer once (`_BaseExecution._branch_buffer`). Only about 10 lines net
-  moved: the ownership lint (`run.add` only in named registrars, factory results owned
-  in the same function) and the per-mode awaits keep tees, roots, run setup, and
-  `_register_port` per class. "Only leaves remain" would need a walk written once and
-  driven by each class, which the two-explicit-classes ruling rules out.
-- **C2, settings half:** honor `overrides["branch_buffer"]` at every tee site and
-  `strict`; write the `strict` tripwire first. Flips the branch-buffer override
-  tripwire.
+  process branch buffer once (`_BaseExecution._branch_buffer`, replaced in C2). Only
+  about 10 lines net moved: the ownership lint (`run.add` only in named registrars,
+  factory results owned in the same function) and the per-mode awaits keep tees, roots,
+  run setup, and `_register_port` per class. "Only leaves remain" would need a walk
+  written once and driven by each class, which the two-explicit-classes ruling rules
+  out.
+- **C2, settings half** (built 2026-12-05): honors `overrides["branch_buffer"]` at
+  every tee site, the built-in `split` module's tee included, and `strict`. One
+  `ExecutionSettings.tee_limits` property (`TeeLimits(buffer=, strict=)`,
+  `riko/base/_tee.py`) replaced `_BaseExecution._branch_buffer`; the overflow message
+  also names the run's `branch_buffer` override. Flipped the branch-buffer override
+  tripwire. Riding it, the ordered `async_map_stream` hosts whole windows through the
+  unordered pool host (`_host_windows` over `_host_pool`, one worker, `buffer=0`), so
+  its calls start on entering the block and any task may close it; that flipped the
+  `[map]` cross-task close row (reshaped to `limit=1`).
 - **C3a, pool hosting** (built 2026-12-04): `async_map_stream`/`async_merge` are async
   context managers (`riko/bado/_concurrent.py`) hosting their workers in the `with`
   scope; flipped both cross-task close rows. The private generator path behind
@@ -2747,15 +2760,31 @@ Decided:
   (`asyncio.get_running_loop().create_task(...)`, with `trio.lowlevel.spawn_system_task`
   only if trio joins the test matrix) and a parked thread running
   `anyio.from_thread.run(host_main, token=token)`. Show both calls in the options.
+- `strict` (C2, user, 2026-12-05): branch item counts per read port of an explicit
+  splitter must equal its input counts, plus overflow reported only after the upstream
+  read (a strict `Tee`/`AsyncTee` decides fullness after the item arrives, so a branch
+  exactly at the cap when the input ends drains normally). A count mismatch raises
+  `PipelineError` on the offending port only; early close never checks. The
+  all-branches cardinality latch (fanout-topology §7's fatal fan-out latch) is owed to
+  C4, where concurrent pullers make a sibling's latch observable; it has no tripwire
+  (writing one needs new tee state).
+- Getting `branch_buffer` into the split module's tee (C2, user, 2026-12-05): one
+  `ExecutionExtras.tee_limits: TeeLimits` keyword, delivered only to a splitter
+  decorated with `takes_tee_limits=True` (user, 2026-12-07: a run setting never widens
+  the keywords every extension parser receives, since parsers forward `**kwargs`; the
+  bool is `takes_` so `tee_limits` names only the record); `Tee`/`AsyncTee` take
+  `limits=` in place of `buffer=`, and a direct `split` call without it keeps
+  `RIKO_BRANCH_BUFFER`. `ExecutionSettings.tee_limits` replaced
+  `_BaseExecution._branch_buffer`.
+- Ordered `async_map_stream` cross-task close (C2, user, 2026-12-05): `_host_windows`
+  runs whole windows through `_host_pool` with one worker, flipping the `[map]` row
+  at `limit=1`. The original `limit=2` shape stays as the strict-xfail row
+  `[map-window]` (`raises=TimeoutError`: nothing is yielded until the whole window
+  finishes), owned by the ordered sliding-window map below. `_gen_windows` stays the
+  generator path for an ordered `async_flat_map`, now over a shared `_gen_batches`.
 
 Open, for the sub-slice that needs each (planner's recommendation first):
 
-- `strict` (C2): branch item counts equal input counts, checked at natural exhaustion,
-  plus overflow reported only after the upstream read; or overflow timing only.
-- Getting `branch_buffer` into the split module's tee (C2): an `ExecutionExtras`
-  `fanout` keyword carrying the limit and `strict`; or a `Context` field (leaks
-  execution state onto a definition); or the execution bypassing the built-in `split`
-  (contradicts "split stays an ordinary module").
 - Close-owner seam (C5): a `ContextVar` in `riko.bado` that the execution sets, which
   covers wrappers modules build themselves; or an explicit `owe=` at about 20 sites; or
   a bounded shield on the process timeout, which ignores the per-execution timeout and

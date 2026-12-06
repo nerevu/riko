@@ -899,11 +899,18 @@ branch in turn.
     >>> len(list(merged)) == len(list(left)) + len(list(right))
     True
 
-A ``split`` branch that reads behind its siblings buffers ``items`` it has not read yet,
-up to ``RIKO_BRANCH_BUFFER`` (1024 by default). Since a ``union`` reads its branches in
-turn, later ``split`` branches hold their entire ``stream`` until their turn comes.
-Therefore, a ``union`` run of ``split`` branches whose ``stream`` holds more than
-``RIKO_BRANCH_BUFFER`` items fails with ``PipelineError``.
+A ``split`` branch that reads behind its siblings buffers ``items`` it hasn't yet read.
+Up to ``RIKO_BRANCH_BUFFER`` (1024 by default), or a pipeline's
+``with_execution(overrides={"branch_buffer": …})`` for its runs.
+
+Since a ``union`` reads its branches in turn, later ``split`` branches hold their entire
+``stream`` until their turn comes. Therefore, a ``union`` run of ``split`` branches
+whose ``stream`` holds more items than the buffer fails with ``PipelineError``.
+
+By default, a read fails as soon as a sibling branch is a full buffer behind, even when
+the ``stream`` has ended. ``with_execution(strict=True)`` with a full branch first
+checks the ``source`` for another item and fails only if one remains. A run also fails
+when a branch yields a different number of ``items`` than the ``split`` read.
 
 Publishing to subscribers
 '''''''''''''''''''''''''
@@ -1202,8 +1209,9 @@ Keep the following execution behaviors in mind:
   since slow items can block the entire stream. Pass ``ordered=False`` to yield items as
   they complete. See `Bounded parallelism`_ for how far ahead the ``source`` is pulled.
 - ``split`` reads the upstream ``stream`` once. A branch may read up to
-  ``RIKO_BRANCH_BUFFER`` ``items`` (1024 by default) behind its siblings, and a run that
-  falls further behind fails (see `Splitting into branches`_).
+  ``RIKO_BRANCH_BUFFER`` items (1024 by default) behind its siblings. A run that falls
+  further behind fails (see `Splitting into branches`_). To replace a pipeline run's
+  cap, call ``with_execution(overrides={"branch_buffer": …})``.
 - ``publish``/``subscribe`` raise ``NotImplementedError`` until local subscriptions land
   (see `Fanning out a stream`_).
 - Don't infer that parallel execution is faster. Measure the actual workload;

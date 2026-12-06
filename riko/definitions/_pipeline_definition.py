@@ -360,31 +360,43 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         default. Settings are validated here, not when the pipeline runs.
 
         Keyword Args:
-            executor: Picks where per-item work runs: ``"auto"``, ``"inline"``,
-                ``"thread"``, or ``"process"`` (default: "auto").
+            executor: Where per-item work runs: ``"auto"``, ``"inline"``, ``"thread"``,
+                or ``"process"`` (default: "auto").
 
-            concurrency: Max number of items that item-wise modules can work on at once
-                across the whole run. ``"auto"`` selects a size based on the machine.
-                (default: None, i.e., sequential processing).
+            concurrency: Max number of items a module can work on at once across the
+                whole run. Shared by every item-wise (loopable) node. ``"auto"`` sizes
+                it based on the machine. Default: None, i.e., sequential processing.
 
-            ordered: Whether results keep source order (default: True). ``False``
-                yields them in completion order.
+            ordered: Whether mapped results retain source order (default: True).
 
             event_sink: The sink that receives the run's events (default: None, i.e.,
                 events are discarded).
 
             shutdown_timeout: The bound, in seconds, on cleanup under asynchronous
-                iteration, and on how long stopped worker processes get, together,
-                before any still running are killed. ``math.inf`` means no bound
-                (default: None, i.e., 30 seconds unless ``RIKO_SHUTDOWN_TIMEOUT`` is
-                set).
+                iteration, and on how long to give stopped worker processes,
+                cumulatively, before killing any still running. ``math.inf`` means no
+                bound. Default: None. I.e., 30 seconds, or ``RIKO_SHUTDOWN_TIMEOUT``
+                when set.
 
-            strict: Whether split nodes check their branch counts strictly. Not yet
-                honored (default: False).
+            strict: How split nodes check their branches (default: False). It sets two
+                independent checks:
+
+                - Counts: ``True`` requires each splitter port to yield the same number
+                  of items it consumes (similar to ``zip(…, strict=True)``). ``False``
+                  works like ``zip``, and yields until whichever of the input or output
+                  runs out first.
+
+                - Buffer: determines what happens when a ``split`` branch needs a new
+                  item while a sibling already has the maximum number of items queued.
+                  ``True`` checks if source has another item, and fails if it does.
+                  ``False`` fails immediately, even if the source has no items left.
 
             overrides: Process settings this pipeline's runs replace. Merges into the
-                current overrides, and a ``None`` value removes that override. Not yet
-                honored (default: None, i.e., no overrides).
+                current overrides. A ``None`` value removes that override (default:
+                None, i.e., no overrides). Must be one of:
+
+                - ``branch_buffer``: the max number of items a split branch may fall
+                  behind, or ``math.inf`` for no limit. Replaces ``RIKO_BRANCH_BUFFER``.
 
         Returns:
             A new pipeline carrying the updated settings.
@@ -598,6 +610,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
         Keyword Args:
             splits: How many branches to fan out into (default: 2).
+
             isolate: Gives every branch but the first reader a deep copy (default:
                 True).
 
@@ -608,7 +621,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             InvalidPipelineError: If ``splits`` is not an integer or is less than 1.
 
             PipelineError: On read, if a returned branch falls more than
-                ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+                ``RIKO_BRANCH_BUFFER`` (or the run's ``branch_buffer`` override) items
+                behind its siblings.
 
         Examples:
             >>> from riko import Pipeline
@@ -646,8 +660,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         The merged pipeline keeps this pipeline's execution settings. Reads the source
         branches of identical ``split`` modules with identical upstream modules once.
         This holds even for ``split`` modules built by separate calls. Later
-        ``split`` branches hold up to ``RIKO_BRANCH_BUFFER`` items waiting for earlier
-        branches.
+        ``split`` branches hold up to ``RIKO_BRANCH_BUFFER`` (or the run's
+        ``branch_buffer`` override) items while waiting for earlier branches.
 
         Args:
             others: The pipelines to merge.
@@ -658,8 +672,8 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         Raises:
             TypeError: If one of ``others`` is not a pipeline.
 
-            PipelineError: On read, if the merged pipelines include ``split`` branches
-                of a ``stream`` with more than ``RIKO_BRANCH_BUFFER`` items.
+            PipelineError: On read, if the merged pipelines include a ``stream`` with
+                more items than its ``split`` branch buffer.
 
             InvalidPipelineError:
 

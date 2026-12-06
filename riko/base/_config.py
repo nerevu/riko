@@ -103,7 +103,9 @@ def require_int(
     return value
 
 
-def require_limit(value: object, what: str = "limit", *, minimum: int = 1) -> Limit:
+def require_limit(
+    value: object, what: str | None = "limit", *, minimum: int = 1
+) -> Limit:
     """
     Requires a whole-number limit of at least ``minimum``, or ``math.inf``.
 

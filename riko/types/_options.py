@@ -116,6 +116,7 @@ class DecorationOptions(TypedDict, total=False):
     objectify: bool
     pollable: bool
     skip_if: SkipIf
+    takes_tee_limits: bool
 
 
 class SharedDecorationOptions(TypedDict, total=False):
@@ -143,6 +144,12 @@ class ProcessorDecorationOptions(OperatorDecorationOptions, total=False):
     """Decoration options the ``processor`` decorator reads."""
 
     skip_if: SkipIf
+
+
+class SplitterDecorationOptions(SharedDecorationOptions, total=False):
+    """Decoration options the ``splitter`` decorator reads."""
+
+    takes_tee_limits: bool
 
 
 class Casted[T, E](NamedTuple):

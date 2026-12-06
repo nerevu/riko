@@ -19,15 +19,17 @@ from riko.bado._backend import (
 )
 from riko.bado.itertools import alist
 from riko.base._exceptions import PipelineError, PipelineStateError
-from riko.base._tee import Tee
-from tests import async_test, skipif_sync
+from riko.base._tee import Tee, TeeLimits
+from tests import async_test
 from tests._streams import AsyncPullLog, PullLog, gen_capped_count, gen_items
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable, Iterable
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
 
 
 _PULL_CLOSE = ["pull", "close"]
+_READ_ERROR = OSError("read failed")
+_STRICT = TeeLimits(buffer=1, strict=True)
 
 
 class _Uncopyable:
@@ -166,6 +168,26 @@ def _start(func: Callable[[], object], results: list[object]) -> threading.Threa
     return thread
 
 
+_BAD_BUFFERS = [
+    pytest.param(0, ValueError, "buffer must be at least 1", id="zero"),
+    pytest.param(2.5, TypeError, "buffer", id="fraction"),
+]
+
+
+_STRICT_FULL_READS = [
+    pytest.param([0], StopIteration, [0], id="end"),
+    pytest.param([0, 1], PipelineError, [], id="item"),
+    pytest.param([0, _READ_ERROR], OSError, [0], id="read-error"),
+]
+
+
+_ASTRICT_FULL_READS = [
+    pytest.param([0], StopAsyncIteration, [0], id="end"),
+    pytest.param([0, 1], PipelineError, [], id="item"),
+    pytest.param([0, _READ_ERROR], OSError, [0], id="read-error"),
+]
+
+
 _LATE_BRANCHES = [
     pytest.param("reading", lambda _, first: next(first), id="after-read"),
     pytest.param("closed", lambda tee, _: tee.close(), id="after-close"),
@@ -233,7 +255,7 @@ class TestTee:
     def test_buffer_overflow_discards_every_buffer_and_keeps_raising(self):
         """An overflow empties every queue, closes the source, and fails each read."""
         log: list[str] = []
-        tee = Tee(_Source(list(range(5)), log), buffer=2)
+        tee = Tee(_Source(list(range(5)), log), limits=TeeLimits(buffer=2))
         first, second = tee.branch(), tee.branch()
         assert [next(first), next(first)] == [0, 1]
 
@@ -250,6 +272,47 @@ class TestTee:
                 next(branch)
 
             assert again.value is raised.value
+
+    @pytest.mark.parametrize(("items", "raises", "drained"), _STRICT_FULL_READS)
+    def test_strict_full_branch_reads_upstream_before_overflowing(
+        self, items, raises, drained
+    ):
+        """A strict tee overflows only when the read past a full buffer has an item."""
+        log: list[str] = []
+        tee = Tee(_Source(items, log), limits=_STRICT)
+        first, second = tee.branch(), tee.branch()
+        assert next(first) == 0
+
+        with pytest.raises(raises):
+            next(first)
+
+        assert log == ["pull", "pull", "close"]
+        assert [next(second) for _ in drained] == drained
+
+        with pytest.raises(raises):
+            next(second)
+
+    def test_strict_full_branch_drained_during_the_read_does_not_overflow(self):
+        """A sibling that drains while the strict reader waits sees the item."""
+        reached, gate, results = threading.Event(), threading.Event(), []
+
+        def gen_gated() -> Iterator[object]:
+            yield 0
+            reached.set()
+            gate.wait(timeout=5)
+            yield 1
+
+        tee = Tee(gen_gated(), limits=_STRICT)
+        first, second = tee.branch(), tee.branch()
+        assert next(first) == 0
+        thread = _start(lambda: next(first), results)
+        assert reached.wait(timeout=5)
+        assert next(second) == 0
+        gate.set()
+        thread.join(timeout=5)
+        assert results == [1]
+        assert next(second) == 1
+        tee.close()
 
     def test_closing_branches_frees_buffers_then_closes_source_once(self):
         """A closed branch drops its queue; the last close closes the source once."""
@@ -516,7 +579,7 @@ class TestTee:
     def test_cleanup_failure_beside_an_overflow_keeps_the_overflow(self, riko_warnings):
         """The overflow stays primary and notes and logs the close failure."""
         failure = OSError("close failed")
-        tee = Tee(_Source([0, 1], [], close_error=failure), buffer=1)
+        tee = Tee(_Source([0, 1], [], close_error=failure), limits=TeeLimits(buffer=1))
         first, _ = tee.branch(), tee.branch()
         assert next(first) == 0
 
@@ -533,7 +596,9 @@ class TestTee:
     ):
         """The overflow stays primary and discards when its cleanup is interrupted."""
         interrupt = KeyboardInterrupt()
-        tee = Tee(_Source([0, 1], [], close_error=interrupt), buffer=1)
+        tee = Tee(
+            _Source([0, 1], [], close_error=interrupt), limits=TeeLimits(buffer=1)
+        )
         first, second = tee.branch(), tee.branch()
         assert next(first) == 0
 
@@ -643,9 +708,10 @@ class TestTee:
 
         assert tee._advancer is None
 
-    def test_rejects_an_invalid_buffer(self):
-        with pytest.raises(ValueError, match="buffer must be at least 1"):
-            Tee([], buffer=0)
+    @pytest.mark.parametrize(("buffer", "error", "match"), _BAD_BUFFERS)
+    def test_rejects_an_invalid_buffer(self, buffer, error, match):
+        with pytest.raises(error, match=match):
+            TeeLimits(buffer=buffer)
 
     @pytest.mark.parametrize(("state", "act"), _LATE_BRANCHES)
     def test_branch_after_first_read_or_close_raises(self, state, act):
@@ -691,7 +757,7 @@ class TestAsyncTee:
     async def test_buffer_overflow_discards_every_buffer_and_keeps_raising(self):
         """An overflow empties every queue, closes the source, and fails each read."""
         log: list[str] = []
-        tee = AsyncTee(_ASource(list(range(5)), log), buffer=2)
+        tee = AsyncTee(_ASource(list(range(5)), log), limits=TeeLimits(buffer=2))
         first, second = tee.branch(), tee.branch()
         assert [await anext(first), await anext(first)] == [0, 1]
 
@@ -708,6 +774,52 @@ class TestAsyncTee:
                 await anext(branch)
 
             assert again.value is raised.value
+
+    @pytest.mark.parametrize(("items", "raises", "drained"), _ASTRICT_FULL_READS)
+    @async_test
+    async def test_strict_full_branch_reads_upstream_before_overflowing(
+        self, items, raises, drained
+    ):
+        """A strict tee overflows only when the read past a full buffer has an item."""
+        log: list[str] = []
+        tee = AsyncTee(_ASource(items, log), limits=_STRICT)
+        first, second = tee.branch(), tee.branch()
+        assert await anext(first) == 0
+
+        with pytest.raises(raises):
+            await anext(first)
+
+        assert log == ["pull", "pull", "close"]
+        assert [await anext(second) for _ in drained] == drained
+
+        with pytest.raises(raises):
+            await anext(second)
+
+    @async_test
+    async def test_strict_full_branch_drained_during_the_read_does_not_overflow(self):
+        """A sibling that drains while the strict reader waits sees the item."""
+        reached, gate, results = Event(), Event(), []
+
+        async def gen_gated() -> AsyncIterator[object]:
+            yield 0
+            reached.set()
+            await gate.wait()
+            yield 1
+
+        tee = AsyncTee(gen_gated(), limits=_STRICT)
+        first, second = tee.branch(), tee.branch()
+        assert await anext(first) == 0
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(_collect, anext, first, results)
+                await reached.wait()
+                assert await anext(second) == 0
+                gate.set()
+
+        assert results == [1]
+        assert await anext(second) == 1
+        await tee.aclose()
 
     @async_test
     async def test_closing_branches_frees_buffers_then_closes_source_once(self):
@@ -1124,7 +1236,9 @@ class TestAsyncTee:
     ):
         """The overflow stays primary and notes and logs the close failure."""
         failure = OSError("close failed")
-        tee = AsyncTee(_ASource([0, 1], [], close_error=failure), buffer=1)
+        tee = AsyncTee(
+            _ASource([0, 1], [], close_error=failure), limits=TeeLimits(buffer=1)
+        )
         first, _ = tee.branch(), tee.branch()
         assert await anext(first) == 0
 
@@ -1142,7 +1256,9 @@ class TestAsyncTee:
     ):
         """The overflow stays primary and discards when its cleanup is interrupted."""
         interrupt = KeyboardInterrupt()
-        tee = AsyncTee(_ASource([0, 1], [], close_error=interrupt), buffer=1)
+        tee = AsyncTee(
+            _ASource([0, 1], [], close_error=interrupt), limits=TeeLimits(buffer=1)
+        )
         first, second = tee.branch(), tee.branch()
         assert await anext(first) == 0
 
@@ -1174,11 +1290,6 @@ class TestAsyncTee:
         assert len(source.pulled) == 2
         assert not source.closed
         await tee.aclose()
-
-    @skipif_sync
-    def test_rejects_an_invalid_buffer(self):
-        with pytest.raises(ValueError, match="buffer must be at least 1"):
-            AsyncTee(_ASource([], []), buffer=0)
 
     @pytest.mark.parametrize(("state", "act"), _ALATE_BRANCHES)
     @async_test

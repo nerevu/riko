@@ -1,9 +1,14 @@
 """
 Provides the buffered tee that shares one sync iterator among several branches.
 
-``Tee`` pulls each upstream item once and queues it for every other open branch, and
-``TeeBranch`` is its branch iterator. The ``TeeRead`` record, the tee state enum, and
-the ``require_idle``/``is_buffered`` helpers are shared with ``AsyncTee``.
+``Tee`` pulls each upstream item once and queues it for every other open branch.
+``TeeBranch`` is its branch iterator. ``AsyncTee`` shares the ``TeeLimits`` and
+``TeeRead`` records, the ``_TeeState`` enum, and the ``require_idle``/``is_buffered``
+helpers.
+
+Attributes:
+    DEF_TEE_LIMITS: The default tee limits (no buffer bound, not strict).
+
 """
 
 from __future__ import annotations
@@ -21,17 +26,70 @@ import attrs
 from ._config import Limit, require_limit
 from ._exceptions import PipelineError, PipelineStateError
 from ._iterutils import auto_close, fan_out, log_failure
+from ._require_guards import narrow_from_require
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 BRANCH_BUFFER_MSG = (
     "a branch fell more than {} items behind its siblings; raise RIKO_BRANCH_BUFFER "
-    "or read the branches together"
+    "or the run's branch_buffer override, or read the branches together"
 )
 READ_INTERRUPTED_MSG = (
     "the upstream read was cancelled or interrupted by another consumer"
 )
+
+
+_tee_buffer = narrow_from_require(require_limit, what="buffer")
+
+
+@attrs.frozen(kw_only=True)
+class TeeLimits:
+    """
+    How many items a tee's branch may queue, and when going past that fails.
+
+    Attributes:
+        buffer: The most items a branch may have queued, or ``math.inf`` for no bound.
+
+        strict: What happens when a branch needs a new item while a sibling already has
+            ``buffer`` items queued:
+
+            - ``False``: the tee raises at once, even if the source has no items left.
+
+            - ``True``: the tee reads the next item first and raises only if there is
+              one and the sibling is still full. A source that ends exactly at the limit
+              finishes normally. The error waits for that read.
+
+    Raises:
+        TypeError: If ``buffer`` is neither an integer nor ``math.inf``.
+        ValueError: If ``buffer`` is less than 1.
+
+    Examples:
+        >>> from riko import PipelineError
+        >>>
+        >>> def read_ahead(source, **kwargs):
+        ...     tee = Tee(source, limits=TeeLimits(buffer=2, **kwargs))
+        ...     first, second = tee.branch(), tee.branch()
+        ...
+        ...     try:
+        ...         return list(first), list(second)
+        ...     except PipelineError:
+        ...         return "overflow"
+        >>>
+        >>> read_ahead([1, 2])
+        'overflow'
+        >>> read_ahead([1, 2], strict=True)
+        ([1, 2], [1, 2])
+        >>> read_ahead([1, 2, 3], strict=True)
+        'overflow'
+
+    """
+
+    buffer: Limit = attrs.field(default=inf, converter=_tee_buffer)
+    strict: bool = False
+
+
+DEF_TEE_LIMITS = TeeLimits()
 
 
 @attrs.frozen(kw_only=True)
@@ -220,15 +278,14 @@ class Tee[T]:
     """
     Shares one iterator among branches pulled in any order.
 
-    Each upstream item is pulled once, by whichever branch first asks for it. It is
-    queued for every other open branch. Nothing is ever dropped. If a buffered branch
-    falls more than ``buffer`` items behind, it fails the tee instead. Create every
-    branch before reading any. Branches may be read from different threads, one consumer
-    per branch.
+    Pulls each upstream item once, by whichever branch first asks for it. It is queued
+    for every other open branch. Nothing is ever dropped. A branch that falls more than
+    ``limits.buffer`` items behind fails the tee instead. Create every branch before
+    reading any. Branches may be read from different threads, one consumer per branch.
 
-    The source closes as soon as it is exhausted or fails, and buffered items still
-    drain. An upstream error reaches every branch once it has drained what it queued.
-    Every later read raises it again.
+    Closes the source as soon as it is exhausted or fails, and drains buffered items. An
+    upstream error reaches every branch once it has drained what it queued. Every later
+    read raises it again.
 
     An overflow or a failed copy discards every buffer and fails every branch at once.
     Closing the last branch while another thread is reading upstream returns at once.
@@ -239,20 +296,20 @@ class Tee[T]:
 
     Keyword Args:
         isolate: Gives every branch but the first reader a deep copy.
-        buffer: The most items a branch may have queued (default: no bound).
+
+        limits: How many items a branch may queue, and what happens when it needs more
+            (default: no bound, not strict). Unlike ``split``, ignores
+            ``RIKO_BRANCH_BUFFER``. See ``TeeLimits``.
 
     Raises:
         PipelineError: If
 
-            - A branch would queue more than ``buffer`` items
+            - A branch would queue more than ``limits.buffer`` items
             - An item cannot be copied
             - Another consumer's upstream read was cancelled or interrupted.
 
         PipelineStateError: If a branch is created after the first read or after
             close, or the source reads a branch that has nothing queued.
-
-        TypeError: If ``buffer`` is neither an integer nor ``math.inf``.
-        ValueError: If ``buffer`` is 0 or negative.
 
     Examples:
         >>> tee = Tee([{"n": 1}, {"n": 2}], isolate=True)
@@ -268,11 +325,11 @@ class Tee[T]:
 
     __slots__ = (
         "_advancer",
-        "_buffer",
         "_buffers",
         "_error",
         "_isolate",
         "_keys",
+        "_limits",
         "_lock",
         "_ready",
         "_source",
@@ -280,9 +337,13 @@ class Tee[T]:
     )
 
     def __init__(
-        self, source: Iterable[T], *, isolate: bool = False, buffer: Limit = inf
+        self,
+        source: Iterable[T],
+        *,
+        isolate: bool = False,
+        limits: TeeLimits = DEF_TEE_LIMITS,
     ) -> None:
-        self._buffer = require_limit(buffer, "buffer")
+        self._limits = limits
         self._source: auto_close[T] = auto_close(source)
         self._isolate = isolate
         self._buffers: dict[int, deque[T]] = {}
@@ -333,8 +394,10 @@ class Tee[T]:
 
     def _read(self, key: int, *, full: bool) -> TeeRead[T]:
         """Reads the next item for branch ``key``, or fails a buffered branch."""
-        if full:
-            read = TeeRead[T].from_buffer(self._buffer)
+        buffer = self._limits.buffer
+
+        if full and not self._limits.strict:
+            read = TeeRead[T].from_buffer(buffer)
         else:
             try:
                 item = next(self._source)
@@ -343,9 +406,17 @@ class Tee[T]:
             except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
                 read = TeeRead[T](error=read_error)
             else:
-                # Reads keys atomically so closed branches get no copy.
-                others = tuple(k for k in tuple(self._buffers) if k != key)
-                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+                # Only this reader queues items, so siblings can only drain meanwhile.
+                if full:
+                    with self._lock:
+                        full = is_buffered(self._buffers, key, buffer)
+
+                if full:
+                    read = TeeRead[T].from_buffer(buffer)
+                else:
+                    # Reads keys atomically so closed branches get no copy.
+                    others = tuple(k for k in tuple(self._buffers) if k != key)
+                    read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
 
         return read
 
@@ -379,7 +450,7 @@ class Tee[T]:
                 if self._advancer is None:
                     self._advancer = get_ident()
                     self._state = _TeeState.READING
-                    full = is_buffered(self._buffers, key, self._buffer)
+                    full = is_buffered(self._buffers, key, self._limits.buffer)
                     self._lock.release()
 
                     try:

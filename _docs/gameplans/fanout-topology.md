@@ -367,14 +367,19 @@ arrive in a later slice with the execution-scoped task group.
   possible false positive at EOF). Strict validates splitter cardinality/counts only (no
   per-item provenance ids), applies to managed execution only (direct module splitters
   are non-strict), defaults off, and early close never forces extra upstream reads to
-  finish validation (the `strict` knob lands in R7.settings, its enforcement in
-  R7.fan-in's shared walk; knob in execution-semantics § 6.5).
+  finish validation (the `strict` knob landed in R7.settings and its enforcement in
+  R7.fan-in C2, 2026-12-05; knob in execution-semantics § 6.5). Counts are checked per
+  read port of an explicit splitter, and a mismatch raises on that port only; latching
+  it as a fatal fan-out error on every branch is owed to R7.fan-in C4.
 - Limits: low-level `Tee`/`AsyncTee` default to unlimited and never read global
   settings; managed execution passes its effective `branch_buffer` explicitly at every
   tee site (explicit splitters, implicit shared-port fan-out, and the async splitter
-  input tee); direct `riko.modules.split` calls keep the process default (R7.fan-in).
-  Unlimited stays `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at least 1 or
-  `inf`, `0` keeps being rejected with a warning, and there is no `None` normalization.
+  input tee, plus the `split` module's own tee through the `tee_limits` keyword, which
+  only a splitter decorated with `takes_tee_limits=True` receives); direct
+  `riko.modules.split` calls keep the process default (landed in R7.fan-in C2,
+  2026-12-05). Unlimited stays `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at
+  least 1 or `inf`, `0` keeps being rejected with a warning, and there is no `None`
+  normalization.
 - Close: natural exhaustion closes the source promptly and buffered values still drain
   (a cleanup failure is reported after the drain). Closing the last branch while an
   upstream advance is in flight defers the source close to the advancer and returns

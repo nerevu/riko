@@ -113,14 +113,14 @@ directly to an async operator now flows through the wrapper as an `AsyncIterator
 (`riko/bado/_async_tee.py`) wrap their source in `auto_close`/`aauto_close`, each of
 which claims its close with one atomic pop of a one-item list, and share one lifecycle
 state (`_TeeState`: idle, reading, done, closed). Every upstream read publishes one
-`TeeRead` (`from_lag` for an overflow, `from_interrupt` for a read cut short,
+`TeeRead` (`from_buffer` for an overflow, `from_interrupt` for a read cut short,
 `from_item` for an item, copied per sibling when isolating) that `deliver` applies to
 the branch buffers; the reader re-reads the live sibling set after the read, so a branch
 closed mid-read gets no copy, and publishes before closing the source. The wrapper
 closes the source on any failed or cancelled read (shielded under `aauto_close`), so the
 tee's own close after a read that carries an error repeats it harmlessly there and is
 the real close only for an overflow or a failed copy; `AsyncTee._aclose_source`'s shield
-keeps a close owed by a cancelled reader running. `require_idle`, `is_lagging`, and
+keeps a close owed by a cancelled reader running. `require_idle`, `is_buffered`, and
 `log_failure` are plain helpers both tees call (no base class). Each tee ends a
 branch from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and claims the
 reading branch by setting `_advancer` (`Tee._pull` under its lock, `AsyncTee._apull`
@@ -289,7 +289,14 @@ replaced by `Pipeline.with_execution(executor=, concurrency=, ordered=)` (since
 2026-10-03; see the private execution runtime section below), which consumes the pool
 mechanics in `riko/execution/_pools.py`. `with_execution(strict=, overrides=)` records
 splitter strictness and per-run setting overrides (only `branch_buffer`, merged into the
-current ones) on `ExecutionSettings`; neither is honored yet. `Pipeline.map(func)`
+current ones) on `ExecutionSettings`. Since R7.fan-in C2, every tee site a run builds
+(explicit splitters, shared-port fan-out, and the `split` module's own tee, reached
+through `ExecutionExtras.tee_limits`, delivered only to a splitter decorated with
+`takes_tee_limits=True`) takes
+`ExecutionSettings.tee_limits`, a `TeeLimits(buffer, strict)` (`riko/base/_tee.py`). A
+strict tee reads upstream before reporting an overflow, and a strict run checks each
+splitter port's item count against its input (`_wrap`/`_awrap`, like
+`zip(strict=True)`). `Pipeline.map(func)`
 replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native,
 so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
 conveniences have no replacement yet.

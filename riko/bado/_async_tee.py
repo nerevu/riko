@@ -11,13 +11,13 @@ from __future__ import annotations
 
 from collections import deque
 from itertools import count
-from math import inf
 from typing import TYPE_CHECKING, Self
 
-from riko.base._config import Limit, require_limit
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import log_failure
 from riko.base._tee import (
+    DEF_TEE_LIMITS,
+    TeeLimits,
     TeeRead,
     _TeeState,  # pyright: ignore[reportPrivateUsage]
     is_buffered,
@@ -67,40 +67,41 @@ class AsyncTee[T]:
     """
     Shares one async iterator among branches pulled in any order; a lagging one buffers.
 
-    The async twin of ``Tee``. Each upstream item is pulled once, by whichever branch
-    first asks for it. It is queued for every other open branch. Nothing is ever
-    dropped. A branch that falls more than ``buffer`` items behind fails the tee
-    instead. Create every branch before reading any. Branches may be read from
-    different tasks, one consumer per branch.
+    The async twin of ``Tee``. Pulls each upstream item once, by whichever branch first
+    asks for it. It is queued for every other open branch. Nothing is ever dropped. A
+    branch that falls more than ``limits.buffer`` items behind fails the tee instead.
+    Create every branch before reading any. Branches may be read from different tasks,
+    one consumer per branch.
 
-    The source closes as soon as it is exhausted or fails, and buffered items still
-    drain. An upstream error reaches every branch once it has drained what it queued.
-    Every later read raises it again.
+    Closes the source as soon as it is exhausted or fails, and drains buffered items. An
+    upstream error reaches every branch once it has drained what it queued. Every later
+    read raises it again.
 
     An overflow or a failed copy discards every buffer and fails every branch at once.
-    Closing the last branch while another task is reading upstream returns at once. The
-    source closes once that read returns. Closing a branch while its consumer waits on
-    another task's read ends after that read. Cancel the consumer for a prompt exit.
+    Closing the last branch while another task is reading upstream returns at once. That
+    reader closes the source when its read returns. Closing a branch while its consumer
+    waits on another task's read ends after that read. Cancel the consumer for a prompt
+    exit.
 
     Args:
         source: The items to share.
 
     Keyword Args:
         isolate: Gives every branch but the first reader a deep copy.
-        buffer: The most items a branch may have queued (default: no bound).
+
+        limits: How many items a branch may queue, and what happens when it needs more
+            (default: no bound, not strict). Unlike ``split``, ignores
+            ``RIKO_BRANCH_BUFFER``. See ``TeeLimits``.
 
     Raises:
         PipelineError: If
 
-            - A branch would queue more than ``buffer`` items
+            - A branch would queue more than ``limits.buffer`` items
             - An item cannot be copied
             - Another consumer's upstream read was cancelled or interrupted.
 
         PipelineStateError: If a branch is created after the first read or after
             close, or the source reads a branch that has nothing queued.
-
-        TypeError: If ``buffer`` is neither an integer nor ``math.inf``.
-        ValueError: If ``buffer`` is 0 or negative.
 
     Examples:
         >>> from riko import alist, run
@@ -123,20 +124,24 @@ class AsyncTee[T]:
 
     __slots__ = (
         "_advancer",
-        "_buffer",
         "_buffers",
         "_error",
         "_isolate",
         "_keys",
+        "_limits",
         "_read_done",
         "_source",
         "_state",
     )
 
     def __init__(
-        self, source: AsyncIterable[T], *, isolate: bool = False, buffer: Limit = inf
+        self,
+        source: AsyncIterable[T],
+        *,
+        isolate: bool = False,
+        limits: TeeLimits = DEF_TEE_LIMITS,
     ) -> None:
-        self._buffer = require_limit(buffer, "buffer")
+        self._limits = limits
         self._source: aauto_close[T] = aauto_close(source)
         self._isolate = isolate
         self._buffers: dict[int, deque[T]] = {}
@@ -189,8 +194,10 @@ class AsyncTee[T]:
 
     async def _aread(self, key: int, *, full: bool) -> TeeRead[T]:
         """Reads the next item for branch ``key``, or fails a lagging branch."""
-        if full:
-            read = TeeRead[T].from_buffer(self._buffer)
+        buffer = self._limits.buffer
+
+        if full and not self._limits.strict:
+            read = TeeRead[T].from_buffer(buffer)
         else:
             try:
                 item = await anext(self._source)
@@ -199,9 +206,13 @@ class AsyncTee[T]:
             except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
                 read = TeeRead[T](error=read_error)
             else:
-                # Reads keys after the read so branches closed by then get no copy.
-                others = tuple(k for k in tuple(self._buffers) if k != key)
-                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
+                # Siblings may have drained while the read awaited.
+                if full and is_buffered(self._buffers, key, buffer):
+                    read = TeeRead[T].from_buffer(buffer)
+                else:
+                    # Reads keys after the read so branches closed by then get no copy.
+                    others = tuple(k for k in self._buffers if k != key)
+                    read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
 
         return read
 
@@ -237,7 +248,7 @@ class AsyncTee[T]:
             if self._advancer is None:
                 self._advancer = get_current_task().id
                 self._state = _TeeState.READING
-                full = is_buffered(self._buffers, key, self._buffer)
+                full = is_buffered(self._buffers, key, self._limits.buffer)
                 await self._aadvance(key, full=full)
             else:
                 if self._read_done is None:
