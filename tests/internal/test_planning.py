@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _DAY1, _DAY2, _DAY3 = date(2026, 1, 1), date(2026, 1, 2), date(2026, 1, 3)
-_HOMES_PLAN = {"phases": {"X1": {"doc": "plan.md", "slices": [{"id": "a"}]}}}
+_HOMES_PLAN = {"phases": {"X1": {"slices": [{"id": "a"}]}}}
 _LOCAL_PLAN = {"slices": [{"id": "S1"}]}
 _LANE_PLAN = {"lanes": {"L1": {"owner": "user", "slices": [{"id": "D1"}]}}}
 _X1_HEADING = "## X1: First\n\n"
@@ -48,10 +48,6 @@ _RENDER_TEXT = """## Areas
 **tidy: Tidy lane.** Context.
 
 ### R20: First phase
-
-Build it. Then more.
-
-**R20.a: Slice one.** Prose.
 
 **R20.q: A question.** Prose.
 
@@ -85,7 +81,7 @@ _RENDER_PLANS = {
             }
         },
     },
-    "stream": {"slices": [{"id": "S1", "lands_with": ["R21"]}, {"id": "S2"}]},
+    "stream": {"slices": [{"id": "S1", "lands_with": ["R21"]}]},
 }
 
 _RENDER_DOCS = {
@@ -104,8 +100,6 @@ _TRACK_TEXT = """## Areas
 
 Lay the base.
 
-**R90.p: Base question.** Prose.
-
 **R90.add: Add the base.** Prose.
 
 **R90.migrate: Move to the base.** Prose.
@@ -119,8 +113,6 @@ Split it.
 **R91.a: First slice.** Prose.
 
 **R91.b: Second slice.** Prose.
-
-**R91.c: Parked slice.** Prose.
 
 **R91.q: Split question.** Why split.
 
@@ -145,8 +137,6 @@ Split it.
 **R92: needs the side.** Detail.
 
 ### M93: Preview
-
-Maybe ship.
 
 ### R95: Fork
 
@@ -968,7 +958,7 @@ class TestGeneratePlanningBlocks:
 _SNAPSHOT = Snapshot("main", "abc123", _TODAY, "https://example.com/repo")
 
 _TRACK_PHASES = {
-    "R90": {"area": "core", **_LANDED, "decisions": [{"id": "p"}]},
+    "R90": {"area": "core", **_LANDED},
     "R91": {
         "area": "core",
         "blocked_by": ["R90"],
@@ -980,8 +970,8 @@ _TRACK_PHASES = {
         "blocked_by": ["R90"],
         "decisions": [{"id": "s", "settled": _DAY1}],
     },
-    "R93": {"area": "edge", "blocked_by": ["R91.b"], "scheduled_after": ["R92", "R94"]},
-    "R94": {"area": "edge", "scheduled_after": ["R91"], "designing": _DAY1},
+    "R93": {"area": "edge", "blocked_by": ["R91.b"], "scheduled_after": ["R94"]},
+    "R94": {"area": "edge"},
     "R95": {"area": "tail", "blocked_by": ["R91", "R92"]},
     "R96": {"area": "tail", "blocked_by": ["R95", "R91.q"]},
     "R97": {"area": "tail", "blocked_by": ["R95", "R92.s"]},
@@ -1009,9 +999,9 @@ class TestBuildExport:
         assert isinstance(found, list)
         item = next(item for item in found if item["ref"] == "R91.a")
         docs = GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()
-        url = f"https://example.com/repo/blob/abc123/{docs}/plan.md?plain=1#L23"
+        url = f"https://example.com/repo/blob/abc123/{docs}/plan.md?plain=1#L21"
         location = (item["doc"], item["section"], item["line"], item["plan_url"])
-        assert location == ("plan.md", "R91: Split", 23, url)
+        assert location == ("plan.md", "R91: Split", 21, url)
 
 
 _TRACK_PLANS = {
@@ -1338,7 +1328,7 @@ class TestBuildForwardTrack:
 FORWARD_TRACK_PAGE_MARKUP = [
     pytest.param(
         '<a href="https://example.com/org/repo/blob/abc1234/'
-        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md?plain=1#L23" '
+        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md?plain=1#L21" '
         'title="plan.md › R91 › R91.a">R91.a · First slice</a>',
         id="work-links-its-paragraph",
     ),

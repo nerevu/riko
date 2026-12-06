@@ -60,6 +60,12 @@ module its imports allow (this file, else the lowest ``tests/_*.py``), after
 checking riko for an existing equivalent. Shared constants use immutable types:
 ``freeze(...)`` for rows and mappings, frozen node definitions, and tuples.
 
+A fixture holds only what its test reads plus what the code under test requires of
+its input, so a rule added elsewhere never grows it. A validator test is the
+exception: a case that expects a problem breaks exactly that rule, and a case that
+expects none breaks no rule, so each case isolates one rule and a later rule cannot
+change what an earlier case shows.
+
 Every bound a test sets (``mark.timeout``, ``fail_after``, a ``wait``/``join``/
 ``result`` timeout, and the ``timeout``/``faulthandler_timeout`` globals in
 ``pyproject.toml``) is the smallest feasible value, never a round guess: measure the
