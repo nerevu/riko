@@ -14,7 +14,12 @@ id = "output-contract"
 
 [[slices]]
 id = "core-commands"
-blocked_by = ["cli.click-registry", "cli.config-context", "cli.output-contract"]
+blocked_by = [
+  "cli.click-registry",
+  "cli.config-context",
+  "cli.output-contract",
+  "module-enums.stored-workflow-listing",
+]
 
 [[slices]]
 id = "mcp-commands"

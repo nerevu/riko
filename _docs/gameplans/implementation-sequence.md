@@ -580,6 +580,24 @@ software/dependency changes.
 `execution-semantics.md` owns the semantics; this split governs sequencing and scope
 only.
 
+**R2B.versions: Explicit ids and versions.** Explicit node/resource `id` and an
+authoritative `version=` exist; `CallableNode.version` stops being inert, and stable
+definition metadata takes part in identity.
+
+**R2B.fingerprints: Definition and effective fingerprints.** Node semantic fingerprints
+use R2A encoding and split into a definition fingerprint and an effective fingerprint,
+with the best-effort automatic callable helper, declared resource bindings fingerprinted
+by resolved definition, identity-encoder selection, and resource identity metadata.
+R5B's cache keys and R6's `StateKey`s and idempotency keys wait on this slice alone.
+
+**R2B.decorated-or: Decorated functions on the pipe operator.** Decorated functions on
+the right of `|` (a node holding an unregistered decorated module) need R2B.versions'
+`version=` for durable identity; [callable-pipes.md](callable-pipes.md) §Existing
+decorator model keeps the target. Strict xfail
+`tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor`.
+
+Earlier notes call it R4C.decorated-or.
+
 **R2B.add: Explicit identity and versions.** Explicit node/resource identity and
 `version=` exist, with automatic fingerprinting kept best-effort.
 
@@ -1323,13 +1341,6 @@ side effects and idempotency (R6), state/checkpoints (R6), and per-item gating
 **R4C.seeds: Per-run seeds and the open stream.** A pipeline takes its seed per run,
 and `Pipeline.open()` returns a single-use stream.
 
-**R4C.decorated-or: Decorated functions on the pipe operator.** Not built in R4C:
-decorated functions on the right of `|` (a node holding an unregistered decorated
-module) are unscheduled; they need R2B's `version=` for durable identity, and
-[callable-pipes.md](callable-pipes.md) §Existing decorator model keeps the target.
-Strict xfail
-`tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor`.
-
 **R4C.callable-map: Callable nodes on map.** `Pipeline.map` builds a mode-neutral
 callable node, and the bare decorator form wraps the same way as the called form.
 
@@ -1482,7 +1493,8 @@ thread-demand change), and callable nodes (`TestPipelineMap`) — has flipped, w
 documented exceptions: per-item gating (`skip_if`), whose successor is still undecided,
 and decorated functions on `|`
 (`TestPipelineChaining::test_or_composes_a_decorated_processor`), which needs R2B's
-`version=`. Write execution (`TestPipelineWrite`) is R5C and is **not** a parity item.
+`version=` (R2B.decorated-or). Write execution (`TestPipelineWrite`) is R5C and is
+**not** a parity item.
 [release-readiness.md §9.1](release-readiness.md#91-merge-gate-features--main) points
 here for merge sequencing; its correctness-audit rows remain the gate's defect half.
 
@@ -1645,8 +1657,9 @@ Deliver:
   (`riko.ext` exports `workflow` and `resolve_inputs`); `ExecutionMode`, `Context.mode`/
   `describe_input`/`describe_dependencies`, the generated `DEPENDENCIES` constant, and
   the describe branches in generated pipes and the `pyworkflows` probes are removed, and
-  a pipe call passing `mode=` raises `TypeError`, so a pipe only runs. Deferred (not
-  built): `list_modules` listing stored workflows, a `riko describe` CLI command, and a
+  a pipe call passing `mode=` raises `TypeError`, so a pipe only runs. Not built here:
+  `list_modules` listing stored workflows (now module-enums.stored-workflow-listing),
+  and, deferred, a `riko describe` CLI command and a
   dry run (an `ExecutionSettings` knob, never a `Context` mode;
   [execution-semantics.md](execution-semantics.md));
 - `resolve_conf`'s `item` (`riko/parsing/config.py`) is typed `Item | None` while the
@@ -2284,9 +2297,9 @@ cache backend hierarchy inside Riko.
 
 Scope: the `CacheNode` runtime and Mezmoize replay.
 
-**R2B: cache keys use effective fingerprints.** R5B needs only R2B, since cache keys
-use the node's effective fingerprint. It is off the M4 path (user, 2026-11-22), and
-neither R5C nor R6 waits for it.
+**R2B.fingerprints: cache keys use effective fingerprints.** R5B needs only
+R2B.fingerprints, since cache keys use the node's effective fingerprint. It is off the
+M4 path (user, 2026-11-22), and neither R5C nor R6 waits for it.
 
 `Pipeline.cache()` compiles to `CacheNode`. Runtime cache behavior uses a private
 Riko-to-Mezmoize shim and Mezmoize/CacheLib backends rather than Riko-owned store
@@ -2487,8 +2500,8 @@ runtime exist.
 **R5C: effects before durability.** One side-effect execution model is established
 before durable idempotency is layered on in R6.
 
-**R2B: semantic identity and central idempotency.** `StateKey`s and idempotency keys
-use the node's effective fingerprint.
+**R2B.fingerprints: semantic identity and central idempotency.** `StateKey`s and
+idempotency keys use the node's effective fingerprint.
 
 Deliver public semantic types/protocols:
 
@@ -3666,8 +3679,8 @@ operation-planning ownership are absent.
 Introduce the minimum external/package scaffolding needed to prove the
 Operations as Code architecture without changing Core runtime contracts.
 
-**R11: the service seams it consumes.** This slice starts only after the relevant R11
-service seams exist.
+**R11.resource-seams: the service seams it consumes.** This slice starts only after the
+R11 service seams exist; the rest of R11 (its adapters behind R10) does not hold it.
 
 **mcp.plan-validation: the capability plans it aggregates.** `OperationPlan` aggregation
 and validation run over MCP's validated capability plans rather than a second catalog.

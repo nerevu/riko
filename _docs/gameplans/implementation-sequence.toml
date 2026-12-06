@@ -58,6 +58,13 @@ landed = 2026-09-22
 area = "identity"
 blocked_by = ["R1", "R2A"]
 scheduled_after = ["M3"]
+slices = [
+  { id = "versions" },
+  { id = "fingerprints" },
+  { id = "decorated-or", blocked_by = ["R2B.versions"], flips = [
+    "tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor",
+  ] },
+]
 
 [phases.R3]
 area = "definitions"
@@ -80,7 +87,6 @@ blocked_by = ["R4B"]
 slices = [
   { id = "seeds", landed = 2026-10-26 },
   { id = "callable-map", landed = 2026-11-03 },
-  { id = "decorated-or", deferred = true },
 ]
 
 [phases.R4D]
@@ -126,7 +132,7 @@ landed = 2026-11-14
 
 [phases.R5B]
 area = "state"
-blocked_by = ["R2B"]
+blocked_by = ["R2B.fingerprints"]
 
 [phases.R5C]
 area = "state"
@@ -135,7 +141,7 @@ scheduled_after = ["R4E"]
 
 [phases.R6]
 area = "state"
-blocked_by = ["R2B", "R5C"]
+blocked_by = ["R2B.fingerprints", "R5C"]
 
 [phases.R7]
 area = "execution"
@@ -207,7 +213,11 @@ slices = [
 
 [phases.R11A]
 area = "ecosystem"
-blocked_by = ["R11", "mcp.plan-validation", "microsoft-administration.change-plan"]
+blocked_by = [
+  "R11.resource-seams",
+  "mcp.plan-validation",
+  "microsoft-administration.change-plan",
+]
 
 [phases.R12]
 area = "ecosystem"

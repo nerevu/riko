@@ -87,7 +87,7 @@ next touched.
 | Slice | Lands with | Status |
 | --- | --- | --- |
 | [fluent-discoverability · Installed-environment names and fluent stubs](#slices) |  | Planned |
-| [stored-workflow-listing · Stored workflows in list_modules](#slices) |  | Deferred |
+| [stored-workflow-listing · Stored workflows in list_modules](#slices) |  | Planned |
 | [identifier-sanitizer · One identifier sanitizer](#slices) |  | Planned |
 <!-- /planning-slices -->
 
@@ -111,7 +111,8 @@ Earlier notes call it P9.
 **stored-workflow-listing: Stored workflows in list_modules.** `list_modules` lists
 stored workflows (the `pipe_<id>` names the registered workflow stores supply) beside
 modules, now that `describe_module` resolves them. Deferred on 2026-11-10 when the
-describe modes were retired; additive and low priority.
+describe modes were retired; scheduled 2026-12-05 ahead of cli.core-commands, so
+`riko modules list` lists every name `riko modules describe` accepts.
 
 **identifier-sanitizer: One identifier sanitizer.** One sanitizer in `ext/codegen.py`
 turns module names and workflow node ids into valid Python identifiers for both

@@ -898,7 +898,9 @@ Earlier notes call it E1.
 **module-definitions: Context-local module definitions.** Context-local module
 definitions, `with_module()`, and child-Context shadowing are unscheduled. The target
 semantics stay in [execution-semantics.md](execution-semantics.md) §Context and
-resources and [module-registry.md](module-registry.md).
+resources and [module-registry.md](module-registry.md). Revive it when one process must
+run two implementations of one module name at once, such as concurrent tenants or tests
+that cannot use the global `register()`/`reset()` tier.
 
 **plugin-ecosystem: Plugin ecosystem.** Conflict policy, provenance, isolated load
 failures, compatibility checks, and allow/deny policy on top of the shipped entry-point

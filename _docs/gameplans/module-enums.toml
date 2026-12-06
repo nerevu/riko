@@ -6,7 +6,6 @@ blocked_by = ["R5C"]
 
 [[slices]]
 id = "stored-workflow-listing"
-deferred = true
 
 [[slices]]
 id = "identifier-sanitizer"

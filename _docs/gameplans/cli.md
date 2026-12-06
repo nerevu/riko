@@ -657,7 +657,9 @@ Earlier notes call it C3.
 built-in `modules`, `exports`, `pipeline`, and `artifacts` commands, registered through
 the same path as plugins. Validation and description never execute; `pipeline run`
 uses normal iteration and private execution and builds `PipelineRef` requests. The
-slice also decides which Python files `riko pipeline run FILE` accepts.
+slice also decides which Python files `riko pipeline run FILE` accepts. It waits on
+module-enums.stored-workflow-listing, so `riko modules list` lists the stored workflows
+`riko modules describe` accepts.
 
 Earlier notes call it C4.
 
