@@ -271,6 +271,15 @@ MISREAD_SHAPES = [
     pytest.param(RAW_WORKFLOW, DocumentShape.DAG, id="v2-as-dag"),
     pytest.param(RAW_WORKFLOW, DocumentShape.V1, id="v2-as-v1"),
 ]
+
+
+def _build_cyclic(**items: object) -> dict[str, object]:
+    """Builds a mapping that holds itself under ``self``."""
+    cyclic: dict[str, object] = dict(items)
+    cyclic["self"] = cyclic
+    return cyclic
+
+
 PARSE_REJECTIONS = [
     pytest.param({"pipeline": []}, None, "'nodes' or 'modules'", id="unknown-shape"),
     pytest.param(RAW_WORKFLOW, "v3", "Invalid shape", id="unknown-declared-shape"),
@@ -298,6 +307,25 @@ PARSE_REJECTIONS = [
     pytest.param(
         ["not", "a", "mapping"], None, "document must be a mapping", id="non-mapping"
     ),
+    pytest.param(
+        r'{"nodes": [{"name": "fetch", "conf": {"url": "\ud800"}}]}',
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-value",
+    ),
+    pytest.param(
+        r'{"nodes": [{"name": "fetch", "conf": {"\udfff": "a"}}]}',
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-key",
+    ),
+    pytest.param(
+        {"nodes": [{"name": "fetch", "conf": {"url": "\ud800"}}]},
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-mapping",
+    ),
+    pytest.param(_build_cyclic(nodes=[]), None, "refers to itself", id="cyclic"),
 ]
 
 
@@ -1343,6 +1371,7 @@ class TestSerialize:
                         "off": False,
                         "blank": "",
                         "one": 1,
+                        "emoji": "\U0001f600",
                         "tags": ["b", "a", "c"],
                         "nested": MappingProxyType({"k": 2, "items": [1, 2]}),
                     },

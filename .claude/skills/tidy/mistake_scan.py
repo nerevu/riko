@@ -440,7 +440,9 @@ CLASS_HISTORY = {
             "count); a7a331f4 (12-01 non-str output and input names); 046a3598 (12-03 "
             "NameEntry custom category bare KeyError); 45c0c07a (12-03 PackageStore "
             "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
-            "definition conf keys> (12-04 v1 conf non-str keys)"
+            "definition conf keys> (12-04 v1 conf non-str keys); <[FIX] Reject lone "
+            "surrogates in documents> (12-07 lone surrogate accepted in a workflow "
+            "document)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "

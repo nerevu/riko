@@ -13,15 +13,22 @@ shapes (a workflow document, a serialized pipe definition, or a serialized
 from __future__ import annotations
 
 import json
+from itertools import chain
 from typing import TYPE_CHECKING, TypeGuard
 
 import attrs
 
 from riko.base._config import OUTPUT_MODULE
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._guards import is_listlike, is_mapping, require_mapping
+from riko.base._guards import (
+    is_known_sequence,
+    is_listlike,
+    is_mapping,
+    require_mapping,
+)
 from riko.base._recordutils import serialize_attrs
 from riko.base._require_guards import typed_dict_keys
+from riko.base._sentinels import MISSING
 from riko.types._enums import DocumentShape
 from riko.types._pipedef import PipeDag, PipeDef, PipeModule, Wire
 from riko.types._workflow import PortEdge, RawWorkflow, WorkflowDocument
@@ -39,6 +46,7 @@ if TYPE_CHECKING:
         WorkflowLike,
     )
 
+_INVALID_UNICODE = "the document has a character that is not valid Unicode: {!r}"
 _SHAPE_ERROR = "the document needs 'nodes' or 'modules'"
 _WIRE_KEYS = typed_dict_keys(Wire)[0]
 _PIPE_MODULE_KEYS = typed_dict_keys(PipeModule)[0]
@@ -249,6 +257,36 @@ def require_unique_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _validate_unicode(value: object) -> None:
+    """
+    Validates that every string in a parsed JSON value can be encoded as UTF-8.
+
+    Rejects containers that hold themselves.
+
+    """
+    pending: list[object] = [value]
+    path: dict[int, None] = {}
+
+    while pending:
+        if (item := pending.pop()) is MISSING:
+            path.popitem()
+        elif isinstance(item, str):
+            try:
+                item.encode("utf-8")
+            except UnicodeEncodeError as e:
+                found = e.object[e.start : e.end]
+                raise InvalidPipelineError(_INVALID_UNICODE.format(found)) from e
+        elif (item_id := id(item)) in path:
+            raise InvalidPipelineError("the document refers to itself")
+        elif is_mapping(item):
+            path[item_id] = None
+            pending.append(MISSING)
+            pending.extend(chain.from_iterable(item.items()))
+        elif is_known_sequence(item):
+            path[item_id] = None
+            pending.extend(chain([MISSING], item))
+
+
 def _parse_document(document: DocumentLike) -> DocumentMapping:
     """Decodes a JSON document, or passes a parsed one through, as a mapping."""
     if isinstance(document, (bytes, str)):
@@ -256,9 +294,12 @@ def _parse_document(document: DocumentLike) -> DocumentMapping:
             raw: object = json.loads(document, object_pairs_hook=require_unique_keys)
         except ValueError as e:
             raise InvalidPipelineError(f"malformed JSON input: {e}") from e
-    else:
-        raw = document
 
+        _raw = json.dumps(raw, ensure_ascii=False)
+    else:
+        raw = _raw = document
+
+    _validate_unicode(_raw)
     return require_mapping(raw, "document")
 
 
