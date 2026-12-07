@@ -422,7 +422,19 @@ dropped or folded draft moves to `.claude/skills/disposed/`, never deleted) — 
 measured numbers from running it, and record the ruling in the handoff; a saved draft is
 never left undecided. Parked drafts get the same question once they age: add the five
 oldest files that `find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and
-`touch` each one deferred so it returns 14 days later.
+`touch` each one deferred so it returns 14 days later. Deferral is bounded, so no draft
+lingers:
+
+- Each draft carries a header line
+  `Deferred: N/2, last YYYY-MM-DD, trigger: <event>, uses since: K`, updated at every
+  ruling; wrapup reads it rather than reconstructing history from the handoff.
+- A deferral names an event trigger (the next repo arch audit, the next per-item perf
+  pass), never only a date. When that event has happened since the last deferral and
+  the draft went unused (`uses since: 0`), it is dropped.
+- A draft is deferred at most twice; at its third review only promote or drop are
+  offered.
+- A draft that fails to run on the current tree is dropped, unless a one-line fix
+  revives it.
 Judgment work (design, review, triage) is never a candidate. When step 5 put a line on
 the clipboard, the manifest's last line is that handover: the user runs it (shown for
 reference) only now, after wrapup has finished. `/land` deliberately leaves the

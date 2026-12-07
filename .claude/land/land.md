@@ -233,3 +233,5 @@ an exported surface.
   a dropped or folded draft moves to `.claude/skills/disposed/`, which is
   git-ignored and cleared only by the user, never deleted by an agent. A promoted
   draft may become a skill helper, a basedpyright or lint gate, or a new lint module.
+  A deferral follows `/wrapup` step 6's bounds: an event trigger, at most two
+  deferrals, and the draft's `Deferred:` header line updated.
