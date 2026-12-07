@@ -340,7 +340,7 @@ never reads them) and list them in the report.
 **Routine** (step 4): build and rehearse a commit plan for wrapup's edits with `/land`'s
 scripts, from the hunk list step 4 printed, following "Commit plan" steps 3–4 in
 `~/.claude/skills/land/SKILL.md` and `.claude/land/land.md` (house tags, 50-character
-subjects, `--out` in the scratchpad, no `--copy`). The plan's steps are prose edits
+subjects, `--out <scratchpad>/plan-out`, no `--copy`). The plan's steps are prose edits
 (IMPLEMENTED, gameplan, ROADMAP, a planning TOML with the blocks it regenerates,
 `--remap`'s `CLASS_HISTORY` refs) as one `[DEV]` commit, and a `CHANGES.rst` line as a
 `fixup` of the code commit it describes.
@@ -374,10 +374,18 @@ Memory repoints need nothing here: step 1 already ran `repoint_hashes.py`, and t
 `/land` chain, another session's work), which wrapup's edits cannot be split from: no
 plan. When step 1 found pending fixups, run the autosquash's prepare yourself (adding
 `--push` when pushed) and put the line it prints on the clipboard; wrapup's edits wait
-for `/land` beside the rest:
+for `/land` beside the rest. `--ledger` makes the line also remove the session's
+recorded worktrees (probes included) without replaying any plan left in that folder:
 
 ```bash
-python ~/.claude/skills/land/handover.py --prepare --autosquash <merge-point>
+python ~/.claude/skills/land/handover.py --prepare --autosquash <merge-point> --ledger <scratchpad>/plan-out
+```
+
+With no pending fixups either, there is no handover; when the session made worktrees,
+hand over just their removals:
+
+```bash
+python ~/.claude/skills/land/handover.py --removals --ledger <scratchpad>/plan-out
 ```
 
 Write the rehearsal's and the prepare command's `<merge-point>` with the real sha: the

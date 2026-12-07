@@ -272,10 +272,11 @@ classes it names), sync/async mirrors, and tests a gameplan cites by name as a g
   The ratchet total can't see a deleted test whose lines other tests also reach, and
   earlier "mechanical" slices lost 14 lines that way.
 - **Speed and bounds:** cite the measured times, not estimates.
-- **Fixture trim:** remove the suspect content in a throwaway worktree (`git worktree
-  add` in a fresh `mktemp -d` folder) and show the file's tests still pass; name what
-  was removed and the lines saved. `.claude/skills/drafts/fixture_probe.py` removes
-  each fixture piece in turn and lists the removals that still pass; those are leads,
+- **Fixture trim:** remove the suspect content in a probe worktree
+  (`handover.py --probe HEAD --ledger <scratchpad>/plan-out`) and show the file's
+  tests still pass; name what was removed and the lines saved.
+  `.claude/skills/drafts/fixture_probe.py` removes each fixture piece in turn and
+  lists the removals that still pass; those are leads,
   not cuts. A removal of the very input a test is about (a settled decision behind a
   "skips settled decisions" case) passes because the case is gone, so it stays. For a
   validator case, name the second rule its fixture breaks and the problem that rule
@@ -308,7 +309,7 @@ Close with:
   below).
 - **Slice plan for the fix**: broken tests first, then layout moves, then
   dedup/folds, then rules or lints. Each slice is verified by a sorted collect-id
-  diff against a clean HEAD worktree (only the stated deletions differ), a bare
+  diff against a clean HEAD probe worktree (only the stated deletions differ), a bare
   `codegen --tests` (a targeted generator, not the codegen gate), then `lint --all`,
   `test --ratchet`, and `--check-types`, each full gate run through `gates.py run` with
   `/land`'s command so `/land` reuses the pass.

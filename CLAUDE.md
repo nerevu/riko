@@ -334,12 +334,17 @@ a `normalize`; substituting a default the caller supplies or chooses
   files appearing staged are approvals, never a tool side effect. Agents never stage,
   unstage, or reset the index (`git add`, `git restore --staged`, `git reset`); only a
   handed-over `/land` commit chain does, and the user runs it.
-- **Never delete** — no `rm`, `unlink`, `shutil.rmtree`, or
-  `git worktree remove` from the shell or scripts, not even in a scratch folder, and
-  no `git stash`, `checkout`, or `restore` that discards work in the user's tree.
-  Throwaway output and worktrees go in a fresh `mktemp -d` folder left for the OS to
-  clean up; probe old behavior with `git show` at the old revision or a detached
-  worktree there. Removing a tracked file as part of a change stays allowed.
+- **Never delete** — no `rm`, `unlink`, `shutil.rmtree`, or `git worktree remove` from
+  the shell or scripts, not even in a scratch folder, and no `git stash`, `checkout`, or
+  `restore` that discards work in the user's tree. Throwaway output goes in a fresh
+  `mktemp -d` folder left for the OS to clean up. Probe old behavior with `git show` at
+  the old revision, or make a probe worktree with `/land`'s `handover.py` (never a bare
+  `git worktree add`):
+  `python ~/.claude/skills/land/handover.py --probe REV --ledger <scratchpad>/plan-out`
+  records the worktree so its removal lands in the next `/land` or `/wrapup` handover
+  line. The user removes files and worktrees, and only by running handover lines. The
+  one exception: Claude may delete files inside a probe worktree, since an experiment
+  there never touches the user's work.
 - **Restore stashes with pop** — a stash/restore sequence handed to the user restores
   with `git stash pop --index`, never `git stash apply` plus `git stash drop`; pop
   already keeps the stash when it conflicts.
