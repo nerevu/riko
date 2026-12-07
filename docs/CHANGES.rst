@@ -114,6 +114,7 @@ Changes
   - ``ModuleRegistry.registered_names()`` → the ``registered_names`` property
   - ``ModuleRegistry.resolve(name, interface)`` → ``require(name, is_async=False)``
   - ``ModuleRegistry.definition`` → ``load_definition``
+  - ``ModuleRegistry.register(definition)`` → ``register(entry)``
   - ``ModuleDefinition.get_pipe(interface)`` → ``get_pipe(is_async=False)``
   - The ``processor``/``operator``/``splitter`` decorators' ``parse`` method →
     ``normalize_input`` (``operator.aparse`` → ``anormalize_input``)
