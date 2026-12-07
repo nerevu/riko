@@ -340,10 +340,18 @@ never reads them) and list them in the report.
 **Routine** (step 4): build and rehearse a commit plan for wrapup's edits with `/land`'s
 scripts, from the hunk list step 4 printed, following "Commit plan" steps 3–4 in
 `~/.claude/skills/land/SKILL.md` and `.claude/land/land.md` (house tags, 50-character
-subjects, `--out <scratchpad>/plan-out`, no `--copy`). The plan's steps are prose edits
-(IMPLEMENTED, gameplan, ROADMAP, a planning TOML with the blocks it regenerates,
-`--remap`'s `CLASS_HISTORY` refs) as one `[DEV]` commit, and a `CHANGES.rst` line as a
-`fixup` of the code commit it describes.
+subjects, `--out <scratchpad>/plan-out`, no `--copy`). Docs travel with their code: a
+hunk that records what a branch commit did (an IMPLEMENTED, KEY_PATHS, RUNTIME_CONTRACT,
+or gameplan sentence about shipped behavior or a moved path, a `CHANGES.rst` line,
+`--remap`'s `CLASS_HISTORY` ref for a fix) is a `fixup` of the earliest branch commit
+that makes it true, split per target. Pick that commit by what the sentence describes
+(`git log -S`/`-G` on the names it cites), even when step 4's
+`fixup_map.py --blame-only` offers a target: blame follows the prose's last rewrite, so
+its offer for a record hunk can be a later commit or nothing. A blame offer is a lead
+only for a hunk that amends prose a branch commit wrote (corrects that commit's own
+wording). Only prose with no branch code commit behind it (planning rulings, design
+records, new slices, a planning TOML with the blocks it regenerates) forms the one
+`[DEV]` commit; a plan with none needs no `[DEV]` commit at all.
 
 `CLASS_HISTORY` cites an unmerged fix by its subject, which a rebase keeps, and only a
 merged fix by hash, so no citation goes stale and there is no repoint commit; memory
