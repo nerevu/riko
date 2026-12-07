@@ -35,6 +35,15 @@ def _scaled(item: Mapping[str, Any], *, factor: int = 2) -> int:
     return item["x"] * factor
 
 
+class _Counter:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self, item: Mapping[str, Any]) -> dict[str, int]:
+        self.count += 1
+        return {"x": item["x"] + self.count}
+
+
 def _keywords(_: object, **kwargs: object) -> list[str]:
     return sorted(kwargs)
 
@@ -276,6 +285,13 @@ class TestPipelineMap:
     def test_process_executor_runs_a_module_level_callable(self):
         pipeline = Pipeline().map(_scaled).with_execution(**_PROCESS)
         assert list(pipeline([{"x": x} for x in range(4)])) == [0, 2, 4, 6]
+
+    @pytest.mark.slow
+    @pytest.mark.timeout(8)
+    def test_process_workers_keep_equal_callables_on_two_nodes_apart(self):
+        pipeline = Pipeline().map(_Counter()).map(_Counter())
+        serial = pipeline.with_execution(executor="process", concurrency=1)
+        assert list(serial([{"x": 0}])) == [{"x": 2}]
 
     def test_map_runs_once_per_item_mid_chain(self):
         runs: list[int] = []

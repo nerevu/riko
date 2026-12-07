@@ -45,7 +45,8 @@ __all__ = [
 
 
 @lru_cache(maxsize=as_maxsize(config.pickled_call_cache_size))
-def _load_call(payload: bytes) -> Func[Iterator[object]]:
+def _load_call(payload: bytes, _: NodeId) -> Func[Iterator[object]]:
+    """Loads a pickled call once per worker and node."""
     return pickle.loads(payload)  # noqa: S301
 
 
@@ -77,7 +78,7 @@ def run_pickled_item[T](
         ['a', 'b']
 
     """
-    call = typing.cast("ItemCall[T]", _load_call(payload))  # noqa: TID251
+    call = typing.cast("ItemCall[T]", _load_call(payload, node_id))  # noqa: TID251
     return run_tracked_item(call, node_id, identity, envelope)
 
 

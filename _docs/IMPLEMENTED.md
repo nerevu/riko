@@ -1700,10 +1700,10 @@ so `in:1` and `in:01` are one port.
 **Process executor ships each call once** (2026-10-16). `build_tracked_call`
 (`riko/execution/_concurrency.py`) pickles a mapped node's prepared call once on first
 pull; each task carries those bytes and `run_pickled_item` unpickles them through a
-per-worker `lru_cache` (`settings.pickled_call_cache_size`,
-`RIKO_PICKLED_CALL_CACHE_SIZE`), so a call is rebuilt once per worker rather than once
-per item (measured ~22–30% faster per item on a four-worker pool). The thread executor
-maps the call directly.
+per-worker `lru_cache` keyed by node and bytes (`settings.pickled_call_cache_size`,
+`RIKO_PICKLED_CALL_CACHE_SIZE`), so a call is rebuilt once per worker and node rather
+than once per item (measured ~22–30% faster per item on a four-worker pool). The thread
+executor maps the call directly.
 
 **Prepare once per plan** (2026-10-13). A node's module is prepared once per execution
 plan, not once per item: `PreparedNode.sync_interface`/`async_interface` (cached
