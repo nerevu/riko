@@ -413,7 +413,9 @@ CLASS_HISTORY = {
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
             "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
-            "input name and input_key clash)"
+            "input name and input_key clash); <[FIX] Refuse one entry point from two "
+            "plugins> (12-07 one entry point declared by two distributions; not "
+            "line-scannable)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -421,10 +423,10 @@ CLASS_HISTORY = {
         ),
         (
             "duplicate keys in fetched JSON data keep the last value (workflow "
-            "documents reject them); identical (name, value) entry-point pairs dedupe; "
-            "a runtime `register` shadows an entry point, and `replace=True` is the "
-            "explicit override; `CompositeStore` returns its first hit; a wired "
-            "`in:count` on an operator (only processors reserve it)"
+            "documents reject them); identical (name, value, distribution) entry "
+            "points dedupe; a runtime `register` shadows an entry point, and "
+            "`replace=True` is the explicit override; `CompositeStore` returns its "
+            "first hit; a wired `in:count` on an operator (only processors reserve it)"
         ),
     ),
     "mixed-input": BugClass(

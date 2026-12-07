@@ -505,7 +505,12 @@ def _patch_entry_points(monkeypatch, *eps):
 
 
 class _FakeEntryPoint:
-    """Mimics ``EntryPoint``: equal when name and value agree, whatever the dist."""
+    """
+    Mimics ``EntryPoint``: equal when name and value agree, whatever the dist.
+
+    Entry points built from one definition share a value, as two distributions
+    declaring the same target would.
+    """
 
     def __init__(self, name, definition, dist=None):
         self.name = name
@@ -651,8 +656,13 @@ class TestRegistryEntryPoints:
         with pytest.raises(ValueError, match="shadows an entry-point module"):
             fixed_registry.register(MOD_DEFN)
 
-    def test_duplicate_entry_point_names_raise(self, monkeypatch, fixed_registry):
-        other = build_sync_definition(_MARKER, name=_NAME)
+    @pytest.mark.parametrize(
+        "same_value", [False, True], ids=["different-values", "same-value"]
+    )
+    def test_duplicate_entry_point_names_raise(
+        self, monkeypatch, fixed_registry, same_value
+    ):
+        other = MOD_DEFN if same_value else build_sync_definition(_MARKER, name=_NAME)
         acme = _FakeEntryPoint(_NAME, MOD_DEFN, dist="acme")
         globex = _FakeEntryPoint(_NAME, other, dist="globex")
         _patch_entry_points(monkeypatch, acme, globex)
