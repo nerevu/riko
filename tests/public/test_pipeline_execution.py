@@ -437,14 +437,14 @@ def branch_log():
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncPipelineFanInParallel:
+    @pytest.mark.parametrize("count", [2, 3])
     @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_fan_in_yields_every_branch(self, branch_log, ordered):
-        pipeline = _fanned_in(BRANCHES[:2]).with_execution(
-            concurrency=2, ordered=ordered
-        )
+    async def test_fan_in_yields_every_branch(self, branch_log, ordered, count):
+        branches = BRANCHES[:count]
+        pipeline = _fanned_in(branches).with_execution(concurrency=2, ordered=ordered)
         items = [item async for item in pipeline]
-        assert sorted(item["content"] for item in items) == sorted(BRANCHES[:2])
+        assert sorted(item["content"] for item in items) == sorted(branches)
 
     @FANIN_PENDING
     @pytest.mark.parametrize("ordered", [False, True])
