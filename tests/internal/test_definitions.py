@@ -527,6 +527,11 @@ TYPE_DIFFERENT_NODES = [
         CallableNode(id="a", name="round", fn=round, kwargs={"ndigits": True}),
         id="callable-kwargs",
     ),
+    pytest.param(
+        CallableNode(id="a", name="round", fn=round, version=1),
+        CallableNode(id="a", name="round", fn=round, version=True),
+        id="callable-version",
+    ),
 ]
 
 

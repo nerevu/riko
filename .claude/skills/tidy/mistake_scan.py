@@ -693,7 +693,10 @@ CLASS_HISTORY = {
             "577386fa (12-03 uniq keys by canonical identity); 45c0c07a (12-03 "
             "stored-workflow ids pythonised before lookup; café and cafè collided, a "
             "hyphenated document missed; unmapped ids need a single-file-name guard in "
-            "DirectoryStore)"
+            "DirectoryStore); <[FIX] Keep process workers' callables apart> (12-07 "
+            "worker call cache merged equal callable instances on two nodes); <[FIX] "
+            "Keep callable versions 1 and True apart> (12-07 callable version 1 and "
+            "True)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "

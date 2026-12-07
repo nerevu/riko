@@ -81,6 +81,10 @@ def _to_tuple(_: object) -> tuple[int, ...]:
     return (1, 2)
 
 
+def _echo(item: Item) -> Item:
+    return item
+
+
 def _to_generator(_: object) -> Iterator[int]:
     return (value for value in (1, 2))
 
@@ -245,6 +249,13 @@ class TestPipelineMap:
         assert list(pipeline(X_ROW)) == [{"x": 1, "owner": 7}]
         assert ordered.workflow.resources == ("db", "cache")
         assert ordered.workflow.is_valid
+
+    def test_union_keeps_splits_differing_only_by_version_type_apart(self):
+        ones = Pipeline().map(_echo, version=1).split(2)[0]
+        trues = Pipeline().map(_echo, version=True).split(2)[1]
+        merged = Pipeline.union(ones, trues)
+        expected = ["_echo-1", "_echo-2", "split-1", "split-2", "union-1"]
+        assert sorted(merged.workflow.nodes) == expected
 
     def test_map_carries_version_and_identity(self):
         flow = Pipeline().map(len, version="len-v1", identity="derive").workflow
