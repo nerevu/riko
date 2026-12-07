@@ -3183,9 +3183,10 @@ takes its seed only once its execution starts, after the workflow is planned. Wh
 planning fails, nothing owns the seed, so `run_pipeline`/`arun_pipeline` close it
 through the shared seed closers before re-raising: a special case that exists only
 because planning runs first. Hand the seed to the execution before planning instead, so
-one owner closes it on every path, and retire the planning-failure close. Until then, a
-sync run that cannot be planned still leaks a seed whose only close is async (see
-R7.async-seed-close).
+one owner closes it on every path, and retire the planning-failure close. The execution
+now also closes a seed it has not opened yet when the run fails to start after planning;
+that close retires with the hand-off too. Until then, a sync run that cannot be planned
+still leaks a seed whose only close is async (see R7.async-seed-close).
 
 **R7.async-seed-close: A sync run closes an unread async-only seed.** Entering
 `Pipeline.open` starts the run, so its execution (and the portal that runs async closes)

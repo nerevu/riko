@@ -11,7 +11,7 @@ from __future__ import annotations
 import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 from functools import partial
 from inspect import isawaitable
 from itertools import islice
@@ -56,7 +56,11 @@ from riko.types._resource import (
     ValueFactoryPlan,
     ValuePlan,
 )
-from riko.types._streams import require_async_stream, require_stream
+from riko.types._streams import (
+    is_item_or_iterable,
+    require_async_stream,
+    require_stream,
+)
 from riko.types._workflow import OUT
 
 from ._adapt import Bridge, to_async, to_sync
@@ -84,7 +88,7 @@ from ._resource_acquisition import build_context_manager, call_factory
 
 if TYPE_CHECKING:
     from collections import Counter
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Generator
     from contextlib import AbstractAsyncContextManager
     from types import TracebackType
 
@@ -221,6 +225,16 @@ def _queue_close[T](
 
     if closer is not None:
         callback(partial(run_bridged, closer, bridge))
+
+
+@contextmanager
+def _closing_unopened_seed(seed: object) -> Generator[None]:
+    """Closes a seed no execution has opened yet when the block raises."""
+    try:
+        yield
+    except BaseException:
+        with maybe_closing(seed) if is_item_or_iterable(seed) else nullcontext():
+            raise
 
 
 @define(eq=False)
@@ -679,15 +693,17 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 synchronously only has an async close.
 
         """
-        _input = self.run_async(seed) if is_awaitable(seed) else seed
+        with _closing_unopened_seed(seed):
+            _input = self.run_async(seed) if is_awaitable(seed) else seed
 
-        if isinstance(_input, Iterable) or not isinstance(_input, AsyncIterable):
-            values = listize(_input)
-            iterator, is_async = iter(typing.cast("Iterable[T]", values)), False  # noqa: TID251
-            stream: StreamOf[T] = auto_close(iterator)
-        else:
-            iterator, is_async = self.run_async(aiter, _input), True
-            stream = self._to_sync(iterator)
+        with _closing_unopened_seed(_input):
+            if isinstance(_input, Iterable) or not isinstance(_input, AsyncIterable):
+                values = listize(_input)
+                iterator, is_async = iter(typing.cast("Iterable[T]", values)), False  # noqa: TID251
+                stream: StreamOf[T] = auto_close(iterator)
+            else:
+                iterator, is_async = self.run_async(aiter, _input), True
+                stream = self._to_sync(iterator)
 
         call_if_distinct(self.queue_close, _input, iterator, is_async=is_async)
         self.queue_close(stream)
@@ -1075,27 +1091,32 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                   or than this execution's open output streams leave free.
 
         """
-        self._require_open("run")
-        resolved, context = self._resolve_plan(plan)
+        with _closing_unopened_seed(seed):
+            self._require_open("run")
+            resolved, context = self._resolve_plan(plan)
 
         if resolved.workflow.is_empty:
-            values = self._open_seed(resolved.require_seed(seed, output))
+            with _closing_unopened_seed(seed):
+                start = resolved.require_seed(seed, output)
+
+            values = self._open_seed(start)
             items = map(_ItemEnvelope, values)
             envelopes: EnvelopeStream[T] = auto_close(items, values)
         else:
-            endpoint = resolved.require_output(output)
-            steps: SyncExecSteps[object] = {}
-            demand = resolved.get_port_demand(output)
-            threads = resolved.get_thread_demand(output, is_async=False)
+            with _closing_unopened_seed(seed):
+                endpoint = resolved.require_output(output)
+                steps: SyncExecSteps[object] = {}
+                demand = resolved.get_port_demand(output)
+                threads = resolved.get_thread_demand(output, is_async=False)
 
-            if self.settings.sync_policy.executor is Executor.PROCESS:
-                require_process_safe(resolved, output, context)
+                if self.settings.sync_policy.executor is Executor.PROCESS:
+                    require_process_safe(resolved, output, context)
 
-            if resolved.uses_portal(output):
-                self._open_portal()
-                reservation = self.run_async(self._reserve_threads, threads, output)
-            else:
-                reservation = None
+                if resolved.uses_portal(output):
+                    self._open_portal()
+                    reservation = self.run_async(self._reserve_threads, threads, output)
+                else:
+                    reservation = None
 
             bridge = self._await_on_loop
             run: _RunStream[_ItemEnvelope[T]] = _RunStream(context, reservation, bridge)

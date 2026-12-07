@@ -346,7 +346,9 @@ CLASS_HISTORY = {
             "never started, not line-scannable); 7f93251e (12-03 seed close on "
             "planning failure; raise before the owning with, not line-scannable); "
             "7f93251e (12-03 close failure noted on the with-block error; "
-            "exception-chaining choice, no static shape)"
+            "exception-chaining choice, no static shape); <[FIX] Close a seed when a "
+            "run fails to start> (12-07 seed left open when a run failed to start "
+            "after planning)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

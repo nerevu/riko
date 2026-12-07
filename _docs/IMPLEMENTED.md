@@ -307,10 +307,11 @@ A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, 
 default. Mixing sync and async iteration raises `PipelineStateError`, and so does a read
 or close while another read is in progress (2026-12-03). A run enters the
 `_open_run`/`_aopen_run` context managers through an `ExitStack`/`AsyncExitStack`; they
-close the seed when planning fails, and a run closed before its first read closes its
-seed too. `open()` starts the run on entering the block and passes the block's error to
-the stack, so a failed cleanup is noted on that error. Pinned by `TestPipelineStream` in
-`tests/public/test_pipeline.py` and the close matrix in
+close the seed when planning fails, an execution closes a seed it has not opened yet
+when the run fails to start after planning, and a run closed before its first read
+closes its seed too. `open()` starts the run on entering the block and passes the
+block's error to the stack, so a failed cleanup is noted on that error. Pinned by
+`TestPipelineStream` in `tests/public/test_pipeline.py` and the close matrix in
 `tests/internal/test_plan_closes.py`.
 
 ### Feed reuse

@@ -81,12 +81,12 @@ type Feed = AnyIterable[Item]
 type InputLike = ItemOrIterable | Awaitable[ItemOrIterable]
 
 
-def is_item_or_iterable(val: InputLike | None) -> TypeIs[ItemOrIterable]:
+def is_item_or_iterable(val: object) -> TypeIs[ItemOrIterable]:
     """
     Checks whether ``val`` is an item or an iterable (not an awaitable).
 
     Args:
-        val: An Item, iterable, or awaitable.
+        val: Any value, such as an item, an iterable, or an awaitable.
 
     Returns:
         Whether ``val`` is an item or an iterable of items.
