@@ -881,9 +881,7 @@ selects one.
 ### Subscriber scheduling and buffering
 
 Sync subscribers execute inline by default. Execution concurrency is an explicit opt-in.
-Async orchestration is execution-owned; transitional code may use
-`asyncio.create_task()` only while the current hub machinery exists and only when the
-owning execution tracks cleanup.
+Async orchestration is execution-owned.
 
 Async subscriptions default to rendezvous behavior:
 
@@ -1611,9 +1609,9 @@ never silently relaxed.
 item holds back every result in its batch and stops new work from starting. A sliding
 window needs worker tasks alive across a `yield`. On the default async processor path
 (`_aprocess_stream`) those tasks would sit in the consumer's task, which the
-abandoned-iteration constraint in §6.5 forbids. An attempt over `_pool_stream` broke a
-bare `break`, `afirst`, and plain-exception propagation. So the port waits for R7's
-dedicated-task hosting. Tripwire:
+abandoned-iteration constraint in §6.5 forbids. An attempt over `_pool_stream` (since
+removed) broke a bare `break`, `afirst`, and plain-exception propagation. So the port
+waits for R7's dedicated-task hosting. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_ordered_yields_ready_results_while_a_later_item_runs`.
 Another task may now close a source-order stream map, as the completion-order pool
 allows: since R7.fan-in C2 (2026-12-05) the public ordered map runs each whole window
@@ -1626,14 +1624,21 @@ window finishes) stays a sliding-window tripwire beside the one above.
 
 Final async execution uses structured concurrency:
 
-> Every execution-spawned task belongs to exactly one execution-owned task group.
-> Subscriptions, concurrent branches, merge workers, and internal service tasks are
-> created under the execution's task-group tree. Detached `asyncio.create_task()` is not
-> permitted outside explicitly characterized transitional code scheduled for removal.
+> Every execution-spawned task runs in an execution-owned task group or serves as an
+> execution-owned root that hosts such a group. Only the runtime may spawn a native root
+> task. The execution retains a strong reference to each root, observes its failure, and
+> awaits its shutdown before releasing resources it uses, subject to the execution's
+> shutdown budget. On early shutdown, the execution cancels the root's work before
+> waiting. Unowned tasks are forbidden.
 
-This is what makes the ownership rule enforceable rather than aspirational: children
-share the owning cancellation scope, and the scope cannot exit while a child is still
-running.
+The root-task exception is part of the final contract; today's one root per active
+unordered stream is transitional, and R7.fan-in C4 consolidates them into one driver per
+execution.
+
+Ownership is what makes the rule enforceable rather than aspirational: group children
+share the owning cancellation scope, which cannot exit while a child is still running,
+and the execution holds, cancels, and awaits each root before it releases what the root
+uses.
 
 The final execution owns cancellation and cleanup. On cancellation it stops accepting
 new work, cancels queued work where supported, allows unavoidable running threads to
@@ -1660,15 +1665,14 @@ Nothing on the R4B run path spawned into that group, so it was removed rather th
 replaced by dedicated-task hosting: the abandoned generator now holds only the exit
 stack, and its finalizer unwinds resources without touching the consumer's scopes. A
 bare `break` out of the ordered (default) path is therefore safe but releases the run
-only at garbage collection. An `ordered=False` concurrent map is the exception: it maps
-through `_pool_stream` (`riko/bado/_concurrent.py`), whose task group stays open in the
-consumer's task across each `yield`, so a bare `break` out of it still cancels the
-caller until R7.fan-in hosts that group in a dedicated task (triage 2026-11-27; strict
-xfail
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`).
-For either path, `async with pipeline.open() as stream` (R4C, shipped 2026-10-24) is the
-prompt-release spelling, and a started run collected unclosed warns with a
-`ResourceWarning`. Regression:
+only at garbage collection. An `ordered=False` concurrent map was the exception: its
+task group stayed open in the consumer's task across each `yield`, so a bare `break` out
+of it cancelled the caller (triage 2026-11-27). Resolved by R7.fan-in C3b (2026-12-07):
+each unordered map hosts its pool in a root task of its own (`_HostedFlatMap`,
+`riko/bado/_concurrent.py`), so the `[asyncio-unordered]` row of the regression below
+passes. For either path, `async with pipeline.open() as stream` (R4C, shipped
+2026-10-24) is the prompt-release spelling, and a started run collected unclosed warns
+with a `ResourceWarning`. Regression:
 `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
 **R7 constraint:** when fan-out introduces execution-spawned tasks, their task group
 must not be entered in the consumer's task across a `yield` — host it in a dedicated
@@ -2062,11 +2066,8 @@ Final lifecycle is execution-owned:
 - multiple independent pipeline executions never share implicit pub/sub lifecycle state.
 
 Structured concurrency is the final contract, not a preference: every branch,
-subscriber, and internal service task runs under the execution's task-group tree, per
-[§6.4](#64-cancellation). Transitional code may use `asyncio.create_task()` for
-subscriber concurrency while the old hub machinery still exists, provided the owning
-execution tracks, joins/cancels, and cleans up those tasks deterministically, and
-provided that code is explicitly marked as scheduled for replacement in R7.
+subscriber, and internal service task runs in an execution-owned task group, which an
+execution-owned root may host, per [§6.4](#64-cancellation).
 
 ### Producer/consumer bridges
 
@@ -2095,18 +2096,19 @@ subpipe detection treat the adapter as a native embed rather than seeing through
 ### Concurrent map and merge streams
 
 **Decided (user, 2026-11-27): `async_map_stream` and `async_merge` become async context
-managers.** Today both return an async generator over `_pool_stream`, whose worker task
-group is entered in the consumer's task and stays open across every `yield`, so a bare
-`break` cancels the caller and an `aclose()` from another task raises `RuntimeError`.
-The reshape (`async with async_map_stream(fn, source) as stream:`) hosts the worker task
-group in the `with` scope instead, which makes a bare `break` and a cross-task close
-safe, matching AnyIO/trio practice and `Pipeline.open()`. The ordered windowed map holds
-no task group across its yields (each batch is gathered and joined before it yields);
-since R7.fan-in C2 (2026-12-05) `async_map_stream(ordered=True)` runs those whole
-windows through the pool host on one worker, while `async_flat_map` keeps the generator.
-The reshape rides R7.fan-in, which already reworks `_pool_stream` for dedicated-task
-hosting and the sliding-window ordered port. It changes the STABLE `riko` surface, so
-its `docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it. Tripwire:
+managers.** Both used to return an async generator over `_pool_stream`, whose worker
+task group was entered in the consumer's task and stayed open across every `yield`, so a
+bare `break` cancelled the caller and an `aclose()` from another task raised
+`RuntimeError`. The reshape (`async with async_map_stream(fn, source) as stream:`) hosts
+the worker task group in the `with` scope instead, which makes a bare `break` and a
+cross-task close safe, matching AnyIO/trio practice and `Pipeline.open()`. The ordered
+windowed map holds no task group across its yields (each batch is gathered and joined
+before it yields); since R7.fan-in C2 (2026-12-05) `async_map_stream(ordered=True)` runs
+those whole windows through the pool host on one worker. An ordered `async_flat_map`
+keeps the generator; an unordered one is `_HostedFlatMap`, hosted in its own root task
+since C3b (2026-12-07), and `_pool_stream` is gone. The reshape rides R7.fan-in, which
+also owns the sliding-window ordered port. It changes the STABLE `riko` surface, so its
+`docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 (`[asyncio-merge]` flipped with C3a and `[asyncio-map]` with C2; `[asyncio-map-window]`
 stays a strict xfail for the sliding-window port, beside

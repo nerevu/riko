@@ -34,23 +34,27 @@ from __future__ import annotations
 
 from contextlib import aclosing, asynccontextmanager
 from math import isinf
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING, Literal, Self, overload
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
-from riko.base._iterutils import raise_failures
+from riko.base._iterutils import maybe_closing, raise_failures
+from riko.types._io import resolve_closer
 
 from ._aiterutils import as_async, async_flatten, maybe_aclosing
 from ._backend import (
     BrokenResourceError,
+    CancelScope,
     CapacityLimiter,
     Event,
     MemoryObjectSendStream,
     Semaphore,
     create_memory_object_stream,
+    start_root_task,
 )
-from ._util import open_task_group
+from ._util import maybe_async, open_task_group
 
 if TYPE_CHECKING:
+    from asyncio import Task
     from collections.abc import (
         AsyncGenerator,
         AsyncIterable,
@@ -66,7 +70,7 @@ if TYPE_CHECKING:
 
     from riko.types._streams import AnyIterable
 
-    from ._backend import CancelScope, MemoryObjectReceiveStream
+    from ._backend import MemoryObjectReceiveStream
 
 type _Drain[T, S] = Callable[[T, MemoryObjectSendStream[S]], Awaitable[None]]
 
@@ -304,38 +308,102 @@ def _build_map_drain[T, S](
     return drain
 
 
-async def _pool_stream[T, S](
-    drain: _Drain[T, S], source: AnyIterable[T], *, limit: Limit, buffer: Limit
-) -> AsyncGenerator[S, None]:
+class _HostedFlatMap[T, S]:
     """
-    Runs ``source`` through a fixed pool of ``limit`` workers as an async generator.
+    Reads the flattened batches of a worker pool until it finishes or is closed.
 
-    The worker task group stays open in the iterating task across every ``yield``.
-    Close the stream in that task. I.e., exhaust it or use ``contextlib.aclosing``.
-    Never abandon it with a bare ``break`` or close it from another task.
-
-    Args:
-        drain: sends results per source item. One for a map and many for a merge.
-        source: Iterable to hand to the worker pool.
-
-    Keyword Args:
-        limit: Number of concurrent workers (>= 1, or ``math.inf``).
-        buffer: Size of the completed-results queue (>= 0, or ``math.inf``).
-
-    Yields:
-        Each result ``drain`` sends, in arrival order.
-
+    The pool starts on the first read. Closing stops only the pool. Any task may close
+    the stream, even repeatedly, without touching the reader task cancel scopes. A
+    failed call raises at the next read, or from the close if never read.
     """
-    async with (
-        open_task_group() as tg,
-        _start_pool(tg, drain, source, limit=limit, buffer=buffer) as results,
-    ):
+
+    def __init__(
+        self,
+        func: Callable[[T], Awaitable[Iterable[S]]],
+        source: AnyIterable[T],
+        *,
+        limit: Limit,
+        budget: Semaphore | None,
+    ) -> None:
+        self._drain: _Drain[T, Iterable[S]] = _build_map_drain(func, budget)
+        self._source: AnyIterable[T] = source
+        self._limit: Limit = limit
+        sender, results = create_memory_object_stream[S](max_buffer_size=0)
+        self._sender: MemoryObjectSendStream[S] = sender
+        self._results: MemoryObjectReceiveStream[S] = results
+        self._scope: CancelScope = CancelScope()
+        self._done: Event = Event()
+        self._failure: Exception | None = None
+        self._task: Task[None] | None = None
+        self._closed: bool = False
+
+    async def _run(self) -> None:
+        """Sends each finished batch's results until the pool ends or is cancelled."""
+        args = (self._drain, self._source)
+
         try:
-            async for result in results:
-                yield result
-        except GeneratorExit:
-            tg.cancel_scope.cancel()
+            with self._scope:
+                async with open_task_group() as tg:
+                    batches = _start_pool(tg, *args, limit=self._limit, buffer=0)
+
+                    async with batches:
+                        async for batch in batches:
+                            with maybe_closing(batch):
+                                for item in batch:
+                                    await self._sender.send(item)
+        except Exception as failure:  # noqa: BLE001 (raised at the next read or close)
+            self._failure = failure
+        finally:
+            self._sender.close()
+            self._done.set()
+
+    def __aiter__(self) -> Self:
+        return self
+
+    def _raise_failure(self) -> None:
+        """Raises the held call failure once."""
+        failure, self._failure = self._failure, None
+
+        if failure is not None:
+            raise failure
+
+    async def __anext__(self) -> S:
+        if self._closed:
+            raise StopAsyncIteration
+
+        if self._task is None:
+            self._task = start_root_task(self._run())
+
+        try:
+            item = await anext(self._results)
+        except StopAsyncIteration:
+            self._closed = True
+            self._results.close()
+            self._raise_failure()
             raise
+
+        return item
+
+    async def aclose(self) -> None:
+        """
+        Closes the stream once its calls stop, and the source with them.
+
+        Raises:
+            Exception: The failed call no read has raised yet.
+
+        """
+        self._closed = True
+
+        try:
+            if self._task is None:
+                self._sender.close()
+            else:
+                self._scope.cancel()
+                await self._done.wait()
+        finally:
+            self._results.close()
+
+        self._raise_failure()
 
 
 class _PoolStream[S]:
@@ -412,6 +480,39 @@ async def _host_pool[T, S](
             await stream.aclose()
 
 
+class _CloseOnce[T]:
+    """
+    Iterates ``source`` and closes it until one close completes.
+
+    A cancelled close leaves the next close to retry. Two callers may each close
+    ``source`` and it still closes once. A close that fails counts as done.
+    """
+
+    __slots__ = ("_closed", "source")
+
+    def __init__(self, source: AsyncIterator[T]) -> None:
+        self.source, self._closed = source, False
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> T:
+        return await anext(self.source)
+
+    async def aclose(self) -> None:
+        """Closes ``source`` unless an earlier close completed."""
+        closer = None if self._closed else resolve_closer(self.source, is_async=True)
+
+        if closer is not None:
+            try:
+                await maybe_async(closer)
+            except Exception:
+                self._closed = True
+                raise
+
+        self._closed = True
+
+
 @asynccontextmanager
 async def _host_windows[T, S](
     func: Callable[[T], Awaitable[S]],
@@ -458,7 +559,7 @@ async def _host_windows[T, S](
                 await sender.send(result)
 
     async with (
-        maybe_aclosing(as_async(source)) as items,
+        maybe_aclosing(_CloseOnce(as_async(source))) as items,
         aclosing(
             _gen_windows(func, items, limit=limit, buffer=buffer, budget=budget)
         ) as windows,
@@ -654,6 +755,24 @@ async def _gen_windows[T, S](
                 yield result
 
 
+@overload
+def async_flat_map[T, S](
+    func: Callable[[T], Awaitable[Iterable[S]]],
+    source: AnyIterable[T],
+    *,
+    ordered: Literal[True] = True,
+    limit: Limit = DEF_CONCURRENCY_LIMIT,
+    budget: Semaphore | None = None,
+) -> AsyncGenerator[S, None]: ...
+@overload
+def async_flat_map[T, S](
+    func: Callable[[T], Awaitable[Iterable[S]]],
+    source: AnyIterable[T],
+    *,
+    ordered: Literal[False],
+    limit: Limit = DEF_CONCURRENCY_LIMIT,
+    budget: Semaphore | None = None,
+) -> _HostedFlatMap[T, S]: ...
 def async_flat_map[T, S](
     func: Callable[[T], Awaitable[Iterable[S]]],
     source: AnyIterable[T],
@@ -661,13 +780,9 @@ def async_flat_map[T, S](
     ordered: bool = True,
     limit: Limit = DEF_CONCURRENCY_LIMIT,
     budget: Semaphore | None = None,
-) -> AsyncGenerator[S, None]:
+) -> AsyncGenerator[S, None] | _HostedFlatMap[T, S]:
     """
     Maps an async ``func`` over ``source`` concurrently and flattens each result.
-
-    With ``ordered=False``, close the stream in the task that iterates it. I.e., exhaust
-    it or use ``contextlib.aclosing``. Never abandon it with a bare ``break`` or close
-    it from another task.
 
     Args:
         func: An async function that returns a batch of results for each source item.
@@ -675,8 +790,9 @@ def async_flat_map[T, S](
 
     Keyword Args:
         ordered: Whether batches keep ``source`` order rather than completion order
-            (default: True). ``False`` makes batches unbuffered: each call waits for
-            the consumer to take its batch.
+            (default: True). ``False`` yields batches in completion order with no
+            result queue: a finished call waits to hand over its batch before its
+            worker starts another.
 
         limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
             ``math.inf`` starts each call once its item is read, or with
@@ -709,13 +825,15 @@ def async_flat_map[T, S](
         [0, 2, 4, 6]
 
     """
+    stream: AsyncGenerator[S, None] | _HostedFlatMap[T, S]
+
     if ordered:
         batches = _gen_windows(func, source, limit=limit, buffer=0, budget=budget)
+        stream = async_flatten(batches)
     else:
-        drain = _build_map_drain(func, budget)
-        batches = _pool_stream(drain, source, limit=limit, buffer=0)
+        stream = _HostedFlatMap(func, source, limit=limit, budget=budget)
 
-    return async_flatten(batches)
+    return stream
 
 
 def async_merge[S](

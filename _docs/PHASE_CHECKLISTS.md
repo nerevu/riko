@@ -11,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4989 passed / 116 xfailed**. The user commits.
+Suite: **5035 passed / 117 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -501,9 +501,7 @@ Sync and async pub/sub are two hubs under `riko/runtime/_pubsub/` (state via
 
 The compatibility MVP keeps this AnyIO zero-buffer/rendezvous backend and string-target
 surface while making async `send`/`receive` Feed-native and incremental. Subscriber
-`func` remains a transformation in both modes during that MVP. `asyncio.create_task()`
-is acceptable for compatibility subscriber concurrency when tasks are tracked and
-cleaned up.
+`func` remains a transformation in both modes during that MVP.
 
 Do **not** move live hub/channel state onto `Context.resources`; `Context` owns
 immutable Resource definitions. Final F5/R7 moves live subscription/channel/task

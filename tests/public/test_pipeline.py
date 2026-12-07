@@ -3,12 +3,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import gc
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import replace
-from functools import partial
+from functools import partial, reduce
 from math import inf
 from operator import methodcaller
 from pickle import dumps, loads  # noqa: S403
@@ -20,6 +21,7 @@ import pytest
 
 from conftest import QUIET_LEAKS
 from riko.bado._backend import (
+    CancelScope,
     Event,
     async_sleep,
     checkpoint,
@@ -100,10 +102,12 @@ from tests._streams import AsyncPullLog, PullLog
 from tests._workflows import require_module_node
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Generator, Iterator
 
     from riko.types._pipedef import DagModule
-    from riko.types._streams import Item, Items
+    from riko.types._streams import InputLike, Item, Items
+
+type _Read = Callable[[AsyncIterator[Item]], Awaitable[object]]
 
 _FEED = get_path("feed.xml")
 _SORT_CONF_RULE = SortConfRule(dir="desc")
@@ -132,6 +136,9 @@ _SMOKE = pytest.mark.smoke
 _IN_FLIGHT = require_int(DEF_CONCURRENCY_LIMIT) + 4
 _CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
 _CLEANUP_NOTE = "also failed: RuntimeError('cleanup failed')"
+_CALL_NOTE = "also failed: ValueError('call failed')"
+_STOP_CHECKPOINTS = 6
+_SIBLING = Pipeline.from_module("sibling").with_execution(concurrency=2, ordered=False)
 _A, _BB, _CCC = {"content": "a"}, {"content": "bb"}, {"content": "ccc"}
 _ASSIGNED = [_A, _BB, {"content": "CCC"}]
 
@@ -1660,9 +1667,11 @@ def _fail_in_open(pipeline: Pipeline, seed: Items) -> None:
         raise ValueError("body")
 
 
-async def _afail_in_open(pipeline: Pipeline, seed: Items) -> None:
+async def _afail_in_open(
+    pipeline: Pipeline, seed: InputLike, read: _Read = anext
+) -> None:
     async with pipeline.open(seed) as stream:
-        assert await anext(stream)
+        assert await read(stream)
         raise ValueError("body")
 
 
@@ -1685,16 +1694,7 @@ FINISHES = [
 
 ABANDONED_ASYNC_RUNS = [
     pytest.param(HASH, id="ordered"),
-    pytest.param(
-        HASH_UNORDERED,
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=RuntimeError,
-            reason="abandoning an unordered async run without cancelling the caller "
-            "is not yet implemented",
-        ),
-        id="unordered",
-    ),
+    pytest.param(HASH_UNORDERED, id="unordered"),
 ]
 
 
@@ -1768,6 +1768,71 @@ class TestPipelineStream:
             pass
 
 
+class _GatedCalls:
+    """Counts the calls of an unordered map, holding the one for ``item`` forever."""
+
+    def __init__(self, item: object) -> None:
+        self.started, self.running, self.held, self._item = 0, 0, Event(), item
+
+    async def call(self, item: object) -> object:
+        self.started += 1
+        self.running += 1
+
+        try:
+            if item == self._item:
+                self.held.set()
+                await async_sleep(inf)
+        finally:
+            self.running -= 1
+
+        return item
+
+
+def _map_unordered(*calls: _GatedCalls) -> Pipeline[object]:
+    mapped = reduce(
+        lambda pipeline, gated: pipeline.map(gated.call), calls, Pipeline[object]()
+    )
+    return mapped.with_execution(concurrency=2, ordered=False)
+
+
+HELD_FAILURE_RAISERS = [
+    pytest.param(anext, id="next-read"),
+    pytest.param(methodcaller("aclose"), id="close"),
+]
+
+
+@pytest.fixture
+def read_until_failed():
+    """Registers ``sibling``: two rows for the first item, then the other call fails."""
+    events: list[Event] = []
+
+    async def call(item: Item, *args, **kwargs) -> Iterator[Item]:
+        if item == X_ROWS[0]:
+            return iter([item, item])
+
+        try:
+            await events[0].wait()
+            raise ValueError("call failed")
+        finally:
+            events[1].set()
+
+    async def read(stream: AsyncIterator[Item]) -> Item:
+        events[:] = gate, failed = Event(), Event()
+        row = await anext(stream)
+        gate.set()
+        await failed.wait()
+
+        for _ in range(_STOP_CHECKPOINTS):
+            await checkpoint()
+
+        return row
+
+    wrapped = processor(is_async=True, emit=True)(call)
+
+    with registered_modules(build_async_definition(wrapped, name="sibling")):
+        yield read
+
+
 class TestAsyncPipelineStream:
     @async_test
     async def test_a_consumed_async_stream_yields_nothing_more(self):
@@ -1811,6 +1876,56 @@ class TestAsyncPipelineStream:
 
         assert any(map(_is_unclosed_run_warning, caught))
 
+    @QUIET_LEAKS
+    @async_test
+    async def test_an_abandoned_unordered_run_stops_its_calls(self):
+        calls = _GatedCalls(X_ROWS[1])
+
+        with fail_after(1):
+            async for _ in X_ROWS | _map_unordered(calls):
+                await calls.held.wait()
+                break
+
+            gc.collect()
+
+            for _ in range(_STOP_CHECKPOINTS):
+                await checkpoint()
+
+        assert (calls.started, calls.running) == (len(X_ROWS), 0)
+
+    @async_test
+    async def test_closing_chained_unordered_maps_stops_every_call(self):
+        calls = [_GatedCalls(ITEMS[2]), _GatedCalls(ITEMS[1])]
+        tasks = len(asyncio.all_tasks())
+
+        with fail_after(1):
+            stream = _map_unordered(*calls)(ITEMS)
+            assert await anext(stream) == ITEMS[0]
+
+            await calls[0].held.wait()
+            await calls[1].held.wait()
+            await stream.aclose()
+
+        assert [gated.running for gated in calls] == [0, 0]
+        assert len(asyncio.all_tasks()) == tasks
+
+    @async_test
+    async def test_a_cancelled_unordered_read_stops_its_calls(self):
+        calls, tasks = _GatedCalls(X_ROWS[1]), len(asyncio.all_tasks())
+        stream = _map_unordered(calls)(X_ROWS)
+
+        with fail_after(1):
+            assert await anext(stream) == X_ROWS[0]
+            await calls.held.wait()
+
+            with CancelScope() as scope:
+                scope.cancel()
+                await anext(stream)
+
+        assert scope.cancelled_caught
+        assert (calls.started, calls.running) == (len(X_ROWS), 0)
+        assert len(asyncio.all_tasks()) == tasks
+
     @async_test
     async def test_mixing_sync_and_async_iteration_raises(self):
         sync_stream = HASH(SRC)
@@ -1842,6 +1957,29 @@ class TestAsyncPipelineStream:
     @async_test
     async def test_a_resource_that_swallows_an_async_read_error_ends_the_run(self):
         assert [item async for item in SWALLOWING(SRC)] == []
+
+    @pytest.mark.parametrize("finish", HELD_FAILURE_RAISERS)
+    @async_test
+    async def test_a_held_unordered_failure_raises_at_the_next_read_or_close(
+        self, read_until_failed, finish
+    ):
+        with fail_after(1):
+            stream = _SIBLING(X_ROWS)
+            await read_until_failed(stream)
+
+            with pytest.raises(ValueError, match="call failed"):
+                await finish(stream)
+
+            await stream.aclose()
+
+    @async_test
+    async def test_a_held_unordered_failure_is_noted_on_the_async_with_block_error(
+        self, read_until_failed
+    ):
+        with fail_after(1), pytest.raises(ValueError, match="body") as info:
+            await _afail_in_open(_SIBLING, X_ROWS, read_until_failed)
+
+        assert [note.endswith(_CALL_NOTE) for note in info.value.__notes__] == [True]
 
     @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
     @async_test

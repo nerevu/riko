@@ -53,7 +53,8 @@ Index (file, then the subjects it owns, in file order):
                               CompositeStore, ResolvedWorkflow, TargetRegistry
     test_resources.py         ResourceAcquisition, ResourceView
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
-                              AsyncMapStream, AsyncMerge, GatherResults, AsyncRunner
+                              AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults,
+                              AsyncRunner
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
     test_upstream.py          Meza

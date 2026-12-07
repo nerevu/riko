@@ -368,6 +368,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
     _stack: AsyncExitStack = field(factory=AsyncExitStack, init=False)
     _inflight: dict[Resource[object], Event] = field(factory=dict, init=False)
+    _hosted: list[AsyncClosable] = field(factory=list, init=False)
     is_async: ClassVar[bool] = True
 
     @cached_property
@@ -395,23 +396,27 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         Unwinds the exit stack under a shutdown timeout window.
 
-        Bounds the whole unwind by the settings' ``shutdown_timeout``. Logs and notes a
-        timeout as a cleanup failure on the remaining error. Abandons a sync close
-        running on a worker after timeout. If a context manager on the stack raises, its
-        error replaces ``exc``. Else if one returns true, the stack suppresses ``exc``.
+        Stops hosted calls first, so none outlives a resource. Bounds the whole unwind
+        by the settings' ``shutdown_timeout``. Logs and notes a timeout as a cleanup
+        failure on the remaining error. Abandons a sync close running on a worker after
+        timeout.
 
         Returns:
-            Whether the ``exc`` was suppressed.
+            Whether the ``exc`` was suppressed. This occurs if a context manager on the
+            stack raises, or returns true.
 
         Raises:
-            Exception: The cleanup failure, when there is only one and ``exc`` was
-                suppressed, is ``None``, or is a ``GeneratorExit``.
+            Exception: The cleanup failure, when there is only one and ``exc`` is
+                suppressed, ``None``, or a ``GeneratorExit``.
 
-            ExceptionGroup: All cleanup failures, when there are several and ``exc``
-                was suppressed, is ``None``, or is a ``GeneratorExit``.
+            ExceptionGroup: All cleanup failures, when there are several and ``exc`` is
+                suppressed, ``None``, or a ``GeneratorExit``.
 
         """
         suppressed, timeout, msg = False, self.settings.shutdown_timeout, SHUTDOWN_MSG
+
+        for hosted in self._hosted:
+            self._stack.push_async_callback(self._arecord_cleanup_error, hosted.aclose)
 
         with CancelScope(shield=True), move_on_after(timeout) as scope:
             try:
@@ -728,11 +733,16 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         else:
             self._require_open("map items in")
             tracked_call = self._build_async_tracked_call(context, node, **extra)
-            ordered = self.settings.ordered
             budget = self._concurrency_budget
-            _envelopes = async_flat_map(
-                tracked_call, envelopes, ordered=ordered, limit=limit, budget=budget
-            )
+            args = (tracked_call, envelopes)
+
+            if self.settings.ordered:
+                _envelopes = async_flat_map(*args, limit=limit, budget=budget)
+            else:
+                _envelopes = async_flat_map(
+                    *args, ordered=False, limit=limit, budget=budget
+                )
+                self._hosted.append(_envelopes)
 
         return aauto_close(_envelopes, envelopes)
 

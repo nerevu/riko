@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import gc
 import threading
 import warnings
 from functools import partial
 from inspect import iscoroutinefunction
 from math import inf
+from operator import methodcaller
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING
 from unittest.mock import ANY, patch
@@ -18,13 +20,19 @@ from riko.bado import as_async, run
 from riko.bado._backend import (
     CancelScope,
     CapacityLimiter,
+    Event,
     Semaphore,
     async_sleep,
     fail_after,
     lowlevel,
 )
 from riko.bado._backend import asyncify as backend_asyncify
-from riko.bado._concurrent import async_map, async_map_stream, async_merge
+from riko.bado._concurrent import (
+    async_flat_map,
+    async_map,
+    async_map_stream,
+    async_merge,
+)
 from riko.bado._util import (
     as_awaitable,
     async_partial,
@@ -60,10 +68,12 @@ if TYPE_CHECKING:
         AsyncIterator,
         Awaitable,
         Callable,
+        Iterable,
         Iterator,
     )
     from contextlib import AbstractAsyncContextManager
 
+    from riko.bado._concurrent import _HostedFlatMap
     from riko.types._streams import AnyIterable
     from riko.types._wrappers import AsyncFunc
 
@@ -778,6 +788,64 @@ async def _forever(closed: list[bool]):
         closed.append(True)
 
 
+class _AwaitingCleanupIterator:
+    """Iterates itself forever, and awaits during its close before releasing."""
+
+    def __init__(self) -> None:
+        self.index, self.released = 0, False
+
+    def __aiter__(self) -> _AwaitingCleanupIterator:
+        return self
+
+    async def __anext__(self) -> int:
+        await lowlevel.checkpoint()
+        self.index += 1
+        return self.index
+
+    async def aclose(self) -> None:
+        await lowlevel.checkpoint()
+        self.released = True
+
+
+class _CloseCountingIterator:
+    """Iterates itself over three items, and fails when closed a second time."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.index, self.closes, self.error = 0, 0, error
+
+    def __aiter__(self) -> _CloseCountingIterator:
+        return self
+
+    async def __anext__(self) -> int:
+        if self.index >= 3:
+            raise StopAsyncIteration
+
+        self.index += 1
+        return self.index
+
+    async def aclose(self) -> None:
+        self.closes += 1
+
+        if self.closes > 1:
+            msg = "closed twice"
+            raise RuntimeError(msg)
+
+        if self.error is not None:
+            raise self.error
+
+
+AWAITING_CLEANUPS = [
+    pytest.param(
+        lambda source: _hosted_unordered(_double, source, limit=1), id="map-unordered"
+    ),
+    pytest.param(lambda source: async_merge([source], limit=1), id="merge"),
+]
+
+
+async def _missing_first(x: int) -> object:
+    return MISSING if x == 0 else x
+
+
 class TestAsyncMapStream:
     """
     Test the bounded-memory async map streams.
@@ -791,6 +859,12 @@ class TestAsyncMapStream:
     @pytest.mark.parametrize("stream", MAP_STREAMS)
     def test_empty_source_yields_nothing(self, stream):
         assert run(_collect, stream(_double, [], limit=4)) == []
+
+    @pytest.mark.parametrize("stream", MAP_STREAMS)
+    @async_test
+    async def test_a_mapped_missing_is_data(self, stream):
+        mapped = stream(_missing_first, range(2), limit=1, buffer=0)
+        assert await _collect(mapped) == [MISSING, 1]
 
     @skipif_sync
     def test_accepts_async_source(self):
@@ -911,16 +985,6 @@ class TestAsyncMapStream:
         assert [arrange(result) for result in results] == [list(range(10))] * 2
         assert 1 < state["peak"] <= 3
 
-    @pytest.mark.parametrize(("stream", "limit"), WORKER_FAILURES)
-    @async_test
-    async def test_a_worker_failure_raises_its_own_error(self, stream, limit):
-        async def fail(item: int) -> int:
-            await lowlevel.checkpoint()
-            raise ValueError(f"bad item {item}")
-
-        with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
-            await _collect(stream(fail, range(3), limit=limit))
-
     @pytest.mark.parametrize(("stream", "firsts"), EARLY_CLOSE_FIRSTS)
     @pytest.mark.parametrize(
         "source", [_forever, _sync_forever], ids=["async-source", "sync-source"]
@@ -939,14 +1003,45 @@ class TestAsyncMapStream:
         assert first in firsts
         assert closed == [True]
 
-    @skipif_sync
-    @pytest.mark.parametrize(
-        "build", [_MAP, _ORDERED, _MERGE], ids=["map", "ordered", "merge"]
+    @pytest.mark.parametrize("drain", [True, False], ids=["drained", "early-exit"])
+    @async_test
+    async def test_closes_a_self_iterating_source_once(self, drain):
+        source = _CloseCountingIterator()
+
+        with fail_after(1):
+            async with async_map_stream(_double, source, limit=1) as stream:
+                results = [r async for r in stream] if drain else [await anext(stream)]
+
+        assert results == ([2, 4, 6] if drain else [2])
+        assert source.closes == 1
+
+    @async_test
+    async def test_a_failed_close_of_the_source_is_not_retried(self):
+        source = _CloseCountingIterator(error=ValueError("close failed"))
+
+        with fail_after(1), pytest.raises(ValueError, match="close failed"):
+            async with async_map_stream(_double, source, limit=1) as stream:
+                await anext(stream)
+
+        assert source.closes == 1
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "letting a stopped source finish an awaiting cleanup is not yet implemented"
+        ),
     )
-    @pytest.mark.parametrize(("kwargs", "error", "match"), STREAM_OPTION_REJECTIONS)
-    def test_rejects_bad_limit_or_buffer(self, build, kwargs, error, match):
-        with pytest.raises(error, match=match):
-            run(_collect, build(**kwargs))
+    @pytest.mark.parametrize("build", AWAITING_CLEANUPS)
+    @async_test
+    async def test_early_exit_lets_the_source_finish_its_cleanup(self, build):
+        source = _AwaitingCleanupIterator()
+
+        with fail_after(1):
+            async with build(source) as stream:
+                await anext(stream)
+
+        assert source.released
 
     @skipif_sync
     @pytest.mark.parametrize(
@@ -982,6 +1077,25 @@ class TestAsyncMapStream:
 
         assert reached
 
+    @pytest.mark.parametrize(("stream", "limit"), WORKER_FAILURES)
+    @async_test
+    async def test_a_worker_failure_raises_its_own_error(self, stream, limit):
+        async def fail(item: int) -> int:
+            await lowlevel.checkpoint()
+            raise ValueError(f"bad item {item}")
+
+        with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
+            await _collect(stream(fail, range(3), limit=limit))
+
+    @skipif_sync
+    @pytest.mark.parametrize(
+        "build", [_MAP, _ORDERED, _MERGE], ids=["map", "ordered", "merge"]
+    )
+    @pytest.mark.parametrize(("kwargs", "error", "match"), STREAM_OPTION_REJECTIONS)
+    def test_rejects_bad_limit_or_buffer(self, build, kwargs, error, match):
+        with pytest.raises(error, match=match):
+            run(_collect, build(**kwargs))
+
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,
@@ -1004,6 +1118,103 @@ class TestAsyncMapStream:
 
         assert log.index("yield 0") < log.index("done 1")
         assert log.index("start 2") < log.index("done 1")
+
+
+async def _batch(item: int) -> list[object]:
+    await lowlevel.checkpoint()
+
+    if item < 0:
+        raise ValueError("call failed")
+
+    return [MISSING if item == 0 else item]
+
+
+async def _read_failure(stream: AsyncIterator[object]) -> None:
+    with pytest.raises(ValueError, match="call failed"):
+        await alist(stream)
+
+
+def _gen_rows(closed: list[bool]) -> Iterator[int]:
+    try:
+        yield from range(2)
+    finally:
+        closed.append(True)
+
+
+async def _fail_mid_batch(batch: Iterable[int]) -> _HostedFlatMap[int, int]:
+    """Reads the first row of ``batch``, then waits until a sibling call fails."""
+    gate = Event()
+
+    async def call(item: int) -> Iterable[int]:
+        if item:
+            await gate.wait()
+            raise ValueError("call failed")
+
+        return batch
+
+    stream = async_flat_map(call, range(2), ordered=False, limit=2)
+    assert await anext(stream) == 0
+    gate.set()
+    await stream._done.wait()
+    return stream
+
+
+ENDED_FLAT_MAPS = [
+    pytest.param([1], methodcaller("aclose"), id="closed-unread"),
+    pytest.param([1], alist, id="drained"),
+    pytest.param([-1], _read_failure, id="failed"),
+]
+
+
+class TestAsyncFlatMap:
+    """Test the completion-order flat map, ``async_flat_map(ordered=False)``."""
+
+    @async_test
+    async def test_a_missing_in_a_batch_is_data(self):
+        stream = async_flat_map(_batch, [0], ordered=False)
+        assert await alist(stream) == [MISSING]
+
+    @pytest.mark.parametrize(("source", "end"), ENDED_FLAT_MAPS)
+    @async_test
+    async def test_an_ended_stream_stays_ended(self, source, end):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            stream = async_flat_map(_batch, source, ordered=False)
+
+            with fail_after(1):
+                await end(stream)
+
+                with pytest.raises(StopAsyncIteration):
+                    await anext(stream)
+
+                await stream.aclose()
+
+            del stream
+            gc.collect()
+
+        assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
+
+    @async_test
+    async def test_a_sibling_failure_closes_the_batch_being_read(self):
+        closed: list[bool] = []
+
+        with fail_after(1):
+            stream = await _fail_mid_batch(_gen_rows(closed))
+
+        assert closed == [True]
+
+        with pytest.raises(ValueError, match="call failed"):
+            await stream.aclose()
+
+    @async_test
+    async def test_a_recorded_failure_raises_before_the_rest_of_the_batch(self):
+        with fail_after(1):
+            stream = await _fail_mid_batch([0, 1])
+
+        with pytest.raises(ValueError, match="call failed"):
+            await anext(stream)
+
+        await stream.aclose()
 
 
 class TestAsyncMerge:

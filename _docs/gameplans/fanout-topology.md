@@ -231,8 +231,7 @@ Synchronous subscriber work is inline by default. Parallel subscriber execution 
 explicit execution-concurrency choice, not an implicit property of pub/sub.
 
 Async subscriber orchestration is owned by the private execution. Every subscriber task
-is created under the execution's task group; final code permits no detached tasks.
-Transitional code may retain tracked tasks only until the execution-owned model lands.
+is created under the execution's task group; final code permits no unowned tasks.
 
 ### 5.2 Buffering
 

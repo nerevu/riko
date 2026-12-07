@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import typing
 from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
@@ -104,6 +105,8 @@ else:
 is_sync: bool = backend == "empty"
 is_async: bool = not is_sync
 
+start_root_task = asyncio.create_task
+
 __all__ = [
     "AsyncClient",
     "BlockingPortal",
@@ -138,4 +141,5 @@ __all__ = [
     "run",
     "run_from_thread",
     "start_blocking_portal",
+    "start_root_task",
 ]

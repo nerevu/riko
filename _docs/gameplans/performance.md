@@ -15,7 +15,7 @@
 >
 > **Ownership boundary.** [execution-semantics.md](execution-semantics.md) owns runtime
 > semantics. [bado-anyio-alignment.md](bado-anyio-alignment.md) owns the
-> helper-replacement decision rule and the `_pool_stream` memory-stream instrumentation
+> helper-replacement decision rule and the `_start_pool` memory-stream instrumentation
 > that specializes this plan to its audit. [testing.md](testing.md) owns
 > `test_benchmark`'s test-side knobs (`RIKO_BENCHMARK_DELAY`, `RIKO_BENCHMARK_WORKERS`).
 > [cli.md](cli.md) owns the Click command contract any new command uses.

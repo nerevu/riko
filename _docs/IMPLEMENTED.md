@@ -330,8 +330,10 @@ source item, materialize the entire source, or permit unbounded result buffering
 Order-preserving streaming ships through `async_map_stream` (`ordered=True`, the
 default; `riko/bado/_concurrent.py`). Async ordering currently uses batched windows
 rather than a true indexed reorder buffer: `async_map_stream(ordered=True)` maps each
-window on one pool-hosted worker (so any task may close it), while `async_flat_map`
-keeps the `_gen_windows` generator path. The sync pool keeps order with a sliding
+window on one pool-hosted worker (so any task may close it), while an ordered
+`async_flat_map` keeps the `_gen_windows` generator path. An unordered `async_flat_map`
+is a `_HostedFlatMap`, which runs its pool in a root task of its own (described under
+`riko/execution/` below). The sync pool keeps order with a sliding
 `Executor.submit` look-ahead window (`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
@@ -1205,10 +1207,10 @@ deferred.
 > deadline passes (an infinite timeout joins them unbounded), since `cancel_futures`
 > stops only queued work, and waits out busy threads, which cannot be stopped; the
 > execution releases the pool before unwinding its exit stack, so no worker outlives a
-> resource); async maps through `async_flat_map` over
-> `_pool_stream`/`_gen_windows` (fixed ordered batches; the sliding
-> window waits on R7's dedicated-task hosting) under one shared `Semaphore` budget, and
-> the process executor is refused under async. Concurrent pulling of fan-in branches is
+> resource); async maps through `async_flat_map` over `_gen_windows` (fixed ordered
+> batches; the sliding window waits on R7's dedicated-task hosting) or `_HostedFlatMap`
+> (unordered) under one shared `Semaphore` budget, and the process executor is refused
+> under async. Concurrent pulling of fan-in branches is
 > deferred to R7. Cutover steps 2–5 are done (ordered checklist:
 > [v1-cutover.md](gameplans/v1-cutover.md); step 5 deleted the v1 compiler on
 > 2026-10-03): the fixture trees hold `WorkflowDocument`s, the console scripts run,
@@ -1223,12 +1225,21 @@ rather than deriving one from another. `AsyncExecution` holds no task group of i
 a group entered in the consumer's task would sit open across every `yield` of
 `Pipeline.__aiter__`, so a bare `break` (finalized later from another task) would cancel
 the caller's scope. The ordered (default) run path holds no task group across a `yield`
-(an ordered concurrent map joins each batch's tasks before yielding), but an
-`ordered=False` concurrent map does, through `_pool_stream`'s task group
-(`riko/bado/_concurrent.py`), and a bare `break` out of it still cancels the caller
-(tripwire
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`).
-Task hosting for fan-out, this path included, belongs to R7.fan-in.
+(an ordered concurrent map joins each batch's tasks before yielding). An `ordered=False`
+concurrent map is a `_HostedFlatMap` (`riko/bado/_concurrent.py`): on its first read it
+starts its worker pool in a native root task (`start_root_task`,
+`riko/bado/_backend.py`) under a cancel scope of its own, so a bare `break`, a timeout,
+or a close from any task stops the calls without touching the caller's scopes. The host
+flattens each finished batch into an unbuffered memory stream, so a call's rows stay
+contiguous and up to `limit + 1` finished batches may wait on the consumer; it closes
+each batch even when cancelled mid-batch. A pool failure is held on the stream rather
+than sent in-band (a mapped `MISSING` is data): once the host records it, the next read
+raises it, even partway through a batch, or close raises it if it was never read. Close
+cancels the scope and waits for the host to finish, and repeats on every call. The
+execution keeps each unordered stream in its `_hosted` list, and `_aunwind` closes them
+first, through the cleanup-error recorder inside the shielded shutdown-timeout window,
+so no call outlives a resource and a body error stays primary with the held failure
+noted. Task hosting for the rest of fan-out belongs to R7.fan-in.
 `riko/execution/_adapt.py` holds what the two executions share across the sync/async
 boundary: `to_sync(call, stream)` (an async stream re-exposed as a lazy sync iterator;
 the sync execution's portal drain and the worker-side upstream reader are the same
@@ -1544,10 +1555,10 @@ run:
   enclosing iterator. A bare `break` out of `async for` over an ordered (default)
   `Pipeline` is safe but releases the run only when the abandoned generator is garbage
   collected and warns with a `ResourceWarning`; `async with pipeline.open()` is the
-  prompt-release form. Under `ordered=False` a concurrent async run still cancels the
-  caller on a bare `break` until R7.fan-in (both rows of
-  `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`;
-  the `unordered` row is the strict-xfail tripwire).
+  prompt-release form. Under `ordered=False` each concurrent async map hosts its calls
+  in a root task of its own, so a bare `break` leaves the caller's scopes intact there
+  too (both rows of
+  `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`).
 - **Fluent authoring** derives definitions immutably in the definitions layer, with no
   normalize/runtime import: the canonical constructor takes `(workflow)` — it accepts a
   `Workflow` (or defaults to the empty `Workflow`), raising `TypeError` on any other

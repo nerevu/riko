@@ -1060,9 +1060,9 @@ produce; optional OpenTelemetry and other consumers remain ecosystem/observabili
 
 #### R4B lifetime invariants
 
-1. every execution-spawned task belongs to exactly one execution-owned task group;
-   detached `asyncio.create_task()` exists only in explicitly characterized transitional
-   code scheduled for removal;
+1. every execution-spawned task is owned as
+   [execution-semantics.md §6.4 Cancellation](execution-semantics.md#64-cancellation)
+   requires;
 2. every context-managed component is entered on the execution exit stack, and rollback
    is that stack unwinding rather than a separate cleanup path;
 3. lifecycle composition is not execution-mode adaptation: potentially blocking sync
@@ -2732,12 +2732,15 @@ lands as sub-slices, each leaving the suite green (user):
 - **C3a, pool hosting** (built 2026-12-04): `async_map_stream`/`async_merge` are async
   context managers (`riko/bado/_concurrent.py`) hosting their workers in the `with`
   scope; flipped both cross-task close rows. The private generator path behind
-  `async_flat_map` stays for C3b.
-- **C3b, execution host:** the execution hosts the unordered map's workers in its own
-  task. Flips `[asyncio-unordered]`. A first attempt (2026-12-06) was dropped as
-  over-built (five layers for one call site); the redo must keep simple and also hold
-  two acceptance rows: a mapped `MISSING` is data, not end of stream, and a sibling's
-  failure raises at the next read even partway through a call's batch.
+  `async_flat_map` stayed for C3b.
+- **C3b, execution host** (built 2026-12-07): each unordered map starts its own root
+  task on its first read (`_HostedFlatMap`, `riko/bado/_concurrent.py`), which
+  replaced the private generator pool; flipped `[asyncio-unordered]`. Its shape (a
+  native root task, its own cancel scope, a done event, a held failure) is the leaf
+  host C4's pullers follow. Up to `limit + 1` finished batches may wait on the
+  consumer. Acceptance rows: a mapped `MISSING` is data, not end of stream, and once
+  the host records a sibling's failure, the next read or close raises it, even partway
+  through a call's batch. An over-built first attempt (2026-12-06) was dropped.
 - **C4, concurrent fan-in:** puller tasks per fan-in input; `get_thread_demand` gains
   the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids.
 - **C5, close ownership:** the execution owns the skipped worker closes, the
@@ -2771,14 +2774,29 @@ Facts the design rests on (verified 2026-12-04):
 
 Decided:
 
-- The driver hosts only leaf work (branch pullers, pool workers, owed closes); the
-  consumer's task still pulls the plan, so laziness and cancellation on the main path
-  are unchanged. Proposed; confirm at C3b.
-- Its root may be AnyIO- or backend-specific: backend neutrality is not a goal (user).
-  Re-ask at C3b between a native root in `riko/bado/_backend.py`
-  (`asyncio.get_running_loop().create_task(...)`, with `trio.lowlevel.spawn_system_task`
-  only if trio joins the test matrix) and a parked thread running
-  `anyio.from_thread.run(host_main, token=token)`. Show both calls in the options.
+- Hosting covers only leaf work (branch pullers, pool workers, owed closes); the
+  consumer's task still pulls the plan, so laziness and order are unchanged. As built
+  (C3b, user, 2026-12-07), each unordered map starts its own root task on its first
+  read. These per-stream roots are transitional: C4 consolidates them into one driver
+  per execution, which may host the pullers too.
+- The root is a native task from `start_root_task` in `riko/bado/_backend.py`
+  (an alias of `asyncio.create_task`); backend neutrality is not a goal
+  (user). `trio.lowlevel.spawn_system_task` applies only if trio joins the test matrix.
+  A parked thread running `anyio.from_thread.run(host_main, token=token)` was rejected:
+  it still makes a native task on asyncio, costs a thread per execution, and can hang
+  if the loop dies. The execution's `_hosted` list holds the strong reference; there is
+  no task registry.
+- An abandoned run is stopped by the existing `_aopen_run` async-generator finalizer
+  plus loop teardown, with no new stop mechanism. Close cancels the stream's own scope
+  and waits for the host, from any task, and may repeat. `aclose()` and leaving
+  `Pipeline.open()` are where callers can wait for cleanup; an iterator kept after a
+  bare `break` stays resumable.
+- A pool failure is held on the stream, not sent in-band: once the host records it,
+  the next read raises it, even partway through a batch, or close raises it if it was
+  never read. A body error stays primary, with the held failure noted.
+- Hosted streams close first at unwind: `_aunwind` pushes each hosted close, through
+  the cleanup-error recorder, inside the shield and shutdown-timeout window, so no call
+  outlives a resource (mirrors the pools `SyncExecution._unwind` releases).
 - `strict` (C2, user, 2026-12-05): branch item counts per read port of an explicit
   splitter must equal its input counts, plus overflow reported only after the upstream
   read (a strict `Tee`/`AsyncTee` decides fullness after the item arrives, so a branch
@@ -2811,6 +2829,10 @@ Open, for the sub-slice that needs each (planner's recommendation first):
   at exit.
 - Stopping a puller mid-read (C4): cancel at once (an awaiting cleanup inside the
   source is interrupted); or let the read finish within the shutdown window.
+  Tripwire:
+  `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`
+  `[map-unordered]` and `[merge]` in `tests/internal/test_stream_helpers.py` (strict
+  xfail: today the source's awaiting `aclose` is interrupted before it releases).
 - Per-source read-ahead (C4): one item; or reuse `branch_buffer`; or a new override
   (belongs with `merge`, execution-semantics §8.2).
 - Ceiling semantics (C4): `concurrency` caps speculatively open branches per fan-in
@@ -2819,6 +2841,14 @@ Open, for the sub-slice that needs each (planner's recommendation first):
   open-branch cap deadlocks a zip of three at width 2. It stays separate from
   `_concurrency_budget`, since a branch holding a budget slot for its lifetime deadlocks
   nested maps.
+- Hosted entry point (C4): `async_flat_map` keeps `ordered=` with two literal overloads
+  only so unordered calls type as the hosted stream. When C4 builds its driver, decide
+  whether the execution builds the hosted map directly (dropping `ordered=`) or the
+  hosted stream gets a public name.
+- Hosted stream creation (C4): the hosted stream creates its memory-object stream pair
+  eagerly, so dropping one unread emits two `Unclosed MemoryObject*Stream`
+  ResourceWarnings. The execution always closes them; C4's driver should create them
+  lazily or guarantee they are closed.
 - Sync fan-in: not in R7.fan-in; it needs puller threads and decides the `Tee` lock.
   Give it its own slice, and say in the changelog that sync runs still pull branches
   in turn.
@@ -2827,11 +2857,14 @@ Open, for the sub-slice that needs each (planner's recommendation first):
   deadlocks split → union.
 - Detached `AsyncTee` read (one task per advance, or one pump task per tee): not now;
   revisit when a test shows a truncating node's close latching a sibling branch.
-- Ordered sliding-window map: a hosted ordered pool for the execution only;
-  the windowed ordered map keeps its window shape (2026-11-27). The public
+- Ordered sliding-window map: a hosted ordered pool for the execution only; the windowed
+  ordered map keeps its window shape (2026-11-27). The public
   `async_map_stream(ordered=True)` runs its windows through the pool host (C2,
-  2026-12-05); `_gen_windows` remains the generator path for `async_flat_map`. The
-  sliding window owns the `[map-window]` tripwire.
+  2026-12-05); `_gen_windows` remains the generator path for an ordered
+  `async_flat_map`. The sliding window owns the `[map-window]` tripwire. It also leaves
+  the ordered source one closer, which retires `_CloseOnce`
+  (`riko/bado/_concurrent.py`), the close-once view the window host and the window
+  generator share today.
 - Per-task thread holdings (C6): a precise self-check that raises when demand exceeds
   the budget minus the current task's holdings (flips
   `test_async_run_beside_own_open_stream_of_another_execution_raises`); the two-task
@@ -2884,17 +2917,17 @@ documented design.
 `async_map_stream`/`async_merge` become async context managers that host their worker
 task group in the `with` scope (user, 2026-11-27;
 [execution-semantics.md Appendix A](execution-semantics.md#concurrent-map-and-merge-streams)).
-The unordered async map path already spawns tasks: an `ordered=False` concurrent run
-maps through `async_flat_map` → `_pool_stream` (`riko/bado/_concurrent.py`), whose task
-group stays open across each `yield` in the consumer's task, so a bare `break` out of
-`async for` cancels the caller (triage 2026-11-27). R7.fan-in's dedicated-task hosting
-must cover that path too. Tripwires:
+The unordered async map path spawns tasks too: an `ordered=False` concurrent run maps
+through `async_flat_map`, whose task group once stayed open across each `yield` in the
+consumer's task, so a bare `break` out of `async for` cancelled the caller (triage
+2026-11-27). C3b hosts it in a root task of its own (`_HostedFlatMap`), which flipped
+`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`.
+Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 (its `[merge]` row flipped with C3a and its `[map]` row with C2, 2026-12-05; the
-`[map-window]` row remains, owned by the ordered sliding-window map) and
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`
-(C3b). The cross-task test closes inside the caller's `fail_after` scope, so the
-caller's scopes stay intact, and checks that every worker call that entered also exited.
+`[map-window]` row remains, owned by the ordered sliding-window map). The cross-task
+test closes inside the caller's `fail_after` scope, so the caller's scopes stay intact,
+and checks that every worker call that entered also exited.
 
 Shape (repository audit 2026-11-21): the port and run builders (`_build_splitter_ports`,
 `_register_port`, `_build_node_ports`, and `build_envelope_stream`, which absorbed

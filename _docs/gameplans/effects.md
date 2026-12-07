@@ -392,7 +392,7 @@ Required contracts:
    knowable;
 8. sync-only and async-only target/action implementations adapt through the common
    execution bridge;
-9. cancellation cleans up resources without detached tasks;
+9. cancellation cleans up resources without unowned tasks;
 10. Workflow v2 contains serializable Target/Format/resource references, never live
     handles;
 11. the unreleased `sink()` surface has no compatibility alias or serialized loader
