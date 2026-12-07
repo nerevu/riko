@@ -2734,7 +2734,10 @@ lands as sub-slices, each leaving the suite green (user):
   scope; flipped both cross-task close rows. The private generator path behind
   `async_flat_map` stays for C3b.
 - **C3b, execution host:** the execution hosts the unordered map's workers in its own
-  task. Flips `[asyncio-unordered]`.
+  task. Flips `[asyncio-unordered]`. A first attempt (2026-12-06) was dropped as
+  over-built (five layers for one call site); the redo must keep simple and also hold
+  two acceptance rows: a mapped `MISSING` is data, not end of stream, and a sibling's
+  failure raises at the next read even partway through a call's batch.
 - **C4, concurrent fan-in:** puller tasks per fan-in input; `get_thread_demand` gains
   the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids.
 - **C5, close ownership:** the execution owns the skipped worker closes, the
