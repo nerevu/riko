@@ -11,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4974 passed / 116 xfailed**. The user commits.
+Suite: **4989 passed / 116 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -100,21 +100,21 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R4B · Executions and lifetime](gameplans/implementation-sequence.md#r4b-executions-and-lifetime) | Complete | 2026-10-05 | R4C |
 | [R4C · Callable nodes](gameplans/implementation-sequence.md#r4c-callable-nodes) | Complete | 2026-11-03 | R4D, M1 (callable nodes) |
 | [R4D · Workflow input schemas](gameplans/implementation-sequence.md#r4d-workflow-input-schemas) | Complete | 2026-11-10 | R5A, M1 (workflow input schemas) |
-| [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | R7 (the final provenance envelope), M1 (the per-item envelope), R5C, feed-native-streaming |
+| [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | M1 (the per-item envelope), R5C, feed-native-streaming, R7 (the final provenance envelope) |
 | [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | Complete | 2026-12-04 | R4E (literal data access first), M2, before R10, before planning-data |
-| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | before R4L (no execution code), M1 (local pub/sub, split, and fan-in), agents, connectors, extensibility, before planning-data, feed-monitoring, twisted-protocol-servers |
 | [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), M2, extensibility |
-| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), R6 (effects before durability), connectors, extensibility, artifact-conversion, module-enums |
-| [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency) |
+| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), R6 (effects before durability), connectors, artifact-conversion, module-enums, extensibility |
+| [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency), M5 (explicit versions) |
 | [R5B · Cache replay](gameplans/implementation-sequence.md#r5b-cache-replay) | Planned |  | extensibility, M5 (the finalized CacheNode contract) |
-| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), agents, connectors, extensibility, mcp, R11 (durable state for provider writes), feed-monitoring, rest-incremental |
+| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), agents, connectors, mcp, R11 (durable state for provider writes), extensibility, feed-monitoring, rest-incremental |
 | [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | R10, agents |
 | [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10, enrichment-modules |
 | [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), R11 (only after the core contracts are stable) |
-| [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), before R12, cli, operations-as-code |
+| [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), cli, operations-as-code, before R12 |
 | [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), agent-scenarios, connectors, mcp, R11A (the service seams it consumes), R12, twisted-protocol-servers |
+| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | before R4L (no execution code), M1 (concurrent fan-in), agents, connectors, extensibility, before planning-data, feed-monitoring, M5 (the slices after the parity merge), twisted-protocol-servers |
 | [R12 · External proof and release gate](gameplans/implementation-sequence.md#r12-external-proof-and-release-gate) | Planned |  | M5 (the external proof and release gate) |
-| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), M2, before planning-data |
+| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), M2, before R7, before planning-data |
 | [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | In progress |  | M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), before R11 (resource seams may land right after M2) |
 | [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
 | [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |

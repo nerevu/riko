@@ -145,6 +145,7 @@ Split it.
 
 _TODAY = date(2026, 6, 1)
 _LANDED = {"landed": _DAY1}
+_CORE = {"area": "core"}
 
 _TRACK_DOCS = {
     "plan.md": _TRACK_TEXT,
@@ -554,6 +555,37 @@ PLANNING_PROBLEMS = [
         "X1.a names decision X1.q in lands_with, which never lands",
         id="decision-host",
     ),
+    pytest.param(
+        {
+            "phases": {"R91": {"area": "core", "slices": [{"id": "a"}, {"id": "b"}]}},
+            "milestones": {"MX": {"blocked_by": ["R91.a"]}},
+        },
+        "",
+        "R91.b gates no milestone",
+        id="slice-outside-a-narrowed-milestone-edge",
+    ),
+]
+
+RELEASE_REACHES = [
+    pytest.param({"R91": _CORE}, {"MX": {"blocked_by": ["R91"]}}, id="phase-edge"),
+    pytest.param(
+        {
+            "R91": {
+                **_CORE,
+                "slices": [{"id": "a"}, {"id": "b", "lands_with": ["R91.a"]}],
+            }
+        },
+        {"MX": {"blocked_by": ["R91.a"]}},
+        id="rider-of-a-gating-slice",
+    ),
+    pytest.param(
+        {"R91": _CORE, "R92": {**_CORE, "blocked_by": ["R91"]}},
+        {"MX": {"blocked_by": ["R92"], "proposed": True}},
+        id="through-a-phase-to-a-proposed-milestone",
+    ),
+    pytest.param(
+        {"R91": {**_CORE, **_LANDED}, "X1": {}}, {}, id="complete-or-off-track"
+    ),
 ]
 
 
@@ -739,6 +771,11 @@ class TestPlanningData:
     def test_live_phase_is_no_dead_end(self, phases, milestones):
         problems = _plan(phases, milestones=milestones).gen_problems(_TODAY)
         assert "unlocks nothing" not in "\n".join(map(str, problems))
+
+    @pytest.mark.parametrize(("phases", "milestones"), RELEASE_REACHES)
+    def test_slice_a_milestone_waits_for_is_no_orphan(self, phases, milestones):
+        problems = _plan(phases, milestones=milestones).gen_problems(_TODAY)
+        assert "gates no milestone" not in "\n".join(map(str, problems))
 
     def test_deferred_slice_leaves_the_chain(self):
         slices = [{"id": "a", "deferred": True}, {"id": "b", **_LANDED}, {"id": "c"}]

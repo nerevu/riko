@@ -1411,6 +1411,43 @@ class PlanningData:
             ):
                 yield f"planning phase {owner.id} unlocks nothing"
 
+    def _gen_release_problems(self) -> Iterator[str]:
+        """
+        Generates open ``R`` track slices that no milestone waits for.
+
+        A slice holds back its container and the hosts it lands with.
+        """
+        graph: nx.DiGraph[str] = nx.DiGraph()
+        graph.add_nodes_from(self.slices)
+        graph.add_edges_from((e.upstream, e.downstream) for e in self.blocking_edges)
+
+        for owner in self._owners:
+            graph.add_edges_from(
+                (item.ref, owner.id) for item in owner.slices if item.ref != owner.id
+            )
+            graph.add_edges_from(
+                (item.ref, host) for item in owner.slices for host in item.lands_with
+            )
+
+        milestones = {
+            owner.id
+            for owner in self._owners
+            if isinstance(owner, Node) and owner.kind == "milestone"
+        }
+
+        for owner in self._owners:
+            if isinstance(owner, Node) and owner.kind == "phase" and owner.track == "R":
+                open_refs = (
+                    item.ref
+                    for item in owner.slices
+                    if self._progress[item.ref].status not in _DONE
+                )
+                yield from (
+                    f"{ref} gates no milestone"
+                    for ref in open_refs
+                    if nx.descendants(graph, ref).isdisjoint(milestones)
+                )
+
     def _gen_progress_problems(self) -> Iterator[str]:
         """
         Generates landings out of step with their prerequisites and decisions.
@@ -1528,7 +1565,8 @@ class PlanningData:
 
         Yields:
             Duplicate ids, unknown refs, malformed test ids, cycles, planning phases
-            that unlock nothing, landings out of step with their prerequisites, work
+            that unlock nothing, open ``R`` track slices no milestone waits for,
+            landings out of step with their prerequisites, work
             started under an open decision, complete containers holding a deferred
             slice, future dates, Markdown naming no planning
             id, lead-ins whose bold title lacks a final period, plan files with no
@@ -1540,6 +1578,7 @@ class PlanningData:
         found: tuple[tuple[ProblemKind, Iterable[str]], ...] = (
             ("ids", self._gen_id_problems()),
             ("graph", self._gen_graph_problems()),
+            ("graph", self._gen_release_problems()),
             ("progress", self._gen_progress_problems()),
             ("date", self._gen_date_problems(today)),
             ("markdown", self._gen_markdown_problems()),

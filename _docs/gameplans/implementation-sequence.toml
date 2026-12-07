@@ -163,8 +163,8 @@ slices = [
     "tests/public/test_modules.py::TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait",
     "tests/public/test_pipeline.py::TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open",
   ] },
-  { id = "output-types", scheduled_after = ["planning-data.data-tomls"] },
-  { id = "seed-handoff", scheduled_after = ["R7.fan-in"] },
+  { id = "output-types", scheduled_after = ["planning-data.data-tomls", "M1"] },
+  { id = "seed-handoff", scheduled_after = ["R7.fan-in", "M1"] },
   { id = "async-seed-close", scheduled_after = ["R7.seed-handoff"], flips = [
     "tests/internal/test_plan_closes.py::TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed",
   ] },
@@ -227,7 +227,7 @@ scheduled_after = ["R11A"]
 # milestones
 
 [milestones.M1]
-blocked_by = ["R4C", "R4D", "R5A", "R7"]
+blocked_by = ["R4C", "R4D", "R5A", "R7.fan-in", "R7.pubsub"]
 
 [milestones.M2]
 blocked_by = ["M1", "R4L", "R4E", "R5C", "announcement-post"]
@@ -239,7 +239,7 @@ blocked_by = ["M2", "R11.read-only"]
 blocked_by = ["M3", "R6", "R11.remaining", "R10.parser-protocol"]
 
 [milestones.M5]
-blocked_by = ["M4", "R12", "R5B", "testing.typing"]
+blocked_by = ["M4", "R12", "R2B", "R5B", "R7", "testing.typing"]
 
 [milestones.M6]
 blocked_by = ["R11A"]

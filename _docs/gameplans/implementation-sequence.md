@@ -176,9 +176,9 @@ flowchart TD
     end
     subgraph a_execution["Execution runtime"]
         n_R4B["R4B · Executions and lifetime"]
-        n_R7["R7 · Publish, subscribe, and split"]
         n_R9["R9 · Resumable loops"]
         n_R8["R8 · Batch execution"]
+        n_R7["R7 · Publish, subscribe, and split"]
     end
     subgraph a_feed_native["Feed-native streaming"]
         n_R5A["R5A · Per-item results and provenance"]
@@ -229,16 +229,15 @@ flowchart TD
     n_R4C --> n_M1
     n_R4D --> n_R5A
     n_R4D --> n_M1
-    n_R5A --> n_R7
     n_R5A --> n_M1
     n_R5A --> n_R5C
+    n_R5A --> n_R7
     n_R4L --> n_R4E
     n_R4L --> n_M2
     n_R4L -.-> n_R10
-    n_R7 -.-> n_R4L
-    n_R7 --> n_M1
     n_M1 -.-> n_R4E
     n_M1 --> n_M2
+    n_M1 -.-> n_R7
     n_R4E -.-> n_R5C
     n_R4E --> n_M2
     n_R5C --> n_M2
@@ -251,6 +250,7 @@ flowchart TD
     n_M3 --> n_M4
     n_R2B --> n_R5B
     n_R2B --> n_R6
+    n_R2B --> n_M5
     n_R5B --> n_M5
     n_R6 --> n_R9
     n_R6 --> n_M4
@@ -267,6 +267,9 @@ flowchart TD
     n_R11 --> n_M4
     n_R11 --> n_R11A
     n_R11 --> n_R12
+    n_R7 -.-> n_R4L
+    n_R7 --> n_M1
+    n_R7 --> n_M5
     n_R12 --> n_M5
     classDef planned fill:#ffffff,stroke:#8c959f
     classDef in_design fill:#fff8c5,stroke:#9a6700
@@ -296,7 +299,6 @@ flowchart TD
     class n_R4D complete
     class n_R5A complete
     class n_R4L complete
-    class n_R7 in_progress
     class n_M1 in_progress
     class n_R4E planned
     class n_R5C planned
@@ -312,6 +314,7 @@ flowchart TD
     class n_R11A planned
     class n_M6 planned
     class n_R11 planned
+    class n_R7 in_progress
     class n_R12 planned
     class n_M5 planned
     class n_M6 proposed
@@ -1496,8 +1499,12 @@ R4D are the callable-node and input-declaration slots the parity path needs.
 **R5A: the per-item envelope.** R5A is on the M1 path only for the per-item envelope
 R7 transports.
 
-**R7: local pub/sub, split, and fan-in.** The retired v1 pub/sub, split, and concurrent
-fan-in behaviors come back with R7.
+**R7.fan-in: concurrent fan-in.** The retired v1 concurrent fan-in behavior comes back
+with R7.fan-in (split already returned with the tee slices).
+
+**R7.pubsub: local pub/sub.** The retired v1 local pub/sub behavior comes back with
+R7.pubsub. The other open R7 slices (output types, seed handoff, async seed close) are
+not parity items and follow M1 (user, 2026-12-06).
 
 Parity means every strict-xfail tripwire written for a retired v1 behavior — local
 pub/sub and split (`TestPipelineSubscriptions`, `TestSplit`; bound the drain in
@@ -2184,9 +2191,18 @@ sequence; its work already waits on most of M4's.
 **R12: the external proof and release gate.** Core 1.0 waits for the external proof and
 release gate.
 
+**R2B: explicit versions.** Completion criterion 6 (§7): durable semantics rest on an
+explicit `version=`. R5B and R6 wait only on R2B's fingerprints, so the versions slice
+and decorated functions on `|` reach Core 1.0 through this edge.
+
 **R5B: the finalized CacheNode contract.** Completion criterion 8 (§7): cache replay
 uses the finalized Mezmoize-backed CacheNode contract and never publishes an incomplete
 fill.
+
+**R7: the slices after the parity merge.** M1 waits only on R7's fan-in and pub/sub.
+The seed handoff and async seed close finish completion criteria 7 and 11 (§7): every
+execution-owned cleanup, including the seed's, is attached to the execution's lifetime.
+Per-module-type wrapper outputs serve criterion 18.
 
 **testing.typing: the typing test tier.**
 [Completion criterion 18](#7-completion-criteria) (§ 7): the public API's types are
@@ -4168,8 +4184,8 @@ The next coding work, in order (status: the R-track table in
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.pubsub · Object-first publish/subscribe](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
-| [planning-data.data-tomls · Data and conversion plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
-| [R7.output-types · Per-module-type wrapper outputs](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
+| [announcement-post · M2 announcement post](#housekeeping-lanes) | [announcement-post · M2 announcement post](#housekeeping-lanes) | Planned |  |
+| [R5C · Write and action effects](#r5c-write-and-action-effects) | [R5C · Write and action effects](#r5c-write-and-action-effects) | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.

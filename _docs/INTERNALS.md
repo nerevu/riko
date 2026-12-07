@@ -64,23 +64,23 @@ at call sites.
 - **Planning blocks** — `riko/cli/_gen_planning.py` (`manage codegen --planning`)
   rewrites the `<!-- planning-* -->` blocks in the documents `get_planning_docs`
   returns: the R/P tracker tables in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph,
-  next-up, lanes, and decisions in `_docs/gameplans/implementation-sequence.md`, and
-  the slice table in each gameplan whose TOML lists top-level slices
-  (`_docs/gameplans/feed-native-streaming.md`). Its source is the planning model
-  from `riko/cli/_planning.py` (`load_planning`), which joins the facts
-  in `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders,
-  areas, lanes, decisions) to the titles and prose in their Markdown homes
-  (`### <id>: name` headings, whose summary is the first sentence of the paragraph right
-  after them unless it is a lead-in, and `**<id>: title.**` lead-ins, whose title is
-  the bold text minus its final period; an R-phase's exit criteria are its last three
-  lead-ins, `**<phase>.add: title.**`, `.migrate`, and `.delete`, which have no TOML
-  entry and count as met when the phase lands) by id, and derives
-  status, landing dates, order, next-up, and unlocks. Edit the TOML or the lead-in,
-  never a block. `manage lint --docs` reports planning-data problems (unknown refs,
-  cycles, dead ends, missing Markdown homes, landed before a predecessor, a complete
-  phase, plan, or lane still holding a deferred slice) and stale,
-  missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json` prints
-  the whole model with links pinned to the current commit instead of writing any
+  next-up, lanes, and decisions in `_docs/gameplans/implementation-sequence.md`, and the
+  slice table in each gameplan whose TOML lists top-level slices
+  (`_docs/gameplans/feed-native-streaming.md`). Its source is the planning model from
+  `riko/cli/_planning.py` (`load_planning`), which joins the facts in
+  `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders, areas,
+  lanes, decisions) to the titles and prose in their Markdown homes (`### <id>: name`
+  headings, whose summary is the first sentence of the paragraph right after them unless
+  it is a lead-in, and `**<id>: title.**` lead-ins, whose title is the bold text minus
+  its final period; an R-phase's exit criteria are its last three lead-ins,
+  `**<phase>.add: title.**`, `.migrate`, and `.delete`, which have no TOML entry and
+  count as met when the phase lands) by id, and derives status, landing dates, order,
+  next-up, and unlocks. Edit the TOML or the lead-in, never a block.
+  `manage lint --docs` reports planning-data problems (unknown refs, cycles, dead ends,
+  open R-track slices no milestone waits for, missing Markdown homes, landed before a
+  predecessor, a complete phase, plan, or lane still holding a deferred slice) and
+  stale, missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json`
+  prints the whole model with links pinned to the current commit instead of writing any
   document. Each Markdown home records the line it starts on and its heading's text,
   exported as `line`, `doc`, and `section`; a heading's `plan_url` is its rendered
   anchor, while a lead-in, which has no anchor of its own, links to its line in the
