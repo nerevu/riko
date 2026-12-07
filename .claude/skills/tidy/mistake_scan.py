@@ -718,7 +718,9 @@ CLASS_HISTORY = {
             "through partial); 0e6e4c09 (12-01 moduleless pipe name); cad2949d (12-03 "
             "write unknown extension wrote JSON / invalid fmt skipped); 1108e14f "
             "(12-03 lint --bindings flagged container annotations); b45e594a (12-03 "
-            "parse_rss long url string parsed as feed text)"
+            "parse_rss long url string parsed as feed text); <[FIX] Retag warm "
+            "workflows after module swaps> (12-07 warm stored-workflow tag kept a "
+            "replaced module's subtype)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

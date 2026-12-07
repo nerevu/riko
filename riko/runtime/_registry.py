@@ -32,6 +32,7 @@ class Registry[T]:
     def __init__(self) -> None:
         self._runtime: dict[str, T] = {}
         self._loaded: dict[str, T] = {}
+        self._generation = 0
 
     def _key(self, entry: T) -> str:
         msg = f"{type(self).__name__}._key must derive a registry key for {entry!r}"
@@ -147,6 +148,12 @@ class Registry[T]:
             raise ValueError(msg + "pass replace=True to override it")
 
         self._runtime[name] = entry
+        self._generation += 1
+
+    @property
+    def generation(self) -> int:
+        """Counts the changes to the runtime registrations, so caches can tell."""
+        return self._generation
 
     @property
     def registered_names(self) -> tuple[str, ...]:
@@ -173,11 +180,13 @@ class Registry[T]:
         finally:
             self._runtime.clear()
             self._runtime.update(saved)
+            self._generation += 1
 
     def reset(self) -> None:
         """Drops runtime registrations and the entry-point discovery cache."""
         self._runtime.clear()
         self._loaded.clear()
+        self._generation += 1
 
         for cached in ("_scanned", "_entry_points", "_collisions"):
             self.__dict__.pop(cached, None)

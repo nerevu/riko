@@ -10,6 +10,7 @@ from importlib.metadata import EntryPoint
 from threading import Barrier, Thread
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, ClassVar, assert_type, cast
+from unittest.mock import Mock
 
 import attrs
 import pytest
@@ -24,7 +25,10 @@ from riko.base._paths import TESTS_DIR
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._targets import FileTarget
 from riko.definitions._workflow_definition import Workflow
+from riko.execution._prepared import ExecutionPlan
 from riko.modules import describe_module
+from riko.modules import hash as hash_module
+from riko.modules import itembuilder as itembuilder_module
 from riko.modules import regex as regex_module
 from riko.modules import tokenizer as tokenizer_module
 from riko.modules._metadata import get_module_metadata, list_module_metadata
@@ -963,8 +967,50 @@ class TestCompositeStore:
         assert store.load("absent") is None
 
 
+_LEAF_SWAPS = [
+    pytest.param(hash_module, itembuilder_module, [{"x": 1}], id="becomes-a-source"),
+    pytest.param(itembuilder_module, hash_module, None, id="becomes-a-transformer"),
+]
+
+
 class TestResolvedWorkflow:
     workflows = TESTS_DIR / "workflows"
+
+    @pytest.mark.parametrize(("first", "then", "expected"), _LEAF_SWAPS)
+    def test_a_warm_stored_workflow_follows_its_replaced_module(
+        self, tmp_path, monkeypatch, first, then, expected
+    ):
+        conf = {"attrs": [{"key": "x", "value": 1}]}
+        document = {"nodes": [{"id": "a", "name": "leaf", "conf": conf}]}
+        (tmp_path / "pipe_demo.json").write_text(json.dumps(document), "utf-8")
+
+        with temporary_registrations():
+            register_module(ModuleDefinition(name="leaf", sync_pipe=first.pipe))
+            register_workflow_store(directory=tmp_path, replace=True)
+            describe_module("pipe:demo")
+            definition = ModuleDefinition(name="leaf", sync_pipe=then.pipe)
+            register_module(definition, replace=True)
+
+            if expected is None:
+                with pytest.raises(InvalidPipelineError, match="seed"):
+                    list(Pipeline.from_module("pipe:demo"))
+            else:
+                assert list(Pipeline.from_module("pipe:demo")) == expected
+
+            subtype = "transformer" if expected is None else "source"
+            loaded = workflow_resolver.load("pipe_demo")
+            described = describe_module("pipe:demo")
+            assert loaded is not None
+            assert described is not None
+            described_pipe = described.get_pipe()
+            assert described_pipe is not None
+            assert loaded.pipe.subtype == subtype
+            assert described_pipe.subtype == subtype
+            warm = dispatcher.require("pipe_demo")
+            planned = Mock(wraps=ExecutionPlan.from_workflow)
+            monkeypatch.setattr(ExecutionPlan, "from_workflow", planned)
+            assert dispatcher.require("pipe_demo") is warm
+            planned.assert_not_called()
 
     def test_document_loads_once_with_both_interfaces(self, monkeypatch):
         """A second lookup reuses the resolved workflow without rereading its file."""

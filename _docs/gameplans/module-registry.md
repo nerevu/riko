@@ -102,7 +102,9 @@ private execution mode and adapts only when that side is absent.
   package/mapping/composite stores return a `ResolvedWorkflow`, so `WorkflowResolver`
   keeps two slots (`module_store`, `document_store`), hard-codes module-first
   precedence, and owns the document→module build and its cache (`WorkflowResolver.load`,
-  `_resolved_flows`, cleared on `register_dispatcher`/`register`/`reset`). The
+  `_resolved_flows`, cleared on `register_dispatcher`/`register`/`restoring`/`reset`,
+  and dropped when the dispatcher's registry `generation` changes, which every module
+  registration, restore, or reset bumps). The
   difference is deliberate: building a `ResolvedWorkflow` from a graph needs the
   dispatcher (to look up each node's pipe), and the dispatcher already holds the
   resolver, so a `DirectoryStore` that returned modules would close a store → dispatcher

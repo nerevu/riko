@@ -102,7 +102,6 @@ if TYPE_CHECKING:
         ModuleWrapper,
         SyncModuleWrapper,
     )
-    from riko.types.modules import ModuleSubtype
 
     from ._resolver import ResolverDispatcher
     from ._workflow_stores import DocumentStore, ModuleStore
@@ -215,6 +214,7 @@ class WorkflowResolver:
         self._module_store = module_store
         self._document_store = document_store
         self._resolved_flows: dict[str, ResolvedWorkflow] = {}
+        self._generation: int | None = None
         self._dispatcher: ResolverDispatcher | None = None
 
     def register_dispatcher(self, dispatcher: ResolverDispatcher) -> None:
@@ -245,6 +245,16 @@ class WorkflowResolver:
             raise UnsupportedWorkflowError(name, msg)
 
         return dispatcher
+
+    def _resolve_cached_flow(self, name: str) -> ResolvedWorkflow | None:
+        """Resolves the cached ``ResolvedWorkflow`` still current after module swaps."""
+        generation = None if self._dispatcher is None else self._dispatcher.generation
+
+        if generation != self._generation:
+            self._resolved_flows.clear()
+            self._generation = generation
+
+        return self._resolved_flows.get(name)
 
     @staticmethod
     def _resolve_store[T](
@@ -384,7 +394,7 @@ class WorkflowResolver:
                 stored = None if module_store is None else module_store.load(name)
 
                 if stored is None:
-                    stored = self._resolved_flows.get(name)
+                    stored = self._resolve_cached_flow(name)
 
                 if (
                     stored is None
@@ -444,7 +454,7 @@ class WorkflowResolver:
         if resolved_flow is not None:
             self._require_acyclic(pipe_id, *_gen_dependencies(resolved_flow))
         elif (
-            (resolved_flow := self._resolved_flows.get(pipe_id)) is None
+            (resolved_flow := self._resolve_cached_flow(pipe_id)) is None
             and (document_store := self._document_store) is not None
             and (flow := document_store.load(pipe_id)) is not None
         ):
@@ -509,11 +519,10 @@ class WorkflowResolver:
             tagged = pipe
         else:
             meta = is_wrapper_meta(pipe)
-            subtype: ModuleSubtype = pipe.subtype if meta else "transformer"
-            loopable = pipe.loopable if meta else True
+
             tag = workflow(
-                subtype=subtype,
-                loopable=loopable,
+                subtype=pipe.subtype if meta else "transformer",
+                loopable=pipe.loopable if meta else True,
                 is_async=is_async,
                 input_schemas=getattr(pipe, "input_schemas", None),
                 dependencies=getattr(pipe, "dependencies", None),
