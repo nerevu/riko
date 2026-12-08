@@ -55,6 +55,7 @@ from riko.base._guards import is_async_callable
 from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING
 from riko.definitions._pipeline_definition import PipelineDefinition
+from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
 from riko.runtime._run import _PipelineStream
 from riko.types._io import require_closer
@@ -791,8 +792,8 @@ async def _forever(closed: list[bool]):
 class _AwaitingCleanupIterator:
     """Iterates itself forever, and awaits during its close before releasing."""
 
-    def __init__(self) -> None:
-        self.index, self.released = 0, False
+    def __init__(self, released: list[bool]) -> None:
+        self.index, self.released = 0, released
 
     def __aiter__(self) -> _AwaitingCleanupIterator:
         return self
@@ -804,7 +805,20 @@ class _AwaitingCleanupIterator:
 
     async def aclose(self) -> None:
         await lowlevel.checkpoint()
-        self.released = True
+        self.released.append(True)
+
+
+async def _gen_awaiting_cleanup(released: list[bool]):
+    index = 0
+
+    try:
+        while True:
+            await lowlevel.checkpoint()
+            index += 1
+            yield index
+    finally:
+        await lowlevel.checkpoint()
+        released.append(True)
 
 
 class _CloseCountingIterator:
@@ -836,9 +850,29 @@ class _CloseCountingIterator:
 
 AWAITING_CLEANUPS = [
     pytest.param(
-        lambda source: _hosted_unordered(_double, source, limit=1), id="map-unordered"
+        _AwaitingCleanupIterator,
+        lambda source: _hosted_unordered(_double, source, limit=1),
+        id="map-unordered",
     ),
-    pytest.param(lambda source: async_merge([source], limit=1), id="merge"),
+    pytest.param(
+        _AwaitingCleanupIterator,
+        lambda source: async_merge([source], limit=1),
+        id="merge",
+    ),
+    pytest.param(
+        _gen_awaiting_cleanup,
+        lambda source: async_map_stream(_double, source, limit=1),
+        id="map-ordered",
+    ),
+    pytest.param(
+        _gen_awaiting_cleanup,
+        lambda source: (
+            Pipeline.from_module("hash")
+            .with_execution(concurrency=4, ordered=False)
+            .open(source)
+        ),
+        id="pipeline-unordered",
+    ),
 ]
 
 
@@ -1032,16 +1066,16 @@ class TestAsyncMapStream:
             "letting a stopped source finish an awaiting cleanup is not yet implemented"
         ),
     )
-    @pytest.mark.parametrize("build", AWAITING_CLEANUPS)
+    @pytest.mark.parametrize(("source", "build"), AWAITING_CLEANUPS)
     @async_test
-    async def test_early_exit_lets_the_source_finish_its_cleanup(self, build):
-        source = _AwaitingCleanupIterator()
+    async def test_early_exit_lets_the_source_finish_its_cleanup(self, source, build):
+        released: list[bool] = []
 
         with fail_after(1):
-            async with build(source) as stream:
+            async with build(source(released)) as stream:
                 await anext(stream)
 
-        assert source.released
+        assert released
 
     @skipif_sync
     @pytest.mark.parametrize(

@@ -2831,8 +2831,12 @@ Open, for the sub-slice that needs each (planner's recommendation first):
   source is interrupted); or let the read finish within the shutdown window.
   Tripwire:
   `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`
-  `[map-unordered]` and `[merge]` in `tests/internal/test_stream_helpers.py` (strict
-  xfail: today the source's awaiting `aclose` is interrupted before it releases).
+  `[map-unordered]`, `[merge]`, `[map-ordered]`, and `[pipeline-unordered]` in
+  `tests/internal/test_stream_helpers.py` (strict xfail: today the source's awaiting
+  `aclose` is interrupted before it releases). An async-generator source loses its
+  awaiting `finally` on the ordered window path too, though that path releases a class
+  source, and so does a hosted `Pipeline` flat map
+  (`with_execution(concurrency=4, ordered=False)`).
 - Per-source read-ahead (C4): one item; or reuse `branch_buffer`; or a new override
   (belongs with `merge`, execution-semantics §8.2).
 - Ceiling semantics (C4): `concurrency` caps speculatively open branches per fan-in
