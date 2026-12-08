@@ -165,7 +165,7 @@ class aauto_close[T]:  # noqa: N801
     The async twin of ``auto_close``. Closes each closable on exhaustion, an early
     close, or an exception. Also closes the source when it is closable. An ``aclose``
     before the first read releases everything. Skips values with no close (including
-    ``None``).
+    ``None``). A closed wrapper is exhausted, as a closed async generator is.
 
     Use ``maybe_aclosing`` instead when the handle is consumed inside one ``async with``
     block. This wrapper is for a handle whose consumption is deferred.
@@ -239,6 +239,9 @@ class aauto_close[T]:  # noqa: N801
         return self
 
     async def __anext__(self) -> T:
+        if not self._open:
+            raise StopAsyncIteration
+
         self._started = True
 
         try:

@@ -685,8 +685,9 @@ class auto_close[T]:  # noqa: N801
     Passes ``source`` through so it closes ``closables`` when iteration ends.
 
     Closes each closable on exhaustion, an early close, or an exception. Also closes
-    ``source`` if it is closable. A ``close`` before the first read releases
-    everything. A value with no close (including ``None``) is skipped.
+    ``source`` if it is closable. A ``close`` before the first read releases everything.
+    A value with no close (including ``None``) is skipped. A closed wrapper is
+    exhausted, as a closed generator is.
 
     Use ``maybe_closing`` instead when the handle is consumed inside one ``with`` block.
     This wrapper is for a handle whose consumption is deferred.
@@ -781,6 +782,9 @@ class auto_close[T]:  # noqa: N801
         return self
 
     def __next__(self) -> T:
+        if not self._open:
+            raise StopIteration
+
         self._started = True
 
         try:

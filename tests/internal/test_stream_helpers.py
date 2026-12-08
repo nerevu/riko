@@ -42,6 +42,7 @@ from riko.bado._util import (
     asyncify,
     gather_results,
     maybe_async,
+    syncify,
 )
 from riko.bado.itertools import (
     aauto_close,
@@ -57,6 +58,7 @@ from riko.base._guards import is_async_callable
 from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING
 from riko.definitions._pipeline_definition import PipelineDefinition
+from riko.execution._adapt import to_sync
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
 from riko.runtime._run import _PipelineStream
@@ -280,6 +282,58 @@ def _close_async(stream: Closable, *closables: object, times: int = 1) -> None:
     run(main)
 
 
+class _CountedSource:
+    """Stands in for a two-item source with no close that records each pull."""
+
+    def __init__(self, pulls: list[int]) -> None:
+        self.pulls = pulls
+
+    def __iter__(self) -> _CountedSource:
+        return self
+
+    def __next__(self) -> int:
+        if len(self.pulls) == 2:
+            raise StopIteration
+
+        self.pulls.append(len(self.pulls))
+        return self.pulls[-1]
+
+    def __aiter__(self) -> _CountedSource:
+        return self
+
+    async def __anext__(self) -> int:
+        try:
+            item = next(self)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+        return item
+
+
+def _read_after_close_sync(pulls: list[int]) -> list[int]:
+    wrapper = auto_close(_CountedSource(pulls))
+    wrapper.close()
+    return list(wrapper)
+
+
+def _read_after_close_to_sync(pulls: list[int]) -> list[int]:
+    def main() -> list[int]:
+        wrapper = to_sync(syncify, _CountedSource(pulls))
+        wrapper.close()
+        return list(wrapper)
+
+    return run(asyncify, main)
+
+
+def _read_after_close_async(pulls: list[int]) -> list[int]:
+    async def main() -> list[int]:
+        wrapper = aauto_close(_CountedSource(pulls))
+        await wrapper.aclose()
+        return await alist(wrapper)
+
+    return run(main)
+
+
 def _drain_sync(stream: Closable, *closables: object) -> list[int]:
     return list(auto_close(stream, *closables))
 
@@ -369,6 +423,13 @@ AUTO_CLOSE_UNCLOSED = [
 AUTO_CLOSE_STREAMS_ONLY = [
     pytest.param(_drop_sync_streams, ["gen"], id="sync"),
     pytest.param(_drop_async_streams, ["agen"], id="async", marks=skipif_sync),
+]
+
+
+AUTO_CLOSE_READS_AFTER_CLOSE = [
+    pytest.param(_read_after_close_sync, id="sync"),
+    pytest.param(_read_after_close_async, id="async", marks=skipif_sync),
+    pytest.param(_read_after_close_to_sync, id="to_sync", marks=skipif_sync),
 ]
 
 
@@ -517,6 +578,12 @@ class TestAutoClose:
         closes = []
         close(*build(closes), times=2)
         assert closes == expected
+
+    @pytest.mark.parametrize("read", AUTO_CLOSE_READS_AFTER_CLOSE)
+    def test_a_closed_wrapper_is_exhausted_without_pulling(self, read):
+        pulls: list[int] = []
+        assert read(pulls) == []
+        assert pulls == []
 
     @pytest.mark.parametrize("drain", AUTO_CLOSE_DRAINS)
     def test_stream_error_closes_and_propagates(self, drain):
