@@ -157,6 +157,14 @@ metadata `describe_module` reads equals its sibling `Workflow`'s. There is no ge
 behind them — edit them by hand, and add one only for a config shape the surviving
 probes do not already reach.
 
+Type-only cases live in `tests/typing/{valid,invalid}/`, which the type checker reads
+and pytest never collects. A rejected line in `invalid/` carries a rule-scoped
+`# pyright: ignore[rule]`, and because `reportUnnecessaryTypeIgnoreComment` is an
+error, the type check fails once pyright stops rejecting it. `manage lint --tests`
+(`riko/cli/_lint_typing.py`) guards the markers (every `invalid/` `check_*` function
+has a rule-scoped ignore, no `valid/` file has any, no ignore omits its rule) and the
+baseline (no `tests/typing/` file in `.basedpyright/baseline.json`).
+
 The compiler implementation lives under `riko/runtime/`; workflow loading lives under
 `riko/definitions/`:
 

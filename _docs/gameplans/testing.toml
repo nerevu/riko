@@ -4,6 +4,14 @@ area = "foundations"
 
 [[slices]]
 id = "typing"
+landed = 2026-12-08
+
+[[slices]]
+id = "split-destinations"
+landed = 2026-12-08
+
+[[slices]]
+id = "typing-coverage"
 
 [[slices]]
 id = "public-surface-imports"
@@ -13,6 +21,3 @@ id = "import-lint-cases"
 
 [[slices]]
 id = "lifetime-proofs"
-
-[[slices]]
-id = "split-destinations"

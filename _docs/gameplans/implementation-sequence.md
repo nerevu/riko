@@ -2252,9 +2252,10 @@ The seed handoff and async seed close finish completion criteria 7 and 11 (§7):
 execution-owned cleanup, including the seed's, is attached to the execution's lifetime.
 Per-module-type wrapper outputs serve criterion 18.
 
-**testing.typing: the typing test tier.**
-[Completion criterion 18](#7-completion-criteria) (§ 7): the public API's types are
-proven by the `tests/typing/{valid,invalid}/` type-check tier.
+**testing.typing-coverage: public-surface type-check cases.**
+[Completion criterion 18](#7-completion-criteria) (§ 7) is met when the
+`tests/typing/{valid,invalid}/` type-check tier holds cases for each stable and
+extension entry point.
 
 **cli.core-commands: the unified CLI.** The Click-native CLI adapter ships the unified
 `riko` command set that release-readiness §9 requires for 1.0.
