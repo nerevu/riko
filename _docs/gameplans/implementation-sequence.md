@@ -1726,7 +1726,12 @@ Deliver:
   with the name tables deleted. And the three decorator `__call__` methods in
   `riko/modules/_decorators.py` repeat the same sync/async wrapper pair and
   `wraps`/`cast`/`_set_wrapper_metadata` tail; the rebuilt wrapper builder dedupes them
-  into one helper, with the operator passing its own async body.
+  into one helper, with the operator passing its own async body. The 2026-12-08 deep
+  repo audit found the loop module chosen the same way:
+  `_PreparedOperator.embedded_kwargs` in `riko/modules/_decorators.py` tests
+  `prepared.name == "loop"`, and `riko/modules/_loop.py` tests `module_name == "loop"`
+  and `op_module_name == "loop"`, so embed handling follows the module's name rather
+  than its decoration; those checks fall under the same end state.
 - callable nodes that resolve without a donor module (triaged 2026-10-27):
   `Pipeline.map` borrows the registered `udf` module's metadata (`_resolve_callable`),
   so `register_module(..., replace=True)` of a sync-only `udf` makes `.map` of an async
@@ -3383,6 +3388,11 @@ execution-owned topology, buffering, task ownership, and lifetime.
 are Feed-native behind `PublishEdge`, `SubscribeNode`, and the object-first API; wrapper
 call types distinguish splitters from single-output pipes by module type, and
 single-output execution call sites carry no splitter union and no second narrowing cast.
+The 2026-12-08 deep repo audit found the definitions-layer twin:
+`Workflow._get_shared_ids` (`riko/definitions/_workflow_definition.py`) recognizes a
+split by `node.name == "split"`, so a splitter registered under another name is not
+shared by union. The definitions layer cannot resolve modules, so the fix is a role
+carried on the node.
 
 **R7.delete: Hub lifecycle and bookkeeping gone.** Legacy `send`/`receive` modules,
 global/context-local hub lifecycle, and PENDING/DONE/sender-id stream bookkeeping are
