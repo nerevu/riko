@@ -32,7 +32,7 @@ from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import AsyncPolicy, ExecutionSettings, SyncPolicy
 from riko.definitions._workflow_definition import Workflow
-from riko.execution import _execution, _sync_execution
+from riko.execution import _concurrency, _execution, _sync_execution
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._concurrency import _load_call, build_tracked_call, run_pickled_item
 from riko.execution._pools import _PoolLifetime
@@ -287,6 +287,22 @@ class TestSyncPolicy:
             map(_key, run_plan(plan, seed=ITEMS))
         )
         assert opened == [(Executor.PROCESS, 2)]
+
+    @pytest.mark.slow
+    @pytest.mark.timeout(8)
+    def test_sync_process_executor_pickles_each_call_once(self, monkeypatch) -> None:
+        payloads: list[bytes] = []
+        real_dumps = pickle.dumps
+
+        def dumps(obj):
+            payloads.append(real_dumps(obj))
+            return payloads[-1]
+
+        monkeypatch.setattr(_concurrency.pickle, "dumps", dumps)
+        plan = build_chain_plan("hash")
+        result = run_plan(plan, settings=TWO_PROCESSES, seed=ITEMS)
+        assert len(result) == len(ITEMS)
+        assert len(payloads) == 1
 
     def test_sync_non_loopable_node_is_never_mapped(self, opened) -> None:
         plan = build_chain_plan("count")

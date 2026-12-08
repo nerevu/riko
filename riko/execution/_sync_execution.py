@@ -93,7 +93,7 @@ from ._resource_acquisition import build_context_manager, call_factory
 
 if TYPE_CHECKING:
     from collections import Counter
-    from collections.abc import Awaitable, Generator
+    from collections.abc import Awaitable, Generator, Mapping
     from contextlib import AbstractAsyncContextManager
     from types import TracebackType
 
@@ -103,7 +103,7 @@ if TYPE_CHECKING:
     from riko.definitions._context import Context
     from riko.definitions._resource_definition import Resource
     from riko.types._enums import IdentityMode
-    from riko.types._feed import AsyncEnvelopeGenerator
+    from riko.types._feed import AsyncEnvelopeGenerator, TrackedCall
     from riko.types._resource import Cleanup, ResourcePlan
     from riko.types._streams import AnyIterable, AsyncStreamOf, StreamOf
     from riko.types._workflow import NodeId, OutputName, Port, PortKey
@@ -769,12 +769,19 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         named: PortMap[object],
         extras: ExecutionExtras[EnvelopeStream[object]],
         /,
+        *,
+        tracked_call: TrackedCall[object] | None = None,
     ) -> EnvelopeStream[object]:
         """
         Builds a mappable node's envelope stream by running its call once per item.
 
         When the settings allow concurrency, runs several item calls at once on the
         run's worker pool. The resulting envelope stream closes ``envelopes``.
+
+        Keyword Args:
+            tracked_call: The node's per-item call the process check already built, if
+                any. Built here when omitted.
+
         """
         node_id = node.node.id
         context = run.context
@@ -795,10 +802,15 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
             _envelopes = _gen_envelopes(call, node_id, identity, envelopes)
         else:
             self._require_open("map items in")
-            call = build_item_call(context, node, interface, **extra)
-            args = (call, policy.executor)
             identity = interface.identity
-            tracked_call = build_tracked_call(*args, node_id=node_id, identity=identity)
+
+            if tracked_call is None:
+                call = build_item_call(context, node, interface, **extra)
+                args = (call, policy.executor)
+                tracked_call = build_tracked_call(
+                    *args, node_id=node_id, identity=identity
+                )
+
             ordered = self.settings.ordered
             fargs = (tracked_call, envelopes)
             _envelopes = flat_map(*fargs, ordered=ordered, opener=self._get_lifetime)
@@ -997,6 +1009,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         *,
         demand: Counter[PortKey],
         seed: Iterable[object] | None = None,
+        tracked_calls: Mapping[NodeId, TrackedCall[object]],
     ) -> OutputPorts[object]:
         """
         Builds a node's output ports, each a lazy stream, from its input streams.
@@ -1018,6 +1031,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
         Keyword Args:
             demand: The number of readers per port.
             seed: The items fed to the node's open input, if any.
+            tracked_calls: The per-item calls the process check built, by node id.
 
         Returns:
             The node's lazy output envelope streams, keyed by output port.
@@ -1048,7 +1062,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 args = (run, node, _envelopes, named, extras)
 
                 if node.is_mappable:
-                    envelopes = self._build_envelope_stream(*args)
+                    tracked_call = tracked_calls.get(node_id)
+                    build = self._build_envelope_stream
+                    envelopes = build(*args, tracked_call=tracked_call)
                 elif (interface := node.sync_interface) is None:
                     envelopes = self._run_async_node(*args)
                 else:
@@ -1134,7 +1150,9 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
                 threads = resolved.get_thread_demand(output, is_async=False)
 
                 if self.settings.sync_policy.executor is Executor.PROCESS:
-                    require_process_safe(resolved, output, context)
+                    tracked_calls = require_process_safe(resolved, output, context)
+                else:
+                    tracked_calls = {}
 
                 if resolved.uses_portal(output):
                     self._open_portal()
@@ -1152,7 +1170,13 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
                 for node_id, node_seed in resolved.gen_build_order(output, seed=stream):
                     build = self._build_node_ports
-                    ports = build(*args, node_id, demand=demand, seed=node_seed)
+                    ports = build(
+                        *args,
+                        node_id,
+                        demand=demand,
+                        seed=node_seed,
+                        tracked_calls=tracked_calls,
+                    )
 
                     for port, _stream in ports.items():
                         key = (node_id, port)
