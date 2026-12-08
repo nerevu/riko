@@ -684,6 +684,7 @@ NON_JSON_NODE_VALUES = [
     pytest.param("embed", date(2020, 6, 15), id="embed-date"),
     pytest.param("policy", {"a", "b"}, id="policy-set"),
     pytest.param("params", nan, id="params-nan"),
+    pytest.param("conf", _build_cyclic(), id="conf-cyclic"),
 ]
 # Each row: the edge's extra keys, and the edge type it normalizes to.
 EDGE_FAMILY_INFERENCE = [

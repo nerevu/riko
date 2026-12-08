@@ -442,7 +442,10 @@ CLASS_HISTORY = {
             "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
             "definition conf keys> (12-04 v1 conf non-str keys); <[FIX] Reject lone "
             "surrogates in documents> (12-07 lone surrogate accepted in a workflow "
-            "document)"
+            "document); <[FIX] Reject non-Unicode strings in serialize> (12-07 "
+            "workflow serialize raised a bare UnicodeEncodeError on a lone surrogate); "
+            "<[FIX] Reject a conf that contains itself> (12-07 self-referencing node "
+            "conf hit RecursionError while freezing)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
