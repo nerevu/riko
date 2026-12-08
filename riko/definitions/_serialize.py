@@ -88,7 +88,8 @@ def serialize_workflow(flow: Workflow, *, indent: int | None = 4) -> WorkflowDoc
         The ``WorkflowDocument`` as UTF-8 JSON bytes.
 
     Raises:
-        InvalidPipelineError: If the workflow has a callable node.
+        InvalidPipelineError: If the workflow has a callable node, or non-Unicode
+            string.
 
     """
     flow.validate_document_nodes()
@@ -109,7 +110,14 @@ def serialize_workflow(flow: Workflow, *, indent: int | None = 4) -> WorkflowDoc
         ensure_ascii=False,
         allow_nan=False,
     )
-    return (dumped + suffix).encode("utf-8")
+
+    try:
+        document = (dumped + suffix).encode("utf-8")
+    except UnicodeEncodeError as e:
+        found = e.object[e.start : e.end]
+        raise InvalidPipelineError(_INVALID_UNICODE.format(found)) from e
+
+    return document
 
 
 def is_workflowlike(value: object) -> TypeGuard[Workflow | RawWorkflow]:
