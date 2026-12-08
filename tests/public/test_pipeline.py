@@ -1018,6 +1018,12 @@ UNION_REJECTIONS = [
 ]
 
 
+UNION_DRAINS = [
+    pytest.param(list, id="sync"),
+    pytest.param(partial(run, alist), id="async", marks=skipif_sync),
+]
+
+
 class TestPipelineFanIn:
     @pytest.mark.smoke
     def test_fan_in_merges_every_source(self):
@@ -1031,7 +1037,8 @@ class TestPipelineFanIn:
         merged = Pipeline.union(fetch, fetch)
         assert len(list(merged)) == len(list(fanned_in_fetches(_FEED, _FEED)))
 
-    def test_union_yields_each_pipeline_in_operand_order(self):
+    @pytest.mark.parametrize("drain", UNION_DRAINS)
+    def test_union_yields_each_pipeline_in_operand_order(self, drain):
         key = ConfArg(type="text", value="content")
         rows = (_A, _BB, _CCC)
         attrs = (
@@ -1039,7 +1046,7 @@ class TestPipelineFanIn:
         )
         builders = (ItemBuilderRawConf(attrs=a) for a in attrs)
         first, *others = (Pipeline.from_module("itembuilder", conf=c) for c in builders)
-        assert list(first.union(*others)) == list(rows)
+        assert drain(first.union(*others)) == list(rows)
 
     @pytest.mark.parametrize(("build", "expected"), UNION_NODE_IDS)
     def test_union_names_each_merged_node(self, build, expected):
