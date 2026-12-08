@@ -8,6 +8,7 @@ Run after editing the tidy scripts:
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -182,6 +183,78 @@ def test_plan_split_prints_footprints_and_shared_helpers(tmp_path):
         f"shared {path}:1 1 lines: TestA, TestB",
         f"TestA {path}:7 class=3 helpers=3",
         f"TestB {path}:12 class=3 helpers=0",
+    ]
+
+
+TIER_SOURCE = """\
+from riko.modules.fetch import pipe as fetch
+from riko.modules.sort import pipe
+
+
+def _fetch():
+    return fetch()
+
+
+class TestFetch:
+    def test_fetch(self):
+        assert _fetch()
+
+
+class TestSort:
+    def test_sort(self):
+        assert pipe()
+"""
+SHARING = "from riko.modules.fetch import pipe\n"
+LONG_SHARING = SHARING + "\n" * 2000
+UNRELATED = "import json\n"
+
+
+def test_plan_split_lists_destination_files(tmp_path):
+    tier = tmp_path / "public"
+    tier.mkdir()
+    path = tier / "test_split.py"
+    path.write_text(TIER_SOURCE)
+    (tier / "test_sharing.py").write_text(SHARING)
+    (tier / "test_long.py").write_text(LONG_SHARING)
+    (tier / "test_unrelated.py").write_text(UNRELATED)
+
+    assert list(move_tests.gen_split_plan(path)) == [
+        f"TestFetch {path}:9 class=3 helpers=2",
+        "  test_sharing.py 1 -> 6 lines: shares pipe",
+        "  test_long.py 2001 -> 2006 lines: shares pipe (past 2000)",
+        f"TestSort {path}:14 class=3 helpers=0",
+    ]
+
+
+CONCEPT_SOURCE = """\
+def _shared():
+    return 1
+
+
+def _only_closes():
+    return _shared()
+
+
+class TestRun:
+    def test_closes_once(self):
+        assert _only_closes()
+
+    def test_runs(self):
+        assert _shared()
+"""
+
+
+def test_plan_concept_prints_moved_tests_and_helpers(tmp_path):
+    path = tmp_path / "test_concept.py"
+    path.write_text(CONCEPT_SOURCE)
+    lines = list(move_tests.gen_concept_plan(path, re.compile("close")))
+
+    assert lines == [
+        f"moved {path} 1 tests, 2 lines",
+        f"  TestRun::test_closes_once {path}:10",
+        f"owned _only_closes {path}:5 2 lines",
+        f"shared _shared {path}:1",
+        "footprint 4 lines",
     ]
 
 

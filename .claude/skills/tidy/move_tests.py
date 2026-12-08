@@ -12,7 +12,8 @@ Usage:
     python .claude/skills/tidy/move_tests.py --drop-row path::TABLE ID [ID ...]
     python .claude/skills/tidy/move_tests.py --place path::NAME [...] --above NAME
     python .claude/skills/tidy/move_tests.py --place-leads FILE [FILE ...] [--dry-run]
-    python .claude/skills/tidy/move_tests.py --plan-split FILE
+    python .claude/skills/tidy/move_tests.py --plan-split FILE [FILE ...]
+    python .claude/skills/tidy/move_tests.py --plan-concept REGEX FILE [FILE ...]
 
 ``SPEC`` is ``path::Class`` (a whole class) or ``path::Class::method`` (one test
 method). ``DEST`` is ``path`` for classes, ``path::Class`` for methods, which are
@@ -66,9 +67,17 @@ Modes:
   are left alone, since moving them could break import order.
 - ``--plan-split`` writes nothing: it prints each test class's line footprint
   (the class plus the helpers only it uses, transitively) and each helper several
-  classes share, with its users. A split moves classes whose footprints sum to the
-  wanted size; the shared helpers go to ``tests/_*.py`` or stay with the larger
-  half and are imported.
+  classes share, with its users. In a tier folder, each class line is followed by
+  up to three sibling files that share the riko imports the class reaches, as
+  ``name before -> after lines: shares NAMES``, marked ``(past 2000)`` when the
+  class would push the file over the split size. A split moves classes whose
+  footprints sum to the wanted size; the shared helpers go to ``tests/_*.py`` or
+  stay with the larger half and are imported.
+- ``--plan-concept`` writes nothing either: it plans a split by concept instead of
+  by class. It prints the ``test*`` methods whose names match ``REGEX`` (from
+  every ``Test*`` class), their total lines, the helpers only those tests use (with line
+  counts), the helpers they share with the tests that stay, and the same sibling
+  rows for the moved tests plus their owned helpers.
 
 Moves, merges, and renames also repoint backticked citations of the moved symbol
 (``path::Class[::test]`` and ``Class::test``) in ``_docs/`` (archive and research
@@ -97,24 +106,36 @@ import subprocess
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from itertools import chain
+from functools import cache
+from itertools import chain, islice
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from riko.cli._gen_tier_index import TIERS
+from riko.cli._lint_tests import (
+    SPLIT_LINES,
+    TierFile,
+    gen_riko_imports,
+    gen_siblings,
+    load_tier_files,
+)
+
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Iterable, Iterator
 
 DESCRIPTION = "Move test classes or methods between test files."
 RUFF = shutil.which("ruff") or "ruff"
 ROOT = Path(__file__).resolve().parents[3]
-TIERS = ("public", "internal", "functional")
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
+SIBLING_ROWS = 3
+SHARED_NAMES = 3
 STRING_TYPE = re.compile(r"[A-Za-z_][\w.]*(\[[\w.,\[\] |]*\])?( \| [\w.\[\], |]+)*")
 
 sys.path.insert(0, str(Path(__file__).parent))
 from overlap_scan import (  # noqa: E402
     KIND_OVERRIDES,
     TestFile,
+    get_defined,
     get_kinds,
     get_misplaced,
     load_supported,
@@ -144,18 +165,6 @@ def get_start(node: ast.stmt, lines: list[str]) -> int:
         start -= 1
 
     return start
-
-
-def get_defined(stmt: ast.stmt) -> list[str]:
-    if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
-        names = [stmt.name]
-    elif isinstance(stmt, ast.Assign):
-        names = [t.id for t in stmt.targets if isinstance(t, ast.Name)]
-    elif isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
-        names = [stmt.target.id]
-    else:
-        names = []
-    return names
 
 
 def get_used(node: ast.AST, skip: ast.AST | None = None) -> set[str]:
@@ -703,24 +712,60 @@ def sort_class(spec: Spec, dry: bool) -> list[Path]:
     return [spec.path] if written else []
 
 
+def get_span(stmt: ast.stmt) -> int:
+    decorators = getattr(stmt, "decorator_list", [])
+    top = min([stmt.lineno, *(d.lineno for d in decorators)])
+    return (stmt.end_lineno or stmt.lineno) - top + 1
+
+
+def get_reach(defs: dict[str, ast.stmt], seeds: Iterable[str]) -> set[str]:
+    """Gets every name reached from ``seeds`` through the definitions in ``defs``."""
+    reached, queue = set(), list(seeds)
+
+    while queue:
+        name = queue.pop()
+        if name not in reached:
+            reached.add(name)
+            queue.extend(get_used(defs[name]) if name in defs else ())
+
+    return reached
+
+
+@cache
+def load_siblings(path: Path) -> tuple[dict[str, tuple[str, str]], list[TierFile]]:
+    """Loads a test file's riko imports by bound name and its tier's other files."""
+    tree = ast.parse(path.read_text())
+    bound = {name: (module, real) for module, name, real in gen_riko_imports(tree)}
+    files = [f for f in load_tier_files(path.parent) if f.path.name != path.name]
+    return bound, files
+
+
+def gen_sibling_lines(names: set[str], footprint: int, path: Path) -> Iterator[str]:
+    """Generates the tier files that would best take code reaching ``names``."""
+    if path.parent.name in TIERS:
+        bound, files = load_siblings(path)
+        imports = {bound[name] for name in names if name in bound}
+
+        for sibling, shared in islice(gen_siblings(imports, *files), SIBLING_ROWS):
+            after = sibling.lines + footprint
+            listed = ", ".join(shared[:SHARED_NAMES])
+            mark = f" (past {SPLIT_LINES})" if after > SPLIT_LINES else ""
+            name, before = sibling.path.name, sibling.lines
+            yield f"  {name} {before} -> {after} lines: shares {listed}{mark}"
+
+
 def gen_split_plan(path: Path) -> Iterator[str]:
     tree = ast.parse(path.read_text())
     classes = [n for n in tree.body if isinstance(n, ast.ClassDef)]
     defs = {name: stmt for stmt in tree.body for name in get_defined(stmt)}
+    reach = {cls.name: get_reach(defs, get_used(cls)) for cls in classes}
     users: defaultdict[int, set[str]] = defaultdict(set)
 
     for cls in classes:
-        seen: dict[int, ast.stmt] = {}
-        queue = list(get_used(cls))
-
-        while queue:
-            stmt = defs.get(queue.pop())
-            if stmt is not None and stmt is not cls and id(stmt) not in seen:
-                seen[id(stmt)] = stmt
-                queue.extend(get_used(stmt))
-
-        for key in seen:
-            users[key].add(cls.name)
+        for name in reach[cls.name]:
+            stmt = defs.get(name)
+            if stmt is not None and stmt is not cls:
+                users[id(stmt)].add(cls.name)
 
     own: Counter[str] = Counter()
 
@@ -736,9 +781,67 @@ def gen_split_plan(path: Path) -> Iterator[str]:
             yield f"shared {path}:{stmt.lineno} {size} lines: {shared}"
 
     for cls in classes:
-        top = min([cls.lineno, *(d.lineno for d in cls.decorator_list)])
-        size = (cls.end_lineno or cls.lineno) - top + 1
+        size = get_span(cls)
         yield f"{cls.name} {path}:{cls.lineno} class={size} helpers={own[cls.name]}"
+        yield from gen_sibling_lines(reach[cls.name], size + own[cls.name], path)
+
+
+def gen_concept_plan(path: Path, pattern: re.Pattern[str]) -> Iterator[str]:
+    tree = ast.parse(path.read_text())
+    tests = {
+        stmt.name: stmt
+        for stmt in tree.body
+        if isinstance(stmt, ast.ClassDef) and stmt.name.startswith("Test")
+    }
+    defs = {
+        name: stmt
+        for stmt in tree.body
+        for name in get_defined(stmt)
+        if name not in tests
+    }
+    moved = [
+        (cls, member)
+        for cls in tests.values()
+        for member in cls.body
+        if isinstance(member, FUNCTION_NODES)
+        and member.name.startswith("test")
+        and pattern.search(member.name)
+    ]
+    taken = {id(member) for _, member in moved}
+    kept_nodes = [
+        member
+        for cls in tests.values()
+        for member in [*cls.decorator_list, *cls.bases, *cls.body]
+        if id(member) not in taken
+    ]
+    kept_nodes += [
+        stmt
+        for stmt in tree.body
+        if not get_defined(stmt) and not isinstance(stmt, ast.Import | ast.ImportFrom)
+    ]
+    reached = get_reach(defs, chain.from_iterable(get_used(m) for _, m in moved))
+    kept = get_reach(defs, chain.from_iterable(map(get_used, kept_nodes)))
+    helpers = {id(defs[n]): defs[n] for n in reached if n in defs}
+    shared = helpers.keys() & {id(defs[n]) for n in kept if n in defs}
+    owned = sorted(
+        (s for k, s in helpers.items() if k not in shared), key=lambda s: s.lineno
+    )
+    test_lines = sum(get_span(member) for _, member in moved)
+    owned_lines = sum(map(get_span, owned))
+    yield f"moved {path} {len(moved)} tests, {test_lines} lines"
+
+    for cls, member in moved:
+        yield f"  {cls.name}::{member.name} {path}:{member.lineno}"
+
+    for stmt in owned:
+        names = ", ".join(get_defined(stmt))
+        yield f"owned {names} {path}:{stmt.lineno} {get_span(stmt)} lines"
+
+    for stmt in sorted((helpers[k] for k in shared), key=lambda s: s.lineno):
+        yield f"shared {', '.join(get_defined(stmt))} {path}:{stmt.lineno}"
+
+    yield f"footprint {test_lines + owned_lines} lines"
+    yield from gen_sibling_lines(reached, test_lines + owned_lines, path)
 
 
 def merge(dest: str, spec: Spec, dry: bool, with_helpers: bool) -> list[Path]:
@@ -1015,6 +1118,11 @@ def main() -> int:  # noqa: C901
     mode.add_argument(
         "--plan-split", action="store_true", help="print FILE's class footprints"
     )
+    mode.add_argument(
+        "--plan-concept",
+        action="store_true",
+        help="with REGEX FILE...: plan moving the tests whose names match REGEX",
+    )
     parser.add_argument(
         "--above",
         metavar="NAME",
@@ -1042,6 +1150,15 @@ def main() -> int:  # noqa: C901
     if args.plan_split:
         for line in chain.from_iterable(
             gen_split_plan(Path(path)) for path in args.args
+        ):
+            print(line)
+    elif args.plan_concept:
+        pattern, *paths = args.args
+        if not paths:
+            raise SystemExit("--plan-concept needs REGEX FILE")
+        concept = re.compile(pattern)
+        for line in chain.from_iterable(
+            gen_concept_plan(Path(path), concept) for path in paths
         ):
             print(line)
     elif args.place_leads:

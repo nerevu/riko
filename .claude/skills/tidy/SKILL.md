@@ -287,20 +287,23 @@ neighborhood it affects:
    `--delete`/`--drop-row` for trims, `--place` to put helpers above their user,
    `--place-leads FILE...` to apply every `placement` lead (a twin pair's helper goes
    above the sync class), `--with-helpers` so a moved method carries the helpers only it
-   used, `--plan-split` for each class's footprint before a split; moves repoint doc
-   citations), and find a test's current home with `overlap_scan.py --where NAME`.
-   Usage: `move_tests.py DEST SPEC... [--before CLASS] [--rename NEW]` (plus
-   `--with-helpers`, `--dry-run`), `SPEC` being `path::Class` or `path::Class::method`
-   and `DEST` a path (classes) or `path::Class` (methods); `--rename` with `DEST` equal
-   to the spec's file renames the class in place; the mode flags above replace `DEST`
+   used, `--plan-split` for each class's footprint before a split, with up to three
+   destination files that share its riko imports and their before → after sizes,
+   `--plan-concept REGEX FILE` for the same plan over the tests whose names match; moves
+   repoint doc citations), and find a test's current home with
+   `overlap_scan.py --where NAME`. Usage:
+   `move_tests.py DEST SPEC... [--before CLASS] [--rename NEW]` (plus `--with-helpers`,
+   `--dry-run`), `SPEC` being `path::Class` or `path::Class::method` and `DEST` a path
+   (classes) or `path::Class` (methods); `--rename` with `DEST` equal to the spec's file
+   renames the class in place; the mode flags above replace `DEST`
    (`--check`/`--sort`/`--delete SPEC...`, `--merge DEST_CLASS SPEC...`,
    `--drop-row path::TABLE ID...`, `--place path::NAME... --above NAME`,
-   `--plan-split FILE`). Module constants that a move strands below code go back to the
-   top with `python .claude/skills/tidy/lift_constants.py FILE [FILE ...] [--dry-run]`
-   (logger, then `type` aliases, then constants private first, each helper a constant
-   calls just above it; it reports what it cannot move). After editing any of these
-   scripts, run the smoke tests:
-   `uv run --active --no-sync pytest .claude/skills/tidy/ --no-cov`.
+   `--plan-split FILE`, `--plan-concept REGEX FILE`). Module constants that a move
+   strands below code go back to the top with
+   `python .claude/skills/tidy/lift_constants.py FILE [FILE ...] [--dry-run]` (logger,
+   then `type` aliases, then constants private first, each helper a constant calls just
+   above it; it reports what it cannot move). After editing any of these scripts, run
+   the smoke tests: `uv run --active --no-sync pytest .claude/skills/tidy/ --no-cov`.
 
 Verify every finding against the code before acting on it; drop what you
 cannot substantiate.

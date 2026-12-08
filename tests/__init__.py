@@ -85,11 +85,13 @@ Files start coarse. ``manage lint --tests`` fails a file longer than the longest
 recorded in ``pyproject.toml``, a ceiling that ratchets down to 2000 lines as files
 split. Before splitting one past about 2000 lines, move out what
 belongs elsewhere and trim its overlaps; if it is still over, move its largest
-subject row, with the rows that share its concept, into a file named for that
-concept (``test_write.py`` came out of ``test_pipeline.py``). Merge one under
-about 300 lines back into its neighbor. A split or merge ends with an overlap
-check across the files it touched and their tier: each moved test asserts the
-subject its new row names, no test repeats another's input and outcome (in either
+subject row, with the rows that share its concept, into the tier file that already
+owns that concept when the two stay under 2000 lines together, or else into a file
+named for that concept (``test_write.py`` came out of ``test_pipeline.py``); the tidy
+``move_tests.py --plan-split`` lists the candidate files. Merge one under about 300
+lines into the neighbor ``manage lint --tests`` names. A split or merge ends with
+an overlap check across the files it touched and their tier: each moved test asserts
+the subject its new row names, no test repeats another's input and outcome (in either
 file, the other tiers, or a doctest), no class left behind belongs with the moved
 row, and every helper sits where the helper rule above puts it now that its users
 changed.
