@@ -625,6 +625,9 @@ def register_workflow_store(
     """
     Registers workflow stores (``WorkflowStore``) on the process-global resolver.
 
+    Like ``temporary_registrations``, registering is not thread-safe. Never register
+    while another thread resolves or runs workflows.
+
     Keyword Args:
         package: A package, or its import path, whose ``pipe_<id>.py`` files are each
             imported as a ``ResolvedWorkflow`` (a module exposing ``pipe`` and/or

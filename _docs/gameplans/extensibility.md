@@ -890,6 +890,7 @@ below specialize that foundation rather than form a competing core sequence.
 | [preview · Preview to a node](#slices) |  | Planned |
 | [dry-run · Dry run](#slices) |  | Planned |
 | [one-store-kind · One workflow-store kind](#slices) |  | Deferred |
+| [thread-safe-registration · Thread-safe registration](#slices) |  | Planned |
 <!-- /planning-slices -->
 
 **module-contract: Module contract.** One self-describing module definition for
@@ -979,6 +980,17 @@ same R5C nodes and side-effect classification as preview.
 describes.
 Deferred: nothing needs it. Revive it when a third workflow-store kind arrives or the
 resolver's two slots and their module-first precedence get in the way.
+
+**thread-safe-registration: Thread-safe registration.** Make registering safe while
+other threads resolve or run workflows. Today `ModuleRegistry` register/replace and the
+resolver's resolved-workflow cache race an in-flight build: the cache checks the
+registry generation only on read (`_resolve_cached_flow` in
+`riko/runtime/_workflow_resolver.py`) and stores a freshly built wrapper unguarded. A
+build that started before a module registration can therefore publish its old wrapper
+under the new generation, and a later unseeded run of that workflow reports a missing
+seed. Until then, `register_module`, `register_target`, and `register_workflow_store`
+document registration as not thread-safe, like `temporary_registrations`. No tripwire: a
+threaded race is not a deterministic probe.
 
 ---
 

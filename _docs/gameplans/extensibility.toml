@@ -60,3 +60,6 @@ blocked_by = ["R5C", "extensibility.module-contract"]
 [[slices]]
 id = "one-store-kind"
 deferred = true
+
+[[slices]]
+id = "thread-safe-registration"

@@ -94,6 +94,9 @@ private execution mode and adapts only when that side is absent.
   discovery views (`_scanned`, `_entry_points`, `_collisions` in
   `riko/runtime/_registry.py`) can become one cached name → entry-points index when the
   registry is next changed (external audit, triage 2026-11-27).
+- **Thread-safe registration.** Registering while another thread resolves or runs
+  workflows can leave a stale wrapper in the resolver's cache; planned as
+  [extensibility.md **thread-safe-registration**](extensibility.md#slices).
 
 ## Open ideas
 
