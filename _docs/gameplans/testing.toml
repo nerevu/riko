@@ -13,3 +13,6 @@ id = "import-lint-cases"
 
 [[slices]]
 id = "lifetime-proofs"
+
+[[slices]]
+id = "split-destinations"

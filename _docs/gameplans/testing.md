@@ -731,6 +731,7 @@ copy).
 | [public-surface-imports · Public tests import only supported names](#slices) |  | Planned |
 | [import-lint-cases · Same-layer import contract cases](#slices) |  | Planned |
 | [lifetime-proofs · Execution lifetime proofs](#slices) |  | Planned |
+| [split-destinations · Splits and merges find an existing home](#slices) |  | Planned |
 <!-- /planning-slices -->
 
 **typing: Type-check test split.** The `tests/typing/{valid,invalid}/` split, which
@@ -774,3 +775,18 @@ import-linter coverage gap lists as not yet covered.
 **lifetime-proofs: Execution lifetime proofs.** The functional external-resource
 lifecycle matrix of § 5b (sync and async resources under sync and async execution)
 and its two internal drift guards.
+
+**split-destinations: Splits and merges find an existing home.** Repeated splits must
+not leave several small files that share a concept (a 200-line split, then another
+200-line split, where one 400-line file is right). Today nothing checks this: the
+over-2000 advice in `riko/cli/_lint_tests.py` names only a new concept file, the
+under-300 advice says only "a neighboring file" (and is silent once a split file is
+over 300), and `move_tests.py --plan-split` sizes only the file being split. The slice
+makes three changes. (1) The size rule in `tests/__init__.py` and the over-2000 message
+say to move the concept into the tier file that already owns it, or else into a new file
+named for it. (2) The under-300 advice names the same-tier file that shares the most
+subjects and riko imports with it, with their combined line count. (3) `--plan-split`
+lists the same-tier files whose subjects or imports overlap each class it sizes, with
+each file's size before and after taking that class, so adding to an existing file under
+2000 lines is the first option. The sibling ranking is shared by (2) and (3), not
+implemented twice. Raised 2026-12-08.
