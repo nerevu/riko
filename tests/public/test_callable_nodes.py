@@ -15,7 +15,6 @@ from riko.definitions._nodes import CallableNode
 from riko.definitions._workflow_definition import Workflow
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import IdentityMode
-from riko.types._streams import Item
 from riko.types.modules import StrReplaceConf, StrReplaceConfRule
 from tests import X_ROW, X_ROWS, async_test, skipif_sync
 from tests._execution import build_sync_definition, registered_modules
@@ -23,6 +22,8 @@ from tests._lifecycle import VALUE, tokenized
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Generator, Iterable, Iterator, Mapping
+
+    from riko.types._streams import Item
 
 
 _THREAD = {"executor": "thread", "concurrency": 2, "ordered": True}
@@ -277,14 +278,6 @@ class TestPipelineMap:
         pipeline = Pipeline().map(str) | Pipeline().map(str)
         assert list(pipeline.workflow.nodes) == ["str-1", "str-2"]
         assert list(pipeline([1])) == ["1"]
-
-    def test_chaining_yields_the_last_nodes_type(self):
-        strings = Pipeline().map(str)
-        lengths = strings | Pipeline().map(len)
-        assert_type(lengths, Pipeline[int])
-        assert_type(strings | "count", Pipeline[Item])
-        assert_type(strings.pipe("count"), Pipeline[Item])
-        assert_type(strings.count(), Pipeline[Item])
 
     @skipif_sync
     def test_sync_iteration_bridges_an_async_callable(self):

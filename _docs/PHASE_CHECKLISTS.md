@@ -11,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **5149 passed / 127 xfailed**. The user commits.
+Suite: **5144 passed / 127 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -120,7 +120,7 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
 | [M8 · HigherGov MCP source release](gameplans/implementation-sequence.md#m8-highergov-mcp-source-release) | Planned |  |  |
 | [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
-| [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | Planned |  |  |
+| [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | In progress |  |  |
 <!-- /planning-track-r -->
 
 ## P1: API boundaries

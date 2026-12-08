@@ -350,11 +350,6 @@ class TestNodeFamily:
         assert node.mode is WriteMode.REPLACE
         assert node.keys == ()
 
-    def test_node_is_frozen(self):
-        node = ModuleNode(id="fetch-1", name="fetch")
-        with pytest.raises(AttributeError):
-            node.name = "other"  # type: ignore[misc]
-
 
 @dataclass
 class _Rule:

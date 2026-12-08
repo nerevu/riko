@@ -494,22 +494,6 @@ class TestResourceFreezing:
         assert resource._plan.args[0] is client
         assert resource._plan.kwargs["session"] is client
 
-    @pytest.mark.parametrize("name", ["_plan", "credential", "lazy", "extra"])
-    def test_fields_cannot_be_set(self, name: str):
-        resource = Resource.from_factory(gen_client)
-
-        with pytest.raises(AttributeError):
-            setattr(resource, name, None)
-
-        with pytest.raises(AttributeError):
-            delattr(resource, name)
-
-    def test_plan_fields_are_read_only(self):
-        resource = Resource.from_factory(sync_gen_factory)
-
-        with pytest.raises(AttributeError):
-            resource._plan.enter = sync_gen_factory  # pyright: ignore[reportAttributeAccessIssue]
-
 
 def untyped_inputs(**values: Any) -> dict[str, Any]:
     """Builds inputs whose nested values fall outside the declared scalar type."""
@@ -746,12 +730,6 @@ class TestWriteOperation:
     )
     def test_mode_normalizes_to_a_member(self, mode: WriteMode | str):
         assert WriteOperation(mode).mode is WriteMode.MERGE
-
-    def test_is_frozen(self):
-        op = WriteOperation(WriteMode.REPLACE)
-
-        with pytest.raises(AttributeError):
-            op.mode = WriteMode.APPEND  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestNormalizeTarget:

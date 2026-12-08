@@ -2,7 +2,11 @@
 """
 Provides the riko test suite and its shared helpers.
 
-Placing a test takes two lookups.
+Placing a test takes two lookups. A case that asserts only what the type checker
+reports is not a pytest test: it goes in ``typing/valid`` when the checker accepts it
+(an ``assert_type`` call) or in ``typing/invalid`` when it rejects it (read the value
+on its own line, then assign it on a line carrying a rule-scoped pyright ignore).
+Pytest never collects that folder.
 
 1. Tier, first match wins: ``functional`` when the test runs a CLI command, an
    ``examples`` pipeline, or a stored fixture workflow end to end; ``public`` when

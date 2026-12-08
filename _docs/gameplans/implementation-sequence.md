@@ -312,7 +312,7 @@ flowchart TD
     class n_M4 planned
     class n_R8 planned
     class n_R10 in_progress
-    class n_M5 planned
+    class n_M5 in_progress
     class n_M6 proposed
 ```
 <!-- /planning-graph -->

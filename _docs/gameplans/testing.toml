@@ -3,11 +3,12 @@ area = "foundations"
 # slices
 
 [[slices]]
-id = "split-destinations"
+id = "typing"
 landed = 2026-12-08
 
 [[slices]]
-id = "typing"
+id = "split-destinations"
+landed = 2026-12-08
 
 [[slices]]
 id = "public-surface-imports"

@@ -8,6 +8,7 @@ rules, and the suite's ``timeout`` backstop.
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -25,6 +26,7 @@ from riko.cli._lint_tests import (
     gen_rows_without_id,
     get_backstop,
 )
+from riko.cli._lint_typing import gen_baseline_issues, gen_typing_issues
 
 _ALPHA = """
 class TestAlpha:
@@ -65,6 +67,24 @@ _BOUND_FRAGMENTS = (
 )
 
 _OPTIONS = "[tool.pytest.ini_options]\n"
+_SHORT_ALPHA = f"from riko.x import thing\n{_ALPHA}"
+_GENERIC = "{lines} lines; consider merging it into a neighboring file"
+
+_NAMED = (
+    "{lines} lines; consider merging it into test_gamma.py "
+    "({together} lines together; both import thing)"
+)
+
+_NO_RULE = "ignore names no rule; write # pyright: ignore[rule]"
+_IN_VALID = "an accepted case carries an ignore; move it to typing/invalid"
+
+_REJECTS = (
+    "check_a rejects nothing; mark each rejected line with a rule-scoped pyright ignore"
+)
+
+_INVALID = "typing__invalid__x.py"
+_SCOPED = "def check_a():\n    f(1)  # pyright: ignore[reportArgumentType]\n"
+_FROZEN = "./tests/typing/invalid/frozen.py"
 
 _TIMEOUT_SUITE = """
 import time
@@ -409,6 +429,39 @@ FINDING_EXIT_CODES = [
 ]
 
 
+SHORT_FILE_CASES = [
+    pytest.param(None, "", _GENERIC, id="no-sibling"),
+    pytest.param(1000, "thing", _NAMED, id="fitting-sibling"),
+    pytest.param(1000, "other", _GENERIC, id="unshared-sibling"),
+    pytest.param(SPLIT_LINES, "thing", _GENERIC, id="oversized-sibling"),
+]
+
+
+TYPING_CASES = [
+    pytest.param(_INVALID, _SCOPED, [], id="marked-invalid"),
+    pytest.param(
+        _INVALID, "def check_a():\n    f(1)\n", [_REJECTS], id="unmarked-invalid"
+    ),
+    pytest.param("typing__valid__x.py", _SCOPED, [_IN_VALID], id="ignore-in-valid"),
+    pytest.param(
+        _INVALID,
+        "def check_a():\n    f(1)  # type: ignore\n",
+        [_NO_RULE, _REJECTS],
+        id="unscoped-ignore",
+    ),
+]
+
+
+BASELINE_CASES = [
+    pytest.param(
+        _FROZEN,
+        [f"{_FROZEN} is baselined; fix the case instead of hiding its error"],
+        id="typing-case",
+    ),
+    pytest.param("./riko/x.py", [], id="package-file"),
+]
+
+
 class TestTestsLint:
     """The tier test-layout lint check."""
 
@@ -479,6 +532,7 @@ class TestTestsLint:
         messages = _messages(tests_dir)
         assert [fatal for _, fatal in messages] == [False]
         assert "Move its largest concept" in messages[0][0]
+        assert "already owns" in messages[0][0]
 
     @pytest.mark.parametrize(("fatal", "line", "code"), FINDING_EXIT_CODES)
     def test_findings_print_and_set_the_exit_code(
@@ -493,18 +547,48 @@ class TestTestsLint:
         monkeypatch.setattr(_lint, "gen_layout_issues", lambda *_: [issue])
         monkeypatch.setattr(_lint, "gen_inline_tables", lambda _: iter(()))
         monkeypatch.setattr(_lint, "gen_rows_without_id", lambda _: iter(()))
+        monkeypatch.setattr(_lint, "gen_baseline_issues", lambda *_: iter(()))
+        monkeypatch.setattr(_lint, "gen_typing_issues", lambda _: iter(()))
         monkeypatch.setattr(_lint, "ratchet_longest", lambda *_, **_kw: 0)
 
         assert str(issue) == line
         assert _lint._lint_tests() == code
         assert line in capsys.readouterr().out
 
-    def test_short_files_get_advice_not_failure(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(("sibling", "name", "expected"), SHORT_FILE_CASES)
+    def test_short_files_get_advice_not_failure(
+        self, tmp_path: Path, sibling: int | None, name: str, expected: str
+    ) -> None:
         tests_dir = _write_suite(tmp_path)
-        (tests_dir / "public" / "test_alpha.py").write_text(_ALPHA, encoding="utf-8")
-        messages = _messages(tests_dir)
-        assert [fatal for _, fatal in messages] == [False]
-        assert "consider merging" in messages[0][0]
+        tier = tests_dir / "public"
+        (tier / "test_alpha.py").write_text(_SHORT_ALPHA, encoding="utf-8")
+
+        if sibling is not None:
+            text = f"from riko.x import {name}\nclass TestGamma: ...\n"
+            path = tier / "test_gamma.py"
+            path.write_text(text + "\n" * (sibling - 2), encoding="utf-8")
+
+        (tier / "__init__.py").write_text(generate_tier_index(tier), encoding="utf-8")
+        lines = len(_SHORT_ALPHA.splitlines())
+        together = lines + (0 if sibling is None else sibling)
+        message = expected.format(lines=lines, together=together)
+        assert _messages(tests_dir) == [(message, False)]
+
+    @pytest.mark.parametrize(("name", "source", "expected"), TYPING_CASES)
+    def test_typing_cases_carry_their_markers(
+        self, tmp_path: Path, name: str, source: str, expected: list[str]
+    ) -> None:
+        tests_dir = _write_suite(tmp_path, **{name: source})
+        issues = gen_typing_issues(tests_dir)
+        assert [issue.message for issue in issues] == expected
+
+    @pytest.mark.parametrize(("key", "expected"), BASELINE_CASES)
+    def test_baselined_typing_cases_are_rejected(
+        self, key: str, expected: list[str]
+    ) -> None:
+        text = json.dumps({"files": {key: []}})
+        issues = gen_baseline_issues(text, Path("baseline.json"))
+        assert [issue.message for issue in issues] == expected
 
 
 class TestTimeouts:
