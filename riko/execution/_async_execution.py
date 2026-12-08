@@ -191,17 +191,18 @@ async def _atake_streams(
     """
     Takes up to ``count`` of a splitter's async streams.
 
-    Closes ``streams`` after taking. When taking one fails, closes each stream it took.
+    Closes ``streams`` after taking. When taking one or closing ``streams`` fails,
+    closes each stream it took.
     """
     _streams: list[AsyncStreamOf[object]] = []
 
-    async with aclosing(aislice(streams, count)) as taken:
-        try:
+    try:
+        async with aclosing(aislice(streams, count)) as taken:
             async for stream in taken:
                 _streams.append(stream)
-        except BaseException as primary:
-            await _aclose_streams(primary, *_streams)
-            raise
+    except BaseException as primary:
+        await _aclose_streams(primary, *_streams)
+        raise
 
     return _streams
 

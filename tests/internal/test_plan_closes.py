@@ -732,6 +732,40 @@ FAILED_SPLITS = [
 ]
 
 
+class _CloseFailingCascade(_AcloseScriptedCascade):
+    """A scripted cascade whose close, sync or async, records itself and then fails."""
+
+    def close(self) -> None:
+        self.closes.append("cascade")
+        raise OSError("cascade close failed")
+
+    async def aclose(self) -> None:
+        self.close()
+
+
+def _cascade_branches(closes: list[str]) -> list[object]:
+    return [Closable(name, closes) for name in ("first", "second", "third")]
+
+
+def _sync_close_failing_plan(closes: list[str]) -> ExecutionPlan:
+    branches = _cascade_branches(closes)
+    cascade = partial(_CloseFailingCascade, closes=closes)
+    return _sync_scripted_plan(branches, cascade=cascade)
+
+
+def _async_close_failing_plan(closes: list[str]) -> ExecutionPlan:
+    branches = _cascade_branches(closes)
+    cascade = cast("AsyncCascade", _CloseFailingCascade(branches, closes))
+    return _async_cascade_plan([], make=lambda _: cascade)
+
+
+# A splitter, sync-only or async-only, whose cascade fails to close once every branch is
+# taken, with its run's seed.
+CASCADE_CLOSE_FAILURES = [
+    pytest.param(_sync_close_failing_plan, None, id="sync-only"),
+    pytest.param(_async_close_failing_plan, X_ROWS, id="async-only", marks=_SKIP),
+]
+
 # The branches a sync-only splitter hands out, the error a run raises, and the closes.
 UNREAD_BRANCH_CLOSES = [
     pytest.param(
@@ -1112,6 +1146,18 @@ class TestPlanClose:
 
         assert closes == expected
 
+    @pytest.mark.parametrize(("build", "seed"), CASCADE_CLOSE_FAILURES)
+    def test_run_closes_each_taken_branch_when_the_cascade_close_fails(
+        self, build, seed
+    ) -> None:
+        closes: list[str] = []
+        plan = build(closes)
+
+        with SyncExecution() as execution, pytest.raises(OSError, match="cascade"):
+            execution.run(plan, seed=seed)
+
+        assert closes == ["cascade", "first", "second", "third"]
+
     @pytest.mark.parametrize(
         ("script", "error", "match", "expected"), SYNC_RUN_SPLIT_CLOSES
     )
@@ -1423,6 +1469,20 @@ class TestAsyncPlanClose:
                 await execution.arun(plan, seed=seed)
 
         assert closes == expected
+
+    @pytest.mark.parametrize(("build", "seed"), CASCADE_CLOSE_FAILURES)
+    @async_test
+    async def test_arun_closes_each_taken_branch_when_the_cascade_close_fails(
+        self, build, seed
+    ) -> None:
+        closes: list[str] = []
+        plan = build(closes)
+
+        async with AsyncExecution() as execution:
+            with pytest.raises(OSError, match="cascade"):
+                await execution.arun(plan, seed=seed)
+
+        assert closes == ["cascade", "first", "second", "third"]
 
     @async_test
     async def test_arun_awaits_a_sync_splitter_branch_whose_only_close_is_async(

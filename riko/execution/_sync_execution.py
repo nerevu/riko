@@ -200,17 +200,18 @@ def take_streams(
     """
     Takes up to ``count`` of a splitter's streams.
 
-    Closes ``streams`` after taking. When taking one fails, closes each stream it took.
+    Closes ``streams`` after taking. When taking one or closing ``streams`` fails,
+    closes each stream it took.
     """
     _streams: list[StreamOf[object]] = []
 
-    with maybe_closing(streams):
-        try:
+    try:
+        with maybe_closing(streams):
             for stream in islice(streams, count):
                 _streams.append(stream)  # noqa: PERF402 (kept on a failed take)
-        except BaseException as primary:
-            _close_streams(primary, *_streams)
-            raise
+    except BaseException as primary:
+        _close_streams(primary, *_streams)
+        raise
 
     return _streams
 

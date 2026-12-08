@@ -348,7 +348,11 @@ CLASS_HISTORY = {
             "7f93251e (12-03 close failure noted on the with-block error; "
             "exception-chaining choice, no static shape); <[FIX] Close a seed when a "
             "run fails to start> (12-07 seed left open when a run failed to start "
-            "after planning)"
+            "after planning); <[FIX] Exit bridged resources inside their scope> (12-07 "
+            "resource scope shutdown; sync portal half only, a cancel scope pushed "
+            "inside a resource's own, not line-scannable); <[FIX] Close taken branches "
+            "on a failed cascade> (12-07 cascade close rollback; a try inside the "
+            "cascade's with, not line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
