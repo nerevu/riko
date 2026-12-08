@@ -4096,6 +4096,14 @@ count, and progress bar, opening into its slices laid out by their own
 `blocked_by` edges, each naming the work it still waits on. A slice that
 lands with a phase stays in that phase's work instead (user, 2026-11-27).
 
+**planning-data.gated-work: Gated work on the board.** Scheduled work is whatever an
+accepted milestone waits on, wherever it lives: a plan with slices a milestone waits on
+gets a card in Scheduled work, placed by the plan TOML's top-level `area`, and the
+shelf keeps only work no milestone waits on. A gated plan without an area is a planning
+problem, so gated work cannot fall back to the shelf. Release gates draw one lane box
+per gate lane: the longest chain of gates, then a lane per branch, such as M7 after M2
+(user, 2026-12-07).
+
 **planning-data.step-1: TOML sources and generated views.** TOML sources beside the
 first gameplans with slices (feed-native-streaming, database-transforms,
 agent-scenarios, agents, ai-inference, mcp, cli, and connectors), the generated

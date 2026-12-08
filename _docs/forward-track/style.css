@@ -112,8 +112,8 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 #gates { border-left: 1px solid var(--edge); padding-left: 28px; align-self: stretch; }
 .lane { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; }
 .lane h3 { font-size: 1.08rem; margin-bottom: 12px; }
-.areas { position: relative; display: flex; gap: 28px; align-items: flex-start; }
-.stack { display: flex; flex-direction: column; gap: 40px; min-width: 0; }
+.areas { position: relative; display: grid; gap: 40px 28px; align-items: start; }
+.areas > .area { min-width: 0; }
 .area { position: relative; z-index: 1; }
 .lgraph { position: relative; display: grid; column-gap: 12px; row-gap: 26px; justify-content: center; }
 .cell { display: grid; }
@@ -123,10 +123,11 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 .card:hover { border-color: var(--wire); }
 .card:target { outline: 3px solid var(--next); outline-offset: 2px; }
 .card.next_up { border-color: var(--next); background: var(--next-bg); }
-.card-top { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; overflow-wrap: normal; }
+.card.plan-card { border-style: dashed; } .card.plan-card h4 a { color: inherit; }
+.card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 4px; overflow-wrap: normal; }
 .card-top h4 { margin: 0; font-size: 1.1rem; }
 .badges { margin-left: auto; display: flex; gap: 4px; }
-.needs { display: inline-block; font: 600 11px var(--sans); color: var(--next); background: var(--next-bg); border: 1px solid color-mix(in srgb, var(--next) 40%, transparent); border-radius: 999px; padding: 0 7px; white-space: nowrap; }
+.needs { display: inline-block; font: 600 11px var(--sans); color: var(--next); background: var(--next-bg); border: 1px solid color-mix(in srgb, var(--next) 40%, transparent); border-radius: 999px; padding: 0 7px; max-width: 100%; }
 .shelf { display: grid; gap: 6px; }
 .shelf .sub { margin: 0 0 6px; }
 .shelf-row { display: grid; grid-template-columns: minmax(0, 1fr) 64px 64px minmax(80px, 180px); gap: 12px; align-items: center; }
@@ -172,6 +173,7 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 @media (prefers-reduced-motion: reduce) { .plan-name::before { transition: none; } .cell.moving, .cell.entering, .exit-copy { animation: none; } }
 .gates { display: grid; gap: 12px; }
 .gate { display: flex; flex-direction: column; gap: 10px; cursor: pointer; }
+.lane > .gate + .gate { margin-top: 12px; }
 .gate:hover { border-color: var(--wire); }
 .gate header { display: flex; align-items: center; gap: 8px; }
 .gate h3 { font-size: 1rem; margin: 0; flex: 1; }
@@ -205,7 +207,7 @@ footer { color: var(--muted); font-size: .88rem; border-top: 1px solid var(--lin
   .overview { grid-template-columns: 1fr 1fr; } .overview article:last-child { grid-column: span 2; }
   .focus { grid-template-columns: 1fr; }
 }
-@media (max-width: 640px) { .areas { flex-direction: column; align-items: stretch; } }
+@media (max-width: 640px) { .areas { grid-template-columns: 1fr !important; } .areas > .area { grid-column: auto !important; grid-row: auto !important; } }
 @media (max-width: 520px) {
   .overview { grid-template-columns: 1fr; } .overview article:last-child { grid-column: auto; }
   .rail li { grid-template-columns: 1fr; gap: 2px; }

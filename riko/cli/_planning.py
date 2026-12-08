@@ -24,7 +24,7 @@ import networkx as nx
 from attrs import define, field
 
 from riko.base._guards import require_listlike, require_mapping
-from riko.base._iterutils import gen_non_null
+from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import GAMEPLANS_DIR, SEQUENCE_PATH, TRACKER_PATH
 from riko.base._require_guards import (
     require_from_form,
@@ -89,7 +89,7 @@ _PHASE_KEYS = _CONTAINER_KEYS.union({"area", "doc", "decisions"})
 _LANE_KEYS = _CONTAINER_KEYS.union({"owner", "trigger"})
 _MILESTONE_KEYS = frozenset({*_EDGE_KEYS, "doc", "landed", "proposed"})
 _DECISION_KEYS = frozenset({"id", "settled"})
-_FILE_KEYS = frozenset({"phases", "milestones", "lanes", "slices"})
+_FILE_KEYS = frozenset({"area", "phases", "milestones", "lanes", "slices"})
 _SEQUENCE_DOC = SEQUENCE_PATH.name
 _TRACKER_DOC = relpath(TRACKER_PATH, GAMEPLANS_DIR)
 _AREAS_HEADING = "Areas"
@@ -870,6 +870,7 @@ class PlanFile:
 
     Attributes:
         id: The file's stem.
+        area: Its area key, which places its gated slices on the forward track.
         phases: The planning phases it declares.
         milestones: The milestones it declares.
         lanes: The lanes it declares.
@@ -883,6 +884,7 @@ class PlanFile:
     scheduled_after: ClassVar[tuple[str, ...]] = ()
 
     id: str
+    area: str | None = None
     phases: tuple[Node, ...] = ()
     milestones: tuple[Node, ...] = ()
     lanes: tuple[Lane, ...] = ()
@@ -911,6 +913,7 @@ class PlanFile:
         lanes = _require_tables(table, "lanes", what)
         return cls(
             id=stem,
+            area=_require_optional(str, table, "area", what),
             phases=tuple(
                 Node.from_phase_table(key, value, f"{what} phases.{key}")
                 for key, value in phases
@@ -1188,6 +1191,23 @@ class PlanningData:
         return tuple(refs)
 
     @cached_property
+    def gated_slices(self) -> Mapping[str, str]:
+        """
+        Each open plan slice an accepted milestone waits on, mapped to that milestone.
+
+        A plan slice is a top-level slice of a plan file. It counts while it is
+        self-landing and neither complete nor deferred, and its milestone is its leg.
+        """
+        plans = gen_instances(self._owners, PlanFile)
+        legs = {
+            item.ref: self.get_leg(item.ref)
+            for plan in plans
+            for item in plan.slices
+            if not item.lands_with and self._progress[item.ref].status not in _DONE
+        }
+        return {ref: leg for ref, leg in legs.items() if leg is not None}
+
+    @cached_property
     def next_slices(self) -> tuple[str, ...]:
         """The first few slices to work on next: the head of ``ready_slices``."""
         return self.ready_slices[:NEXT_COUNT]
@@ -1413,9 +1433,10 @@ class PlanningData:
 
     def _gen_release_problems(self) -> Iterator[str]:
         """
-        Generates open ``R`` track slices that no milestone waits for.
+        Generates open ``R`` track slices no milestone waits for, and arealess plans.
 
-        A slice holds back its container and the hosts it lands with.
+        A slice holds back its container and the hosts it lands with. A plan with
+        slices a milestone waits on needs an area to place its forward-track card.
         """
         graph: nx.DiGraph[str] = nx.DiGraph()
         graph.add_nodes_from(self.slices)
@@ -1447,6 +1468,13 @@ class PlanningData:
                     for ref in open_refs
                     if nx.descendants(graph, ref).isdisjoint(milestones)
                 )
+
+        gated = {self.slices[ref].container for ref in self.gated_slices}
+        yield from (
+            f"plan {owner.id} has slices a milestone waits on but no area"
+            for owner in self._owners
+            if isinstance(owner, PlanFile) and owner.id in gated and owner.area is None
+        )
 
     def _gen_progress_problems(self) -> Iterator[str]:
         """
@@ -1529,10 +1557,10 @@ class PlanningData:
             )
             missing = ((label, ref) for label, ref in named if ref not in self.sections)
             yield from (f"{label} {ref} has no Markdown home" for label, ref in missing)
-            area = owner.area if isinstance(owner, Node) else None
+            area = owner.area if isinstance(owner, Node | PlanFile) else None
 
             if area is not None and area not in self.areas:
-                yield f"planning phase {owner.id} names unknown area {area}"
+                yield f"{owner.label} {owner.id} names unknown area {area}"
 
     def _gen_exit_problems(self) -> Iterator[str]:
         """Generates ``R`` track planning phases whose exits do not close them."""
@@ -1566,6 +1594,7 @@ class PlanningData:
         Yields:
             Duplicate ids, unknown refs, malformed test ids, cycles, planning phases
             that unlock nothing, open ``R`` track slices no milestone waits for,
+            plans a milestone waits on with no area,
             landings out of step with their prerequisites, work
             started under an open decision, complete containers holding a deferred
             slice, future dates, Markdown naming no planning
