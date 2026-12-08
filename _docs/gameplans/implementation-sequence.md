@@ -2744,12 +2744,20 @@ lands as sub-slices, each leaving the suite green (user):
   the host records a sibling's failure, the next read or close raises it, even partway
   through a call's batch. An over-built first attempt (2026-12-06) was dropped.
 - **C4, concurrent fan-in:** puller tasks per fan-in input; `get_thread_demand` gains
-  the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids.
+  the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids. An async
+  resource that holds a cancel scope or task group across its `yield` fails at the
+  async unwind today: the unwind's shield scope sits above the resource's own scope,
+  so the exit stack leaves the scopes out of order and raises `RuntimeError`. Hosting
+  resources in the execution-owned task fixes it and flips
+  `TestAsyncResourceAcquisition::test_lifecycle_factory_opens_and_closes`'s
+  `[async_scoped_gen_factory]` and `[async_grouped_gen_factory]` rows.
 - **C5, close ownership:** the execution owns the skipped worker closes, the
   `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go
   and the five close-and-note sites fold into one sync and one async helper. Flips the
   split-source shutdown bound and `[asyncio-worker]` (reshaped to set an owner, since
-  that row builds no execution).
+  that row builds no execution). `_close_failed_run`'s separate `fail_after` budget
+  also folds into the execution's one shared cleanup budget; it is not one of the
+  three unbounded shields.
 - **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
   borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
   mapped-node streaming in both colors.

@@ -365,6 +365,20 @@ _BRIDGED_LIFECYCLE_FACTORIES = [
     for f in [*LIFECYCLE_FACTORIES, async_scoped_gen_factory, async_grouped_gen_factory]
 ]
 
+_SCOPED_RESOURCE_XFAIL = pytest.mark.xfail(
+    strict=True,
+    raises=RuntimeError,
+    reason="hosting async resources in an execution-owned task is not yet implemented",
+)
+
+_ASYNC_LIFECYCLE_FACTORIES = [
+    *LIFECYCLE_FACTORIES,
+    *(
+        pytest.param(f, id=f.__name__, marks=_SCOPED_RESOURCE_XFAIL)
+        for f in [async_scoped_gen_factory, async_grouped_gen_factory]
+    ),
+]
+
 
 async def _aacquire_twice(resource: Resource[Any]) -> list[object]:
     """Acquires ``resource`` twice in an async execution, keeping each outcome."""
@@ -948,7 +962,7 @@ class TestAsyncResourceAcquisition:
 
             assert events == ["closed"]
 
-    @pytest.mark.parametrize("factory", LIFECYCLE_FACTORIES)
+    @pytest.mark.parametrize("factory", _ASYNC_LIFECYCLE_FACTORIES)
     @async_test
     async def test_lifecycle_factory_opens_and_closes[T](
         self, factory: LifecycleFactory[T]
