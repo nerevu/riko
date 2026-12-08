@@ -1108,8 +1108,8 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
 
             processed = async_iter(auto_close(self._finish(result), result))
 
-        async with maybe_aclosing(aauto_close(processed, input_)) as iterator:
-            async for item in iterator:
+        async with maybe_aclosing(aauto_close(processed, input_)) as stream:
+            async for item in stream:
                 yield item
 
 

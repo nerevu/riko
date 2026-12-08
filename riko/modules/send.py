@@ -52,7 +52,7 @@ DEFAULTS: Defaults = {"max_wait": 5}
 
 
 async def async_parser(
-    stream: Feed,
+    feed: Feed,
     objconf: SendObjconf,
     tuples: PipeTuples,
     *,
@@ -93,8 +93,8 @@ async def async_parser(
     sent = []
 
     try:
-        async with maybe_aclosing(as_async(stream)) as items:
-            async for item in items:
+        async with maybe_aclosing(as_async(feed)) as stream:
+            async for item in stream:
                 await async_hub.publish(others, item, timeout=timeout)
                 sent.append(item)
     finally:

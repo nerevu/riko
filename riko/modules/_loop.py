@@ -115,8 +115,8 @@ async def _arun_loop(
             items = await maybe_async(embedder, parent)
             yielded = False
 
-            async with maybe_aclosing(as_async(_take(items, count))) as iterator:
-                async for value in iterator:
+            async with maybe_aclosing(as_async(_take(items, count))) as stream:
+                async for value in stream:
                     yielded = True
                     yield value if emit else build_with_value(parent, assign, value)
 

@@ -333,11 +333,11 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
         ...     yield 2
         >>>
         >>> async def main():
-        ...     async with maybe_aclosing(gen()) as items:
-        ...         async for item in items:
+        ...     async with maybe_aclosing(gen()) as stream:
+        ...         async for item in stream:
         ...             break
         ...
-        ...     print(item, items.ag_running, items.ag_frame)
+        ...     print(item, stream.ag_running, stream.ag_frame)
         >>>
         >>> run(main)
         1 False None
