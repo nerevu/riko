@@ -170,10 +170,10 @@ class EmptyPipelineError(PipelineError, LookupError):
 
 
 class CancelledCallError(RikoError):
-    """Raised when a mapped call is cancelled by something other than its caller."""
+    """Raised when a mapped call or its source is cancelled other than by its caller."""
 
     def __init__(self) -> None:
-        super().__init__("a mapped call was cancelled")
+        super().__init__("a mapped call or its source was cancelled")
 
 
 class PubSubError(RikoError):

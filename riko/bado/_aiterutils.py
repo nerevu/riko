@@ -65,8 +65,9 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
 
     Use ``as_async`` instead when ``source`` may be either sync or async.
 
-    Closing the stream, even before its first read, also closes ``source``. Similar to
-    how closing an :func:`as_async` stream closes its async iterable.
+    Closing the stream, even before its first read, also closes the iterator it opened
+    from ``source``. E.g., it closes ``source`` itself when ``source`` is an iterator.
+    Similar to how closing an :func:`as_async` stream closes its async iterator.
 
     Args:
         source: The sync iterable to wrap.

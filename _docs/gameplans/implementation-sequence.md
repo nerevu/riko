@@ -2905,6 +2905,12 @@ lands as sub-slices, each leaving the suite green (user):
   `[asyncio-task_group-acquired]` and `[asyncio-task_group-entered]`, and
   `TestWithResource::test_async_early_close_cancels_the_resource_task`'s
   `[asyncio-waits]` and `[asyncio-fails]`.
+  The in-task `_gen_batches` read behind `async_flat_map(ordered=True)` cannot tell a
+  source's own cancellation from an outside `task.cancel()`, so today that cancellation
+  escapes as a bare cancel; once the single driver reads sources in a task it owns, it
+  raises `CancelledCallError` there. Tripwire:
+  `TestAsyncMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` in
+  `tests/internal/test_stream_helpers.py` (strict xfail).
 - **C5, close ownership:** the execution owns the skipped worker closes, the
   `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go
   and the five close-and-note sites fold into one sync and one async helper. Flips the

@@ -352,7 +352,9 @@ CLASS_HISTORY = {
             "resource scope shutdown; sync portal half only, a cancel scope pushed "
             "inside a resource's own, not line-scannable); <[FIX] Close taken branches "
             "on a failed cascade> (12-07 cascade close rollback; a try inside the "
-            "cascade's with, not line-scannable)"
+            "cascade's with, not line-scannable); <[FIX] Fail on a source's own "
+            "cancellation> (12-08 distinct iterable owner never closed; not "
+            "line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -548,7 +550,8 @@ CLASS_HISTORY = {
             "exit strips the injected GeneratorExit by identity via "
             "_require_only_close, so earlier resources get the original close: "
             "ordinary with-completion passes None, but riko injects GeneratorExit to "
-            "close early; not line-scannable)"
+            "close early; not line-scannable); <[FIX] Fail on a source's own "
+            "cancellation> (12-08 source cancellation read as end of stream)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "

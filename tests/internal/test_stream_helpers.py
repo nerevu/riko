@@ -6,6 +6,7 @@ from __future__ import annotations
 import gc
 import threading
 import warnings
+from asyncio import CancelledError
 from functools import partial
 from inspect import iscoroutinefunction
 from math import inf
@@ -128,12 +129,26 @@ async def _cancelled_call(_: int) -> int:
     raise get_cancelled_exc_class()
 
 
+async def _gen_then_cancelled(received: Event) -> AsyncIterator[int]:
+    """Yields one item, then is cancelled from within once the reader has it."""
+    yield 1
+    await received.wait()
+    raise get_cancelled_exc_class()
+
+
 # Each mapper over a call whose own awaited operation is cancelled: eager, ordered, and
 # completion order.
 CANCELLED_CALLS = [
     pytest.param(lambda func: async_map(func, [1]), id="eager"),
     pytest.param(lambda func: _collect(async_map_stream(func, [1])), id="ordered"),
     pytest.param(lambda func: _collect(_hosted_unordered(func, [1])), id="unordered"),
+]
+# Each stream over a source whose own awaited operation is cancelled.
+CANCELLED_SOURCES = [
+    pytest.param(partial(_hosted_unordered, _double, limit=1), id="map"),
+    pytest.param(partial(_hosted_unordered, _double, limit=inf), id="map-unlimited"),
+    pytest.param(partial(async_map_stream, _double, limit=1), id="ordered"),
+    pytest.param(lambda source: async_merge([source], limit=1), id="merge"),
 ]
 
 
@@ -145,6 +160,50 @@ class TestAsyncMap:
     ):
         with fail_after(1), pytest.raises(CancelledCallError):
             await gather(_cancelled_call)
+
+    @pytest.mark.parametrize("build", CANCELLED_SOURCES)
+    @async_test
+    async def test_a_source_cancelled_from_within_raises_instead_of_ending(self, build):
+        received, results = Event(), []
+
+        async def collect() -> None:
+            async with build(_gen_then_cancelled(received)) as stream:
+                async for result in stream:
+                    results.append(result)
+                    received.set()
+
+        with fail_after(1), pytest.raises(CancelledCallError):
+            await collect()
+
+        assert len(results) == 1
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=CancelledError,
+        reason=(
+            "raising when a source cancels itself on the in-task batch path is not yet "
+            "implemented"
+        ),
+    )
+    @async_test
+    async def test_an_ordered_flat_map_source_cancelled_from_within_raises(self):
+        received, results = Event(), []
+
+        async def batch(item: int) -> list[int]:
+            return [item]
+
+        async def collect() -> None:
+            source = _gen_then_cancelled(received)
+            stream = async_flat_map(batch, source, limit=1)
+
+            async for result in stream:
+                results.append(result)
+                received.set()
+
+        with fail_after(1), pytest.raises(CancelledCallError):
+            await collect()
+
+        assert results == [1]
 
     @async_test
     async def test_a_missing_result_keeps_its_slot(self):
@@ -870,6 +929,39 @@ class _CloseCountingIterator:
             raise self.error
 
 
+class _DistinctOwner:
+    """Opens a separate iterator, and logs its own closes and the iterator's."""
+
+    def __init__(self, closes: list[str]) -> None:
+        self.closes = closes
+
+    def __iter__(self) -> Iterator[int]:
+        return _gen_tracked(self.closes)
+
+    def close(self) -> None:
+        self.closes.append("owner")
+
+
+class _AsyncDistinctOwner(_DistinctOwner):
+    def __aiter__(self) -> AsyncIterator[int]:
+        return _agen_tracked(self.closes)
+
+    async def aclose(self) -> None:
+        self.closes.append("owner")
+
+
+DISTINCT_OWNERS = [
+    pytest.param(_DistinctOwner, "gen", id="sync-owner"),
+    pytest.param(_AsyncDistinctOwner, "agen", id="async-owner"),
+]
+OWNER_STREAMS = [
+    pytest.param(partial(async_map_stream, _double, limit=1), id="ordered"),
+    pytest.param(partial(_hosted_unordered, _double, limit=1), id="unordered"),
+]
+UNLIMITED_SOURCES = [
+    pytest.param(iter, id="sync-source"),
+    pytest.param(as_async, id="async-source"),
+]
 AWAITING_CLEANUPS = [
     pytest.param(
         _AwaitingCleanupIterator,
@@ -1060,16 +1152,33 @@ class TestAsyncMapStream:
         assert closed == [True]
 
     @pytest.mark.parametrize("drain", [True, False], ids=["drained", "early-exit"])
+    @pytest.mark.parametrize("build", OWNER_STREAMS)
     @async_test
-    async def test_closes_a_self_iterating_source_once(self, drain):
+    async def test_closes_a_self_iterating_source_once(self, build, drain):
         source = _CloseCountingIterator()
 
         with fail_after(1):
-            async with async_map_stream(_double, source, limit=1) as stream:
+            async with build(source) as stream:
                 results = [r async for r in stream] if drain else [await anext(stream)]
 
         assert results == ([2, 4, 6] if drain else [2])
         assert source.closes == 1
+
+    @pytest.mark.parametrize("drain", [True, False], ids=["drained", "early-exit"])
+    @pytest.mark.parametrize(("owner", "iterator"), DISTINCT_OWNERS)
+    @pytest.mark.parametrize("build", OWNER_STREAMS)
+    @async_test
+    async def test_closes_a_distinct_owner_and_its_iterator_once(
+        self, build, owner, iterator, drain
+    ):
+        closes: list[str] = []
+
+        with fail_after(1):
+            async with build(owner(closes)) as stream:
+                results = [r async for r in stream] if drain else [await anext(stream)]
+
+        assert results == ([2, 4] if drain else [2])
+        assert sorted(closes) == sorted([iterator, "owner"])
 
     @async_test
     async def test_a_failed_close_of_the_source_is_not_retried(self):
@@ -1108,6 +1217,26 @@ class TestAsyncMapStream:
     @pytest.mark.parametrize("bound", ["limit", "buffer"])
     def test_infinite_bound_lifts_the_cap(self, build, expected, bound):
         assert sorted(run(_collect, build(**{bound: inf}))) == expected
+
+    @pytest.mark.parametrize("adapt", UNLIMITED_SOURCES)
+    @async_test
+    async def test_an_unlimited_map_calls_before_reading_the_whole_source(self, adapt):
+        pulls, firsts = 0, []
+
+        def gen() -> Iterator[int]:
+            nonlocal pulls
+
+            for item in range(2000):
+                pulls += 1
+                yield item
+
+        async def record(item: int) -> int:
+            firsts.append(pulls)
+            return item
+
+        results = await _collect(_hosted_unordered(record, adapt(gen()), limit=inf))
+        assert len(results) == 2000
+        assert firsts[0] < 2000
 
     @pytest.mark.parametrize("build", CROSS_TASK_CLOSES)
     @async_test

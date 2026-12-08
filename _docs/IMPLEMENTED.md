@@ -343,6 +343,16 @@ fixed worker count of at least 1); it preserves legitimate `None` results. Eager
 materialization is by design, with the streaming variants above as the bounded
 alternative.
 
+A mapped call or pool source read cancelled by something other than an enclosing scope
+(say, it awaited a cancelled future) raises `CancelledCallError` rather than ending its
+task group as if the stream had finished: `_raising_own_cancellation`
+(`riko/bado/_concurrent.py`) guards the call and every pool source read. The in-task
+`_gen_batches` read behind an ordered `async_flat_map` stays unguarded until the single
+async driver reads sources in a task it owns. `async_map_stream` and `async_merge` open
+their source through `_open_source`, which also closes a source that is not its own
+iterator once the block exits. An unlimited (`math.inf`) unordered pool checkpoints
+after starting each call, so calls run while the feeder is still reading.
+
 ## 7. Timeout
 
 > **Partial.** `idle`/`item` modes + `on_timeout` policy →

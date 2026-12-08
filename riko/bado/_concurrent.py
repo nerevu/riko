@@ -32,13 +32,15 @@ Examples:
 
 from __future__ import annotations
 
-from contextlib import aclosing, asynccontextmanager
+from collections.abc import AsyncIterable
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager, contextmanager
 from functools import wraps
 from math import inf, isinf
 from typing import TYPE_CHECKING, Literal, Self, overload
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import CancelledCallError
+from riko.base._funcutils import call_if_distinct
 from riko.base._iterutils import maybe_closing, raise_failures
 from riko.types._io import resolve_closer
 
@@ -50,6 +52,7 @@ from ._backend import (
     Event,
     MemoryObjectSendStream,
     Semaphore,
+    checkpoint,
     create_memory_object_stream,
     current_effective_deadline,
     get_cancelled_exc_class,
@@ -61,12 +64,13 @@ if TYPE_CHECKING:
     from asyncio import Task
     from collections.abc import (
         AsyncGenerator,
-        AsyncIterable,
         AsyncIterator,
         Awaitable,
         Callable,
         Coroutine,
+        Generator,
         Iterable,
+        Iterator,
     )
     from contextlib import AbstractAsyncContextManager
 
@@ -94,16 +98,52 @@ def _validate_pool_bounds(limit: object, buffer: object) -> None:
     require_limit(buffer, "buffer", minimum=0)
 
 
+@contextmanager
+def _raising_own_cancellation() -> Generator[None]:
+    """
+    Raises ``CancelledCallError`` for a cancellation no enclosing scope requested.
+
+    A call or source read that awaited a cancelled future would otherwise end its task
+    group as if it had been cancelled. That would silently drop the rest of the stream.
+    A cancellation from an enclosing scope still propagates.
+
+    """
+    try:
+        yield
+    except get_cancelled_exc_class() as cancelled:
+        if current_effective_deadline() == -inf:
+            raise
+
+        raise CancelledCallError from cancelled
+
+
+@asynccontextmanager
+async def _open_source[T](
+    source: AnyIterable[T],
+) -> AsyncGenerator[Iterator[T] | AsyncIterator[T], None]:
+    """
+    Opens ``source``'s iterator, and closes ``source`` on exit when it is not its own.
+
+    Whoever reads the iterator closes it. ``source`` closes once, after the block.
+
+    Yields:
+        The iterator opened from ``source``.
+
+    """
+    iterator = aiter(source) if isinstance(source, AsyncIterable) else iter(source)
+
+    async with AsyncExitStack() as stack:
+        if (owner := call_if_distinct(maybe_aclosing, source, iterator)) is not None:
+            stack.push_async_exit(owner)
+
+        yield iterator
+
+
 def _cap[T, S](
     func: Callable[[T], Awaitable[S]], budget: Semaphore | None
 ) -> Callable[[T], Awaitable[S]]:
     """
     Caps ``func``'s concurrency against a shared ``budget``.
-
-    A cancellation that no enclosing scope requested (say, the call awaited a cancelled
-    future) would otherwise end its task group as if it had been cancelled. That would
-    silently drop the result, so it raises ``CancelledCallError`` instead. A
-    cancellation from an enclosing scope still propagates.
 
     Returns:
         ``func`` wrapped to acquire ``budget`` per call (when given) and to raise
@@ -113,17 +153,12 @@ def _cap[T, S](
 
     @wraps(func)
     async def wrapped(item: T) -> S:
-        try:
+        with _raising_own_cancellation():
             if budget is None:
                 result = await func(item)
             else:
                 async with budget:
                     result = await func(item)
-        except get_cancelled_exc_class() as cancelled:
-            if current_effective_deadline() == -inf:
-                raise
-
-            raise CancelledCallError from cancelled
 
         return result
 
@@ -219,9 +254,11 @@ async def _start_item_tasks[T, S](
         async with sender:
             await drain(item, sender)
 
-    async with maybe_aclosing(as_async(source)) as stream, sender:
-        async for item in stream:
-            tg.start_soon(drain_one, item, sender.clone())
+    with _raising_own_cancellation():
+        async with maybe_aclosing(as_async(source)) as stream, sender:
+            async for item in stream:
+                tg.start_soon(drain_one, item, sender.clone())
+                await checkpoint()
 
 
 def _queue_item_tasks[T, S](
@@ -234,13 +271,14 @@ def _queue_item_tasks[T, S](
     Coroutine[object, object, None],
 ]:
     async def feed() -> None:
-        async with maybe_aclosing(as_async(source)) as _stream, sender:
-            async for item in _stream:
-                try:
-                    await sender.send(item)
-                except BrokenResourceError:
-                    # All workers have exited. Allow a legit pool error to surface.
-                    break
+        with _raising_own_cancellation():
+            async with maybe_aclosing(as_async(source)) as _stream, sender:
+                async for item in _stream:
+                    try:
+                        await sender.send(item)
+                    except BrokenResourceError:
+                        # All workers have exited. Allow a legit pool error to surface.
+                        break
 
     async def worker(
         sender: MemoryObjectSendStream[S], stream: MemoryObjectReceiveStream[T]
@@ -476,18 +514,21 @@ async def _host_pool[T, S](
         A stream of each result ``drain`` sends, in arrival order.
 
     """
+    _validate_pool_bounds(limit, buffer)
     done = Event()
 
-    async def run_pool(*, task_status: TaskStatus[_PoolStream[S]]) -> None:
+    async def run_pool(
+        items: AnyIterable[T], *, task_status: TaskStatus[_PoolStream[S]]
+    ) -> None:
         try:
             async with open_task_group() as pool:
-                results = _start_pool(pool, drain, source, limit=limit, buffer=buffer)
+                results = _start_pool(pool, drain, items, limit=limit, buffer=buffer)
                 task_status.started(_PoolStream(results, pool.cancel_scope, done))
         finally:
             done.set()
 
-    async with open_task_group() as tg:
-        stream: _PoolStream[S] = await tg.start(run_pool)
+    async with _open_source(source) as items, open_task_group() as tg:
+        stream: _PoolStream[S] = await tg.start(run_pool, items)
 
         try:
             yield stream
@@ -512,7 +553,10 @@ class _CloseOnce[T]:
         return self
 
     async def __anext__(self) -> T:
-        return await anext(self.source)
+        with _raising_own_cancellation():
+            item = await anext(self.source)
+
+        return item
 
     async def aclose(self) -> None:
         """Closes ``source`` unless an earlier close completed."""
@@ -574,9 +618,10 @@ async def _host_windows[T, S](
                 await sender.send(result)
 
     async with (
-        maybe_aclosing(_CloseOnce(as_async(source))) as items,
+        _open_source(source) as _source,
+        maybe_aclosing(_CloseOnce(as_async(_source))) as _stream,
         aclosing(
-            _gen_windows(func, items, limit=limit, buffer=buffer, budget=budget)
+            _gen_windows(func, _stream, limit=limit, buffer=buffer, budget=budget)
         ) as windows,
         _host_pool(drain, [windows], limit=1, buffer=0) as stream,
     ):
@@ -595,15 +640,18 @@ def async_map_stream[T, S](
     """
     Maps an async ``func`` over ``source`` concurrently as a bounded stream.
 
+    Use ``async_map`` instead when you want the results in a list.
+
     By default, the calls run in windows of ``limit + buffer`` items. This suits large
     or unbounded sources since the next window starts once the current one finishes. The
     calls start on entering the ``async with`` block and stop when it exits.
 
     Leaving the block early (e.g., a bare ``break`` or an error) stops them and closes
-    ``source``. So does closing the stream from any task. The close waits until the
-    calls exit. Never close it from inside ``func``: it will wait on itself forever.
+    the iterator read from ``source``. So does closing the stream from any task. The
+    close waits until the calls exit. A ``source`` that is not its own iterator, but has
+    a close of its own, also closes once the block exits.
 
-    Use ``async_map`` when you want the results in a list.
+    Never close it from inside ``func``: it will wait on itself forever.
 
     Args:
         func: An async function applied to each source item.
@@ -648,6 +696,9 @@ def async_map_stream[T, S](
 
         ValueError: On entering the block if ``limit`` is less than 1 or ``buffer`` is
             negative.
+
+        CancelledCallError: While reading, if a call or a ``source`` read is cancelled
+            by something other than the map.
 
     Examples:
         >>> from riko import run
@@ -863,12 +914,13 @@ def async_merge[S](
     Use ``async_flatten`` instead when each batch is a sync iterable to yield in order.
 
     Like :func:`async_map_stream`, but each input item is itself an async iterable.
-    Items interleave across iterables as they are produced, rather than one iterable at
+    Interleave items from iterables as they are produced, rather than one iterable at
     a time. ``limit`` and ``buffer`` bound in-flight memory. The workers run inside the
     ``async with`` block and stop when it exits or the stream is closed, from any task.
 
-    A close waits until the workers exit, so never close the stream from inside one of
-    the merged iterables: that close waits on itself forever.
+    A ``source`` that is not its own iterator, but has a close of its own, closes once
+    the block exits. A close waits until the workers exit, so never close the stream
+    from inside one of the merged iterables: that close waits on itself forever.
 
     Args:
         source: Iterable of async iterables to merge.
@@ -893,6 +945,9 @@ def async_merge[S](
         ValueError: On entering the block if ``limit`` is less than 1 or ``buffer`` is
             negative.
 
+        CancelledCallError: While reading, if a ``source`` read is cancelled by
+            something other than the merge.
+
     Examples:
         >>> from riko import run
         >>>
@@ -912,8 +967,9 @@ def async_merge[S](
     """
 
     async def drain(items: AsyncIterable[S], sender: MemoryObjectSendStream[S]) -> None:
-        async with maybe_aclosing(aiter(items)) as stream:
-            async for item in stream:
-                await sender.send(item)
+        with _raising_own_cancellation():
+            async with maybe_aclosing(aiter(items)) as stream:
+                async for item in stream:
+                    await sender.send(item)
 
     return _host_pool(drain, source, limit=limit, buffer=buffer)
