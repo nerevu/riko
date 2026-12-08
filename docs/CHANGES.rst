@@ -10,7 +10,7 @@ New
 - ``riko``:
 
   - errors: ``RemovedOptionError``, ``InvalidPipelineError``, ``EmptyPipelineError``,
-    and ``UnsupportedTargetError``
+    ``UnsupportedTargetError``, and ``CancelledCallError``
   - ``async_chain``, ``alist``, ``materialize``, and ``as_async(cooperative=…)``
   - ``list_module_metadata``, ``get_temp_path``, ``async_get_temp_path``, and
     ``Formats.JSONL``

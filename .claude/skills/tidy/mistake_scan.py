@@ -538,7 +538,8 @@ CLASS_HISTORY = {
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
             "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
-            "3bc20f65 (12-03 pool feeder stops on a dead worker)"
+            "3bc20f65 (12-03 pool feeder stops on a dead worker); <[FIX] Raise when a "
+            "mapped call is cancelled> (12-07 cancelled map call)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "

@@ -33,10 +33,12 @@ Examples:
 from __future__ import annotations
 
 from contextlib import aclosing, asynccontextmanager
-from math import isinf
+from functools import wraps
+from math import inf, isinf
 from typing import TYPE_CHECKING, Literal, Self, overload
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
+from riko.base._exceptions import CancelledCallError
 from riko.base._iterutils import maybe_closing, raise_failures
 from riko.types._io import resolve_closer
 
@@ -49,6 +51,8 @@ from ._backend import (
     MemoryObjectSendStream,
     Semaphore,
     create_memory_object_stream,
+    current_effective_deadline,
+    get_cancelled_exc_class,
     start_root_task,
 )
 from ._util import maybe_async, open_task_group
@@ -96,22 +100,32 @@ def _cap[T, S](
     """
     Caps ``func``'s concurrency against a shared ``budget``.
 
+    A cancellation that no enclosing scope requested (say, the call awaited a cancelled
+    future) would otherwise end its task group as if it had been cancelled. That would
+    silently drop the result, so it raises ``CancelledCallError`` instead. A
+    cancellation from an enclosing scope still propagates.
+
     Returns:
-        ``func`` wrapped to acquire ``budget`` per call, or ``func`` unchanged when
-        ``budget`` is ``None``.
+        ``func`` wrapped to acquire ``budget`` per call (when given) and to raise
+        ``CancelledCallError`` for its own cancellation.
 
     """
-    wrapped: Callable[[T], Awaitable[S]]
 
-    if budget is None:
-        wrapped = func
-    else:
+    @wraps(func)
+    async def wrapped(item: T) -> S:
+        try:
+            if budget is None:
+                result = await func(item)
+            else:
+                async with budget:
+                    result = await func(item)
+        except get_cancelled_exc_class() as cancelled:
+            if current_effective_deadline() == -inf:
+                raise
 
-        async def _wrapped(item: T) -> S:
-            async with budget:
-                return await func(item)
+            raise CancelledCallError from cancelled
 
-        wrapped = _wrapped
+        return result
 
     return wrapped
 
@@ -154,6 +168,7 @@ async def async_map[T, S](
     Raises:
         TypeError: If ``limit`` is a bool, or neither an integer nor ``math.inf``.
         ValueError: If ``limit`` is less than 1.
+        CancelledCallError: If a call is cancelled by something other than the map.
 
     Examples:
         >>> from riko import run

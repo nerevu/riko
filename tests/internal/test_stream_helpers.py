@@ -24,6 +24,7 @@ from riko.bado._backend import (
     Semaphore,
     async_sleep,
     fail_after,
+    get_cancelled_exc_class,
     lowlevel,
 )
 from riko.bado._backend import asyncify as backend_asyncify
@@ -50,7 +51,7 @@ from riko.bado.itertools import (
     async_reduce,
     coop_reduce,
 )
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import CancelledCallError, InvalidPipelineError
 from riko.base._guards import is_async_callable
 from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING
@@ -123,7 +124,28 @@ async def _agen_tracked(closes: list[str]) -> AsyncIterator[int]:
         closes.append("agen")
 
 
+async def _cancelled_call(_: int) -> int:
+    raise get_cancelled_exc_class()
+
+
+# Each mapper over a call whose own awaited operation is cancelled: eager, ordered, and
+# completion order.
+CANCELLED_CALLS = [
+    pytest.param(lambda func: async_map(func, [1]), id="eager"),
+    pytest.param(lambda func: _collect(async_map_stream(func, [1])), id="ordered"),
+    pytest.param(lambda func: _collect(_hosted_unordered(func, [1])), id="unordered"),
+]
+
+
 class TestAsyncMap:
+    @pytest.mark.parametrize("gather", CANCELLED_CALLS)
+    @async_test
+    async def test_a_call_cancelled_from_within_raises_instead_of_dropping(
+        self, gather
+    ):
+        with fail_after(1), pytest.raises(CancelledCallError):
+            await gather(_cancelled_call)
+
     @async_test
     async def test_a_missing_result_keeps_its_slot(self):
         """A function returning the missing sentinel still gets its slot."""

@@ -12,6 +12,7 @@ from riko.bado._concurrent import async_map, async_map_stream
 from riko.bado._util import async_return
 from riko.bado.itertools import alist, materialize
 from riko.base._exceptions import (
+    CancelledCallError,
     EmptyPipelineError,
     InvalidPipelineError,
     PipelineError,
@@ -79,6 +80,7 @@ __copyright__ = "Copyright 2015 Reuben Cummings"
 
 __all__ = [
     "Backends",
+    "CancelledCallError",
     "CastType",
     "Context",
     "DocumentShape",

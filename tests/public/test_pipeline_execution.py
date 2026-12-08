@@ -15,7 +15,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from riko.bado._backend import async_sleep, fail_after
+from riko.bado import run
+from riko.bado._backend import async_sleep, fail_after, get_cancelled_exc_class
+from riko.base._exceptions import CancelledCallError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
@@ -194,6 +196,22 @@ class TestWithExecution:
         pipeline = HASH.with_execution(overrides={"branch_buffer": 8})
         merged = pipeline.with_execution(overrides=overrides)
         assert dict(merged.settings.overrides) == expected
+
+    @skipif_sync
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    def test_a_map_call_cancelled_from_within_raises(self, ordered):
+        async def cancelled(_):
+            raise get_cancelled_exc_class()
+
+        execution = {"concurrency": 1, "ordered": ordered}
+        pipeline = Pipeline().map(cancelled).with_execution(**execution)
+
+        async def read():
+            async with pipeline.open([{"a": 1}]) as stream:
+                return [item async for item in stream]
+
+        with pytest.raises(CancelledCallError):
+            run(read)
 
     @pytest.mark.parametrize(("kwargs", "error", "match"), INVALID_SETTINGS)
     def test_invalid_settings_raise_at_call_time(self, kwargs, error, match):

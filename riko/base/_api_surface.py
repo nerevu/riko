@@ -77,6 +77,7 @@ OTHER = frozenset(
 
 ROOT_EXCEPTIONS = frozenset(
     {
+        "CancelledCallError",
         "EmptyPipelineError",
         "InvalidPipelineError",
         "PipelineError",
