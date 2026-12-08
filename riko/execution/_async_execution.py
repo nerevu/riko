@@ -86,7 +86,11 @@ from ._provenance import (
     arun_tracked_item,
     run_tracked_item,
 )
-from ._resource_acquisition import build_context_manager, call_factory
+from ._resource_acquisition import (
+    AsyncPassingClose,
+    build_context_manager,
+    call_factory,
+)
 from ._sync_execution import take_streams
 
 if TYPE_CHECKING:
@@ -373,7 +377,7 @@ def _call_and_take[R, T, **P](
 
 
 @define(eq=False)
-class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
+class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
     """
     Runs an execution plan asynchronously behind one exit stack.
 
@@ -382,7 +386,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
     share one limit on items in flight.
     """
 
-    _stack: AsyncExitStack = field(factory=AsyncExitStack, init=False)
+    _stack: AsyncExitStack[bool] = field(factory=AsyncExitStack[bool], init=False)
     _inflight: dict[Resource[object], Event] = field(factory=dict, init=False)
     _hosted: list[AsyncClosable] = field(factory=list, init=False)
     is_async: ClassVar[bool] = True
@@ -436,9 +440,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
         with CancelScope(shield=True), move_on_after(timeout) as scope:
             try:
-                suppressed = bool(await self._stack.__aexit__(exc_type, exc, traceback))
-            except Exception as raised:  # noqa: BLE001 (re-raised after noting)
-                raise_failures(msg, *self._cleanup_errors, primary=raised, reraise=True)
+                suppressed = await self._stack.__aexit__(exc_type, exc, traceback)
+            except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
+                raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
 
         if scope.cancelled_caught:
             timeout_msg = f"{msg} took longer than {timeout} seconds"
@@ -482,6 +486,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         Enters an async ``cm`` on the execution exit stack.
 
+        When ``cm`` only wraps an early close in an error group, the context managers
+        entered before it still see the original close.
+
         Args:
             cm: An asynchronous context manager to own for the execution.
 
@@ -490,7 +497,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
         """
         self._require_open("add an async resource to")
-        return await self._stack.enter_async_context(cm)
+        return await self._stack.enter_async_context(AsyncPassingClose(cm))
 
     async def _arecord_cleanup_error(
         self, func: AsyncFunc[object], *args: object, **kwargs: object

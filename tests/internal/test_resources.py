@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from contextlib import AbstractAsyncContextManager, contextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from functools import partial
 from threading import Barrier, Thread, get_ident
 from threading import Event as ThreadEvent
@@ -97,6 +97,73 @@ async def async_grouped_gen_factory(credential: str | None = None):
             yield connection
         finally:
             await connection.aclose()
+
+
+@contextmanager
+def _grouping_cm() -> Generator[str]:
+    try:
+        yield "value"
+    except GeneratorExit as closing:
+        raise BaseExceptionGroup("closed", [closing]) from None
+
+
+@asynccontextmanager
+async def _agrouping_cm() -> AsyncGenerator[str]:
+    try:
+        yield "value"
+    except GeneratorExit as closing:
+        raise BaseExceptionGroup("closed", [closing]) from None
+
+
+def _build_recording_cm(seen: list[BaseException | None]):
+    @contextmanager
+    def recording_cm() -> Generator[str]:
+        try:
+            yield "earlier"
+        except BaseException as error:
+            seen.append(error)
+            raise
+        else:
+            seen.append(None)
+
+    return recording_cm
+
+
+def _build_arecording_cm(seen: list[BaseException | None]):
+    @asynccontextmanager
+    async def arecording_cm() -> AsyncGenerator[str]:
+        try:
+            yield "earlier"
+        except BaseException as error:
+            seen.append(error)
+            raise
+        else:
+            seen.append(None)
+
+    return arecording_cm
+
+
+class _InterruptingCm:
+    def __enter__(self) -> str:
+        return "value"
+
+    def __exit__(self, *exc_info: object) -> None:
+        raise BaseExceptionGroup("interrupted", [KeyboardInterrupt()])
+
+
+def _fail_cleanup() -> None:
+    raise OSError("cleanup failed")
+
+
+def _build_leaking_cm(own: GeneratorExit):
+    @contextmanager
+    def leaking_cm() -> Generator[str]:
+        try:
+            yield "value"
+        except GeneratorExit as closing:
+            raise BaseExceptionGroup("closed", [closing, own]) from None
+
+    return leaking_cm
 
 
 async def _async_open_failing_factory():
@@ -371,6 +438,50 @@ _SCOPED_RESOURCE_XFAIL = pytest.mark.xfail(
     reason="hosting async resources in an execution-owned task is not yet implemented",
 )
 
+_SYNC_GROUPED_CLOSES = [
+    pytest.param(_grouping_cm, id="grouping_cm"),
+    pytest.param(_agrouping_cm, id="async_grouping_cm", marks=skipif_sync),
+    pytest.param(async_grouped_gen_factory, id="task_group", marks=skipif_sync),
+]
+
+# How the earlier context manager joins the execution: as a resource, or entered
+# directly.
+_SYNC_EARLIER_ENTRIES = [
+    pytest.param(
+        lambda execution, seen: execution.acquire(
+            Resource.from_lifecycle(_build_recording_cm(seen))
+        ),
+        id="acquired",
+    ),
+    pytest.param(
+        lambda execution, seen: execution.enter_context(_build_recording_cm(seen)()),
+        id="entered",
+    ),
+]
+
+_ASYNC_EARLIER_ENTRIES = [
+    pytest.param(
+        lambda execution, seen: execution.aacquire(
+            Resource.from_lifecycle(_build_recording_cm(seen))
+        ),
+        id="acquired",
+    ),
+    pytest.param(
+        lambda execution, seen: execution.enter_async_context(
+            _build_arecording_cm(seen)()
+        ),
+        id="entered",
+    ),
+]
+
+_ASYNC_GROUPED_CLOSES = [
+    pytest.param(_grouping_cm, id="grouping_cm"),
+    pytest.param(_agrouping_cm, id="async_grouping_cm"),
+    pytest.param(
+        async_grouped_gen_factory, id="task_group", marks=_SCOPED_RESOURCE_XFAIL
+    ),
+]
+
 _ASYNC_LIFECYCLE_FACTORIES = [
     *LIFECYCLE_FACTORIES,
     *(
@@ -634,12 +745,56 @@ class TestResourceAcquisition:
 
             assert events == ["closed"]
 
+    @pytest.mark.parametrize("enter_earlier", _SYNC_EARLIER_ENTRIES)
+    @pytest.mark.parametrize("factory", _SYNC_GROUPED_CLOSES)
+    def test_closing_early_passes_the_close_past_a_grouping_resource(
+        self, factory, enter_earlier
+    ) -> None:
+        closing, seen = GeneratorExit(), []
+        execution = SyncExecution()
+        enter_earlier(execution, seen)
+        execution.acquire(Resource.from_lifecycle(factory))
+        assert not execution.close(GeneratorExit, closing, None)
+        (received,) = seen
+        assert received is closing
+
     def test_sync_acquire_lone_cleanup_error_raises_bare(self) -> None:
         execution = SyncExecution()
         execution.acquire(Resource(_BadClient()))
 
         with pytest.raises(RuntimeError, match="cleanup failed"):
             execution.close()
+
+    def test_closing_early_raises_a_grouped_generator_exit_of_its_own(self) -> None:
+        closing, own = GeneratorExit(), GeneratorExit("own")
+        execution = SyncExecution()
+        execution.acquire(Resource.from_lifecycle(_build_leaking_cm(own)))
+
+        with pytest.raises(BaseExceptionGroup) as info:
+            execution.close(GeneratorExit, closing, None)
+
+        assert info.value.exceptions == (own,)
+
+    def test_closing_notes_cleanup_failures_on_a_base_exception_group(self) -> None:
+        execution = SyncExecution()
+        execution.queue_callback(_fail_cleanup)
+        execution.acquire(Resource.from_lifecycle(_InterruptingCm()))
+
+        with pytest.raises(BaseExceptionGroup) as info:
+            execution.close()
+
+        notes = getattr(info.value, "__notes__", [])
+        assert any("cleanup failed" in note for note in notes)
+
+    @skipif_sync
+    @pytest.mark.parametrize("build", SYNC_HANGING_CLEANUPS)
+    def test_closing_early_raises_a_recorded_cleanup_failure(self, build) -> None:
+        execution = SyncExecution(settings=ExecutionSettings(shutdown_timeout=0.05))
+        execution.acquire(build())
+        execution.acquire(Resource.from_lifecycle(_grouping_cm))
+
+        with pytest.raises(TimeoutError):
+            execution.close(GeneratorExit, GeneratorExit(), None)
 
     @skipif_sync
     def test_sync_bridged_lifecycle_open_error_raises(self) -> None:
@@ -734,6 +889,20 @@ async_connection = pytest.fixture(async_callable_factory)
 
 
 class TestAsyncResourceAcquisition:
+    @pytest.mark.parametrize("enter_earlier", _ASYNC_EARLIER_ENTRIES)
+    @pytest.mark.parametrize("factory", _ASYNC_GROUPED_CLOSES)
+    @async_test
+    async def test_closing_early_passes_the_close_past_a_grouping_resource(
+        self, factory, enter_earlier
+    ):
+        closing, seen = GeneratorExit(), []
+        execution = AsyncExecution()
+        await enter_earlier(execution, seen)
+        await execution.aacquire(Resource.from_lifecycle(factory))
+        assert not await execution.__aexit__(GeneratorExit, closing, None)
+        (received,) = seen
+        assert received is closing
+
     @pytest.mark.parametrize("build", AWAITABLE_CLEANUPS)
     @async_test
     async def test_async_cleanup_awaits_an_awaitable_cleanup_result(self, build):
@@ -1012,6 +1181,29 @@ class TestAsyncResourceAcquisition:
             await fail()
 
         assert events == ["close"]
+
+    @async_test
+    async def test_closing_early_raises_a_grouped_generator_exit_of_its_own(self):
+        closing, own = GeneratorExit(), GeneratorExit("own")
+        execution = AsyncExecution()
+        await execution.aacquire(Resource.from_lifecycle(_build_leaking_cm(own)))
+
+        with pytest.raises(BaseExceptionGroup) as info:
+            await execution.__aexit__(GeneratorExit, closing, None)
+
+        assert info.value.exceptions == (own,)
+
+    @async_test
+    async def test_closing_notes_cleanup_failures_on_a_base_exception_group(self):
+        execution = AsyncExecution()
+        execution.queue_callback(_fail_cleanup)
+        await execution.aacquire(Resource.from_lifecycle(_InterruptingCm()))
+
+        with pytest.raises(BaseExceptionGroup) as info:
+            await execution.__aexit__(None, None, None)
+
+        notes = getattr(info.value, "__notes__", [])
+        assert any("cleanup failed" in note for note in notes)
 
     @pytest.mark.xfail(
         strict=True,

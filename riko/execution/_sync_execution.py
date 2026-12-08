@@ -277,13 +277,13 @@ class _PortalLifecycle[T]:
         exc_type: type[BaseException] | None,
         exc: BaseException | None,
         traceback: TracebackType | None,
-    ) -> bool:
+    ) -> bool | None:
         suppressed = False
         scope = require_non_null(self._scope, "the lifecycle was never entered")
         scope.deadline = current_time() + self._timeout
 
         try:
-            suppressed = bool(await self._cm.__aexit__(exc_type, exc, traceback))
+            suppressed = await self._cm.__aexit__(exc_type, exc, traceback)
         except BaseException as error:
             if not scope.__exit__(type(error), error, error.__traceback__):
                 raise
@@ -394,7 +394,7 @@ class _RunStream[T]:
 
 
 @define(eq=False)
-class SyncExecution[T](_BaseExecution[ExitStack]):
+class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
     """
     Runs an execution plan synchronously behind one exit stack.
 
@@ -422,7 +422,7 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
     """
 
-    _stack: ExitStack = field(factory=ExitStack, init=False)
+    _stack: ExitStack[bool] = field(factory=ExitStack[bool], init=False)
     _pools: ExitStack = field(factory=ExitStack, init=False)
     _lifetime: _PoolLifetime | None = field(default=None, init=False)
     _portal: BlockingPortal | None = field(default=None, init=False)
@@ -498,16 +498,16 @@ class SyncExecution[T](_BaseExecution[ExitStack]):
 
         """
         self._stack.push(self._pools)
-        msg = SHUTDOWN_MSG
+        msg, suppressed = SHUTDOWN_MSG, False
 
         try:
-            suppressed = bool(self._stack.__exit__(exc_type, exc, traceback))
-        except Exception as raised:  # noqa: BLE001 (re-raised after noting)
-            raise_failures(msg, *self._cleanup_errors, primary=raised, reraise=True)
-        else:
-            primary = None if suppressed else exc
-            raise_failures(msg, *self._cleanup_errors, primary=primary)
-            return suppressed
+            suppressed = self._stack.__exit__(exc_type, exc, traceback)
+        except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
+            raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
+
+        primary = None if suppressed else exc
+        raise_failures(msg, *self._cleanup_errors, primary=primary)
+        return suppressed
 
     def close(
         self,

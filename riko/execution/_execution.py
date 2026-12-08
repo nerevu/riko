@@ -28,6 +28,7 @@ from riko.types._workflow import parse_port
 from ._adapt import select_embed
 from ._prepared import ExecutionExtras, NodeInputs, PreparedSplitter
 from ._provenance import PLACEHOLDER
+from ._resource_acquisition import PassingClose
 from ._resource_view import ResourceView
 
 if TYPE_CHECKING:
@@ -182,7 +183,9 @@ def _resolve_thread_budget() -> _ThreadBudget:
     return budget
 
 
-def _event_sink[S: (ExitStack, AsyncExitStack)](self: _BaseExecution[S]) -> EventSink:
+def _event_sink[S: (ExitStack[bool], AsyncExitStack[bool])](
+    self: _BaseExecution[S],
+) -> EventSink:
     return resolve_default(self.settings.event_sink, _NULL_EVENT_SINK)
 
 
@@ -190,7 +193,7 @@ events = Factory(_event_sink, takes_self=True)
 
 
 @define(eq=False)
-class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
+class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
     """
     Shares the state and checks both executions run, plus their one worker-thread call.
 
@@ -435,6 +438,9 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         """
         Enters a synchronous ``cm`` on the execution exit stack.
 
+        When ``cm`` only wraps an early close in an error group, the context managers
+        entered before it still see the original close.
+
         Args:
             cm: A synchronous context manager to own for the execution.
 
@@ -443,7 +449,7 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
 
         """
         self._require_open("add a resource to")
-        return self._stack.enter_context(cm)
+        return self._stack.enter_context(PassingClose(cm))
 
     def _require_bindings(
         self, binding: Mapping[str, ResourceName]

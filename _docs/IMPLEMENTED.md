@@ -1276,7 +1276,14 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   native context manager replaced it with), each cleanup failure is noted on that
   primary and logged, and the primary is raised; with no primary, a lone failure is
   raised bare and several as an `ExceptionGroup`. A `GeneratorExit` from closing a run
-  early counts as no primary, so that close raises the failure. A native replacement
+  early counts as no primary, so that close raises the failure. A `BaseExceptionGroup`
+  (one carrying `KeyboardInterrupt` or cancellation) gets the same notes. Every context
+  manager the execution enters (`enter_context`/`enter_async_context`, lifecycle
+  resources included) is wrapped in `PassingClose`/`AsyncPassingClose`
+  (`riko/execution/_resource_acquisition.py`): when its exit raises that exact
+  `GeneratorExit` back inside an error group, as a task group does, the wrapper strips
+  that instance and the exit stack hands the original close to the context managers
+  entered before it; anything else in the group still raises. A native replacement
   with no cleanup failures propagates bare. At the `with pipeline.open(...)` boundary a
   failed close replaces the block's own error, as plain Python context managers do.
 

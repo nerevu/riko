@@ -543,7 +543,12 @@ CLASS_HISTORY = {
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
             "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
             "3bc20f65 (12-03 pool feeder stops on a dead worker); <[FIX] Raise when a "
-            "mapped call is cancelled> (12-07 cancelled map call)"
+            "mapped call is cancelled> (12-07 cancelled map call); <[FIX] Unwrap an "
+            "early close a task group wraps> (12-07 grouped early close; each resource "
+            "exit strips the injected GeneratorExit by identity via "
+            "_require_only_close, so earlier resources get the original close: "
+            "ordinary with-completion passes None, but riko injects GeneratorExit to "
+            "close early; not line-scannable)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "

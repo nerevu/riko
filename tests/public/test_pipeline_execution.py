@@ -16,7 +16,12 @@ from types import SimpleNamespace
 import pytest
 
 from riko.bado import run
-from riko.bado._backend import async_sleep, fail_after, get_cancelled_exc_class
+from riko.bado._backend import (
+    async_sleep,
+    create_task_group,
+    fail_after,
+    get_cancelled_exc_class,
+)
 from riko.base._exceptions import CancelledCallError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
@@ -486,3 +491,77 @@ class TestAsyncPipelineFanInParallel:
             peak = max(peak, active)
 
         assert peak == 2
+
+
+async def _wait_for_cancel(log: list[str]) -> None:
+    try:
+        await async_sleep(inf)
+    finally:
+        log.append("cancelled")
+
+
+async def _fail_on_cancel(log: list[str]) -> None:
+    try:
+        await async_sleep(inf)
+    finally:
+        log.append("cancelled")
+        raise OSError("child cleanup failed")
+
+
+def _build_task_owning(child, log: list[str]) -> Pipeline:
+    async def owns_child():
+        async with create_task_group() as group:
+            group.start_soon(child, log)
+            yield {"owner": "svc"}
+
+    def use(item, *, svc):
+        return {"n": item, "owner": svc["owner"]}
+
+    resourced = Pipeline().with_resource("svc", owns_child)
+    return resourced.map(use, resources={"svc": "svc"})
+
+
+# A resource's task group owns a child task that either waits to be cancelled or
+# fails while it is cancelled.
+EARLY_CLOSE_CHILDREN = [
+    pytest.param(_wait_for_cancel, nullcontext(), id="waits"),
+    pytest.param(
+        _fail_on_cancel,
+        pytest.raises(
+            ExceptionGroup, check=lambda group: group.subgroup(OSError) is not None
+        ),
+        id="fails",
+    ),
+]
+
+
+@skipif_sync
+class TestWithResource:
+    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
+    def test_early_close_cancels_the_resource_task(self, child, closing):
+        log: list[str] = []
+        pipeline = _build_task_owning(child, log)
+
+        with closing, pipeline.open([1, 2, 3]) as stream:
+            assert next(stream) == {"n": 1, "owner": "svc"}
+
+        assert log == ["cancelled"]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=RuntimeError,
+        reason=(
+            "hosting async resources in an execution-owned task is not yet implemented"
+        ),
+    )
+    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
+    @pytest.mark.anyio
+    async def test_async_early_close_cancels_the_resource_task(self, child, closing):
+        log: list[str] = []
+        pipeline = _build_task_owning(child, log)
+
+        with closing:
+            async with pipeline.open([1, 2, 3]) as stream:
+                assert await anext(stream) == {"n": 1, "owner": "svc"}
+
+        assert log == ["cancelled"]

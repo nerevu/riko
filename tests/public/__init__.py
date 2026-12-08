@@ -24,7 +24,8 @@ Index (file, then the subjects it owns, in file order):
                                   PipelineConditionalNodes, PipelineSeeding,
                                   PipelineStream
     test_pipeline_execution.py    WithExecution, ExecutionSettings,
-                                  AsyncBoundedParallel, AsyncPipelineFanInParallel
+                                  AsyncBoundedParallel, AsyncPipelineFanInParallel,
+                                  WithResource
     test_workflow.py              Workflow, NodeFamily, Nodes, ResourceBinding,
                                   CallableNode, RequireRunnableOnly, Validate,
                                   CompileWorkflow, WorkflowFixtures
