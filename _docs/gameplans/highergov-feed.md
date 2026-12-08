@@ -233,6 +233,12 @@ Record expected fields, required fields, types, nullability, stable external IDs
 available, and representative payloads. Also capture before/after output fixtures for
 functions being moved to Pipeline execution.
 
+Explore before fixing contracts: query the [HigherGov MCP](#highergov-mcp) from an AI
+assistant to learn which searches, filters, and fields the application actually needs,
+then write the matching REST calls and capture their fixtures. Exploration only picks
+what to capture; fixtures and contracts always come from REST, CSV, scrape, and Airtable
+output, never from MCP responses.
+
 ### Minimal callable Pipeline nodes
 
 Implement only the callable functionality HigherGov needs, using the common
@@ -542,6 +548,13 @@ One opportunity may expand to multiple documents, hence `flat_map`. Do not flatt
 summary chunks into independent records when chunk order/state is internal to one
 document summarization.
 
+Cheaper summaries: the HigherGov MCP's `get_opportunity_documents` tool returns
+documents *and extracted text*. Before building `extract_document_text`, check whether
+the REST document endpoint returns the same extracted text. If it does, summarize from
+that text and drop local extraction (and the download, whose `download_url` expires
+after 60 minutes); keep local extraction only for documents that arrive without text.
+The pipeline still calls REST, not the MCP (see [HigherGov MCP](#highergov-mcp)).
+
 ### 5. Airtable pagination and updates
 
 A Feed-native source may validate authoritative metadata before emitting records
@@ -612,6 +625,55 @@ The concrete tabular conversion contract belongs to `tabular-interop.md`.
 Keep SQL/Airtable/object storage as durable application/run boundaries rather than
 trying to carry one live stream through every HigherGov script before
 checkpoint/orchestration requirements justify it.
+
+---
+
+## HigherGov MCP
+
+HigherGov ships a remote, read-only MCP server (`https://www.highergov.com/mcp/`,
+Streamable HTTP, the REST API key as a bearer header). Its documented tools search
+opportunities, contract/IDV/grant/sub-award awards, awardees, and NSN/DIBBS data, and
+fetch opportunity documents with extracted text. Read 2026-12-07 from
+`docs.highergov.com/import-and-export/highergov-mcp`.
+
+It is **not an ingestion source** for this plan: the docs give no parameter names,
+return schema, or pagination, so its output cannot be held to a schema contract.
+Ingestion stays on REST, CSV, scrape, and Airtable.
+
+Constraints on any use:
+
+- **Quota.** Every subscription gets 10,000 records/month. The docs imply, but do not
+  state, that MCP and REST share that allowance; confirm with HigherGov before
+  `integration` tunes API volume, and cap and cache any MCP lookups.
+- **No fixed shape.** MCP results can feed advisory enrichment, never schema-checked
+  boundaries.
+- **Read-only.** No documented tool writes; Airtable stays the write boundary.
+- **Repeatability.** Agent-driven lookups vary run to run; record the tool calls and
+  keep derived scores advisory, like fuzzy rename candidates.
+
+Adopted uses: exploring before fixing contracts (Golden outputs and ingestion
+contracts), cheaper document summaries (§4 HigherGov document fetching), and, on the
+riko side, a remote test target plus an MCP-tool source in [mcp.md](mcp.md).
+
+### Additional research areas
+
+Research only: none is a slice until a demonstrated application need justifies it.
+
+- **Incumbent and competitor enrichment.** Give `analyze_entry` bounded tool access to
+  look up prior awards on the same agency and NAICS (`search_federal_contracts`,
+  `search_federal_idvs`), the likely incumbent's profile (`get_awardee_detail`), and
+  related sub-awards, for better-informed bid/no-bid scoring and recompete detection.
+  This is an application change in the HigherGov repository with a per-run lookup cap.
+- **Teaming-partner research.** `search_awardees` by capability, NAICS, UEI, or CAGE as
+  a per-opportunity "who could we team with / who usually wins this" enrichment.
+- **Analyst self-service.** The BD team queries HigherGov directly from an AI assistant
+  instead of requesting new pipeline features.
+- **New data sources.** NSN/DIBBS, IDV, and sub-award data are not ingested today; use
+  the MCP to judge whether any earns a REST integration.
+- **Serving curated output.** Readers already get enriched records through the
+  read-only Airtable mirror. A riko MCP server over the same data (the `mcp-server`
+  slice in [mcp.md](mcp.md)) is worth it only if readers want to query it from an AI
+  assistant.
 
 ---
 
