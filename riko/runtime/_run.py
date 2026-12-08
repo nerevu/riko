@@ -4,25 +4,25 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Iterator
-from contextlib import (
-    AsyncExitStack,
-    ExitStack,
-    asynccontextmanager,
-    contextmanager,
-    nullcontext,
-)
+from contextlib import AsyncExitStack, ExitStack, asynccontextmanager, contextmanager
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Never, Self
 
 from attrs import define, field
 
-from riko.bado._util import maybe_aclosing, maybe_closing
+from riko.bado._aiterutils import maybe_aclosing
 from riko.base._exceptions import PipelineStateError
-from riko.base._iterutils import warn_unclosed
-from riko.execution._async_execution import AsyncExecution
+from riko.base._iterutils import maybe_closing, warn_unclosed
+from riko.execution._async_execution import (
+    AsyncExecution,
+    _aclosing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
+)
+from riko.execution._execution import closing_unread_seed
 from riko.execution._prepared import ExecutionPlan
-from riko.execution._sync_execution import SyncExecution
-from riko.types._streams import is_item_or_iterable
+from riko.execution._sync_execution import (
+    SyncExecution,
+    _closing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
@@ -49,11 +49,8 @@ def _open_run[T](
     definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
 ) -> Generator[StreamOf[T]]:
     """Sync executes a definition and yields the stream it runs."""
-    try:
+    with _closing_unopened_seed(seed):
         plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
-    except BaseException:
-        with maybe_closing(seed) if is_item_or_iterable(seed) else nullcontext():
-            raise
 
     with SyncExecution(definition.context, settings=definition.settings) as execution:
         stream = execution.run(plan, seed=seed)
@@ -67,11 +64,8 @@ async def _aopen_run[T](
     definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
 ) -> AsyncGenerator[AsyncStreamOf[T]]:
     """Async executes a definition and yields the stream it runs."""
-    try:
+    async with _aclosing_unopened_seed(seed):
         plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
-    except BaseException:
-        async with maybe_aclosing(seed) if is_item_or_iterable(seed) else nullcontext():
-            raise
 
     execution = AsyncExecution(definition.context, settings=definition.settings)
 
@@ -395,8 +389,8 @@ class _PipelineStream[T]:
         finally:
             self._state = _RunState.CLOSED
 
-        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
-            with maybe_closing(seed):
+        if state is _RunState.PENDING:
+            with closing_unread_seed(self.seed):
                 pass
 
     def close(self) -> None:
@@ -488,8 +482,8 @@ class _PipelineStream[T]:
         finally:
             self._state = _RunState.CLOSED
 
-        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
-            async with maybe_aclosing(seed):
+        if state is _RunState.PENDING:
+            async with closing_unread_seed(self.seed, is_async=True):
                 pass
 
     async def aclose(self) -> None:

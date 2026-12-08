@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from contextlib import AsyncExitStack, aclosing
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
@@ -19,6 +19,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 
 from attrs import define, field
 
+from riko.bado._aiterutils import aauto_close, as_async, maybe_aclosing
+from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     CancelScope,
     Event,
@@ -27,25 +29,11 @@ from riko.bado._backend import (
     lowlevel,
     move_on_after,
 )
-from riko.bado._util import (
-    amap_values,
-    as_awaitable,
-    asyncify,
-    maybe_aclosing,
-    maybe_async,
-    syncify,
-)
-from riko.bado.itertools import (
-    AsyncTee,
-    aauto_close,
-    aislice,
-    amap,
-    as_async,
-    async_flat_map,
-)
+from riko.bado._concurrent import async_flat_map
+from riko.bado._util import amap_values, as_awaitable, asyncify, maybe_async, syncify
+from riko.bado.itertools import aislice, amap
 from riko.base._config import DEFAULT_OUTPUT
-from riko.base._config import settings as config
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner
 from riko.base._guards import AsyncClosable
 from riko.base._iterutils import auto_close, partition, raise_failures
@@ -77,6 +65,7 @@ from riko.types._wrappers import RunsItems
 from ._adapt import to_async, to_sync
 from ._concurrency import build_item_call
 from ._execution import (
+    BRANCH_COUNT_MSG,
     DEFAULT_ENVELOPES,
     SHUTDOWN_MSG,
     Acquisition,
@@ -84,6 +73,7 @@ from ._execution import (
     _Acquired,  # pyright: ignore[reportPrivateUsage]
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
     _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
+    closing_unread_seed,
 )
 from ._prepared import NO_PIPE_MSG, ExecutionExtras, PreparedNode, PreparedSplitter
 from ._provenance import (
@@ -92,13 +82,16 @@ from ._provenance import (
     arun_tracked_item,
     run_tracked_item,
 )
-from ._resource_acquisition import build_context_manager, call_factory
-from ._resource_view import ResourceView
+from ._resource_acquisition import (
+    AsyncPassingClose,
+    build_context_manager,
+    call_factory,
+)
 from ._sync_execution import take_streams
 
 if TYPE_CHECKING:
     from collections import Counter
-    from collections.abc import Awaitable, Iterator
+    from collections.abc import AsyncGenerator, Awaitable, Iterator
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
 
@@ -109,7 +102,7 @@ if TYPE_CHECKING:
     from riko.types._feed import EnvelopeGenerator
     from riko.types._resource import Cleanup
     from riko.types._streams import AnyIterable, AsyncStreamOf, Cascade, StreamOf
-    from riko.types._workflow import NodeId, OutputName, PortKey
+    from riko.types._workflow import NodeId, OutputName, Port, PortKey
     from riko.types._wrappers import AsyncFunc
 
     from ._adapt import WorkerCall
@@ -128,37 +121,53 @@ async def _agen_envelopes[T](
     call: AsyncItemCall[T],
     node_id: NodeId,
     identity: IdentityMode | None,
-    stream: AsyncEnvelopeStream[T],
+    envelopes: AsyncEnvelopeStream[T],
 ) -> AsyncEnvelopeStream[T]:
     """
     Runs a mappable node's per-item call on each envelope's value, one item at a time.
 
-    The item being read is closed when the stream is closed early.
+    Closes the item being read when ``envelopes`` is closed early.
     """
-    async for parent in stream:
+    async for parent in envelopes:
         results = call(parent.value)
         args = (node_id, results, parent, identity)
 
-        async with aclosing(agen_result_envelopes(*args)) as envelopes:
-            async for envelope in envelopes:
+        async with aclosing(agen_result_envelopes(*args)) as _envelopes:
+            async for envelope in _envelopes:
                 yield envelope
 
 
 async def _awrap[T](
-    values: AsyncStreamOf[T], stream: AsyncEnvelopeStream[object]
+    values: AsyncStreamOf[T],
+    envelopes: AsyncEnvelopeStream[object],
+    *,
+    strict: bool,
+    node_id: NodeId,
+    port: Port,
 ) -> AsyncEnvelopeStream[T]:
     """
-    Matches each splitter stream value with the input envelope it came from.
+    Matches each ``values`` with the input envelope it came from.
 
-    Stops at whichever runs out first and drops stream values past the last input item.
+    By default, stops when either ``values`` or ``envelopes`` run out, like ``zip``.
+    With ``strict``, it works like ``zip(…, strict=True)`` and verifies neither
+    ``values`` nor ``envelopes`` runs out before the other.
+
+    Raises:
+        PipelineError: If ``strict``, and the port yields a different number of items
+            than the splitter read.
+
     """
     async for value in values:
-        try:
-            envelope = await anext(stream)
-        except StopAsyncIteration:
+        if (envelope := await anext(envelopes, None)) is None:
+            if strict:
+                raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "more"))
+
             break
 
         yield envelope.with_value(value)
+    else:
+        if strict and await anext(envelopes, None) is not None:
+            raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "fewer"))
 
 
 async def _aclose_streams(primary: BaseException | None, *streams: object) -> None:
@@ -177,22 +186,23 @@ async def _aclose_streams(primary: BaseException | None, *streams: object) -> No
 
 
 async def _atake_streams(
-    limit: int, streams: AsyncIterable[AsyncStreamOf[object]]
+    count: int, streams: AsyncIterable[AsyncStreamOf[object]]
 ) -> list[AsyncStreamOf[object]]:
     """
-    Takes up to ``limit`` of a splitter's async streams.
+    Takes up to ``count`` of a splitter's async streams.
 
-    Closes ``streams`` after taking. When taking one fails, closes each stream it took.
+    Closes ``streams`` after taking. When taking one or closing ``streams`` fails,
+    closes each stream it took.
     """
     _streams: list[AsyncStreamOf[object]] = []
 
-    async with aclosing(aislice(streams, limit)) as taken:
-        try:
+    try:
+        async with aclosing(aislice(streams, count)) as taken:
             async for stream in taken:
                 _streams.append(stream)
-        except BaseException as primary:
-            await _aclose_streams(primary, *_streams)
-            raise
+    except BaseException as primary:
+        await _aclose_streams(primary, *_streams)
+        raise
 
     return _streams
 
@@ -209,6 +219,16 @@ def _async_queue_close[T](
     if closer is not None:
         runner = maybe_async.using(inline=inline, abandon_on_cancel=True)
         callback(runner.partial(closer))
+
+
+@asynccontextmanager
+async def _aclosing_unopened_seed(seed: object) -> AsyncGenerator[None]:
+    """Closes a seed no execution has opened yet when the block raises."""
+    try:
+        yield
+    except BaseException:
+        async with closing_unread_seed(seed, is_async=True):
+            raise
 
 
 @define(eq=False)
@@ -353,7 +373,7 @@ def _call_and_take[R, T, **P](
 
 
 @define(eq=False)
-class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
+class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
     """
     Runs an execution plan asynchronously behind one exit stack.
 
@@ -362,18 +382,23 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
     share one limit on items in flight.
     """
 
-    _stack: AsyncExitStack = field(factory=AsyncExitStack, init=False)
+    _stack: AsyncExitStack[bool] = field(factory=AsyncExitStack[bool], init=False)
     _inflight: dict[Resource[object], Event] = field(factory=dict, init=False)
+    _hosted: list[AsyncClosable] = field(factory=list, init=False)
     is_async: ClassVar[bool] = True
 
     @cached_property
-    def _concurrency_budget(self) -> Semaphore:
-        """A cap shared by all mappable nodes on the number of items in flight."""
+    def _concurrency_budget(self) -> Semaphore | None:
+        """
+        A cap shared by all mappable nodes on the number of items in flight.
+
+        ``None`` when the limit is ``math.inf``.
+        """
         if (limit := self.settings.async_policy.limit) is None:
             msg = "only a concurrent execution has an item limit to share"
             raise InvalidPipelineError(msg)
 
-        return Semaphore(limit)
+        return Semaphore(limit) if isinstance(limit, int) else None
 
     async def __aenter__(self) -> Self:
         return self
@@ -387,38 +412,40 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         Unwinds the exit stack under a shutdown timeout window.
 
-        Bounds the whole unwind by the settings' ``shutdown_timeout``. Logs and notes a
-        timeout as a cleanup failure on the remaining error. Abandons a sync close
-        running on a worker after timeout. If a context manager on the stack raises, its
-        error replaces ``exc``. Else if one returns true, the stack suppresses ``exc``.
+        Stops hosted calls first, so none outlives a resource. Bounds the whole unwind
+        by the settings' ``shutdown_timeout``. Logs and notes a timeout as a cleanup
+        failure on the remaining error. Abandons a sync close running on a worker after
+        timeout.
 
         Returns:
-            Whether the ``exc`` was suppressed.
+            Whether the ``exc`` was suppressed. This occurs if a context manager on the
+            stack raises, or returns true.
 
         Raises:
-            Exception: The cleanup failure, when there is only one and ``exc`` was
-                suppressed, is ``None``, or is a ``GeneratorExit``.
+            Exception: The cleanup failure, when there is only one and ``exc`` is
+                suppressed, ``None``, or a ``GeneratorExit``.
 
-            ExceptionGroup: All cleanup failures, when there are several and ``exc``
-                was suppressed, is ``None``, or is a ``GeneratorExit``.
+            ExceptionGroup: All cleanup failures, when there are several and ``exc`` is
+                suppressed, ``None``, or a ``GeneratorExit``.
 
         """
-        suppressed = False
-        timeout = self.settings.shutdown_timeout
+        suppressed, timeout, msg = False, self.settings.shutdown_timeout, SHUTDOWN_MSG
+
+        for hosted in self._hosted:
+            self._stack.push_async_callback(self._arecord_cleanup_error, hosted.aclose)
 
         with CancelScope(shield=True), move_on_after(timeout) as scope:
             try:
-                suppressed = bool(await self._stack.__aexit__(exc_type, exc, traceback))
-            except Exception as raised:
-                raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=raised)
-                raise
+                suppressed = await self._stack.__aexit__(exc_type, exc, traceback)
+            except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
+                raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
 
         if scope.cancelled_caught:
-            msg = f"{SHUTDOWN_MSG} took longer than {timeout} seconds"
-            self._cleanup_errors.append(TimeoutError(msg))
+            timeout_msg = f"{msg} took longer than {timeout} seconds"
+            self._cleanup_errors.append(TimeoutError(timeout_msg))
 
         primary = None if suppressed else exc
-        raise_failures(SHUTDOWN_MSG, *self._cleanup_errors, primary=primary)
+        raise_failures(msg, *self._cleanup_errors, primary=primary)
         return suppressed
 
     async def _shutdown(
@@ -455,6 +482,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         Enters an async ``cm`` on the execution exit stack.
 
+        When ``cm`` only wraps an early close in an error group, the context managers
+        entered before it still see the original close.
+
         Args:
             cm: An asynchronous context manager to own for the execution.
 
@@ -463,7 +493,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
 
         """
         self._require_open("add an async resource to")
-        return await self._stack.enter_async_context(cm)
+        return await self._stack.enter_async_context(AsyncPassingClose(cm))
 
     async def _arecord_cleanup_error(
         self, func: AsyncFunc[object], *args: object, **kwargs: object
@@ -597,14 +627,16 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                 when the execution exits, whichever is first.
 
         """
-        _input = await as_awaitable(seed)
+        async with _aclosing_unopened_seed(seed):
+            _input = await as_awaitable(seed)
 
-        if isinstance(_input, AsyncIterable):
-            iterator = aiter(_input)
-            stream: AsyncStreamOf[T] = aauto_close(iterator)
-        else:
-            iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
-            stream = to_async(maybe_async, iterator, inline=True)
+        async with _aclosing_unopened_seed(_input):
+            if isinstance(_input, AsyncIterable):
+                iterator = aiter(_input)
+                stream: AsyncStreamOf[T] = aauto_close(iterator)
+            else:
+                iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
+                stream = to_async(maybe_async, iterator, inline=True)
 
         call_if_distinct(self.async_queue_close, _input, iterator)
         self.async_queue_close(stream)
@@ -692,7 +724,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         self,
         run: _RunStream[_ItemEnvelope[object]],
         node: PreparedNode,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         named: AsyncPortMap[object],
         extras: ExecutionExtras[AsyncEnvelopeStream[object]],
         /,
@@ -701,8 +733,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Builds a mappable node's envelope stream by running its call once per item.
 
         When the settings allow concurrency, runs several item calls at once while
-        adhering to the execution's item limit. Closing the stream early stops any
-        in-progress calls. The stream closes its input when it ends.
+        adhering to the execution's item limit. Closing the resulting envelope stream
+        early stops any in-progress calls. The stream closes its input when it ends.
         """
         node_id = node.node.id
         context = run.context
@@ -718,17 +750,22 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             else:
                 identity = interface.identity
 
-            envelopes = _agen_envelopes(call, node_id, identity, stream)
+            _envelopes = _agen_envelopes(call, node_id, identity, envelopes)
         else:
             self._require_open("map items in")
             tracked_call = self._build_async_tracked_call(context, node, **extra)
-            ordered = self.settings.ordered
             budget = self._concurrency_budget
-            envelopes = async_flat_map(
-                tracked_call, stream, ordered=ordered, limit=limit, budget=budget
-            )
+            args = (tracked_call, envelopes)
 
-        return aauto_close(envelopes, stream)
+            if self.settings.ordered:
+                _envelopes = async_flat_map(*args, limit=limit, budget=budget)
+            else:
+                _envelopes = async_flat_map(
+                    *args, ordered=False, limit=limit, budget=budget
+                )
+                self._hosted.append(_envelopes)
+
+        return aauto_close(_envelopes, envelopes)
 
     async def _acall_and_take[R, S, **P](
         self,
@@ -812,7 +849,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         self,
         run: _RunStream[_ItemEnvelope[object]],
         node: PreparedSplitter,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         named: AsyncPortMap[object],
         extras: ExecutionExtras[AsyncEnvelopeStream[object]],
         /,
@@ -829,7 +866,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         Args:
             run: The run the node is built in, with its context and limiter.
             node: The splitter being run.
-            stream: The splitter's primary input stream.
+            envelopes: The splitter's primary input stream.
             named: The splitter's named input streams, keyed by port name.
             extras: Keyword arguments the execution adds to the splitter's call.
 
@@ -848,14 +885,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         node_id = node.node.id
         active = [port for port in node.output_ports if demand[node_id, port]]
-        tee = AsyncTee(stream, max_lag=config.branch_buffer)
+        tee = AsyncTee(envelopes, limits=self.settings.tee_limits)
         feed = tee.branch()
         parents = {port: tee.branch() for port in active}
         run.add(tee, *parents.values())
         _values = _aunwrap(feed)
         named_values = extras.map_inputs(_aunwrap, named)
-        limit = node.splits + 1
-
+        count = node.splits + 1
         name = node.module.name
 
         if (interface := node.async_interface) is None:
@@ -863,7 +899,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             def take(streams: Cascade) -> list[StreamOf[object]]:
                 cascade = map(require_stream, streams, repeat(name))
                 _streams = auto_close(cascade, streams, bridge=syncify)
-                return take_streams(limit, _streams)
+                return take_streams(count, _streams)
 
             _interface = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
             run.add(_values, *named_values.streams)
@@ -879,7 +915,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             extra = extras.build_kwargs(named_values)
             cascade = interface.call(_values, run.context, **extra)
             require = compose_inner(aauto_close, require_async_stream, name)
-            streams = await _atake_streams(limit, amap(require, cascade))
+            streams = await _atake_streams(count, amap(require, cascade))
 
         try:
             node.validate_streams(*streams)
@@ -887,12 +923,19 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             await _aclose_streams(primary, *streams)
             raise
 
+        strict = self.settings.strict
         pairs = zip(node.output_ports, streams, strict=True)
         read, unread = partition(compose(parents.__contains__, itemgetter(0)), pairs)
 
+        def wrap(
+            port: Port, stream: AsyncStreamOf[object]
+        ) -> AsyncStreamOf[_ItemEnvelope[object]]:
+            branch = parents[port]
+            wrapped = _awrap(stream, branch, port=port, strict=strict, node_id=node_id)
+            return aauto_close(wrapped, stream, branch)
+
         ports: AsyncOutputPorts[object] = {
-            port: aauto_close(_awrap(_stream, parents[port]), _stream, parents[port])
-            for port, _stream in read
+            port: wrap(port, _stream) for port, _stream in read
         }
 
         try:
@@ -908,11 +951,11 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         steps: AsyncExecSteps[object],
         run: _RunStream[_ItemEnvelope[object]],
         key: PortKey,
-        stream: AsyncEnvelopeStream[object],
+        envelopes: AsyncEnvelopeStream[object],
         readers: int,
     ) -> None:
         """
-        Registers a port's stream so that each of its readers gets its own.
+        Registers a port's envelope stream so that each of its readers gets its own.
 
         A port with several readers is shared. Each reader gets its own branch, and
         every reader except the first gets a deep copy of each item.
@@ -921,20 +964,19 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
             steps: The streams each upstream port has left to hand out.
             run: The run that closes the port's streams if their reader never does.
             key: The port's node id and canonical port.
-            stream: The port's envelope stream.
+            envelopes: The port's envelope stream.
             readers: The number of readers of the port in the run.
 
         """
-        if not isinstance(stream, AsyncClosable):
+        if not isinstance(envelopes, AsyncClosable):
             raise TypeError(f"port {key!r} must be closable")
 
-        run.add(stream)
+        run.add(envelopes)
 
         if readers == 1:
-            steps[key] = [stream]
+            steps[key] = [envelopes]
         else:
-            max_lag = config.branch_buffer
-            tee = AsyncTee(stream, isolate=True, max_lag=max_lag)
+            tee = AsyncTee(envelopes, isolate=True, limits=self.settings.tee_limits)
             branches = [tee.branch() for _ in range(readers)]
             run.add(tee, *branches)
             steps[key] = [*branches]
@@ -978,31 +1020,27 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
         """
         node = plan.nodes[node_id]
         roots = None if seed is None else agen_result_envelopes(node_id, seed)
-        closables = self._resolve_node_inputs(steps, node.incoming, roots)
-        named, others = closables.named, closables.others
+        inputs = self._resolve_node_inputs(steps, node.incoming, roots)
+        named, others = inputs.named, inputs.others
 
         if node.resources:
             bindings = self._require_bindings(node.resources)
-            resources = ResourceView(await amap_values(self.aacquire, bindings))
+            values = await amap_values(self.aacquire, bindings)
         else:
-            resources = None
+            values = None
 
-        if closables.stream is None:
+        if inputs.stream is None:
             _envelopes = as_async(DEFAULT_ENVELOPES if others is None else ())
         else:
-            _envelopes = closables.stream
+            _envelopes = inputs.stream
+
+        extras = self._build_extras(node, inputs, values, self._to_sync)
 
         match node:
             case PreparedSplitter():
-                extras = ExecutionExtras(others=others, resources=resources)
                 args = (run, node, _envelopes, named, extras)
                 ports = await self._abuild_splitter_ports(*args, demand=demand)
             case PreparedNode():
-                embed = self._select_embed(node, self._to_sync)
-                extras = ExecutionExtras(
-                    others=others, resources=resources, embed=embed
-                )
-
                 args = (run, node, _envelopes, named, extras)
 
                 if node.is_mappable:
@@ -1015,13 +1053,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                     named_values = extras.map_inputs(provenance.agen_values, named)
                     extra = extras.build_kwargs(named_values)
                     normalizer = interface.item_normalizer
-                    values = provenance.agen_values(_envelopes, normalizer)
-                    raw = interface.call(values, run.context, **extra)
+                    items = provenance.agen_values(_envelopes, normalizer)
+                    raw = interface.call(items, run.context, **extra)
 
                     stream = require_async_stream(raw, node.module.name)
                     results = aauto_close(stream, inline=False)
                     envelope_gen = provenance.agen_envelopes(results)
-                    closables = (results, *named_values.streams, values)
+                    closables = (results, *named_values.streams, items)
                     envelopes = aauto_close(envelope_gen, *closables, inline=False)
 
                 ports = {OUT: envelopes}
@@ -1085,20 +1123,25 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack]):
                   and too few threads are free.
 
         """
-        self._require_open("run")
-        self.settings.validate_async()
-        resolved, context = self._resolve_plan(plan)
+        async with _aclosing_unopened_seed(seed):
+            self._require_open("run")
+            self.settings.validate_async()
+            resolved, context = self._resolve_plan(plan)
 
         if resolved.workflow.is_empty:
-            values = await self._aopen_seed(resolved.require_seed(seed, output))
+            async with _aclosing_unopened_seed(seed):
+                start = resolved.require_seed(seed, output)
+
+            values = await self._aopen_seed(start)
             envelopes: AsyncEnvelopeStream[T] = amap(_ItemEnvelope, values)
         else:
-            endpoint = resolved.require_output(output)
-            steps: AsyncExecSteps[object] = {}
-            demand = resolved.get_port_demand(output)
-            threads = resolved.get_thread_demand(output, is_async=True)
+            async with _aclosing_unopened_seed(seed):
+                endpoint = resolved.require_output(output)
+                steps: AsyncExecSteps[object] = {}
+                demand = resolved.get_port_demand(output)
+                threads = resolved.get_thread_demand(output, is_async=True)
+                reservation = await self._reserve_threads(threads, output)
 
-            reservation = await self._reserve_threads(threads, output)
             run: _RunStream[_ItemEnvelope[T]] = _RunStream(context, reservation)
             self.queue_async_callback(run.aclose)
 

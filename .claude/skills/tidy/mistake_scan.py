@@ -160,7 +160,10 @@ Run:
     python .claude/skills/tidy/mistake_scan.py --check-refs
     python .claude/skills/tidy/mistake_scan.py --diff-ref HEAD riko tests benchmarks
 
-Smoke tests: uv run --active pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
+Smoke tests:
+
+    uv run --active --no-sync pytest .claude/skills/tidy/test_mistake_scan.py \\
+        --no-cov
 """
 
 from __future__ import annotations
@@ -336,17 +339,25 @@ CLASS_HISTORY = {
             "(11-25 auto_close source whose iterator is a separate object; no close "
             "call); 6f4187b9 (11-25 auto_close skipped an async-only close silently); "
             "6f4187b9 (11-26 maybe_closing async-only); 7e6c124f (11-27 auto_close "
-            "repeated value; scanner miss, probe only); <[FIX] Close a pipeline run's "
-            "seed however it ends> (12-03 seed close before the first read; not "
-            "line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
-            "(12-03 rejected overlapping read ended the active reader; a close-once "
-            "guard, not a close call); <[FIX] Close a pipeline run's seed however it "
-            "ends> (12-03 seed close on open entry; lazy generator body never started, "
-            "not line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
-            "(12-03 seed close on planning failure; raise before the owning with, not "
-            "line-scannable); <[FIX] Close a pipeline run's seed however it ends> "
-            "(12-03 close failure noted on the with-block error; exception-chaining "
-            "choice, no static shape)"
+            "repeated value; scanner miss, probe only); 7f93251e (12-03 seed close "
+            "before the first read; not line-scannable); 7f93251e (12-03 rejected "
+            "overlapping read ended the active reader; a close-once guard, not a close "
+            "call); 7f93251e (12-03 seed close on open entry; lazy generator body "
+            "never started, not line-scannable); 7f93251e (12-03 seed close on "
+            "planning failure; raise before the owning with, not line-scannable); "
+            "7f93251e (12-03 close failure noted on the with-block error; "
+            "exception-chaining choice, no static shape); <[FIX] Close a seed when a "
+            "run fails to start> (12-07 seed left open when a run failed to start "
+            "after planning); <[FIX] Exit bridged resources inside their scope> (12-07 "
+            "resource scope shutdown; sync portal half only, a cancel scope pushed "
+            "inside a resource's own, not line-scannable); <[FIX] Close taken branches "
+            "on a failed cascade> (12-07 cascade close rollback; a try inside the "
+            "cascade's with, not line-scannable); <[FIX] Fail on a source's own "
+            "cancellation> (12-08 distinct iterable owner never closed; not "
+            "line-scannable); <[FIX] Close an unread run's coroutine seed> (12-08 "
+            "unread coroutine seed left unstarted; not line-scannable); <[FIX] Exhaust "
+            "a closed auto_close wrapper> (12-08 closed auto_close wrappers kept "
+            "pulling their source; a close-once guard, not a close call)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -369,16 +380,13 @@ CLASS_HISTORY = {
             "fields); 75dcdbd3 (11-25 gen_assignments yielded None read as empty; next "
             "default, not a falsy test); faec13da (11-30 join empty key); abffb987 "
             "(11-30 count/sum empty group key, tokenizer/subelement empty token key, "
-            "count/sum missing group read as empty); <[FIX] Apply regex rules to an "
-            "empty field> (12-01 regex empty text); <[FIX] Accept falsy callables in "
-            "udf and aggregate> (12-01 udf/aggregate falsy func, join empty other; "
-            "`strict=True` callers, the falsy test is in `require_arg`); <[FIX] Honor "
-            "an empty skip_if field name> (12-02 skip_if empty field); <[FIX] Treat an "
-            "empty subkey as unset> (12-02 empty subkey dynamic; `conf_is_dynamic` "
-            "presence test, not a falsy test); <[FIX] Default rssitembuilder's missing "
-            "pubDate> (12-02 rssitembuilder pubDate read as None; setdefault keeps a "
-            "present None); <[FIX] Treat an empty assign as a field name> (12-03 empty "
-            "assign fallback)"
+            "count/sum missing group read as empty); e787e10b (12-01 regex empty "
+            "text); bc0c63d3 (12-01 udf/aggregate falsy func, join empty other; "
+            "`strict=True` callers, the falsy test is in `require_arg`); 30fd80b2 "
+            "(12-02 skip_if empty field); 59258c71 (12-02 empty subkey dynamic; "
+            "`conf_is_dynamic` presence test, not a falsy test); 5eb6b6c5 (12-02 "
+            "rssitembuilder pubDate read as None; setdefault keeps a present None); "
+            "72ca1a9a (12-03 empty assign fallback)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
@@ -398,9 +406,8 @@ CLASS_HISTORY = {
             "both colors; branch behavior, no keyword drift); none RM801-shaped "
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
-            "splitter list branches; branch type, not keywords); <[FIX] Reject an "
-            "empty URL in async fetching> (12-01 async empty url; a missing guard, no "
-            "pre-fix line)"
+            "splitter list branches; branch type, not keywords); 1c341d5a (12-01 async "
+            "empty url; a missing guard, no pre-fix line)"
         ),
         (
             "run each sync/async twin on the same input, an empty argument, an error "
@@ -414,8 +421,10 @@ CLASS_HISTORY = {
             "shadow); 39b93e99 (10-29 duplicate entry points; no JSON load); 05fd5672 "
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
-            "alias over an explicit null `fmt`; not a JSON key); <[FIX] Reject "
-            "non-string workflow names> (12-01 v1 input name and input_key clash)"
+            "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
+            "input name and input_key clash); <[FIX] Refuse one entry point from two "
+            "plugins> (12-07 one entry point declared by two distributions; not "
+            "line-scannable)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -423,10 +432,10 @@ CLASS_HISTORY = {
         ),
         (
             "duplicate keys in fetched JSON data keep the last value (workflow "
-            "documents reject them); identical (name, value) entry-point pairs dedupe; "
-            "a runtime `register` shadows an entry point, and `replace=True` is the "
-            "explicit override; `CompositeStore` returns its first hit; a wired "
-            "`in:count` on an operator (only processors reserve it)"
+            "documents reject them); identical (name, value, distribution) entry "
+            "points dedupe; a runtime `register` shadows an entry point, and "
+            "`replace=True` is the explicit override; `CompositeStore` returns its "
+            "first hit; a wired `in:count` on an operator (only processors reserve it)"
         ),
     ),
     "mixed-input": BugClass(
@@ -437,11 +446,15 @@ CLASS_HISTORY = {
             "pairs); 4f642c6d (11-21 split count guard); abffb987 (11-30 sum "
             "non-numeric values, regex null field accepted); 7209ba1b (12-01 pool "
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
-            "count); <[FIX] Reject non-string workflow names> (12-01 non-str output "
-            "and input names); <[FIX] List valid categories for a bad NameEntry> "
-            "(12-03 NameEntry custom category bare KeyError); <[FIX] Look up stored "
-            "workflows by their own ids> (12-03 PackageStore dotted name raised "
-            "ModuleNotFoundError)"
+            "count); a7a331f4 (12-01 non-str output and input names); 046a3598 (12-03 "
+            "NameEntry custom category bare KeyError); 45c0c07a (12-03 PackageStore "
+            "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
+            "definition conf keys> (12-04 v1 conf non-str keys); <[FIX] Reject lone "
+            "surrogates in documents> (12-07 lone surrogate accepted in a workflow "
+            "document); <[FIX] Reject non-Unicode strings in serialize> (12-07 "
+            "workflow serialize raised a bare UnicodeEncodeError on a lone surrogate); "
+            "<[FIX] Reject a conf that contains itself> (12-07 self-referencing node "
+            "conf hit RecursionError while freezing)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -458,8 +471,10 @@ CLASS_HISTORY = {
             "dc2d8917 (09-02 Reencoder read/readlines; no decode call); 4013ebf1 "
             "(10-04 text source splitting; no decode call); beee7028 (10-28 decoded "
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
-            "multibyte, fetchtext BOM); <[FIX] Look up stored workflows by their own "
-            "ids> (12-03 DirectoryStore read with the locale encoding; no decode call)"
+            "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
+            "locale encoding; no decode call); <[FIX] Fix export framing and byte "
+            "counts> (12-08 export byte count of multibyte text and a short last "
+            "chunk; a meza miscount, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -482,10 +497,9 @@ CLASS_HISTORY = {
             "e937e766 (10-05 deep-frozen definitions); fe0ef32a (10-14 DotDict nested "
             "writes; not a record field); 1906d375 (10-21 definition snapshots; no "
             "frozen record pre-fix); 7ee178c7 (10-31 WriteCapabilities); 6dba2fe3 "
-            "(11-17 Tee _Read; introduced in the same commit); <[FIX] Snapshot "
-            "compiled input schemas> (12-03 CompiledInputSchemas caller dict); <[FIX] "
-            "Freeze ModuleMetadata's given subtypes> (12-03 ModuleMetadata subtypes; "
-            "alias-typed fields, scanner miss)"
+            "(11-17 Tee _Read; introduced in the same commit); 7495fd13 (12-03 "
+            "CompiledInputSchemas caller dict); 8af4c978 (12-03 ModuleMetadata "
+            "subtypes; alias-typed fields, scanner miss)"
         ),
         "mutate the list/dict/set a caller passed in and check the record is unchanged",
         "the shared `objconf`'s mutability (pending its configuration redesign)",
@@ -496,11 +510,10 @@ CLASS_HISTORY = {
             "7ee178c7 (10-31 async fetch timeout; not a default); c6a3838c (11-01 "
             "async cleanup under for; missing bound); 6dba2fe3 (11-17 branch lag; "
             "missing bound); 33c481e4 (11-19 splitter branches collected before the "
-            "count check; missing bound); <[FIX] Stop waiting on a stalled ruff "
-            "format> (12-01 ruff format timeout; RM602 flags the unchanged `run()` "
-            "line); <[FIX] Raise a fresh copy of a cached date error> (12-03 date "
-            "cache raises a fresh copy; a cached exception re-raised grows its "
-            "traceback, no static shape)"
+            "count check; missing bound); fdb50489 (12-01 ruff format timeout; RM602 "
+            "flags the unchanged `run()` line); bd9d5dd1 (12-03 date cache raises a "
+            "fresh copy; a cached exception re-raised grows its traceback, no static "
+            "shape)"
         ),
         "run each wait, read, and pool against a source that never answers",
         (
@@ -536,8 +549,14 @@ CLASS_HISTORY = {
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
             "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
-            "<[FIX] Raise a lone pool worker's error by itself> (12-03 pool feeder "
-            "stops on a dead worker)"
+            "3bc20f65 (12-03 pool feeder stops on a dead worker); <[FIX] Raise when a "
+            "mapped call is cancelled> (12-07 cancelled map call); <[FIX] Unwrap an "
+            "early close a task group wraps> (12-07 grouped early close; each resource "
+            "exit strips the injected GeneratorExit by identity via "
+            "_require_only_close, so earlier resources get the original close: "
+            "ordinary with-completion passes None, but riko injects GeneratorExit to "
+            "close early; not line-scannable); <[FIX] Fail on a source's own "
+            "cancellation> (12-08 source cancellation read as end of stream)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -604,7 +623,9 @@ CLASS_HISTORY = {
     "timezones": BugClass(
         (
             "098f7aa8 (09-01 offset-aware utime); 3642b77f (09-03 tzinfo "
-            "abbreviations); 7476dd9c (09-13 aware struct_times)"
+            "abbreviations); 7476dd9c (09-13 aware struct_times); <[FIX] Encode "
+            "datetimes past UTC's year range> (12-08 canonical encoding overflowed on "
+            "aware datetimes past UTC's year range)"
         ),
         (
             "run each date conversion under two `TZ` values, across a DST change, and "
@@ -623,7 +644,10 @@ CLASS_HISTORY = {
     "serializer-framing": BugClass(
         (
             "4e4a8f1c (09-09 double headers); b347201e (11-14 JSONL newline); a6a9fd07 "
-            "(11-27 export appended a second JSON document)"
+            "(11-27 export appended a second JSON document); <[FIX] Fix export framing "
+            "and byte counts> (12-08 export append joined a record onto an "
+            "unterminated last line); <[FIX] Fix export framing and byte counts> "
+            "(12-08 indented JSONL spread a record over several lines)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "
@@ -654,9 +678,9 @@ CLASS_HISTORY = {
     "kwarg-shadow": BugClass(
         (
             "a9079f9b (11-17 call keywords; a missing `/`); 322664c6 (11-19 "
-            "prepare_call wrapper, _call_direct wrapper/items; a missing `/`); <[FIX] "
-            "Accept node ids named like parameters> (12-03 node ids raw/target/family "
-            "via **nodes, Pipeline.map fn keyword; a missing `/`, no partial)"
+            "prepare_call wrapper, _call_direct wrapper/items; a missing `/`); "
+            "7f63a605 (12-03 node ids raw/target/family via **nodes, Pipeline.map fn "
+            "keyword; a missing `/`, no partial)"
         ),
         (
             "pass a keyword named like each bound parameter through every `**kwargs` "
@@ -697,12 +721,16 @@ CLASS_HISTORY = {
     ),
     "conflated-equality": BugClass(
         (
-            "<[FIX] Keep 1 and True apart in definitions> (12-03 split/union and "
-            "schema composition merged 1 and True); <[FIX] Key uniq's window by "
-            "canonical identity> (12-03 uniq keys by canonical identity); <[FIX] Look "
-            "up stored workflows by their own ids> (12-03 stored-workflow ids "
-            "pythonised before lookup; café and cafè collided, a hyphenated document "
-            "missed; unmapped ids need a single-file-name guard in DirectoryStore)"
+            "936d83c3 (12-03 split/union and schema composition merged 1 and True); "
+            "577386fa (12-03 uniq keys by canonical identity); 45c0c07a (12-03 "
+            "stored-workflow ids pythonised before lookup; café and cafè collided, a "
+            "hyphenated document missed; unmapped ids need a single-file-name guard in "
+            "DirectoryStore); <[FIX] Keep process workers' callables apart> (12-07 "
+            "worker call cache merged equal callable instances on two nodes); <[FIX] "
+            "Keep callable versions 1 and True apart> (12-07 callable version 1 and "
+            "True); <[FIX] Match equal lone-surrogate values in uniq> (12-08 uniq kept "
+            "equal lone-surrogate strings apart; an identity fallback for unencodable "
+            "text, the reverse of a conflation)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "
@@ -719,12 +747,14 @@ CLASS_HISTORY = {
             "bffd2dc0 (10-29 self-embedding workflow); 46d7c568 (10-31 half-applied "
             "register); 263fffe7 (11-03 registry-unaware metadata); 5f351de8 (11-19 "
             "subscripted generic alias inference); ee464524 (11-20 is_async_callable "
-            "through partial); 0e6e4c09 (12-01 moduleless pipe name); <[FIX] Raise on "
-            "an unknown write format> (12-03 write unknown extension wrote JSON / "
-            "invalid fmt skipped); <[FIX] Match Workflow bindings by annotation shape> "
-            "(12-03 lint --bindings flagged container annotations); <[FIX] Never parse "
-            "a parse_rss url as feed text> (12-03 parse_rss long url string parsed as "
-            "feed text)"
+            "through partial); 0e6e4c09 (12-01 moduleless pipe name); cad2949d (12-03 "
+            "write unknown extension wrote JSON / invalid fmt skipped); 1108e14f "
+            "(12-03 lint --bindings flagged container annotations); b45e594a (12-03 "
+            "parse_rss long url string parsed as feed text); <[FIX] Retag warm "
+            "workflows after module swaps> (12-07 warm stored-workflow tag kept a "
+            "replaced module's subtype); <[FIX] Keep generated built-in ids "
+            "registry-blind> (12-08 module override changed generated built-in ids, "
+            "catalog applied the registry overlay twice)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

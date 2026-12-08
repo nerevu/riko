@@ -23,6 +23,7 @@ from riko.bado._backend import (
 )
 from riko.bado.itertools import as_async
 from riko.base._canonical import IdentityAccumulator, IdentityDomain
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import PipelineStateError
 from riko.base._sentinels import MISSING
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
@@ -42,7 +43,6 @@ from riko.execution._provenance import (
     run_tracked_item,
 )
 from riko.execution._sync_execution import SyncExecution, _RunStream
-from riko.parsing._dotdict import DotDict
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
 from riko.types._enums import IdentityMode
@@ -56,7 +56,7 @@ from riko.types.modules import (
     SortConfRule,
     TruncateConf,
 )
-from tests import ROUND_TRIPS, async_test, get_envelope_values, skipif_sync
+from tests import ROUND_TRIPS, X_ROWS, async_test, get_envelope_values, skipif_sync
 from tests._execution import RecordingSink
 from tests._lifecycle import HASH, HASH_UNORDERED
 from tests._streams import AsyncPullLog, PullLog, gen_capped_count
@@ -487,6 +487,39 @@ class TestAsyncExecution:
             execution.emit("b")
 
         assert sink.events == ["a", "b"]
+
+    @async_test
+    async def test_an_unordered_call_stops_before_its_resource_closes(self) -> None:
+        inflight, counts, held = 0, [], Event()
+
+        def cleanup(_value: object) -> None:
+            counts.append(inflight)
+
+        async def call(item: Item) -> Item:
+            nonlocal inflight
+            inflight += 1
+
+            try:
+                if item == X_ROWS[1]:
+                    execution.async_queue_close(object(), cleanup)
+                    held.set()
+                    await async_sleep(inf)
+            finally:
+                inflight -= 1
+
+            return item
+
+        pipeline = Pipeline().map(call).with_execution(concurrency=2, ordered=False)
+        plan = ExecutionPlan.from_workflow(pipeline.workflow, dispatcher)
+        context, settings = pipeline.context, pipeline.settings
+
+        with fail_after(1):
+            async with AsyncExecution(context, settings=settings) as execution:
+                stream = await execution.arun(plan, seed=X_ROWS)
+                assert await anext(stream) == X_ROWS[0]
+                await held.wait()
+
+        assert counts == [0]
 
     @async_test
     async def test_a_run_whose_last_step_is_not_a_stream_cannot_be_read(self) -> None:

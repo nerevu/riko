@@ -231,8 +231,7 @@ Synchronous subscriber work is inline by default. Parallel subscriber execution 
 explicit execution-concurrency choice, not an implicit property of pub/sub.
 
 Async subscriber orchestration is owned by the private execution. Every subscriber task
-is created under the execution's task group; final code permits no detached tasks.
-Transitional code may retain tracked tasks only until the execution-owned model lands.
+is created under the execution's task group; final code permits no unowned tasks.
 
 ### 5.2 Buffering
 
@@ -367,14 +366,19 @@ arrive in a later slice with the execution-scoped task group.
   possible false positive at EOF). Strict validates splitter cardinality/counts only (no
   per-item provenance ids), applies to managed execution only (direct module splitters
   are non-strict), defaults off, and early close never forces extra upstream reads to
-  finish validation (the `strict` knob lands in R7.settings, its enforcement in
-  R7.fan-in's shared walk; knob in execution-semantics § 6.5).
+  finish validation (the `strict` knob landed in R7.settings and its enforcement in
+  R7.fan-in C2, 2026-12-05; knob in execution-semantics § 6.5). Counts are checked per
+  read port of an explicit splitter, and a mismatch raises on that port only; latching
+  it as a fatal fan-out error on every branch is owed to R7.fan-in C4.
 - Limits: low-level `Tee`/`AsyncTee` default to unlimited and never read global
   settings; managed execution passes its effective `branch_buffer` explicitly at every
   tee site (explicit splitters, implicit shared-port fan-out, and the async splitter
-  input tee); direct `riko.modules.split` calls keep the process default (R7.fan-in).
-  Unlimited stays `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at least 1 or
-  `inf`, `0` keeps being rejected with a warning, and there is no `None` normalization.
+  input tee, plus the `split` module's own tee through the `tee_limits` keyword, which
+  only a splitter decorated with `takes_tee_limits=True` receives); direct
+  `riko.modules.split` calls keep the process default (landed in R7.fan-in C2,
+  2026-12-05). Unlimited stays `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at
+  least 1 or `inf`, `0` keeps being rejected with a warning, and there is no `None`
+  normalization.
 - Close: natural exhaustion closes the source promptly and buffered values still drain
   (a cleanup failure is reported after the drain). Closing the last branch while an
   upstream advance is in flight defers the source close to the advancer and returns
@@ -446,11 +450,12 @@ arrive in a later slice with the execution-scoped task group.
   `_TeeState`. Each read of either tee publishes one `TeeRead` built by
   `from_lag`/`from_interrupt`/`from_item` and delivered by `deliver`; both tees re-read
   live siblings after the read, publish before closing, and share the plain helpers
-  `require_idle`/`is_lagging`/`log_failure` in `riko/base/_iterutils.py` (no base
-  class). Branches are `TeeBranch`/`AsyncTeeBranch` classes (a generator branch cannot
-  drop its buffer when closed unstarted, or end a wait closed from another thread). The
-  advancing branch publishes its own value into its own buffer, so no item/marker union
-  is returned (enums need at least three members).
+  `require_idle`/`is_lagging` in `riko/base/_tee.py` and `log_failure` in
+  `riko/base/_iterutils.py` (no base class). Branches are `TeeBranch`/`AsyncTeeBranch`
+  classes (a generator branch cannot drop its buffer when closed unstarted, or end a
+  wait closed from another thread). The advancing branch publishes its own value into
+  its own buffer, so no item/marker union is returned (enums need at least three
+  members).
 
 ### 7.1 Branch isolation
 
@@ -780,21 +785,10 @@ F7  Branch-to-union/join ergonomic contracts
 
 These F labels do not create a parallel implementation sequence.
 
-### P11: Publish and subscribe protocols
-
-Give publish/subscribe execution-owned publisher and subscription objects in
-place of the global hub. The tracker first named this contract
-`Publisher`/`Subscription`; this plan and
-[execution-semantics.md](execution-semantics.md) reshape it into the object-first
-`publish`/`subscribe` contract (§ 4) over `SubscribeNode`/`PublishEdge` topology
-(§ 14.1), with execution-owned lifecycle and receive-time `func` semantics (F5).
-
-**P11.pubsub: Object-first publish and subscribe.** The object-first contract lands with
-R7's object-first publish/subscribe slice.
-
-**P11.poll: Source polling.** `Pipeline.poll` recurrence is specified in
-[feed-monitoring.md](feed-monitoring.md) and stays unscheduled until that plan moves its
-slices into planning data.
+R7.pubsub ([implementation-sequence.md](implementation-sequence.md)) delivers the
+object-first `publish`/`subscribe` contract (§ 4) over `SubscribeNode`/`PublishEdge`
+topology (§ 14.1), with execution-owned lifecycle and receive-time `func` semantics
+(F5), in place of the global hub. The P-track called this work P11.
 
 ## 17. Definition of done
 

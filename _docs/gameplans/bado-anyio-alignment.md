@@ -1,6 +1,7 @@
 # bado ↔ AnyIO alignment gameplan
 
-> **Scope:** An unsequenced refinement — not yet a P-track phase; touches the P7 (true
+> **Scope:** A refinement with no slice until planning-data.runtime-tomls gives it one;
+> touches the P7 (true
 > async streaming) and P10 (bounded parallelism/backpressure) as-built primitives
 > without changing their contract. Purely a cleanup plan: trim `bado` helpers that AnyIO
 > 4.14 now subsumes, measured through the harness [performance.md](performance.md) owns
@@ -14,12 +15,12 @@
 >
 > **Ownership boundary.** [execution-semantics.md](execution-semantics.md) Appendix A
 > owns the *runtime semantics* of the async primitives
-> (`async_map`/`async_map_stream`/`async_merge`/`_pool_stream` — bounded concurrency,
-> ordering, shared budgets, backpressure). [performance.md](performance.md) owns the
-> benchmark harness, the historical regression runner, and the profiler methodology.
-> **This** gameplan owns only the *AnyIO-version alignment audit* (which `bado` helpers
-> to remove/replace/keep) and how a measurement gates a helper replacement (§3, §4). It
-> changes no primitive contract.
+> (`async_map`/`async_map_stream`/`async_merge`/`_start_pool`/`_HostedFlatMap` — bounded
+> concurrency, ordering, shared budgets, backpressure). [performance.md](performance.md)
+> owns the benchmark harness, the historical regression runner, and the profiler
+> methodology. **This** gameplan owns only the *AnyIO-version alignment audit* (which
+> `bado` helpers to remove/replace/keep) and how a measurement gates a helper
+> replacement (§3, §4). It changes no primitive contract.
 
 ## 1. AnyIO 4.14 — what changed the calculus
 
@@ -37,7 +38,8 @@ Three additions make several older `bado` compatibility helpers reconsiderable:
 ## 2. Helper audit (all confirmed present in the current tree)
 
 Split into **remove/replace now**, **reconsider**, **keep**. Locations: `_util.py` =
-`riko/bado/_util.py`, `itertools.py` = `riko/bado/itertools.py`.
+`riko/bado/_util.py`, `itertools.py` = `riko/bado/itertools.py`, `_pools.py` =
+`riko/bado/_concurrent.py`.
 
 | Helper | Where | Recommendation | Priority | Why |
 |---|---|---|---|---|
@@ -49,9 +51,9 @@ Split into **remove/replace now**, **reconsider**, **keep**. Locations: `_util.p
 | `async_return` | `_util.py` | **Deprecation candidate** | medium | **In the stable public `__all__`** (`riko/__init__.py`) → SemVer-guaranteed. `async def f(): return value` already does this. Next-major deprecation, not a patch; keep a private `_async_identity` if internally needed. |
 | `coop_reduce` | `itertools.py` | **Keep** | low | Distinct semantics: sync reducer + explicit `await checkpoint()` between iterations. Real consumers (`rename`, `regex`, `refind`, `strfind`, `strreplace`, `strtransform`). AnyIO `reduce` wants an awaitable reducer — not a drop-in. |
 | `async_iter` | `itertools.py` | **Reduce usage, keep** | low | AnyIO itertools increasingly take sync iterables, cutting adapter need — but Riko's `cooperative=True` (scheduler checkpoints) is a real feature. Shift the model from "convert every sync iterable" to "adapt only when an API needs `AsyncIterable` or cooperative iteration." |
-| `async_map`, `async_map_stream`, `async_map_ordered_stream`, `async_merge`, `_pool_stream` | `itertools.py` | **Keep** | — | Encode Riko's concurrency/ordering/shared-budget/streaming/backpressure semantics on top of AnyIO primitives (`create_memory_object_stream`, `create_task_group`) — the layering AnyIO itself recommends, not a reinvention. |
+| `async_map`, `async_map_stream` (ordered or not), `async_merge`, `_start_pool`, `_HostedFlatMap` | `_concurrent.py` | **Keep** | — | Encode Riko's concurrency/ordering/shared-budget/streaming/backpressure semantics on top of AnyIO primitives (`create_memory_object_stream`, `create_task_group`) — the layering AnyIO itself recommends, not a reinvention. |
 | `amap` | `itertools.py` | **Keep** | — | Lazy one-iterable `map` over an async source that never closes it. `anyio.itertools` has `starmap` (tuple-splatting) but no plain `map`. Replaced three hand-written per-item loops 1:1 with no added generator layer (A/B bench flat, 2026-11-12). |
-| `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it. `anyio.itertools.chain` takes the iterables as arguments, not as a stream of them. Backs `async_flat_map`, which `AsyncExecution._abuild_envelope_stream` and `_aprocess_stream` call. |
+| `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it. `anyio.itertools.chain` takes the iterables as arguments, not as a stream of them. Backs the ordered `async_flat_map` (the unordered one is `_HostedFlatMap`), which `AsyncExecution._abuild_envelope_stream` and `_aprocess_stream` call. |
 | `alist`, `materialize` | `itertools.py` | **Keep** | — | Drain a sync **or** async iterable (to a list / a sync iterator). AnyIO has no collector. |
 | `aiter_sentinel` | `itertools.py` | **Keep** | — | Two-argument `iter` for an async `func`, sentinel matched by type. No AnyIO counterpart. |
 | `auto_close`, `aauto_close` | `riko/base/_iterutils.py`, `itertools.py` | **Keep** | — | Deferred-consumption close of a stream plus extra closables, close-once, `ResourceWarning` on a leaked resource (not a generator). AnyIO's `aclosing` only covers scoped use. |
@@ -192,7 +194,7 @@ hold:
 
 So `Riko 41.2 µs` vs `AnyIO 42.0 µs` can still favor AnyIO if it removes 60 lines of
 concurrency machinery — but `Riko 40 µs` vs `AnyIO 30 µs` does **not** justify replacing
-`_pool_stream` if the AnyIO version loses backpressure or nested-budget semantics.
+`_start_pool` if the AnyIO version loses backpressure or nested-budget semantics.
 
 ## 4. Measuring a helper replacement
 
@@ -203,7 +205,7 @@ against until the latency fixture lands), the matrix design, and the profiler ch
 are owned by [performance.md](performance.md) §2 and §4; this section keeps only what
 the helper audit adds.
 
-**Instrument `_pool_stream` instead of only CPU-profiling it** — AnyIO memory streams
+**Instrument `_start_pool` instead of only CPU-profiling it** — AnyIO memory streams
 expose `.statistics()`:
 
 ```text
@@ -228,7 +230,7 @@ Buffer full + `tasks_waiting_send` high ⇒ consumer-bound; buffer empty +
    "coroutine" is reserved in riko). No `a` prefix: it has no sync twin. `as_awaitable`
    (the value-taking form) keeps its name.
 6. **Mark `async_return`** a next-major deprecation candidate (stable public API).
-7. **Leave** `coop_reduce`, `async_map*`, `async_merge`, `_pool_stream` alone for
+7. **Leave** `coop_reduce`, `async_map*`, `async_merge`, `_start_pool` alone for
    AnyIO alignment unless profiling shows a real problem. The async-context-manager
    reshape of `async_map_stream`/`async_merge` is a separate lifetime decision
    ([execution-semantics.md Appendix A](execution-semantics.md#concurrent-map-and-merge-streams))
@@ -237,15 +239,16 @@ Buffer full + `tasks_waiting_send` high ⇒ consumer-bound; buffer empty +
    latency fixture) before using it to justify any of the above.
 
 The first three remove abstractions **without losing Riko-specific functionality**;
-`async_map*`/`_pool_stream` are exactly where Riko *should* own an abstraction over
+`async_map*`/`_start_pool` are exactly where Riko *should* own an abstraction over
 AnyIO.
 
 ## 6. Relationship to the P-track
 
-* **Unsequenced** — no phase owns this yet; slot it as refinement alongside P10's async
-  carryovers.
+* **No owner yet** — planning-data.runtime-tomls turns its steps into slices, scheduled
+  behind their blockers or deferred with a revival condition.
 * **`async_return` deprecation is SemVer-gated** (stable surface) → schedule with the
-  P12+ stable-error/ public-surface work and the migration-shim log tracked in
-  [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), not a patch release.
+  pre-1.0 surface removals in [release-readiness.md](release-readiness.md) and the
+  migration-shim log tracked in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), not a
+  patch release.
 * **Live status** (done/next/suite count) lives only in the
   [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md) tracker — do not restate it here.

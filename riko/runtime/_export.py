@@ -15,6 +15,8 @@ Examples:
 
 from __future__ import annotations
 
+from os import PathLike
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Never, TextIO, overload
 
 from meza import io
@@ -28,6 +30,7 @@ from riko.io._serialization import (
     require_conversion_format,
     serialize_items,
 )
+from riko.io._sync import ends_with_newline
 from riko.types._enums import Formats
 
 if TYPE_CHECKING:
@@ -65,6 +68,35 @@ def list_formats() -> list[str]:
 def _resolve_option[T](value: T | MissingType, default: T) -> T:
     """Resolves an omitted writer option to its default."""
     return default if isinstance(value, MissingType) else value
+
+
+def _write_destination(
+    f: _Destination, content: ConversionOutput, mode: str, **options: object
+) -> int:
+    """
+    Writes ``content`` to ``f`` and counts what it wrote.
+
+    The count is in bytes, except for an in-memory text buffer (one with no encoding)
+    which reports characters.
+    """
+    if isinstance(f, (str, PathLike)):
+        path = Path(f)
+        size = path.stat().st_size if "a" in mode and path.exists() else 0
+
+        if size and not ends_with_newline(path):
+            with path.open("ab") as handle:
+                handle.write(b"\n")
+
+        io.write(f, content, mode, **options)
+        result = path.stat().st_size - size
+    elif f.seekable():
+        start = f.tell()
+        io.write(f, content, mode, **options)
+        result = f.tell() - start
+    else:
+        result = io.write(f, content, mode, **options)
+
+    return result
 
 
 def _validate_writer_options(
@@ -227,7 +259,8 @@ def export(
 
         mode: The mode a destination path is opened in (default: "wb+"). Only valid with
             ``f``, like the other writer options below. Only ``csv`` and ``jsonl`` can
-            be appended to.
+            be appended to. Adds a newline when appending to a path whose last line has
+            none.
 
         encoding: The encoding of the written text (default: "utf-8"). A format whose
             converter takes an encoding, e.g. ``csv``, gets it too.
@@ -243,9 +276,14 @@ def export(
             ``csv`` or ``indent`` for ``json``.
 
     Returns:
-        The items for ``list``/``tuple``, a ``StringIO`` for a ``Formats`` value (an
-        iterable of lines for ``ofx``/``qif``), or the number of bytes written when
-        ``f`` is given.
+        - The items for ``list``/``tuple``
+        - A ``StringIO`` for a ``Formats`` value (an iterable of lines for ``ofx``/
+          ``qif``)
+        - The number of bytes written when ``f`` is given:
+            - Or the number of characters for an in-memory text buffer (one with no
+              encoding)
+            - Or the writer's own approximate count for a file that cannot seek
+            - Including an added line ending before appending to a path
 
     Raises:
         ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format, or
@@ -289,7 +327,7 @@ def export(
         else:
             converter_options = options
 
-        result = io.write(
+        result = _write_destination(
             f,
             serialize_items(items, fmt, **converter_options),
             writer_mode,

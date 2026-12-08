@@ -12,8 +12,10 @@ from collections.abc import AsyncIterable
 from functools import partial
 from typing import TYPE_CHECKING
 
-from riko.bado._util import maybe_aclosing, maybe_async, maybe_closing
-from riko.bado.itertools import aislice, as_async
+from riko.bado._aiterutils import as_async, maybe_aclosing
+from riko.bado._util import maybe_async
+from riko.bado.itertools import aislice
+from riko.base._iterutils import maybe_closing
 from riko.base._logging import get_logger
 from riko.types._wrappers import is_subpipe
 
@@ -113,8 +115,8 @@ async def _arun_loop(
             items = await maybe_async(embedder, parent)
             yielded = False
 
-            async with maybe_aclosing(as_async(_take(items, count))) as iterator:
-                async for value in iterator:
+            async with maybe_aclosing(as_async(_take(items, count))) as stream:
+                async for value in stream:
                     yielded = True
                     yield value if emit else build_with_value(parent, assign, value)
 

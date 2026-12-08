@@ -37,14 +37,11 @@ from typing import (
 
 from attrs import define, fields_dict
 
-from riko.bado._util import amap_values, as_awaitable, maybe_aclosing, maybe_closing
-from riko.bado.itertools import (
-    aauto_close,
-    as_async,
-    async_flat_map,
-    async_iter,
-    materialize,
-)
+from riko.bado._aiterutils import aauto_close, as_async, async_iter, maybe_aclosing
+from riko.bado._concurrent import async_flat_map
+from riko.bado._util import amap_values, as_awaitable
+from riko.bado.itertools import materialize
+from riko.base._dotdict import DotDict
 from riko.base._guards import (
     get_async_closer,
     is_async_callable,
@@ -53,14 +50,13 @@ from riko.base._guards import (
     is_mapping,
     is_streamlike,
 )
-from riko.base._iterutils import auto_close
+from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._logging import get_logger
 from riko.base._require_guards import require_from_typed_dict, typed_dict_keys
 from riko.definitions._context import Context
 from riko.definitions._module_definition import get_callable_name
 from riko.definitions._wrapping import stamp_wrapper_meta, validate_call_keywords
 from riko.execution._prepared import ExecutionExtras
-from riko.parsing._dotdict import DotDict
 from riko.parsing.config import get_field, get_skip
 from riko.types._enums import BasicCastType, IdentityMode
 from riko.types._options import (
@@ -72,7 +68,7 @@ from riko.types._options import (
     OperatorDecorationOptions,
     ProcessorDecorationOptions,
     RawCallOptions,
-    SharedDecorationOptions,
+    SplitterDecorationOptions,
     build_require_raw_call_options,
 )
 from riko.types._pipedef import CountValues, EmbedKwargs
@@ -172,8 +168,8 @@ type AsyncItemProcessor = Callable[
 ]
 
 _SPLITTER_OPTS: frozenset[str] = frozenset(
-    SharedDecorationOptions.__required_keys__
-    | SharedDecorationOptions.__optional_keys__
+    SplitterDecorationOptions.__required_keys__
+    | SplitterDecorationOptions.__optional_keys__
 )
 
 _OPERATOR_OPTS: frozenset[str] = frozenset(
@@ -1112,8 +1108,8 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
 
             processed = async_iter(auto_close(self._finish(result), result))
 
-        async with maybe_aclosing(aauto_close(processed, input_)) as iterator:
-            async for item in iterator:
+        async with maybe_aclosing(aauto_close(processed, input_)) as stream:
+            async for item in stream:
                 yield item
 
 
@@ -1991,6 +1987,9 @@ class splitter[B: bool](Module[B]):  # noqa: N801
 
             assign (str): Field the streams are assigned to (default: the module name).
 
+            takes_tee_limits (bool): Passes a run's branch buffer and ``strict`` setting
+                to the pipe as its ``tee_limits`` keyword argument (default: False).
+
         Raises:
             TypeError: When an option the splitter does not read is passed, such as the
                 processor/operator-only ``pollable``, ``emit``, or ``skip_if``, or the
@@ -2176,4 +2175,5 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
         wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
+        vars(wrapper)["takes_tee_limits"] = self._opts.get("takes_tee_limits", False)
         return wrapper

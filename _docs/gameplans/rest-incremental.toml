@@ -1,0 +1,51 @@
+area = "ecosystem"
+
+# slices
+
+[[slices]]
+id = "source-plan"
+blocked_by = ["R11.resource-seams"]
+
+[[slices]]
+id = "rest-module"
+blocked_by = ["R11.resource-seams"]
+
+[[slices]]
+id = "record-selection"
+blocked_by = ["R11.resource-seams"]
+
+[[slices]]
+id = "pagination"
+blocked_by = ["R11.resource-seams"]
+
+[[slices]]
+id = "credential-references"
+blocked_by = ["R11.resource-seams"]
+
+[[slices]]
+id = "incremental-cursors"
+blocked_by = [
+  "rest-incremental.rest-module",
+  "R6",
+  "feed-monitoring.source-position",
+]
+
+[[slices]]
+id = "cursor-strategies"
+blocked_by = ["rest-incremental.incremental-cursors"]
+
+[[slices]]
+id = "filter-pushdown"
+blocked_by = ["rest-incremental.incremental-cursors"]
+
+[[slices]]
+id = "dependent-endpoints"
+blocked_by = ["rest-incremental.rest-module"]
+
+[[slices]]
+id = "rate-limits"
+blocked_by = ["rest-incremental.rest-module"]
+
+[[slices]]
+id = "schema-observations"
+blocked_by = ["rest-incremental.rest-module"]

@@ -306,25 +306,6 @@ def map_keys_and_values[K, V, RK, RV](
     return result
 
 
-def casefold_keys[K, V](item: Mapping[K, V]) -> dict[K | str, V]:
-    """
-    Casefolds a mapping's string keys, keeping other keys as they are.
-
-    Args:
-        item: The source mapping.
-
-    Returns:
-        A new dict with the string keys casefolded, in the same order. When two keys
-        fold to the same key, the later value wins.
-
-    Examples:
-        >>> casefold_keys({"Type": "text", "STRASSE": 1, 2: "x"})
-        {'type': 'text', 'strasse': 1, 2: 'x'}
-
-    """
-    return {k.casefold() if isinstance(k, str) else k: v for k, v in item.items()}
-
-
 @overload
 def dispatch[T, U, X, Y](
     split: tuple[T, U],

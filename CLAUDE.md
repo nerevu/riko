@@ -16,13 +16,13 @@ is `_docs/gameplans/dependency-layers.md`; detailed file ownership is
 | Path | Role |
 |---|---|
 | `riko/__init__.py` | stable application facade; implementations live below it |
-| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, canonical identity encoding, sentinels, exceptions, private API declarations |
+| `riko/base/` | bottom-layer constants, paths, logging, strings/iterators/date/graph helpers, generic guards/narrowing and record helpers, `DotDict`, canonical identity encoding, sentinels, exceptions, private API declarations |
 | `riko/types/` | static contracts: streams/items, configs, options, compiler/pipeline/resource/I/O types, enums/wrappers |
 | `riko/coercion/` | casts, `DynamicConf`, **generated** objconf classes, objectification |
 | `riko/bado/` | stable async backend/iterator API; transport/file I/O is in `riko/io/` |
 | `riko/definitions/` | immutable/declarative module, resource, target, write, and Workflow v2 graph contracts, plus workflow loading/saving (normalize, migrate, serialize); the `Context` (`_context.py`) and `Resource` (`_resource_definition.py`) definitions live here |
 | `riko/io/` | sync/async URL/file I/O, serialization, re-encoding |
-| `riko/parsing/` | config parsing, `DotDict`, XML/HTML/document parsing |
+| `riko/parsing/` | config parsing, XML/HTML/document parsing |
 | `riko/rss/` | feed discovery, parsing, entry normalization |
 | `riko/execution/` | explicit execution layer: execution planning, one-shot sync/async executions, lifetime primitives, execution-local resource acquisition and owned-resource cleanup, event sink |
 | `riko/runtime/` | executable orchestration: export, resolver/registry, pipelines, pub/sub, write sessions, codegen |
@@ -177,6 +177,14 @@ new permanent bullet here.
   constants on adjacent lines; a helper a constant calls goes just above the first
   constant that needs it. Only test `pytest.param` tables stay above their class.
   `.claude/skills/tidy/lift_constants.py` applies the order.
+- **Bounds vs counts** — a *bound* caps what may pile up or run at once: typed `Limit`,
+  checked with `require_limit`, `math.inf` lifts it (never `0` or `None`), and its
+  default is finite. Its name is `limit` (calls or tasks in flight), `buffer` (items
+  held for a consumer), or `*_cache_size`. Its minimum is the smallest value that still
+  makes progress: `1` for a `limit` or a tee's `buffer`, `0` (unbuffered handoff) for a
+  stream's `buffer`. A *count* says how many things to create or take: plain `int`,
+  never infinite, named for the thing counted (`workers`, `threads`, `count`, `stop`),
+  never `limit` or `buffer`. A name implies its type.
 - **One-line conditional expressions only** — use `a if cond else b` only when it
   fits on one line; otherwise bind a named variable with a plain `if`/`else`
   statement and use the name. Never splice a multi-line conditional dict into a
@@ -272,8 +280,10 @@ a `normalize`; substituting a default the caller supplies or chooses
 
 ## Project Quirks
 
-- **uv** — use the active environment form (`uv run --active ...`) when the current
-  shell venv should win over the default `.venv`.
+- **uv** — run commands as `uv run --active --no-sync ...`: `--active` uses the
+  current shell venv instead of creating a repo `.venv`, and `--no-sync` skips the
+  re-sync (and editable rebuild) uv otherwise does on every call. Refresh the venv
+  explicitly with `uv sync --active --group dev --all-extras`.
 - **Python 3.12+** — `requires-python = ">=3.12"`; use PEP 695 type params and
   modern union syntax.
 - **Doctests are tests** — configured pytest testpaths include source/docs/examples.
@@ -324,12 +334,17 @@ a `normalize`; substituting a default the caller supplies or chooses
   files appearing staged are approvals, never a tool side effect. Agents never stage,
   unstage, or reset the index (`git add`, `git restore --staged`, `git reset`); only a
   handed-over `/land` commit chain does, and the user runs it.
-- **Never delete** — no `rm`, `unlink`, `shutil.rmtree`, or
-  `git worktree remove` from the shell or scripts, not even in a scratch folder, and
-  no `git stash`, `checkout`, or `restore` that discards work in the user's tree.
-  Throwaway output and worktrees go in a fresh `mktemp -d` folder left for the OS to
-  clean up; probe old behavior with `git show` at the old revision or a detached
-  worktree there. Removing a tracked file as part of a change stays allowed.
+- **Never delete** — no `rm`, `unlink`, `shutil.rmtree`, or `git worktree remove` from
+  the shell or scripts, not even in a scratch folder, and no `git stash`, `checkout`, or
+  `restore` that discards work in the user's tree. Throwaway output goes in a fresh
+  `mktemp -d` folder left for the OS to clean up. Probe old behavior with `git show` at
+  the old revision, or make a probe worktree with `/land`'s `handover.py` (never a bare
+  `git worktree add`):
+  `python ~/.claude/skills/land/handover.py --probe REV --ledger <scratchpad>/plan-out`
+  records the worktree so its removal lands in the next `/land` or `/wrapup` handover
+  line. The user removes files and worktrees, and only by running handover lines. The
+  one exception: Claude may delete files inside a probe worktree, since an experiment
+  there never touches the user's work.
 - **Restore stashes with pop** — a stash/restore sequence handed to the user restores
   with `git stash pop --index`, never `git stash apply` plus `git stash drop`; pop
   already keeps the stash when it conflicts.

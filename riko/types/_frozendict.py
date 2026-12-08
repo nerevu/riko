@@ -10,7 +10,6 @@ mappings and freeze them into ``FrozenDict``s, and the ``JSONValue``-based
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
-from itertools import repeat
 from typing import TYPE_CHECKING, Literal, Self, overload
 
 import attrs
@@ -101,10 +100,12 @@ def _freeze_mapping[K](
     value: Mapping[K, object],
     json_native: bool,
     mapping_value_func: Func[object] | None,
+    parents: frozenset[int],
 ) -> object:
     """Freezes a mapping."""
     if json_native:
-        frozen = _json_freeze_items(value, mapping_value_func)
+        inner = parents | {id(value)}
+        frozen = _json_freeze_items(value, mapping_value_func, inner)
         result: object = FrozenJSONDict._from_frozen(frozen)  # pyright: ignore[reportPrivateUsage]
     else:
         frozen = _freeze_items(value, mapping_value_func=mapping_value_func)
@@ -115,13 +116,23 @@ def _freeze_mapping[K](
 
 @overload
 def _freeze_value(
-    value: object, json_native: Literal[True], *, value_func: Func[object] | None = ...
+    value: object,
+    json_native: Literal[True],
+    *,
+    value_func: Func[object] | None = ...,
+    parents: frozenset[int] = ...,
 ) -> FrozenJSON: ...
 @overload
-def _freeze_value(value: object, json_native: bool = ...) -> object: ...
+def _freeze_value(
+    value: object, json_native: bool = ..., *, parents: frozenset[int] = ...
+) -> object: ...
 @overload
 def _freeze_value[T](
-    value: T, json_native: bool = ..., *, value_func: Callable[[T], object] | None = ...
+    value: T,
+    json_native: bool = ...,
+    *,
+    value_func: Callable[[T], object] | None = ...,
+    parents: frozenset[int] = ...,
 ) -> object: ...
 @overload
 def _freeze_value[T](
@@ -143,8 +154,14 @@ def _freeze_value(  # noqa: C901
     *,
     value_func: Func[object] | None = None,
     mapping_value_func: Func[object] | None = None,
+    parents: frozenset[int] = frozenset(),
 ) -> object:
-    """Freezes built-in containers recursively, optionally allowing only JSON."""
+    """
+    Freezes built-in containers recursively and optionally allows only JSON.
+
+    When only JSON is allowed, rejects containers that hold themselves.
+
+    """
     is_named_tuple = isinstance(value, tuple) and hasattr(value, "_fields")
 
     if value_func is not None:
@@ -156,12 +173,18 @@ def _freeze_value(  # noqa: C901
         value is None or isinstance(value, (str, int)) or _is_frozen(value, json_native)
     ):
         result = value
+    elif json_native and id(value) in parents:
+        msg = f"{type(value).__name__} contains itself, so it is not JSON-native"
+        raise InvalidPipelineError(msg)
     elif is_mapping(value):
-        result = _freeze_mapping(value, json_native, mapping_value_func)
+        result = _freeze_mapping(value, json_native, mapping_value_func, parents)
     elif is_named_tuple and not json_native:
         result = value
     elif is_known_sequence(value):
-        result = tuple(map(_freeze_value, value, repeat(json_native)))
+        inner = parents | {id(value)} if json_native else parents
+        result = tuple(
+            _freeze_value(item, json_native, parents=inner) for item in value
+        )
     elif json_native and is_conf_rule(value):
         data = serialize_dataclass(value, compact=False)
         frozen = _json_freeze_items(data, mapping_value_func)
@@ -197,12 +220,14 @@ def _require_key(key: object) -> str:
 def _json_freeze_items[K](
     data: Mapping[K, object] | Iterable[tuple[K, object]],
     mapping_value_func: Func[object] | None = None,
+    parents: frozenset[int] = frozenset(),
 ) -> dict[str, FrozenJSON]:
     """Freezes each key and value into a new JSON-native dict."""
     item = data if is_mapping(data) else dict(data)
 
     def freeze_item(value: object) -> FrozenJSON:
-        return _freeze_value(value, True, value_func=mapping_value_func)
+        args = (value, True)
+        return _freeze_value(*args, value_func=mapping_value_func, parents=parents)
 
     return map_keys_and_values(_require_key, freeze_item, item)
 

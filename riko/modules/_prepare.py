@@ -10,14 +10,20 @@ from typing import TYPE_CHECKING, overload
 
 from attrs import Factory, define, field
 
+from riko.base._dotdict import match_key
 from riko.base._funcutils import broadcast, dispatch
 from riko.base._guards import is_mapping
 from riko.base._require_guards import narrow_from_require, require_from_form
 from riko.coercion._objectify import objectify
 from riko.coercion._sequences import listize
 from riko.coercion.cast import cast_none, cast_pass, cast_value, resolve_cast_type
-from riko.parsing._dotdict import match_key
-from riko.parsing.config import conf_is_dynamic, get_field, resolve_conf
+from riko.parsing.config import (
+    NormalizedConf,
+    conf_is_dynamic,
+    get_field,
+    normalize_conf,
+    resolve_conf,
+)
 from riko.types._enums import BasicCastType, CastType
 from riko.types._options import (
     Casted,
@@ -39,8 +45,8 @@ from riko.types.modules import AnyModuleConf, Conf, require_module_conf
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from riko.base._dotdict import DotDict
     from riko.coercion._dynamic_conf import DynamicConf
-    from riko.parsing._dotdict import DotDict
     from riko.types._geo import AnyLocation
     from riko.types._scalars import PrimitiveValue
     from riko.types._streams import Item, ItemOrValue
@@ -193,6 +199,7 @@ class PreparedModule[T, E]:
         assign: The field results are assigned to (default: the module name).
         emit: Whether (or a predicate deciding whether) to emit rather than assign.
         is_conf_parsed: Whether the module parses its configuration.
+        normalized_conf: The configuration with lowercased keys.
         is_dynamic: Whether the configuration varies per item.
         static_conf: The parsed configuration when it does not vary per item.
         parsers: The field and conf parsers.
@@ -232,11 +239,16 @@ class PreparedModule[T, E]:
         return self.opts.get("ptype") != BasicCastType.NONE
 
     @cached_property
+    def normalized_conf(self) -> NormalizedConf:
+        """The configuration with lowercased keys, as the conf parser reads it."""
+        return normalize_conf(self.conf)
+
+    @cached_property
     def is_dynamic(self) -> bool:
         """Whether the configuration varies per item."""
         if self.is_conf_parsed:
             terminals = dict.fromkeys(self.extras)
-            is_dynamic = conf_is_dynamic(self.conf, **terminals)
+            is_dynamic = conf_is_dynamic(self.normalized_conf, **terminals)
         else:
             is_dynamic = False
 
@@ -248,7 +260,7 @@ class PreparedModule[T, E]:
         if self.is_dynamic or not self.is_conf_parsed:
             static_conf = None
         else:
-            static_conf = resolve_conf(None, conf=self.conf)
+            static_conf = resolve_conf(None, conf=self.normalized_conf)
 
         return static_conf
 
@@ -270,7 +282,7 @@ class PreparedModule[T, E]:
         if not self.is_conf_parsed:
             conf_parser = cast_none
         elif self.is_dynamic:
-            conf_parser = partial(resolve_conf, conf=self.conf)
+            conf_parser = partial(resolve_conf, conf=self.normalized_conf)
         else:
             static = self.static_conf
             conf_parser = lambda _, **__: static

@@ -11,8 +11,8 @@ only Autopilot-specific input models, tag rules, state machine, and workflow seq
 > **Dependencies:** this remains an external `riko-microsoft` proof built on the shipped
 > P8 entry- point seam and the reconciled Pipeline/resource/provider contracts. Forward
 > dependency order is owned by [implementation-sequence.md](implementation-sequence.md),
-> especially the provider/external integration work in R11/R12. Historical P11/P12/P14
-> phase labels remain status provenance, not the target API contract.
+> especially R11's resource seams and the M5 external-package proof. Historical
+> P11/P12/P14 phase labels remain status provenance, not the target API contract.
 > **No Microsoft imports or dependencies land in `nerevu/riko`.**
 >
 > **Provenance.** Folded in from the untracked `_docs/current_implementation.md` (Part 1
@@ -39,7 +39,7 @@ Related authoritative plans (this scenario **consumes**, it does not redefine th
 - [connectors.md](connectors.md) — credential references (never serialized secrets).
 
 This scenario is the first `riko-microsoft` proof of
-[P14: Extensions outside core](extensibility.md#p14-extensions-outside-core).
+[`extensibility.external-packages`](extensibility.md#slices).
 
 ## 2. Ownership boundary
 

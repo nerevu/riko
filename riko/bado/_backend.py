@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import typing
 from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
@@ -55,8 +56,11 @@ except ImportError:
     backend: AsyncBackend = "empty"
     create_memory_object_stream: Func[object] | None = None
     create_task_group: Func[object] | None = None
+    current_effective_deadline: Func[float] | None = None
+    current_time: Func[float] | None = None
     fail_after: Func[object] | None = None
     gather_results: Func[object] = lambda *_, **_kw: None
+    get_cancelled_exc_class: Func[type[BaseException]] | None = None
     get_current_task: Func[object] | None = None
     lowlevel: object = None
     move_on_after: Func[object] | None = None
@@ -84,7 +88,10 @@ else:
         Semaphore,
         create_memory_object_stream,
         create_task_group,
+        current_effective_deadline,
+        current_time,
         fail_after,
+        get_cancelled_exc_class,
         get_current_task,
         lowlevel,
         move_on_after,
@@ -103,6 +110,8 @@ else:
 
 is_sync: bool = backend == "empty"
 is_async: bool = not is_sync
+
+start_root_task = asyncio.create_task
 
 __all__ = [
     "AsyncClient",
@@ -128,8 +137,11 @@ __all__ = [
     "checkpoint",
     "create_memory_object_stream",
     "create_task_group",
+    "current_effective_deadline",
+    "current_time",
     "fail_after",
     "gather_results",
+    "get_cancelled_exc_class",
     "get_current_task",
     "is_async",
     "is_sync",
@@ -138,4 +150,5 @@ __all__ = [
     "run",
     "run_from_thread",
     "start_blocking_portal",
+    "start_root_task",
 ]

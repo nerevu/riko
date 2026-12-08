@@ -326,7 +326,9 @@ class CallableNode[T](RikoNode):
 
     family: ClassVar[NodeFamily] = "callable"
     fn: Func[T] = field(eq=id, validator=is_callable())
-    version: CallableVersion = field(default=MISSING, validator=_is_version)
+    version: CallableVersion = field(
+        default=MISSING, validator=_is_version, eq=canonical_key
+    )
     identity: IdentityMode | None = field(default=None, converter=_normalize_identity)
     kwargs: FrozenKwargs = field(
         default=_FROZEN_PARAMS, converter=_kw_converter, eq=canonical_key

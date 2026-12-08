@@ -59,7 +59,8 @@ Run:
 
 Smoke tests:
 
-    uv run --active pytest .claude/skills/wrapup/test_repoint_hashes.py --no-cov
+    uv run --active --no-sync pytest .claude/skills/wrapup/test_repoint_hashes.py \\
+        --no-cov
 """
 
 from __future__ import annotations

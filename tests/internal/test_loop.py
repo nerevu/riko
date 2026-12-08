@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import async_sleep
-from riko.bado._util import maybe_aclosing
 from riko.modules import count as count_module
 from riko.modules.loop import async_pipe as async_loop
 from riko.modules.loop import pipe as loop

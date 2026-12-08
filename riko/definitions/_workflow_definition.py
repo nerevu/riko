@@ -408,6 +408,10 @@ class Workflow:
         Returns:
             The ``WorkflowDocument`` as UTF-8 JSON bytes.
 
+        Raises:
+            InvalidPipelineError: If the workflow has a callable node, or non-Unicode
+                string.
+
         Examples:
             >>> flow = Workflow.parse({"nodes": [{"name": "fetch"}]})
             >>> flow.serialize().decode("utf-8").splitlines()[1]

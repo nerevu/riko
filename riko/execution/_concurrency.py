@@ -45,7 +45,8 @@ __all__ = [
 
 
 @lru_cache(maxsize=as_maxsize(config.pickled_call_cache_size))
-def _load_call(payload: bytes) -> Func[Iterator[object]]:
+def _load_call(payload: bytes, _: NodeId) -> Func[Iterator[object]]:
+    """Loads a pickled call once per worker and node."""
     return pickle.loads(payload)  # noqa: S301
 
 
@@ -77,7 +78,7 @@ def run_pickled_item[T](
         ['a', 'b']
 
     """
-    call = typing.cast("ItemCall[T]", _load_call(payload))  # noqa: TID251
+    call = typing.cast("ItemCall[T]", _load_call(payload, node_id))  # noqa: TID251
     return run_tracked_item(call, node_id, identity, envelope)
 
 
@@ -177,13 +178,21 @@ def build_tracked_call[T](
     return func
 
 
-def _get_process_unsafe_reason(
+def _build_process_call(
     context: Context | None,
     node: PreparedNode,
     interface: SyncInterface[Iterator[object]],
-) -> tuple[str | None, BaseException | None]:
+) -> tuple[TrackedCall[object] | None, str | None, BaseException | None]:
+    """
+    Builds a mapped node's per-item process call, or the reason it cannot have one.
+
+    Returns:
+        The pickled per-item call, else ``None`` with the reason and its cause.
+
+    """
     embed = node.embed
     embed_pipe = None if embed is None else embed.sync_pipe
+    tracked: TrackedCall[object] | None = None
     reason: str | None = None
     cause: BaseException | None = None
 
@@ -198,16 +207,16 @@ def _get_process_unsafe_reason(
         try:
             args = (context, node, interface)
             call: ItemCall[object] = build_item_call(*args, **extra)
-            build_tracked_call(call, node_id=node.node.id, identity=identity)
+            tracked = build_tracked_call(call, node_id=node.node.id, identity=identity)
         except Exception as error:  # noqa: BLE001
             reason, cause = f"it cannot be pickled ({error})", error
 
-    return reason, cause
+    return tracked, reason, cause
 
 
 def require_process_safe(
     plan: ExecutionPlan, output: OutputName, context: Context | None
-) -> None:
+) -> dict[NodeId, TrackedCall[object]]:
     """
     Requires every mapped node of a run to be able to cross a process boundary.
 
@@ -222,6 +231,10 @@ def require_process_safe(
         output: The name of the workflow output being run.
         context: The run environment shipped to each worker.
 
+    Returns:
+        Each mapped node's per-item pickled process call, by node id. The run reuses
+        them rather than building and pickling each call again.
+
     Raises:
         InvalidPipelineError: If a mapped node declares resources, embeds a
             module with no synchronous implementation, or cannot be pickled.
@@ -234,18 +247,26 @@ def require_process_safe(
         >>>
         >>> flow = Workflow().with_nodes(ModuleNode(id="h", name="hash"))
         >>> plan = ExecutionPlan.from_workflow(flow, dispatcher)
-        >>> require_process_safe(plan, "default", None)
+        >>> list(require_process_safe(plan, "default", None))
+        ['h']
 
     """
+    tracked_calls: dict[NodeId, TrackedCall[object]] = {}
+
     for node_id in plan.index.required[output]:
         node = plan.nodes[node_id]
         is_node = isinstance(node, PreparedNode)
 
         if is_node and (interface := node.sync_map_interface) is not None:
-            reason, cause = _get_process_unsafe_reason(context, node, interface)
+            tracked, reason, cause = _build_process_call(context, node, interface)
         else:
-            reason, cause = (None, None)
+            tracked, reason, cause = (None, None, None)
 
         if reason is not None:
             msg = f"node {node_id!r} cannot run on the process executor: {reason}"
             raise InvalidPipelineError(msg) from cause
+
+        if tracked is not None:
+            tracked_calls[node_id] = tracked
+
+    return tracked_calls

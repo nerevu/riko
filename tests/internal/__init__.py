@@ -22,7 +22,8 @@ Index (file, then the subjects it owns, in file order):
                               PipelineDefinitionFields, WriteOperation, NormalizeTarget,
                               ResolveFormat, ValidateTargetMode, BuildWrite
     test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
-                              RstLint, BindingLint, PhaseClosure, TermLint, LiteralLint
+                              UnscheduledLint, RstLint, BindingLint, TermLint,
+                              LiteralLint
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
@@ -37,8 +38,8 @@ Index (file, then the subjects it owns, in file order):
                               SyncPipeAsyncInput, ReturnInference, ModuleMetadata,
                               WrapperMeta, AsyncProcessor, AsyncOperator, Prepare,
                               Objectify, GetString, CsvParser, Filter, ExchangeRate,
-                              AsyncSend, AsyncReceive, AsyncTimeoutIterator,
-                              GenAssignments
+                              AsyncSend, AsyncReceive, ReceiverQueue,
+                              AsyncTimeoutIterator, GenAssignments
     test_parsing.py           DotDict, GetSkip, ResolveConf, Any2dict, XmlParser
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun
@@ -51,8 +52,10 @@ Index (file, then the subjects it owns, in file order):
                               WorkflowResolver, PackageStore, DirectoryStore,
                               CompositeStore, ResolvedWorkflow, TargetRegistry
     test_resources.py         ResourceAcquisition, ResourceView
+    test_seed_closes.py       SeedClose
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
-                              AsyncMapStream, AsyncMerge, GatherResults, AsyncRunner
+                              AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults,
+                              AsyncRunner
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
     test_upstream.py          Meza

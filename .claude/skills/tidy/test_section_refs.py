@@ -3,7 +3,7 @@ Smoke-tests section_refs.py on a throwaway git repository.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_section_refs.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_section_refs.py
 """
 
 from __future__ import annotations

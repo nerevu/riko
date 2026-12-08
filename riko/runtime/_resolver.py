@@ -18,9 +18,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Literal, overload
 
 from riko.base._exceptions import UnsupportedModuleError, UnsupportedWorkflowError
+from riko.base._iterutils import gen_instances
 from riko.definitions._module_definition import normalize_module_name
 
 from ._module_registry import module_registry
+from ._registry import Registry
 from ._workflow_resolver import WorkflowResolver, workflow_resolver
 
 if TYPE_CHECKING:
@@ -50,6 +52,12 @@ class ResolverDispatcher:
 
     def __init__(self, *resolvers: Resolver) -> None:
         self.resolvers = resolvers
+
+    @property
+    def generation(self) -> int:
+        """Counts the changes to the registries it resolves through."""
+        registries = gen_instances(self.resolvers, Registry)
+        return sum(registry.generation for registry in registries)
 
     def require_resolver(self, name: ModuleNameLike) -> Resolver:
         """

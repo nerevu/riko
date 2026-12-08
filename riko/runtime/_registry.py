@@ -5,7 +5,8 @@ from __future__ import annotations
 from contextlib import contextmanager
 from functools import cached_property
 from importlib.metadata import EntryPoint, entry_points
-from typing import TYPE_CHECKING, ClassVar
+from itertools import repeat
+from typing import TYPE_CHECKING, ClassVar, overload
 
 from riko.base._iterutils import sort_stably
 
@@ -13,6 +14,20 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
 _UNKNOWN_PLUGIN = "an unknown plugin"
+
+
+@overload
+def _get_dist_name(ep: EntryPoint, default: str) -> str: ...
+@overload
+def _get_dist_name(ep: EntryPoint, default: None = None) -> str | None: ...
+def _get_dist_name(ep: EntryPoint, default: str | None = None) -> str | None:
+    """Gets the name of the distribution declaring an entry point."""
+    return default if ep.dist is None else ep.dist.name
+
+
+def _get_declaration(ep: EntryPoint) -> tuple[str, str | None]:
+    """Gets the target and distribution that declare an entry point."""
+    return ep.value, _get_dist_name(ep)
 
 
 class Registry[T]:
@@ -32,6 +47,7 @@ class Registry[T]:
     def __init__(self) -> None:
         self._runtime: dict[str, T] = {}
         self._loaded: dict[str, T] = {}
+        self._generation = 0
 
     def _key(self, entry: T) -> str:
         msg = f"{type(self).__name__}._key must derive a registry key for {entry!r}"
@@ -64,7 +80,7 @@ class Registry[T]:
         for ep in self._scanned:
             known = self._entry_points[ep.name]
 
-            if known != ep:
+            if _get_declaration(known) != _get_declaration(ep):
                 grouped.setdefault(ep.name, [known]).append(ep)
 
         return grouped
@@ -86,10 +102,7 @@ class Registry[T]:
 
         if name not in self._loaded and ep is not None:
             if (collisions := self._collisions.get(name)) is not None:
-                dists = {
-                    _UNKNOWN_PLUGIN if e.dist is None else e.dist.name
-                    for e in collisions
-                }
+                dists = set(map(_get_dist_name, collisions, repeat(_UNKNOWN_PLUGIN)))
                 msg = f"{self.label} entry point {name!r} is declared by more than one "
                 raise ValueError(msg + f"plugin ({', '.join(sorted(dists))}); keep one")
 
@@ -147,6 +160,12 @@ class Registry[T]:
             raise ValueError(msg + "pass replace=True to override it")
 
         self._runtime[name] = entry
+        self._generation += 1
+
+    @property
+    def generation(self) -> int:
+        """Counts the changes to the runtime registrations, so caches can tell."""
+        return self._generation
 
     @property
     def registered_names(self) -> tuple[str, ...]:
@@ -173,11 +192,13 @@ class Registry[T]:
         finally:
             self._runtime.clear()
             self._runtime.update(saved)
+            self._generation += 1
 
     def reset(self) -> None:
         """Drops runtime registrations and the entry-point discovery cache."""
         self._runtime.clear()
         self._loaded.clear()
+        self._generation += 1
 
         for cached in ("_scanned", "_entry_points", "_collisions"):
             self.__dict__.pop(cached, None)

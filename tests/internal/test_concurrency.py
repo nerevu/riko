@@ -25,13 +25,14 @@ from riko.base._config import get_worker_cnt
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._iterutils import sort_stably
+from riko.definitions import _settings as settings_module
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import AsyncPolicy, ExecutionSettings, SyncPolicy
 from riko.definitions._workflow_definition import Workflow
-from riko.execution import _execution, _sync_execution
+from riko.execution import _concurrency, _execution, _sync_execution
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._concurrency import _load_call, build_tracked_call, run_pickled_item
 from riko.execution._pools import _PoolLifetime
@@ -52,8 +53,8 @@ from tests._execution import (
     arun_plan,
     build_async_definition,
     build_chain_plan,
+    build_definition_plan,
     build_dispatcher,
-    build_module_plan,
     build_sync_definition,
     build_workflow,
     echo_pipe,
@@ -189,7 +190,7 @@ def _build_echo() -> Func[object]:
 def _local_pipe_refusal(pipe=None) -> tuple[ExecutionPlan, Context | None]:
     sync_pipe = mark_loopable(pipe or _build_echo())
     definition = build_sync_definition(sync_pipe, name="local")
-    plan = build_module_plan(build_dispatcher(definition), "local")
+    plan = build_definition_plan(definition)
     return plan, None
 
 
@@ -214,9 +215,7 @@ SYNC_POLICIES = [
     pytest.param({"concurrency": "auto"}, SyncPolicy(THREAD, THREADS), id="auto"),
     pytest.param({**_INLINE, "concurrency": 4}, _INLINE_POLICY, id="inline-4"),
     pytest.param({**_THREAD, "concurrency": 3}, SyncPolicy(THREAD, 3), id="thread-3"),
-    pytest.param(
-        {**_PROCESS, "concurrency": 2}, SyncPolicy(PROCESS, 2), id="process-2"
-    ),
+    pytest.param({**_PROCESS, "concurrency": 2}, SyncPolicy(PROCESS, 2), id="proc-2"),
     pytest.param(
         {**_THREAD, "concurrency": "auto"},
         SyncPolicy(THREAD, THREADS),
@@ -288,6 +287,22 @@ class TestSyncPolicy:
             map(_key, run_plan(plan, seed=ITEMS))
         )
         assert opened == [(Executor.PROCESS, 2)]
+
+    @pytest.mark.slow
+    @pytest.mark.timeout(8)
+    def test_sync_process_executor_pickles_each_call_once(self, monkeypatch) -> None:
+        payloads: list[bytes] = []
+        real_dumps = pickle.dumps
+
+        def dumps(obj):
+            payloads.append(real_dumps(obj))
+            return payloads[-1]
+
+        monkeypatch.setattr(_concurrency.pickle, "dumps", dumps)
+        plan = build_chain_plan("hash")
+        result = run_plan(plan, settings=TWO_PROCESSES, seed=ITEMS)
+        assert len(result) == len(ITEMS)
+        assert len(payloads) == 1
 
     def test_sync_non_loopable_node_is_never_mapped(self, opened) -> None:
         plan = build_chain_plan("count")
@@ -415,10 +430,9 @@ class TestSyncPolicy:
 
             return iter([item])
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_sync_definition(mark_loopable(explode), name="explode")
         )
-        plan = build_module_plan(dispatcher, "explode")
 
         with pytest.raises(ValueError, match="boom"):
             run_plan(
@@ -465,10 +479,9 @@ class TestSyncPolicy:
         def fan(item, **_):
             yield from outputs
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_sync_definition(mark_loopable(fan), name="fan")
         )
-        plan = build_module_plan(dispatcher, "fan")
 
         with SyncExecution(settings=TWO_WORKERS) as execution:
             stream = cast("Generator", execution.run(plan, seed=[{"x": 0}]))
@@ -549,7 +562,7 @@ def _thread_probe():
         return iter([item])
 
     definition = build_sync_definition(mark_loopable(probe), name="probe")
-    return threads, build_module_plan(build_dispatcher(definition), "probe")
+    return threads, build_definition_plan(definition)
 
 
 # A mappable node, one that reads its whole input in one call, and no nodes.
@@ -577,10 +590,29 @@ class TestAsyncPolicy:
             yield item
 
         definition = build_async_definition(mark_async_loopable(twice), name="twice")
-        plan = build_module_plan(build_dispatcher(definition), "twice")
+        plan = build_definition_plan(definition)
         result = await arun_plan(plan, settings=TWO_WORKERS, seed=ITEMS)
 
         assert Counter(map(_key, result)) == Counter(map(_key, ITEMS * 2))
+
+    @async_test
+    async def test_infinite_concurrency_limit_maps_without_a_cap(
+        self, monkeypatch
+    ) -> None:
+        monkeypatch.setattr(
+            settings_module, "config", replace(config, concurrency_limit=inf)
+        )
+
+        async def echo(item, **_):
+            return iter([item])
+
+        definition = build_async_definition(mark_async_loopable(echo), name="echo")
+        plan = build_definition_plan(definition)
+        settings = ExecutionSettings(concurrency="auto")
+        result = await arun_plan(plan, settings=settings, seed=ITEMS)
+
+        assert settings.async_policy.limit == inf
+        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
 
     @async_test
     async def test_async_concurrency_is_one_ceiling_across_nodes(self) -> None:
@@ -660,7 +692,7 @@ class TestAsyncPolicy:
                 stopped.append(item["x"])
 
         definition = build_async_definition(mark_async_loopable(stall), name="stall")
-        plan = build_module_plan(build_dispatcher(definition), "stall")
+        plan = build_definition_plan(definition)
         settings = ExecutionSettings(concurrency=3, ordered=ordered)
 
         with fail_after(1):
@@ -694,10 +726,9 @@ class TestAsyncPolicy:
             async for output in outputs:
                 yield output
 
-        dispatcher = build_dispatcher(
+        plan = build_definition_plan(
             build_async_definition(mark_async_loopable(fan), name="fan")
         )
-        plan = build_module_plan(dispatcher, "fan")
         settings = ExecutionSettings(**kwargs)
         pulled_before_first: int | None = None
 

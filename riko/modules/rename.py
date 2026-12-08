@@ -28,9 +28,9 @@ from functools import reduce
 from typing import TYPE_CHECKING, Any
 
 from riko.bado.itertools import coop_reduce
+from riko.base._dotdict import DotDict
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING
-from riko.parsing._dotdict import DotDict
 
 from ._decorators import processor
 

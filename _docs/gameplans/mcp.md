@@ -432,6 +432,27 @@ remain only in compatibility docs, not this target API.
 All modules that need MCP/HTTP/provider clients declare resource bindings in module
 metadata; they do not fetch live clients by mutating `Context.resources`.
 
+`mcptool` also runs as a **source**: with no input stream it calls one tool with fixed
+arguments and yields the result's records (the `records` extraction mode in § 12) as
+items, so a remote MCP server can head a pipeline like any other source. Paginated
+results are followed up to an explicit record bound, since remote tools may meter
+records against a quota. The first consumer is HigherGov's `search_opportunities`:
+
+```python
+opportunities = Pipeline.from_module(
+    "mcptool",
+    conf={
+        "server": "highergov",
+        "tool": "search_opportunities",
+        "arguments": {"query": "zero trust", "naics": "541512"},
+    },
+    context=context,
+)
+```
+
+Rich stream metadata/state maps through `FeedResult` (§ 12); there is no separate MCP
+source module.
+
 ---
 
 ## 11. APIs.guru progressive discovery
@@ -649,7 +670,12 @@ integration. First production targets:
 4. APIs.guru/OpenAPI dynamic read-only capability;
 5. remote CMS/content MCP;
 6. authenticated read-only GitHub MCP;
-7. read-only PostgreSQL/analytics MCP with strict limits.
+7. read-only PostgreSQL/analytics MCP with strict limits;
+8. read-only HigherGov MCP (`https://www.highergov.com/mcp/`) over Streamable HTTP with
+   an API-key bearer header — the first remote target, and the first `mcptool` source
+   consumer (see [highergov-feed.md](highergov-feed.md#highergov-mcp)). Its tool calls
+   draw on a metered 10,000-records/month subscription allowance, so tests that call
+   tools stay opt-in and bounded.
 
 ---
 
@@ -732,7 +758,8 @@ Earlier notes call it M2.
 **mcp-discovery: MCP discovery and static Pipeline module execution.** Discovery of MCP
 tools, resources, and resource templates into the catalog, plus the `capabilitycatalog`,
 `mcpdiscover`, `mcpresource`, `mcpresources`, and `mcptool` modules running as ordinary
-`Pipeline` modules that declare their resource bindings.
+`Pipeline` modules that declare their resource bindings, with `mcptool` also usable as
+a bounded source (§ 10).
 
 Earlier notes call it M3.
 
@@ -777,7 +804,10 @@ capabilities use execution-derived idempotency.
 Earlier notes call it M9.
 
 **streamable-http: Streamable HTTP.** The Streamable HTTP transport for remote MCP
-servers, with the same execution-owned session lifecycle as stdio.
+servers, with the same execution-owned session lifecycle as stdio. Its acceptance target
+is the HigherGov MCP (§ 21): bearer-header auth from a static key, tool discovery, and
+one bounded `mcptool` source run. Resolving the key through a credential-provider
+resource stays with `authenticated-integrations`.
 
 Earlier notes call it M10.
 
@@ -908,7 +938,9 @@ The `client-spikes` slice must:
 1. inspect the current Riko `Pipeline`/Context/resource lifecycle;
 2. record retained/rejected Langly/AutoGen patterns;
 3. verify/pin the tested MCP v2 SDK;
-4. spike in-memory, stdio, and Streamable HTTP clients;
+4. spike in-memory, stdio, and Streamable HTTP clients, using the HigherGov MCP as the
+   real remote Streamable HTTP server (connect, bearer-header auth, `tools/list`, clean
+   shutdown); no HigherGov tool calls, since they spend metered records;
 5. exercise pagination, structured/non-text results, cancellation, and clean shutdown;
 6. fetch/rank APIs.guru directory candidates and inspect at most five schemas for the
    exchange-rate scenario without executing the third-party API;

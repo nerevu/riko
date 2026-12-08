@@ -4,8 +4,8 @@
 > materialization seam down to genuinely eager operators only.
 >
 > **Ownership boundary:** this plan owns per-module Feed-native migration,
-> streaming-memory behavior, streaming `write`, and sync/async streaming parity. It
-> consumes:
+> streaming-memory behavior, streaming `write`, streaming async URL body reads, and
+> sync/async streaming parity. It consumes:
 >
 > - Feed-native parser inference / `parser_mode` escape hatch -> `callable-pipes.md`;
 > - Pipeline batch semantics/backend negotiation -> `execution-semantics.md`;
@@ -303,12 +303,13 @@ migration order, not a second runtime roadmap:
 | Slice | Lands with | Status |
 | --- | --- | --- |
 | [source-normalization · Source normalization and Feed-native inference tests](#11-implementation-order) |  | Planned |
+| [timeout · Lazy timeout that cancels a blocked next item](#11-implementation-order) |  | Planned |
+| [streaming-fetch · Streaming async URL body reads](#11-implementation-order) |  | Planned |
 | [lazy-operators · Feed-native truncate, filter, union, and uniq](#11-implementation-order) |  | Planned |
 | [bounded-reducers · Bounded tail, count, and sum reducers](#11-implementation-order) |  | Planned |
-| [timeout · Timeout cancellation around a blocked next item](#11-implementation-order) |  | Planned |
 | [send-receive · Send and receive streaming mechanics](#11-implementation-order) | R7.pubsub | Planned |
 | [bounded-split · Bounded split implementation](#11-implementation-order) | R7.fan-in | Planned |
-| [streaming-write · StreamEncoder and streaming WriteNode](#11-implementation-order) | R5C.add | Planned |
+| [streaming-write · StreamEncoder and streaming WriteNode](#11-implementation-order) | R5C | Planned |
 | [legacy-seams · Other eligible modules and legacy-seam minimization](#11-implementation-order) | R10.cleanup | Planned |
 | [batch-representation · Pipeline batch representation optimization](#11-implementation-order) | R8.batching | Planned |
 <!-- /planning-slices -->
@@ -335,8 +336,14 @@ stay EOF-blocking but hold bounded memory while they read.
 
 Earlier notes call it S2.
 
-**timeout: Timeout cancellation around a blocked next item.** `timeout` cancels a source
-that is blocked waiting to produce its next item.
+**timeout: Lazy timeout that cancels a blocked next item.** Async `timeout` becomes
+Feed-native: it yields each item as it arrives instead of collecting every item until
+the deadline (`AsyncTimeoutIterator.__await__` drains through `materialize` today), so
+it holds no collected items. The async run also stops a source that is blocked waiting
+to produce its next item once the deadline passes, by cancelling the pending read;
+today the deadline is checked only between items, so a source that never produces
+again never times out. The sync run can stop only between items, so its docstring
+keeps saying so.
 
 Earlier notes call it S3.
 
@@ -355,6 +362,19 @@ Earlier notes call it S5.
 streaming `WriteNode` make `write` a passthrough effect (§ 5).
 
 Earlier notes call it S6.
+
+**streaming-fetch: Streaming async URL body reads.** `async_url_open` reads each
+response or file body as its parser consumes it instead of buffering the whole body
+first, so a large or slow fetch holds bounded memory and gets read-time backpressure.
+Today the handle wraps a buffered, seekable sync copy (`BytesIO` from `_read_bytes` in
+`riko/io/_async.py`; "eager-read, lazy-parse" in `IMPLEMENTED.md`), and its callers
+(`fetchdata`, `xpathfetchpage`, feed discovery) read it with sync parsers. The rewrite
+needs a body those parsers can read without blocking the event loop, keeps a seekable
+buffer only where a parser must seek, and keeps `any2dict` choosing its JSON branch
+correctly: it reads the remaining byte count off the buffer today, so an async fetch
+streams only by size. The open connection then lives as long as the lazy parser holds
+the handle, which the lazy async I/O lifetime invariant already requires. The handle's
+return type is stable API, so the change needs a CHANGES line when it lands.
 
 **legacy-seams: Other eligible modules and legacy-seam minimization.** The other
 eligible modules migrate and the legacy seam shrinks.
@@ -456,3 +476,5 @@ xfail in `tests/internal/test_modules.py` marks it for lazy-operators and legacy
    semantics distinct from downstream UDFs.
 9. Feed-native migration lands with its owning runtime capability; R10 leaves only
    intentionally eager materialization points and legacy-seam cleanup.
+10. `async_url_open` reads a body as it is parsed, never buffering the whole body
+    before the first item.

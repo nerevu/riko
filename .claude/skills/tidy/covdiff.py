@@ -2,8 +2,8 @@
 Reports source lines that the tests being cut execute but their covering tests do not.
 
 Usage:
-    uv run --active python .claude/skills/tidy/covdiff.py [--data .coverage] \\
-        CUT [CUT ...] -- COVER [COVER ...]
+    uv run --active --no-sync python .claude/skills/tidy/covdiff.py \\
+        [--data .coverage] CUT [CUT ...] -- COVER [COVER ...]
 
 CUT and COVER are pytest node ids or prefixes (a file path, ``path::Class``, or
 ``path::Class::test``); a node id matches a prefix when it equals it or continues

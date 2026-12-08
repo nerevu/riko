@@ -21,7 +21,7 @@ leads = "python .claude/skills/tidy/leads.py"
 
 [[gate]]
 name = "prettify"
-command = "uv run --active python -m riko.cli.manage prettify"
+command = "uv run --active --no-sync python -m riko.cli.manage prettify"
 suffix = ["prettify"]
 mutates = true
 unread = []
@@ -29,38 +29,38 @@ carries = "tidy"
 
 [[gate]]
 name = "codegen"
-command = "uv run --active python -m riko.cli.manage codegen --all"
+command = "uv run --active --no-sync python -m riko.cli.manage codegen --all"
 suffix = ["codegen", "--all"]
 mutates = true
 optional = true
 
 [[gate]]
 name = "lint"
-command = "uv run --active python -m riko.cli.manage lint --all"
+command = "uv run --active --no-sync python -m riko.cli.manage lint --all"
 suffix = ["lint", "--all"]
 unread = []
 
 [[gate]]
 name = "check-types"
-command = "uv run --active python -m riko.cli.manage lint --check-types"
+command = "uv run --active --no-sync python -m riko.cli.manage lint --check-types"
 suffix = ["lint", "--check-types"]
 unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "verify-types"
-command = "uv run --active python -m riko.cli.manage lint --verify-types"
+command = "uv run --active --no-sync python -m riko.cli.manage lint --verify-types"
 suffix = ["lint", "--verify-types"]
 unread = [[".claude"], [".", ":!*.py", ":!*.pyi", ":!pyproject.toml", ":!uv.lock", ":!typings", ":!.basedpyright"]]
 
 [[gate]]
 name = "doctests"
-command = "uv run --active python .claude/land/doc_tests.py"
+command = "uv run --active --no-sync python .claude/land/doc_tests.py"
 suffix = ["python", ".claude/land/doc_tests.py"]
 unread = [[".", ":!docs", ":!README.rst"]]
 
 [[gate]]
 name = "test"
-command = "uv run --active python -m riko.cli.manage test --ratchet --quiet --parallel"
+command = "uv run --active --no-sync python -m riko.cli.manage test --ratchet --quiet --parallel"
 suffix = ["test", "--ratchet", "--quiet", "--parallel"]
 lock = true
 unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
@@ -70,7 +70,7 @@ name = "uncovered"
 unread = [[".claude", "_docs", ".github", ":(glob)*.md", "docs", "README.rst"]]
 
 [issues]
-provider = "uv run --active python .claude/land/issue_provider.py"
+provider = "uv run --active --no-sync python .claude/land/issue_provider.py"
 repo = "nerevu/riko"
 label = "tracked internally"
 

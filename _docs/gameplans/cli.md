@@ -657,9 +657,24 @@ Earlier notes call it C3.
 built-in `modules`, `exports`, `pipeline`, and `artifacts` commands, registered through
 the same path as plugins. Validation and description never execute; `pipeline run`
 uses normal iteration and private execution and builds `PipelineRef` requests. The
-slice also decides which Python files `riko pipeline run FILE` accepts.
+slice also decides which Python files `riko pipeline run FILE` accepts. It waits on
+module-enums.stored-workflow-listing, so `riko modules list` lists the stored workflows
+`riko modules describe` accepts.
 
 Earlier notes call it C4.
+
+Naming (2026-10-10 naming triage): `run-pipe`'s internals wait for the CLI tree decision
+— `runner` (`riko/cli/runpipe.py`, overlaps `aemit_result`), `resolve_example` (exits on
+no match and executes the pipe script it finds: a `load`), and
+`get_example_dirs` (depends on the working directory). Rename them with the command.
+
+Audit note (2026-10-10 structural audit, CLI parity): `run-pipe`, `build-workflow`, and
+`compile-workflow` disagree on missing-file handling (`compile-workflow` prints only a
+logger WARNING then exits 1) and flag shapes (`-p/--path` plus a positional id vs a
+positional path; `-v` only on compile, `-f` only on build), and none has `epilog`
+examples although the README carries the pipeline recipe; example lookup leaks the
+checkout path and never searches `examples/pyworkflows/`. Settle these with the
+Click-native CLI tree (`run-pipe` already catches `RikoError`).
 
 **mcp-commands: MCP, capability, and OpenAPI Click plugins.** The `riko mcp`,
 `riko capabilities`, and `riko api` command groups that `riko-mcp` registers.

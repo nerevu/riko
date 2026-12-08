@@ -5,12 +5,15 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, overload
 
+from attrs import define
+
 from riko.base._funcutils import map_values
 from riko.types._frozendict import thaw
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
+    from types import TracebackType
 
     from riko.types._resource import (
         AsyncLifecyclePlan,
@@ -22,6 +25,110 @@ if TYPE_CHECKING:
 
 def _call_thawed[R](func: Func[R], *args: object, **kwargs: object) -> R:
     return func(*map(thaw, args), **map_values(thaw, kwargs))
+
+
+def _require_only_close(group: BaseExceptionGroup, exc: BaseException | None) -> None:
+    """
+    Requires that ``group`` only wraps the early close ``exc``.
+
+    A task group wraps the ``GeneratorExit`` thrown into it in a group. Only that exact
+    ``exc`` instance counts as the close, and only when ``exc`` is a ``GeneratorExit``.
+    Any other leaf, including a ``GeneratorExit`` the resource raised itself, stays.
+    When nothing else is left, the exit stack goes on with the original close.
+
+    Raises:
+        BaseExceptionGroup: ``group`` when it doesn't hold the close; else what it holds
+            beyond the close, with ``group`` as its context.
+
+    """
+    if isinstance(exc, GeneratorExit):
+        if (rest := group.split(lambda leaf: leaf is exc)[1]) is not None:
+            raise rest
+    else:
+        raise group
+
+
+@define(eq=False)
+class PassingClose[T]:
+    """
+    Exits a context manager so an early close reaches the ones entered before it.
+
+    riko closes a run early by handing each exit a ``GeneratorExit``. A context manager
+    that runs a task group raises that ``GeneratorExit`` back wrapped in an error group.
+    This unwraps the group and hands the original ``GeneratorExit`` to any context
+    managers entered before this one. Any other error in the group still raises.
+
+    Examples:
+        >>> from contextlib import ExitStack, nullcontext
+        >>>
+        >>> with ExitStack() as stack:
+        ...     stack.enter_context(PassingClose(nullcontext("value")))
+        'value'
+
+    """
+
+    _cm: AbstractContextManager[T]
+
+    def __enter__(self) -> T:
+        return self._cm.__enter__()
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        suppressed = False
+
+        try:
+            suppressed = bool(self._cm.__exit__(exc_type, exc, traceback))
+        except BaseExceptionGroup as group:
+            _require_only_close(group, exc)
+
+        return suppressed
+
+
+@define(eq=False)
+class AsyncPassingClose[T]:
+    """
+    Exits an async context manager so an early close reaches the ones entered before it.
+
+    The async twin of ``PassingClose``.
+
+    Examples:
+        >>> from contextlib import AsyncExitStack, nullcontext
+        >>> from riko.bado import run
+        >>>
+        >>> value = nullcontext("value")
+        >>>
+        >>> async def enter():
+        ...     async with AsyncExitStack() as stack:
+        ...         return await stack.enter_async_context(AsyncPassingClose(value))
+        >>>
+        >>> run(enter)
+        'value'
+
+    """
+
+    _cm: AbstractAsyncContextManager[T]
+
+    async def __aenter__(self) -> T:
+        return await self._cm.__aenter__()
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        suppressed = False
+
+        try:
+            suppressed = bool(await self._cm.__aexit__(exc_type, exc, traceback))
+        except BaseExceptionGroup as group:
+            _require_only_close(group, exc)
+
+        return suppressed
 
 
 def call_factory[T](plan: ValueFactoryPlan[T]) -> T | Awaitable[T]:
@@ -80,4 +187,4 @@ def build_context_manager[T](
     return _call_thawed(plan.enter, *plan.args, **plan.kwargs)
 
 
-__all__ = ["build_context_manager", "call_factory"]
+__all__ = ["AsyncPassingClose", "PassingClose", "build_context_manager", "call_factory"]

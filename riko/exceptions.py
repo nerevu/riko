@@ -2,6 +2,7 @@
 """Provides riko specific exceptions and warnings."""
 
 from .base._exceptions import (
+    CancelledCallError,
     CyclicIdentityError,
     DuplicateReceiverError,
     EmptyPipelineError,
@@ -24,6 +25,7 @@ from .base._exceptions import (
 )
 
 __all__ = [
+    "CancelledCallError",
     "CyclicIdentityError",
     "DuplicateReceiverError",
     "EmptyPipelineError",

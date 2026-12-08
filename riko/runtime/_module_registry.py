@@ -234,6 +234,9 @@ def register_module(definition: ModuleDefinition, *, replace: bool = False) -> N
     """
     Registers a module on the process-global registry.
 
+    Like ``temporary_registrations``, registering is not thread-safe. Never register
+    while another thread resolves or runs workflows.
+
     Args:
         definition: Named module definition to register.
 

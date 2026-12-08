@@ -1,10 +1,9 @@
 # Test-suite layering gameplan
 
-> **Scope:** owns **P13**
+> **Scope:** the durable *ownership* rule for the four test layers and the concrete
+> fix/remove/consolidate work to get there. The layering shipped as **P13**
 > ([§ P13](#p13-public-typing-and-internal-test-split), history in
-> [MILESTONES.md](../MILESTONES.md) "P13"). Establishes the durable *ownership* rule for
-> the four test layers and the concrete fix/remove/consolidate work to get there, plus
-> the `tests/typing/{valid,invalid}/` type-check split P13 also introduces.
+> [MILESTONES.md](../MILESTONES.md) "P13"); open work is in [§ Slices](#slices).
 >
 > **Provenance.** Audited the full test surface at a `features`-branch working state
 > on 2026-08-19 (pytest then collected `tests`, `riko`, `README.rst`, and `docs`,
@@ -95,7 +94,7 @@ well covered, while **iterator exhaustion, unbounded sources, falsey values, nes
 objects, real HTTP behaviour, binary formats, and sync/async parity** are where every
 row landed.
 
-Each of these is a **regression** test in § 6's sense — write it against the current
+Each of these is a **regression** test — write it against the current
 tree, watch it fail, then fix. They belong to the layer that owns the unit under test
 (§ 1), not to one new file:
 
@@ -104,7 +103,7 @@ tree, watch it fail, then fix. They belong to the layer that owns the unit under
 | ~~`Fetch(url, memoize=False)` returns the full body and closes the response~~ — **landed** as `tests/internal/test_io.py` (threaded local server; a fixture file cannot reach this branch) | internal | R1 |
 | ~~`p(assign="x")` preserves the constructor `conf`~~ — **moved** to the split's `public/test_pipeline.py` exit tests ([MILESTONES § split](../MILESTONES.md)); writing it against the doomed `PyPipe.__call__` only pins an API being deleted | public | R2 |
 | ~~keyed `join(count(), finite_other)` yields a first result~~ — **landed** as `tests/public/test_modules.py` (keyed **and** keyless cross join; asserts bounded consumption, since the operator wrapper reads one item ahead) | public | R3 |
-| `async_pipe` (`send`) yields its first item before the source is exhausted | public | R4 |
+| `async_pipe` (`send`) yields its first item before the source is exhausted — open; R7.pubsub deletes `send`, which closes it | public | R4 |
 | `compile_workflow` handles ids `"class"`, `"foo bar"`, `"foo.bar"`, `"1st"`, `"café"` | internal | R5 |
 | ~~an unsupported object **nested** in a dict/list arg bypasses `repr_cache` and reaches the function unchanged~~ — **landed** as `tests/internal/test_values.py::TestReprCache`; fixed on 2026-09-01 by propagating `_UNSUPPORTED` in `_to_hashable` (correctness-audit R6) | internal | R6 |
 | ~~`gather_results([none(), one(), none()])` preserves all three positions~~ — **landed** as `tests/internal/test_stream_helpers.py::TestGatherResults::test_gather_results_preserves_none_positions`; the defect was fixed with the `MISSING` sentinel (correctness-audit R7) | internal | R7 |
@@ -265,8 +264,8 @@ Seed close is owned twice on purpose (ruling amended 2026-11-03, superseding the
 2026-10-29 "retire together" line):
 `tests/public/test_pipeline.py::TestAsyncClose::test_early_close_closes_the_seed` owns
 an async root closing each `CLOSING_SEEDS` shape, and the plan-level pair
-`TestPlanClose::test_run_closes_a_seed_once_on_exit`/`TestAsyncPlanClose::test_arun_closes_a_seed_once_on_exit`
-in `tests/internal/test_plan_closes.py` keeps what the `Pipeline` tests don't show: a
+`TestSeedClose::test_run_closes_a_seed_once_on_exit`/`TestAsyncSeedClose::test_arun_closes_a_seed_once_on_exit`
+in `tests/internal/test_seed_closes.py` keeps what the `Pipeline` tests don't show: a
 sync-only root reading the seed on a worker thread, a close on execution exit without
 `aclose`, and one close across two triggers. An async-root row there would duplicate
 `TestAsyncClose`. `Pipeline`'s sync `open` does reach an async seed:
@@ -532,8 +531,9 @@ comparison):
   (`"10" > "9"`) and fall back to lexicographic comparison for non-numeric strings
   (correctness-audit R19, now fixed).
 
-**Remaining.** None — the § 2b regression batch is complete (local repairs fixed, owned
-rows guarded by strict-xfail tripwires).
+**Remaining.** R4, which R7.pubsub's removal of `send` closes; the rest of the § 2b
+regression batch is complete (local repairs fixed, owned rows guarded by strict-xfail
+tripwires).
 
 **Shipped (second pass, 2026-10-13).** The suite is 13 indexed subject files (3 public,
 8 internal, 2 functional) with `Test<Subject>` classes and shared `tests/_*.py` helpers;
@@ -595,7 +595,7 @@ Two internal drift guards accompany it:
   tasks after cleanup, including on the cancellation and abandonment paths);
 - no module, parser, factory, or extension code constructs an event loop, portal,
   executor, worker thread, or task group. A grep-style guard over `riko/` outside
-  `riko/_execution/` is adequate and cheap.
+  `riko/execution/` is adequate and cheap.
 
 Both guards belong in `tests/internal/`, since they are drift guards rather than API
 behavior.
@@ -630,41 +630,12 @@ Live status (done/next/suite count) lives only in the generated
 
 ### P13: Public, typing, and internal test split
 
-Split the suite into public, typing, and internal layers that each own one
-kind of contract. Its exit tests (see [MILESTONES.md](../MILESTONES.md)) are
-`public/test_modules.py` (extended public/EXT `__all__`; no accidental internal
-exports) and `tests/typing/`.
-
-**P13.layering: Pytest and doctest layering.** The indexed public/internal/functional
-layout (§ 3), `manage lint --tests`, and the uncovered-line ratchet
-(`manage test --ratchet`), under the ownership rule of § 1.
-
-**P13.typing: Type-check test split.** The `tests/typing/{valid,invalid}/` split, which
-pyright checks instead of pytest. Pytest tests that already assert only what pyright
-checks move there with it:
-`tests/internal/test_modules.py::TestParserSignature::test_fixed_arity_parser_is_a_type_error`
-and `TestBareDecorator::test_bare_and_called_forms_type_check`; and the frozen-field
-assignments pyright rejects under `reportAttributeAccessIssue` (the §1 same-declaration
-rule; found by the 2026-11-14 skill audit):
-`tests/internal/test_definitions.py::TestResourceFreezing::test_plan_fields_are_read_only`
-and `TestWriteOperation::test_is_frozen`,
-`tests/internal/test_modules.py::TestPrepare::test_prepared_module_is_frozen`,
-`tests/public/test_pipeline.py::TestContext::test_fields_cannot_be_reassigned`,
-`TestContext::test_private_fields_cannot_be_set`,
-`TestResource::test_external_value_fields_are_read_only`, the post-pickle frozen
-assertion of `TestContext::test_roundtrips_through_pickle` (the round trip itself
-stays), and `tests/public/test_workflow.py::TestNodeFamily::test_node_is_frozen` (a
-`tests/typing/invalid` case assigning `ModuleNode.name`; delete the pytest method when
-it lands). `test_plan_fields_are_read_only` must be narrowed before it moves: its ignore
-holds even without the frozen declaration, because `resource._plan` is the un-narrowed
-`ResourcePlan` union and the assigned factory is the wrong type for `enter`; assert
-`isinstance(resource._plan, SyncLifecyclePlan)` first and assign a same-typed value
-(`resource._plan.enter = resource._plan.enter`) so only the frozen field is rejected
-(test audit 2026-11-24).
-`tests/internal/test_definitions.py::TestResourceFreezing::test_fields_cannot_be_set`
-moves too; it sets and deletes each field through dynamic `setattr`/`delattr`, which
-pyright cannot check, so it must become one direct assignment and one `del` per field
-when it moves.
+Split the suite into layers that each own one kind of contract. The indexed
+public/internal/functional layout (§ 3), `manage lint --tests`, and the uncovered-line
+ratchet (`manage test --ratchet`) shipped under the ownership rule of § 1; its exit test
+is `public/test_modules.py` (extended public/EXT `__all__`; no accidental internal
+exports; see [MILESTONES.md](../MILESTONES.md)). The type-check tier the phase also
+named is the open `typing` slice ([§ Slices](#slices)).
 
 ## 7. Operations as Code and cross-package test ownership
 
@@ -687,7 +658,9 @@ Do not create a giant duplicated "Operations as Code" test suite inside Core.
 Cross-package functional fixtures should prove composition while each semantic assertion
 remains concentrated in its owning package.
 
-Two architecture fixtures are required once the corresponding adapters exist:
+Two architecture fixtures are required once the corresponding adapters exist. They
+belong to the adapter plans that own those contracts (per the table above), not to this
+plan:
 
 ### SuperOps script → GitHub Actions
 
@@ -748,3 +721,72 @@ bootstrap, unchanged-source, changed-source, expired-cursor, retry, and
 incomplete-output fixtures. There is no second fixture runtime or workflow simulator
 (what Duckstring's Puddles provide is a usability pattern, not an execution model to
 copy).
+
+## Slices
+
+<!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
+| Slice | Lands with | Status |
+| --- | --- | --- |
+| [typing · Type-check test split](#slices) |  | Planned |
+| [public-surface-imports · Public tests import only supported names](#slices) |  | Planned |
+| [import-lint-cases · Same-layer import contract cases](#slices) |  | Planned |
+| [lifetime-proofs · Execution lifetime proofs](#slices) |  | Planned |
+| [split-destinations · Splits and merges find an existing home](#slices) |  | Planned |
+<!-- /planning-slices -->
+
+**typing: Type-check test split.** The `tests/typing/{valid,invalid}/` split, which
+pyright checks instead of pytest. Pytest tests that already assert only what pyright
+checks move there with it:
+`tests/internal/test_modules.py::TestParserSignature::test_fixed_arity_parser_is_a_type_error`
+and `TestBareDecorator::test_bare_and_called_forms_type_check`; and the frozen-field
+assignments pyright rejects under `reportAttributeAccessIssue` (the §1 same-declaration
+rule; found by the 2026-11-14 skill audit):
+`tests/internal/test_definitions.py::TestResourceFreezing::test_plan_fields_are_read_only`
+and `TestWriteOperation::test_is_frozen`,
+`tests/internal/test_modules.py::TestPrepare::test_prepared_module_is_frozen`,
+`tests/public/test_pipeline.py::TestContext::test_fields_cannot_be_reassigned`,
+`TestContext::test_private_fields_cannot_be_set`,
+`TestResource::test_external_value_fields_are_read_only`, the post-pickle frozen
+assertion of `TestContext::test_roundtrips_through_pickle` (the round trip itself
+stays), and `tests/public/test_workflow.py::TestNodeFamily::test_node_is_frozen` (a
+`tests/typing/invalid` case assigning `ModuleNode.name`; delete the pytest method when
+it lands). `test_plan_fields_are_read_only` must be narrowed before it moves: its ignore
+holds even without the frozen declaration, because `resource._plan` is the un-narrowed
+`ResourcePlan` union and the assigned factory is the wrong type for `enter`; assert
+`isinstance(resource._plan, SyncLifecyclePlan)` first and assign a same-typed value
+(`resource._plan.enter = resource._plan.enter`) so only the frozen field is rejected
+(test audit 2026-11-24).
+`tests/internal/test_definitions.py::TestResourceFreezing::test_fields_cannot_be_set`
+moves too; it sets and deletes each field through dynamic `setattr`/`delattr`, which
+pyright cannot check, so it must become one direct assignment and one `del` per field
+when it moves.
+
+Earlier notes call it P13.typing.
+
+**public-surface-imports: Public tests import only supported names.** `manage lint
+--tests` checks every `public/` import against `riko/base/_api_surface.py` instead of
+banning only underscore-prefixed names; the non-surface names § 3 lists move or get an
+allowlist first.
+
+**import-lint-cases: Same-layer import contract cases.**
+`tests/internal/test_cli.py::TestImportArchitectureLint` covers the cases § 3's
+import-linter coverage gap lists as not yet covered.
+
+**lifetime-proofs: Execution lifetime proofs.** The functional external-resource
+lifecycle matrix of § 5b (sync and async resources under sync and async execution)
+and its two internal drift guards.
+
+**split-destinations: Splits and merges find an existing home.** Repeated splits must
+not leave several small files that share a concept (a 200-line split, then another
+200-line split, where one 400-line file is right). Today nothing checks this: the
+over-2000 advice in `riko/cli/_lint_tests.py` names only a new concept file, the
+under-300 advice says only "a neighboring file" (and is silent once a split file is
+over 300), and `move_tests.py --plan-split` sizes only the file being split. The slice
+makes three changes. (1) The size rule in `tests/__init__.py` and the over-2000 message
+say to move the concept into the tier file that already owns it, or else into a new file
+named for it. (2) The under-300 advice names the same-tier file that shares the most
+subjects and riko imports with it, with their combined line count. (3) `--plan-split`
+lists the same-tier files whose subjects or imports overlap each class it sizes, with
+each file's size before and after taking that class, so adding to an existing file under
+2000 lines is the first option. The sibling ranking is shared by (2) and (3), not
+implemented twice. Raised 2026-12-08.

@@ -3,7 +3,7 @@ Smoke-tests xfail_probe.py on a throwaway test module.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_xfail_probe.py --no-cov
+    uv run --active --no-sync pytest .claude/skills/tidy/test_xfail_probe.py --no-cov
 """
 
 from __future__ import annotations

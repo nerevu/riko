@@ -3,7 +3,7 @@ Smoke-tests removed_content.py on a throwaway git repo of snapshots.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_removed_content.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_removed_content.py
 """
 
 from __future__ import annotations

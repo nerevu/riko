@@ -3,7 +3,7 @@ Smoke-tests lift_constants.py on throwaway modules.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_lift_constants.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_lift_constants.py
 """
 
 from __future__ import annotations

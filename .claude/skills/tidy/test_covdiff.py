@@ -3,7 +3,7 @@ Smoke-tests covdiff.py on a hand-built coverage data file.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_covdiff.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_covdiff.py
 """
 
 from __future__ import annotations

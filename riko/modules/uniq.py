@@ -2,10 +2,11 @@
 """
 Filters out non unique items from a stream according to a specified field.
 
-Deduplication is windowed, not global: only the last ``limit`` values are remembered. A
-duplicate that falls outside the window is yielded again. The sync pipe is lazy, and its
-memory is bounded by ``limit``. The async pipe reads its whole source upfront. Values
-match only when their types match too, so ``0``, ``False``, and ``0.0`` are all unique.
+Deduplication is windowed: only the last ``limit`` values are remembered. A duplicate
+that falls outside the window is yielded again. A ``limit`` of ``math.inf`` remembers
+every value. The sync pipe is lazy, and its memory is bounded by ``limit``. The async
+pipe reads its whole source upfront. Values match only when their types match too. E.g.,
+``0``, ``False``, and ``0.0`` are all unique.
 
 Examples:
     Basic usage::
@@ -28,6 +29,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any
 
 from riko.base._canonical import canonical_key
+from riko.base._config import as_maxsize, require_limit
 from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
@@ -67,6 +69,10 @@ def parser(
         already yielded. A suppressed repeat does not refresh its value's place in that
         window.
 
+    Raises:
+        TypeError: If ``limit`` is a bool or neither an integer nor ``math.inf``.
+        ValueError: If ``limit`` is 0 or negative.
+
     Examples:
         >>> from itertools import repeat
         >>> from meza.fntools import Objectify
@@ -85,7 +91,7 @@ def parser(
         ['A', 'B', 'C', 'A']
 
     """
-    seen = deque(maxlen=objconf.limit)
+    seen = deque(maxlen=as_maxsize(require_limit(objconf.limit)))
 
     for item in stream:
         key = canonical_key(item.get(objconf.uniq_key))
@@ -110,8 +116,9 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
 
             uniq_key (str): Field which should be unique (default: "content").
 
-            limit (int): Number of recently yielded values to remember. A duplicate
-                that falls outside this window is yielded again (default: 1024).
+            limit (Limit): Number of recently yielded values to remember, or
+                ``math.inf`` to remember them all. A duplicate that falls outside this
+                window is yielded again (default: 1024).
 
         context (Context): the run environment
 
@@ -152,8 +159,9 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
 
             uniq_key (str): Field which should be unique (default: "content").
 
-            limit (int): Number of recently yielded values to remember. A duplicate
-                that falls outside this window is yielded again (default: 1024).
+            limit (Limit): Number of recently yielded values to remember, or
+                ``math.inf`` to remember them all. A duplicate that falls outside this
+                window is yielded again (default: 1024).
 
         context (Context): the run environment
 

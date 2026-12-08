@@ -1,3 +1,5 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
@@ -43,7 +45,7 @@ blocked_by = ["connectors.connector-contracts", "R6"]
 
 [[slices]]
 id = "airtable-adapter"
-lands_with = ["R11.remaining"]
+blocked_by = ["connectors.connector-contracts", "R6"]
 
 [[slices]]
 id = "catalog-cli"

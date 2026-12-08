@@ -27,11 +27,21 @@ if TYPE_CHECKING:
 
 _THREAD = {"executor": "thread", "concurrency": 2, "ordered": True}
 _PROCESS = {"executor": "process", "concurrency": 2, "ordered": True}
+_SLOW_PROCESS = (pytest.mark.slow, pytest.mark.timeout(8))
 STRR_CONF = StrReplaceConf({"rule": StrReplaceConfRule(find="is", replace="was")})
 
 
 def _scaled(item: Mapping[str, Any], *, factor: int = 2) -> int:
     return item["x"] * factor
+
+
+class _Counter:
+    def __init__(self) -> None:
+        self.count = 0
+
+    def __call__(self, item: Mapping[str, Any]) -> dict[str, int]:
+        self.count += 1
+        return {"x": item["x"] + self.count}
 
 
 def _keywords(_: object, **kwargs: object) -> list[str]:
@@ -71,6 +81,10 @@ def _to_tuple(_: object) -> tuple[int, ...]:
     return (1, 2)
 
 
+def _echo(item: Item) -> Item:
+    return item
+
+
 def _to_generator(_: object) -> Iterator[int]:
     return (value for value in (1, 2))
 
@@ -82,12 +96,7 @@ def _count(value: Iterable[object]) -> int:
 _LISTLIKE_ITEMS = [
     pytest.param(_to_list, {}, id="list-inline"),
     pytest.param(_to_list, _THREAD, id="list-thread"),
-    pytest.param(
-        _to_list,
-        _PROCESS,
-        id="list-process",
-        marks=(pytest.mark.slow, pytest.mark.timeout(8)),
-    ),
+    pytest.param(_to_list, _PROCESS, id="list-process", marks=_SLOW_PROCESS),
     pytest.param(_to_tuple, {}, id="tuple-inline"),
     pytest.param(_to_tuple, _THREAD, id="tuple-thread"),
     pytest.param(_to_generator, {}, id="generator-inline"),
@@ -143,9 +152,7 @@ _BAD_VERSIONS = [
 _EXECUTIONS = [
     pytest.param({}, id="inline"),
     pytest.param(_THREAD, id="thread"),
-    pytest.param(
-        _PROCESS, id="process", marks=(pytest.mark.slow, pytest.mark.timeout(8))
-    ),
+    pytest.param(_PROCESS, id="process", marks=_SLOW_PROCESS),
 ]
 
 
@@ -243,6 +250,13 @@ class TestPipelineMap:
         assert ordered.workflow.resources == ("db", "cache")
         assert ordered.workflow.is_valid
 
+    def test_union_keeps_splits_differing_only_by_version_type_apart(self):
+        ones = Pipeline().map(_echo, version=1).split(2)[0]
+        trues = Pipeline().map(_echo, version=True).split(2)[1]
+        merged = Pipeline.union(ones, trues)
+        expected = ["_echo-1", "_echo-2", "split-1", "split-2", "union-1"]
+        assert sorted(merged.workflow.nodes) == expected
+
     def test_map_carries_version_and_identity(self):
         flow = Pipeline().map(len, version="len-v1", identity="derive").workflow
         node = flow.nodes["len-1"]
@@ -283,6 +297,13 @@ class TestPipelineMap:
         pipeline = Pipeline().map(_scaled).with_execution(**_PROCESS)
         assert list(pipeline([{"x": x} for x in range(4)])) == [0, 2, 4, 6]
 
+    @pytest.mark.slow
+    @pytest.mark.timeout(8)
+    def test_process_workers_keep_equal_callables_on_two_nodes_apart(self):
+        pipeline = Pipeline().map(_Counter()).map(_Counter())
+        serial = pipeline.with_execution(executor="process", concurrency=1)
+        assert list(serial([{"x": 0}])) == [{"x": 2}]
+
     def test_map_runs_once_per_item_mid_chain(self):
         runs: list[int] = []
 
@@ -321,7 +342,9 @@ class TestPipelineMap:
     def test_map_requires_the_context_to_provide_its_resources(self):
         pipeline = Pipeline().map(_enrich, resources="db")
 
-        with pytest.raises(InvalidPipelineError, match="'db' not provided"):
+        with pytest.raises(
+            InvalidPipelineError, match=r"doesn't provide resource\(s\) 'db'"
+        ):
             list(pipeline(X_ROW))
 
     @pytest.mark.parametrize(("kwargs", "match"), _MAP_ERRORS)

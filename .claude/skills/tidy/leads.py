@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 DESCRIPTION = "Run tidy's opening checks over a saved scope diff."
-MANAGE = "uv run --active python -m riko.cli.manage"
+MANAGE = "uv run --active --no-sync python -m riko.cli.manage"
 TIDY_DIR = Path(__file__).resolve().parent
 TIDY_LINT = (
     "lint",

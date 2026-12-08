@@ -3,10 +3,10 @@
 This is riko's **map**: the index of gameplans that hold detailed plans plus pointers to
 the authoritative specs. The shipped runtime contract lives in
 [RUNTIME_CONTRACT.md](RUNTIME_CONTRACT.md); as-built detail lives in
-[IMPLEMENTED.md](IMPLEMENTED.md); live P-track status lives in
-[PHASE_CHECKLISTS.md](PHASE_CHECKLISTS.md). Historical/pending P-track file maps and
-exit tests live in [MILESTONES.md](MILESTONES.md), while forward implementation
-dependency order lives in
+[IMPLEMENTED.md](IMPLEMENTED.md); live planning status lives in
+[PHASE_CHECKLISTS.md](PHASE_CHECKLISTS.md) (the P-track rows are dated history).
+Historical/pending P-track file maps and exit tests live in
+[MILESTONES.md](MILESTONES.md), while forward implementation dependency order lives in
 [implementation-sequence.md](gameplans/implementation-sequence.md).
 
 R-phase completion in the forward sequence follows explicit **ADD → MIGRATE → DELETE**
@@ -35,7 +35,7 @@ IMPLEMENTED
     as-built reality: what ships and where it lives
 
 PHASE_CHECKLISTS
-    live P-track status only
+    live planning status only
 
 MILESTONES
     P-track history, file maps, and exit-test references only

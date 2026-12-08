@@ -157,7 +157,7 @@ def flat_map[T, S](
     func: Callable[[T], Iterable[S]],
     source: Iterable[T],
     *,
-    ordered: bool,
+    ordered: bool = True,
     opener: Func[_PoolLifetime],
 ) -> Iterator[S]:
     """
@@ -171,7 +171,7 @@ def flat_map[T, S](
         source: The items to map.
 
     Keyword Args:
-        ordered: Whether items keep source order.
+        ordered: Whether items keep source order (default: True).
         opener: Opens the shared pool, or returns it once open.
 
     Yields:

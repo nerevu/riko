@@ -10,6 +10,7 @@ from importlib.metadata import EntryPoint
 from threading import Barrier, Thread
 from types import ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, ClassVar, assert_type, cast
+from unittest.mock import Mock
 
 import attrs
 import pytest
@@ -24,7 +25,10 @@ from riko.base._paths import TESTS_DIR
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._targets import FileTarget
 from riko.definitions._workflow_definition import Workflow
+from riko.execution._prepared import ExecutionPlan
 from riko.modules import describe_module
+from riko.modules import hash as hash_module
+from riko.modules import itembuilder as itembuilder_module
 from riko.modules import regex as regex_module
 from riko.modules import tokenizer as tokenizer_module
 from riko.modules._metadata import get_module_metadata, list_module_metadata
@@ -501,7 +505,12 @@ def _patch_entry_points(monkeypatch, *eps):
 
 
 class _FakeEntryPoint:
-    """Mimics ``EntryPoint``: equal when name and value agree, whatever the dist."""
+    """
+    Mimics ``EntryPoint``: equal when name and value agree, whatever the dist.
+
+    Entry points built from one definition share a value, as two distributions
+    declaring the same target would.
+    """
 
     def __init__(self, name, definition, dist=None):
         self.name = name
@@ -647,8 +656,13 @@ class TestRegistryEntryPoints:
         with pytest.raises(ValueError, match="shadows an entry-point module"):
             fixed_registry.register(MOD_DEFN)
 
-    def test_duplicate_entry_point_names_raise(self, monkeypatch, fixed_registry):
-        other = build_sync_definition(_MARKER, name=_NAME)
+    @pytest.mark.parametrize(
+        "same_value", [False, True], ids=["different-values", "same-value"]
+    )
+    def test_duplicate_entry_point_names_raise(
+        self, monkeypatch, fixed_registry, same_value
+    ):
+        other = MOD_DEFN if same_value else build_sync_definition(_MARKER, name=_NAME)
         acme = _FakeEntryPoint(_NAME, MOD_DEFN, dist="acme")
         globex = _FakeEntryPoint(_NAME, other, dist="globex")
         _patch_entry_points(monkeypatch, acme, globex)
@@ -963,8 +977,50 @@ class TestCompositeStore:
         assert store.load("absent") is None
 
 
+_LEAF_SWAPS = [
+    pytest.param(hash_module, itembuilder_module, [{"x": 1}], id="becomes-a-source"),
+    pytest.param(itembuilder_module, hash_module, None, id="becomes-a-transformer"),
+]
+
+
 class TestResolvedWorkflow:
     workflows = TESTS_DIR / "workflows"
+
+    @pytest.mark.parametrize(("first", "then", "expected"), _LEAF_SWAPS)
+    def test_a_warm_stored_workflow_follows_its_replaced_module(
+        self, tmp_path, monkeypatch, first, then, expected
+    ):
+        conf = {"attrs": [{"key": "x", "value": 1}]}
+        document = {"nodes": [{"id": "a", "name": "leaf", "conf": conf}]}
+        (tmp_path / "pipe_demo.json").write_text(json.dumps(document), "utf-8")
+
+        with temporary_registrations():
+            register_module(ModuleDefinition(name="leaf", sync_pipe=first.pipe))
+            register_workflow_store(directory=tmp_path, replace=True)
+            describe_module("pipe:demo")
+            definition = ModuleDefinition(name="leaf", sync_pipe=then.pipe)
+            register_module(definition, replace=True)
+
+            if expected is None:
+                with pytest.raises(InvalidPipelineError, match="seed"):
+                    list(Pipeline.from_module("pipe:demo"))
+            else:
+                assert list(Pipeline.from_module("pipe:demo")) == expected
+
+            subtype = "transformer" if expected is None else "source"
+            loaded = workflow_resolver.load("pipe_demo")
+            described = describe_module("pipe:demo")
+            assert loaded is not None
+            assert described is not None
+            described_pipe = described.get_pipe()
+            assert described_pipe is not None
+            assert loaded.pipe.subtype == subtype
+            assert described_pipe.subtype == subtype
+            warm = dispatcher.require("pipe_demo")
+            planned = Mock(wraps=ExecutionPlan.from_workflow)
+            monkeypatch.setattr(ExecutionPlan, "from_workflow", planned)
+            assert dispatcher.require("pipe_demo") is warm
+            planned.assert_not_called()
 
     def test_document_loads_once_with_both_interfaces(self, monkeypatch):
         """A second lookup reuses the resolved workflow without rereading its file."""

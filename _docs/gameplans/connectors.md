@@ -379,7 +379,7 @@ logic.
 | [mail-brokers · Mail and broker connectors](#14-phases) |  | Planned |
 | [messaging-adapters · Chat and socket sources](#14-phases) |  | Planned |
 | [structured-sources · Structured ecosystem sources](#14-phases) |  | Planned |
-| [airtable-adapter · Airtable keyed record-store adapter](#14-phases) | R11.remaining | Planned |
+| [airtable-adapter · Airtable keyed record-store adapter](#14-phases) |  | Planned |
 | [catalog-cli · Catalog and CLI integration](#14-phases) |  | Planned |
 <!-- /planning-slices -->
 
@@ -451,7 +451,7 @@ Earlier notes call it C5.
 
 Forward cross-cutting implementation order is owned by
 [implementation-sequence.md](implementation-sequence.md); these connector phases
-specialize R11 and do not create a competing Core sequence.
+build on R11's resource seams and do not create a competing Core sequence.
 
 ## 15. Definition of done
 

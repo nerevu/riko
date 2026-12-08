@@ -3,7 +3,7 @@ Smoke-tests mistake_scan.py on snippets shaped like the bugs its rules were mine
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
+    uv run --active --no-sync pytest .claude/skills/tidy/test_mistake_scan.py --no-cov
 """
 
 from __future__ import annotations

@@ -3,7 +3,7 @@ Smoke-tests reuse_scan.py on in-memory helper and site modules.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_reuse_scan.py --no-cov
+    uv run --active --no-sync pytest .claude/skills/tidy/test_reuse_scan.py --no-cov
 """
 
 from __future__ import annotations

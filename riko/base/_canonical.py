@@ -94,20 +94,36 @@ def _canon_decimal(value: Decimal) -> str:
 
 def _canon_datetime(value: datetime) -> str:
     aware = value if resolve_tzinfo(value) is not None else value.replace(tzinfo=UTC)
-    return aware.astimezone(UTC).isoformat()
+
+    try:
+        result = aware.astimezone(UTC).isoformat()
+    except OverflowError:
+        # UTC conversion can go below year one or above year 9999. The Gregorian
+        # calendar repeats every 400 years, so leap days still line up.
+        shift = 400 if aware.year < 5000 else -400
+        shifted = aware.replace(year=aware.year + shift).astimezone(UTC)
+        result = f"{shifted.year - shift:04d}{shifted.isoformat()[4:]}"
+
+    return result
 
 
 def _canon_struct_time(value: struct_time) -> str:
     return _canon_datetime(tt_to_datetime(value, def_tzinfo=UTC))
 
 
-def _encode_utf8(dumped: str) -> bytes:
+def _encode_utf8(dumped: str, surrogatepass: bool = False) -> bytes:
+    errors = "surrogatepass" if surrogatepass else "strict"
+
     try:
-        encoded = dumped.encode("utf-8")
+        encoded = dumped.encode("utf-8", errors)
     except UnicodeEncodeError as e:
         raise IdentityEncodingError(str) from e
 
     return encoded
+
+
+def _dump_json(canon: CanonicalValue) -> str:
+    return json.dumps(canon, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 
 def canonical_json(canon: CanonicalValue) -> bytes:
@@ -125,11 +141,7 @@ def canonical_json(canon: CanonicalValue) -> bytes:
         b'["int","1"]'
 
     """
-    dumped = json.dumps(
-        canon, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-    )
-
-    return _encode_utf8(dumped)
+    return _encode_utf8(_dump_json(canon))
 
 
 def _canon_seq(tag: str, values: Iterable[object], seen: set[int]) -> CanonicalValue:
@@ -138,13 +150,13 @@ def _canon_seq(tag: str, values: Iterable[object], seen: set[int]) -> CanonicalV
 
 
 def _canon_set(tag: str, value: AbstractSet[object], seen: set[int]) -> CanonicalValue:
-    canon = sorted((_canon(v, seen) for v in value), key=canonical_json)
+    canon = sorted((_canon(v, seen) for v in value), key=_dump_json)
     return [tag, canon]
 
 
 def _canon_map[K](value: Mapping[K, object], seen: set[int]) -> CanonicalValue:
     pairs = [(_canon(k, seen), _canon(v, seen)) for k, v in value.items()]
-    ordered = sorted(pairs, key=lambda pair: canonical_json([pair[0], pair[1]]))
+    ordered = sorted(pairs, key=lambda pair: _dump_json([pair[0], pair[1]]))
     return ["map", [[k, v] for k, v in ordered]]
 
 
@@ -287,9 +299,17 @@ def _dump_simple(value: object) -> str | None:
     return result
 
 
-def canonical_bytes(value: object) -> bytes:
+def canonical_bytes(value: object, *, surrogatepass: bool = False) -> bytes:
     """
     Canonicalize and encode a value into canonical UTF-8 JSON bytes.
+
+    Args:
+        value: The value to encode.
+
+    Keyword Args:
+        surrogatepass: Whether to encode a lone surrogate as it is (default: False,
+            which raises). The result is then not valid UTF-8, so it is only for
+            equality keys.
 
     Returns:
         The canonical bytes for the value.
@@ -304,11 +324,9 @@ def canonical_bytes(value: object) -> bytes:
 
     """
     if (dumped := _dump_simple(value)) is None:
-        result = canonical_json(canonicalize(value))
-    else:
-        result = _encode_utf8(dumped)
+        dumped = _dump_json(canonicalize(value))
 
-    return result
+    return _encode_utf8(dumped, surrogatepass=surrogatepass)
 
 
 def canonical_key(value: object) -> bytes | int:
@@ -316,10 +334,11 @@ def canonical_key(value: object) -> bytes | int:
     Builds an equality key that tells apart the values Python conflates.
 
     Two values get equal keys only when they have the same canonical encoding. ``1``,
-    ``1.0``, and ``True`` never match.
+    ``1.0``, and ``True`` never match. Equal values holding a lone surrogate, which
+    has no UTF-8 encoding, still match.
 
     Returns:
-        The value's canonical bytes, or its identity when it has no encoding.
+        The value's canonical bytes, or its identity when it is unsupported or cyclic.
 
     Examples:
         >>> canonical_key(1) == canonical_key(True)
@@ -334,7 +353,7 @@ def canonical_key(value: object) -> bytes | int:
 
     """
     try:
-        result: bytes | int = canonical_bytes(value)
+        result: bytes | int = canonical_bytes(value, surrogatepass=True)
     except (IdentityEncodingError, CyclicIdentityError):
         result = id(value)
 

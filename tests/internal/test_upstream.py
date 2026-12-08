@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 import pytest
 from meza import convert as cv
 from meza.fntools import Objectify, chunk
-from meza.io import IterStringIO, Reencoder, read_csv
+from meza.io import IterStringIO, Reencoder, read_csv, write
 
 if TYPE_CHECKING:
     from _pytest.mark import ParameterSet
@@ -115,3 +115,12 @@ class TestMeza:
     )
     def test_chunk_splits_a_str_into_strs(self):
         assert list(chunk("abcdef", 3)) == ["abc", "def"]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="meza's write counts characters and whole chunks, not bytes",
+    )
+    def test_write_returns_the_bytes_written(self, tmp_path):
+        path = tmp_path / "out.txt"
+        assert write(str(path), StringIO("\u00e9"), chunksize=8) == 2

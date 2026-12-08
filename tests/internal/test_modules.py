@@ -12,6 +12,7 @@ from decimal import Decimal
 from functools import wraps
 from inspect import Parameter, isawaitable, iscoroutinefunction, signature
 from json import loads
+from math import inf
 from time import monotonic
 from types import FunctionType, ModuleType, SimpleNamespace
 from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
@@ -19,12 +20,14 @@ from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
 import attrs
 import pytest
 
+from riko.bado._aiterutils import maybe_aclosing
+from riko.bado._async_tee import AsyncTeeBranch
 from riko.bado._backend import Event, async_sleep, create_task_group, fail_after
-from riko.bado._util import maybe_aclosing, maybe_closing
-from riko.bado.itertools import AsyncTeeBranch, as_async
+from riko.bado.itertools import as_async
 from riko.base import _paths as paths_module
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError, ReceiverUnavailableError
-from riko.base._iterutils import auto_close
+from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._paths import PACKAGE_DIR, get_path
 from riko.base._sentinels import MISSING
 from riko.coercion import cast as cast_module
@@ -60,8 +63,7 @@ from riko.modules.tokenizer import async_pipe as async_tok
 from riko.modules.truncate import async_pipe as async_truncate
 from riko.modules.union import async_pipe as async_union
 from riko.modules.union import pipe as union
-from riko.parsing._dotdict import DotDict
-from riko.runtime._pubsub import async_hub
+from riko.runtime._pubsub import async_hub, coroutine
 from riko.runtime._workflow_pipes import workflow
 from riko.types._options import ItemDispatch, ValueDispatch
 from riko.types._wrappers import (
@@ -96,7 +98,10 @@ from tests._resources import Connection
 from tests._streams import AsyncPullLog, Closable, PullLog, gen_items
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from riko.coercion._dynamic_conf import DynamicConf
+    from riko.runtime._pubsub._types import Receiver
     from riko.types._streams import (
         AsyncCascade,
         AsyncStream,
@@ -106,7 +111,7 @@ if TYPE_CHECKING:
         ItemOrValue,
         Stream,
     )
-    from riko.types._wrappers import PipeTuples, SyncModuleWrapper
+    from riko.types._wrappers import Func, PipeTuples, SyncModuleWrapper
 
 type _AliasStream = Iterator[int]
 type _UnavailableAlias = DynamicConf | int
@@ -120,7 +125,7 @@ BARE_ROWS = [{"content": "hi"}]
 DECORATORS = [processor, operator, splitter]
 FIXED_ROWS = [{"x": 1}]
 FIXED_SPLITTER = splitter(objectify=False)
-FIXED_CONTEXT = {"context": Context()}
+FIXED_CTX = {"context": Context()}
 STREAM = OperatorReturnKind.STREAM
 NONSTREAM = OperatorReturnKind.NONSTREAM
 UNKNOWN = OperatorReturnKind.UNKNOWN
@@ -228,9 +233,7 @@ def _fixed_splitter(stream: Stream, extraction: object, tuples: object) -> Casca
 FIXED_ARITY = [
     pytest.param(processor(), _fixed_processor, {"content": "hi"}, {}, id="processor"),
     pytest.param(operator(), _fixed_operator, FIXED_ROWS, {}, id="operator"),
-    pytest.param(
-        FIXED_SPLITTER, _fixed_splitter, FIXED_ROWS, FIXED_CONTEXT, id="splitter"
-    ),
+    pytest.param(FIXED_SPLITTER, _fixed_splitter, FIXED_ROWS, FIXED_CTX, id="splitter"),
 ]
 PARSER_PROTOCOLS = [
     pytest.param(SyncProcessorParser, id="sync-processor"),
@@ -817,9 +820,7 @@ MODULELESS_FLAGS = [
     pytest.param(
         processor, "def double(item, *a, **k) -> str: ...", "name", "double", id="name"
     ),
-    pytest.param(
-        processor, "f = lambda item, *a, **k: ''", "name", "pipe", id="lambda"
-    ),
+    pytest.param(processor, "f = lambda item, *a, **k: 0", "name", "pipe", id="lambda"),
     pytest.param(
         processor, "def input(item, *a, **k) -> str: ...", "loopable", True, id="input"
     ),
@@ -830,9 +831,7 @@ MODULELESS_FLAGS = [
         False,
         id="union",
     ),
-    pytest.param(
-        splitter, "def twice(stream, *a, **k): ...", "name", "twice", id="splitter"
-    ),
+    pytest.param(splitter, "def f(stream, *a, **k): ...", "name", "f", id="splitter"),
 ]
 MODULELESS_RAISES = [
     pytest.param(
@@ -1100,6 +1099,12 @@ class TestPrepare:
         conf = cast("Conf", {"n": 1})
         pieces, _ = build_conf(conf, {}, {"extract": "N"})
         assert pieces == 1
+
+    def test_the_conf_parser_reads_uppercase_conf_keys(self):
+        conf = cast("Conf", {"x": {"SUBKEY": "n"}, "Y": {"Type": "int", "Value": "2"}})
+        prepared = processor().prepare("m", conf=conf)
+        assert prepared.is_dynamic
+        assert prepared.parsers.conf_parser({"n": "3"}) == {"x": "3", "y": 2}
 
     @pytest.mark.parametrize("conf", PICKLED_CONFS)
     def test_a_pickled_prepared_module_rebuilds_its_callables(self, conf):
@@ -1606,6 +1611,23 @@ class TestAsyncReceive:
 
         assert first == {"x": "foo", "i": 0}
         assert seen <= LOOKAHEAD
+
+
+class TestReceiverQueue:
+    @pytest.mark.xfail(
+        strict=True,
+        raises=TypeError,
+        reason="the receiver queue bound is still maxlen, with None for unbounded",
+    )
+    def test_receiver_queue_takes_an_infinite_buffer(self):
+        decorate: Callable[..., Callable[[Func[Receiver]], Func[Receiver]]] = coroutine
+
+        @decorate(registry_name="r-buffer-inf", buffer=inf)
+        def receiver():
+            while True:
+                yield
+
+        receiver()
 
 
 class TestAsyncTimeoutIterator:

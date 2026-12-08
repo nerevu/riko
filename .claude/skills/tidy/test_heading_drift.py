@@ -3,7 +3,7 @@ Smoke-tests heading_drift.py.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_heading_drift.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_heading_drift.py
 """
 
 from __future__ import annotations

@@ -21,7 +21,6 @@ from ._gen_api_surface import main as gen_api_surface_main
 from ._gen_config import main as gen_config_main
 from ._gen_forward_track import main as gen_forward_track_main
 from ._gen_names import main as gen_names_main
-from ._gen_planning import PLANNING_DOCS
 from ._gen_planning import main as gen_planning_main
 from ._gen_tier_index import TIERS
 from ._gen_tier_index import main as gen_tier_index_main
@@ -71,7 +70,7 @@ _CODEGEN: dict[str, tuple[Func[int], str, str, str]] = {
     ),
     "planning": (
         gen_planning_main,
-        f"regenerated the planning blocks in {', '.join(map(str, PLANNING_DOCS))}",
+        "regenerated the planning blocks",
         "Error regenerating the planning blocks!",
         "Regenerate the planning tables and dependency graph",
     ),

@@ -110,7 +110,8 @@ ancestors (`GraphIndex`) before planning. The side-effect-aware half — refusin
 stubbing upstream write/action nodes during a preview — depends on R5C's
 `WriteNode`/`ActionNode` and the side-effect classification in
 [extensibility.md](extensibility.md) §1, so do not build an interim preview mode before
-those land. Unscheduled; previews are ordinary executions with no implicit caching.
+those land. Previews are ordinary executions with no implicit caching; the
+[extensibility.md](extensibility.md) preview slice owns building it.
 
 Dry run (ruled 2026-11-09, when the describe modes were retired): a future dry run, one
 that plans and walks a workflow without performing its writes or actions, waits for the
@@ -118,7 +119,8 @@ same R5C `WriteNode`/`ActionNode` and extensibility.module-contract side-effect
 classification. It will be an `ExecutionSettings` knob (`with_execution(...)`), never a
 `Context` mode: a `Context` carries a run's inputs, test flag, and resources, and a pipe
 only runs. Static introspection is `describe_module()` and the
-`Workflow.input_schemas`/`.dependencies` attributes. Unscheduled.
+`Workflow.input_schemas`/`.dependencies` attributes. The extensibility dry-run slice
+owns building it.
 
 **Seeds are run arguments, not definition state (direction adopted 2026-10-10, shipped
 2026-10-24; replaces the earlier "immutability does not imply source replayability"
@@ -231,14 +233,14 @@ potentially blocking sync acquisition or cleanup
 
 Worker adaptation must enter and exit a sync lifecycle resource on the same thread, so
 thread-affine clients such as `sqlite3` connections work under async execution. Today
-entry and exit may land on different worker threads; R11 (provider sessions) owns the
-fix, and a strict xfail,
+entry and exit may land on different worker threads; R11.lifecycle owns the fix, and a
+strict xfail,
 `tests/internal/test_resources.py::TestAsyncResourceAcquisition::test_async_sync_lifecycle_resource_exits_on_its_entry_thread`,
 marks it. The same thread rule keeps a sync-closable seed's `close()` on the event loop
 (it is the caller's object, registered inline), so `shutdown_timeout` cannot bound a
-seed close that blocks; R11 owns that bound with the entry-thread exit (triage
+seed close that blocks; R11.lifecycle owns that bound with the entry-thread exit (triage
 2026-11-03; tripwire
-`tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_blocking_sync_seed_close`).
+`tests/internal/test_seed_closes.py::TestAsyncSeedClose::test_arun_bounds_a_blocking_sync_seed_close`).
 
 The reverse direction under `SyncExecution` is asymmetric. Async value *production* — an
 async factory that yields a resolved value — is bridged through the execution portal and
@@ -285,13 +287,14 @@ sync-iterable seed whose only close is `aclose()` was silently never closed (ver
 2026-10-31) and is now rejected; a seed whose `__iter__`/`__aiter__` hands out a
 separate closable iterator had only the seed closed (verified 2026-11-13), so both seed
 openers now own that iterator beside the seed (`CLOSING_SEEDS` rows `cursor-handle` /
-`async-cursor-handle` in `tests/internal/test_plan_closes.py`). Stage 2 decisions
+`async-cursor-handle` in `tests/internal/test_seed_closes.py`). Stage 2 decisions
 (2026-10-31): under async execution a sync close keeps its per-kind threading (resource
 close/cleanup on a worker; seeds close inline; a sync node's returned stream keeps its
 worker); under sync execution `shutdown_timeout` bounds every portal close made while
 the execution is closing, async-stream closes included. There is no stage 3.
-`aauto_close` (`riko/bado/itertools.py`) and `maybe_closing`/`maybe_aclosing` use
-`run_bridged`/`maybe_async`/`asyncify` (`riko/bado/_util.py`); closers come only from
+`aauto_close` and `maybe_aclosing` (`riko/bado/_aiterutils.py`) run each close through
+`maybe_async` (`riko/bado/_util.py`), and `maybe_closing` (`riko/base/_iterutils.py`)
+calls a sync close directly and rejects an async-only one; closers come only from
 `get_sync_closer`/`get_async_closer`. Close-once invariant: a value is close-once or has
 one closer, with dedupe state in the value, never a registry.
 
@@ -338,7 +341,7 @@ Seeds close when the run is done reading them (the roots adapter over the seed o
 with execution exit as the safety net; `queue_close`/`async_queue_close` keep that
 exit-time close on the same close-once wrapper, plus the seed itself when the iterator
 it hands out is a different object (`CLOSING_SEEDS` rows
-`cursor-handle`/`async-cursor-handle` in `tests/internal/test_plan_closes.py`). A
+`cursor-handle`/`async-cursor-handle` in `tests/internal/test_seed_closes.py`). A
 splitter cascade closes once its streams are taken (`maybe_closing`/`maybe_aclosing`
 around the take). Each taken stream is checked once in its own color as it is taken. A
 sync run wraps the cascade and each taken stream in `auto_close`, so a cascade or branch
@@ -378,7 +381,7 @@ result that reaches no owner in the function that builds it. The autouse
 `no_leaked_async_generators` fixture in `conftest.py` fails a test whose riko async
 generator reaches the event loop's finalizer instead of its owner; a test or example
 marked `QUIET_LEAKS` (the example doctests, and the deliberate bare-`break` test
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`)
+`tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`)
 records its leaks without failing. Follow-up, owned by R7 fan-out: the two `_RunStream`
 twins now differ only in color, so R7 lifts their shared bookkeeping (steps, closed
 flag, `output`, close-once) into `riko/execution/_execution.py`.
@@ -878,9 +881,7 @@ selects one.
 ### Subscriber scheduling and buffering
 
 Sync subscribers execute inline by default. Execution concurrency is an explicit opt-in.
-Async orchestration is execution-owned; transitional code may use
-`asyncio.create_task()` only while the current hub machinery exists and only when the
-owning execution tracks cleanup.
+Async orchestration is execution-owned.
 
 Async subscriptions default to rendezvous behavior:
 
@@ -1604,27 +1605,40 @@ never silently relaxed.
 
 **Open gap (R7, 2026-10-20).** The sync pool (`_map_ordered` in
 `riko/execution/_pools.py`) already slides its window, but async
-`async_map_ordered_stream` still maps fixed `limit + buffer` batches: one slow item
-holds back every result in its batch and stops new work from starting. A sliding window
-needs worker tasks alive across a `yield`. On the default async processor path
+`async_map_stream(ordered=True)` still maps fixed `limit + buffer` batches: one slow
+item holds back every result in its batch and stops new work from starting. A sliding
+window needs worker tasks alive across a `yield`. On the default async processor path
 (`_aprocess_stream`) those tasks would sit in the consumer's task, which the
-abandoned-iteration constraint in §6.5 forbids. An attempt over `_pool_stream` broke a
-bare `break`, `afirst`, and plain-exception propagation. So the port waits for R7's
-dedicated-task hosting. Tripwire:
+abandoned-iteration constraint in §6.5 forbids. An attempt over `_pool_stream` (since
+removed) broke a bare `break`, `afirst`, and plain-exception propagation. So the port
+waits for R7's dedicated-task hosting. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_ordered_yields_ready_results_while_a_later_item_runs`.
+Another task may now close a source-order stream map, as the completion-order pool
+allows: since R7.fan-in C2 (2026-12-05) the public ordered map runs each whole window
+through the pool host on one worker, which flipped the `map` row of
+`tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`.
+Its `map-window` row (strict xfail at `limit=2`: nothing is yielded until the whole
+window finishes) stays a sliding-window tripwire beside the one above.
 
 ### 6.4 Cancellation
 
 Final async execution uses structured concurrency:
 
-> Every execution-spawned task belongs to exactly one execution-owned task group.
-> Subscriptions, concurrent branches, merge workers, and internal service tasks are
-> created under the execution's task-group tree. Detached `asyncio.create_task()` is not
-> permitted outside explicitly characterized transitional code scheduled for removal.
+> Every execution-spawned task runs in an execution-owned task group or serves as an
+> execution-owned root that hosts such a group. Only the runtime may spawn a native root
+> task. The execution retains a strong reference to each root, observes its failure, and
+> awaits its shutdown before releasing resources it uses, subject to the execution's
+> shutdown budget. On early shutdown, the execution cancels the root's work before
+> waiting. Unowned tasks are forbidden.
 
-This is what makes the ownership rule enforceable rather than aspirational: children
-share the owning cancellation scope, and the scope cannot exit while a child is still
-running.
+The root-task exception is part of the final contract; today's one root per active
+unordered stream is transitional, and R7.fan-in C4 consolidates them into one driver per
+execution.
+
+Ownership is what makes the rule enforceable rather than aspirational: group children
+share the owning cancellation scope, which cannot exit while a child is still running,
+and the execution holds, cancels, and awaits each root before it releases what the root
+uses.
 
 The final execution owns cancellation and cleanup. On cancellation it stops accepting
 new work, cancels queued work where supported, allows unavoidable running threads to
@@ -1651,16 +1665,15 @@ Nothing on the R4B run path spawned into that group, so it was removed rather th
 replaced by dedicated-task hosting: the abandoned generator now holds only the exit
 stack, and its finalizer unwinds resources without touching the consumer's scopes. A
 bare `break` out of the ordered (default) path is therefore safe but releases the run
-only at garbage collection. An `ordered=False` concurrent map is the exception: it maps
-through `_pool_stream` (`riko/bado/itertools.py`), whose task group stays open in the
-consumer's task across each `yield`, so a bare `break` out of it still cancels the
-caller until R7.fan-in hosts that group in a dedicated task (triage 2026-11-27; strict
-xfail
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`).
-For either path, `async with pipeline.open() as stream` (R4C, shipped 2026-10-24) is the
-prompt-release spelling, and a started run collected unclosed warns with a
-`ResourceWarning`. Regression:
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
+only at garbage collection. An `ordered=False` concurrent map was the exception: its
+task group stayed open in the consumer's task across each `yield`, so a bare `break` out
+of it cancelled the caller (triage 2026-11-27). Resolved by R7.fan-in C3b (2026-12-07):
+each unordered map hosts its pool in a root task of its own (`_HostedFlatMap`,
+`riko/bado/_concurrent.py`), so the `[asyncio-unordered]` row of the regression below
+passes. For either path, `async with pipeline.open() as stream` (R4C, shipped
+2026-10-24) is the prompt-release spelling, and a started run collected unclosed warns
+with a `ResourceWarning`. Regression:
+`tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
 **R7 constraint:** when fan-out introduces execution-spawned tasks, their task group
 must not be entered in the consumer's task across a `yield` — host it in a dedicated
 execution task feeding a bounded channel, or scope it to `Pipeline.open()` — or this
@@ -1672,14 +1685,15 @@ regression trips.
   is in flight (the advancer finishes the source close), and execution cancellation is
   prompt the same way (fanout-topology § 7).
 - R7.settings: `Pipeline.with_execution` gains `strict: bool = False` and
-  `overrides: Mapping[str, object] | None`. Override keys are `Settings` attribute
-  names (not env names) with native values, validated at definition time; unknown keys
-  are rejected, and only `branch_buffer` is supported in R7. Successive calls merge,
+  `overrides: Mapping[str, object] | None`. Override keys are `Settings` attribute names
+  (not env names) with native values, validated at definition time; unknown keys are
+  rejected, and only `branch_buffer` is supported in R7. Successive calls merge,
   `overrides=None` clears them all, and `{"branch_buffer": None}` removes that one
-  override (falling back to process settings). Right-hand composition operands keep
-  the default-execution-settings rule. `strict` checks splitter cardinality only
-  (fanout-topology § 7); R7.settings adds the settings, and R7.fan-in's shared plan walk
-  enforces them at each tee site (user, 2026-11-22).
+  override (falling back to process settings). Right-hand composition operands keep the
+  default-execution-settings rule. `strict` checks splitter cardinality and reports an
+  overflow only after the upstream read (fanout-topology § 7); R7.settings adds the
+  settings, and R7.fan-in's shared plan walk enforces them at each tee site (user,
+  2026-11-22; enforced since C2, 2026-12-05).
 - Under `AsyncExecution`, a sync-only splitter branch runs each `next()` as its own
   worker call: no indefinitely held per-branch thread and no same-thread affinity.
   Cleanup gets bounded worker capacity separate from read/compute workers and reuses
@@ -1904,10 +1918,11 @@ execution start/finish, node start/finish, and per-node input/output counts and
 active/wait time. No phase in [implementation-sequence.md](implementation-sequence.md)
 schedules those payloads; only cache, effect, and fanout events have owning phases. They
 are the foundation for node-level run traces (which node dropped records, where time
-went) consumed by CLI/debugger/GUI through the one `EventSink`. Unscheduled; when
-scheduled, define them as aggregate per-node counters plus lifecycle events (not
-per-item events), emitted with the no-op default so they cost nothing unobserved, and
-never altering ordering, resource lifetimes, or write behavior.
+went) consumed by CLI/debugger/GUI through the one `EventSink`. The extensibility
+node-lifecycle-events slice owns them, ahead of observability: define them as aggregate
+per-node counters plus lifecycle events (not per-item events), emitted with the no-op
+default so they cost nothing unobserved, and never altering ordering, resource
+lifetimes, or write behavior.
 
 ---
 
@@ -2051,11 +2066,8 @@ Final lifecycle is execution-owned:
 - multiple independent pipeline executions never share implicit pub/sub lifecycle state.
 
 Structured concurrency is the final contract, not a preference: every branch,
-subscriber, and internal service task runs under the execution's task-group tree, per
-[§6.4](#64-cancellation). Transitional code may use `asyncio.create_task()` for
-subscriber concurrency while the old hub machinery still exists, provided the owning
-execution tracks, joins/cancels, and cleans up those tasks deterministically, and
-provided that code is explicitly marked as scheduled for replacement in R7.
+subscriber, and internal service task runs in an execution-owned task group, which an
+execution-owned root may host, per [§6.4](#64-cancellation).
 
 ### Producer/consumer bridges
 
@@ -2084,20 +2096,23 @@ subpipe detection treat the adapter as a native embed rather than seeing through
 ### Concurrent map and merge streams
 
 **Decided (user, 2026-11-27): `async_map_stream` and `async_merge` become async context
-managers.** Today both return an async generator over `_pool_stream`, whose worker task
-group is entered in the consumer's task and stays open across every `yield`, so a bare
-`break` cancels the caller and an `aclose()` from another task raises `RuntimeError`.
-The reshape (`async with async_map_stream(fn, source) as stream:`) hosts the worker task
-group in the `with` scope instead, which makes a bare `break` and a cross-task close
-safe, matching AnyIO/trio practice and `Pipeline.open()`. `async_map_ordered_stream`
-holds no task group across its yields (each batch is gathered and joined before it
-yields), so it keeps its generator shape. The reshape rides R7.fan-in, which already
-reworks `_pool_stream` for dedicated-task hosting and the sliding-window ordered port.
-It changes the STABLE `riko` surface, so its `docs/CHANGES.rst` and `docs/MIGRATION.rst`
-entries land with it; until then the docstrings tell callers to close the stream in the
-task that iterates it. Tripwire (strict xfail):
+managers.** Both used to return an async generator over `_pool_stream`, whose worker
+task group was entered in the consumer's task and stayed open across every `yield`, so a
+bare `break` cancelled the caller and an `aclose()` from another task raised
+`RuntimeError`. The reshape (`async with async_map_stream(fn, source) as stream:`) hosts
+the worker task group in the `with` scope instead, which makes a bare `break` and a
+cross-task close safe, matching AnyIO/trio practice and `Pipeline.open()`. The ordered
+windowed map holds no task group across its yields (each batch is gathered and joined
+before it yields); since R7.fan-in C2 (2026-12-05) `async_map_stream(ordered=True)` runs
+those whole windows through the pool host on one worker. An ordered `async_flat_map`
+keeps the generator; an unordered one is `_HostedFlatMap`, hosted in its own root task
+since C3b (2026-12-07), and `_pool_stream` is gone. The reshape rides R7.fan-in, which
+also owns the sliding-window ordered port. It changes the STABLE `riko` surface, so its
+`docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
-(`[asyncio-map]` and `[asyncio-merge]` rows).
+(`[asyncio-merge]` flipped with C3a and `[asyncio-map]` with C2; `[asyncio-map-window]`
+stays a strict xfail for the sliding-window port, beside
+`test_ordered_yields_ready_results_while_a_later_item_runs`).
 
 ### Non-goals
 

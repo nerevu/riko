@@ -76,6 +76,8 @@ agent sees none of the conversation, so its brief carries:
   without that framing;
 - as its opening line, "Follow `.claude/skills/triage/SKILL.md`: steps 1–2
   and the disposition rules of step 3", so `skill_cost.py` attributes the run;
+- right after it, "Read that SKILL.md whole with `cat` in your first Bash call,
+  together with your first search, and never re-read it in slices";
 - the return format, one line per finding: finding → proposed disposition →
   the deciding gameplan line as `path:line` with a short quote (or "no owner
   found" with the grep terms searched) → intended artifact → every caller,
@@ -83,14 +85,18 @@ agent sees none of the conversation, so its brief carries:
   for a local repair, the introducing commit and whether it is past the merge
   point;
 - that it is read-only: it proposes dispositions and never edits;
-- last, the self-check: "If you pass about 10 minutes or 100k tokens and the
-  remaining work is mechanical and repeated, stop at a consistent point, and
-  report what is done, what is left, and the helper script that would speed up
-  the rest. Run `date` at the start and between work items. Count your tool
-  turns: past <N> turns (8 per finding, at most 40), stop after the finding
-  in hand whatever the work left, and report the rest as not triaged." Fill in
-  `<N>` from the finding count. You can't see your token count, but you can
-  count turns.
+- the search rules: run `owner_grep.py` once with every finding's terms
+  before any other read (see "Find the owner"), and put independent reads
+  (several `sed -n` ranges, `git log -S`, a caller grep) in one Bash call;
+- last, the self-check, with `<N>` replaced by the number before you launch
+  (8 per finding, at most 40; three findings means "24"): "If you pass about
+  10 minutes or 100k tokens and the remaining work is mechanical and repeated,
+  stop at a consistent point, and report what is done, what is left, and the
+  helper script that would speed up the rest. Start every Bash call with
+  `echo 'turn K/<N>'; date`, where K counts your tool turns so far. Your
+  limit is <N> turns, a hard stop: when K reaches it, finish the finding in
+  hand without new searches and report the rest as not triaged." You can't see
+  your token count, but you can count turns.
 
 The main loop keeps the rest: writing the disposition list as visible text,
 the AskUserQuestion round, launching the implementer agent (see "Apply the
@@ -131,11 +137,13 @@ The search agent looks for the phase that owns the behavior, in authority order:
 
 Grep the gameplans for the module, concept, and failure vocabulary — owners
 are often stated in a phase you wouldn't guess from the file that misbehaves.
-Batch, don't serialize: grep all five sources (`implementation-sequence.md`,
-the topical gameplans, `ROADMAP.md`, `PHASE_CHECKLISTS.md`, `gameplans/*.toml`)
-for every term in one Bash call with `grep -n`, and read only the matching sections with
-`sed -n 'A,Bp'` in a second call; one grep per turn is the costliest way to
-search.
+Search all five sources for every finding's terms in one call:
+`python .claude/skills/triage/owner_grep.py TERM...` (case-insensitive regexes;
+use `\bword\b` for short words). It prints hit counts per file, then the
+matching paragraphs ranked by terms matched and authority order, each labeled
+with its `path:line`, section heading, bold lead-in, and, for a TOML slice, its
+prose lead-in. Read anything more in one follow-up call that batches every
+`sed -n 'A,Bp'` range. Do not grep these sources one term or one file per turn.
 
 A defect in a dependency (meza, mezmorize, …) that riko works around belongs to
 `_docs/gameplans/upstream-fixes.md`: the local workaround is the repair, and it
@@ -250,18 +258,23 @@ and report its output), then launch one fresh `implementer` agent with
 `model: "opus"` and a self-contained brief:
 
 - as its opening line, "Follow `.claude/skills/triage/SKILL.md` §3 'Apply the
-  decided dispositions in one agent'", so `skill_cost.py` attributes the run;
+  decided dispositions in one agent'", so `skill_cost.py` attributes the run,
+  followed by the same whole-file read instruction as the search agent's brief;
 - the decided disposition list verbatim (finding → disposition → deciding
   gameplan line → artifact);
 - the exact files and tests to touch;
 - the tripwire template from §4, and the fail-first proof command above for
   each regression test;
-- the rules: apply mechanical fixes; batch independent edits and targeted
-  test runs into single turns; and when a repair turns out to touch a caller,
-  gate, skill, or check the disposition did not list, stop and report it
-  rather than decide, so the main loop can ask again;
-- last, the self-check from the search agent's brief, with a limit of 10 turns
-  per disposition and at most 60.
+- the rules: apply mechanical fixes; batch independent edits into single
+  turns; and when a repair turns out to touch a caller, gate, skill, or check
+  the disposition did not list, stop and report it rather than decide, so the
+  main loop can ask again;
+- the test rule: make every edit first, then run all the targeted tests and
+  fail-first proofs together in one Bash call; after a failure, fix and re-run
+  only the failing selectors, and run the full targeted set once more only at
+  the end. Never run tests between independent edits;
+- last, the self-check from the search agent's brief, with `<N>` replaced by
+  10 per disposition, at most 60.
 
 Wait for its report, re-run the fail-first proof and the targeted tests once,
 and only then report. The main loop's context is several times larger than a

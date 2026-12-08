@@ -3,7 +3,7 @@ Smoke-tests snapshot_examples.py on a tiny fake example module.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_snapshot_examples.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_snapshot_examples.py
 """
 
 from __future__ import annotations

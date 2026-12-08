@@ -2,8 +2,8 @@
 Reports each xfail whose failure today is not the one its marker documents.
 
 Usage:
-    PYTHONPATH=.claude/skills/tidy uv run --active pytest -p xfail_probe --no-cov \\
-        [-n auto] [FILE ...]
+    PYTHONPATH=.claude/skills/tidy uv run --active --no-sync pytest -p xfail_probe \\
+        --no-cov [-n auto] [FILE ...]
     python .claude/skills/tidy/xfail_probe.py --list [PATH ...]
 
 A pytest plugin. A strict xfail is a tripwire: it should fail only until the

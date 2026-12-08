@@ -47,3 +47,9 @@ Bug-class table: `mistake_scan.py --classes`; record the fix's class there.
 ## architect
 
 Ownership: check the plans/roadmap in `/triage`'s authority order.
+
+Slicing: when the target is an unsliced planning phase (its TOML entry has no `slices`,
+so the `planning-next` row names the phase itself), the planning step slices it first:
+TOML slices, one lead-in each before its exit lead-ins, then `manage codegen
+--planning`; nothing is built before that. Deferral and edge rules are in
+`_docs/gameplans/implementation-sequence.md` § Slicing and deferral.

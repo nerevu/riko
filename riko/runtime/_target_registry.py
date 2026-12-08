@@ -112,6 +112,9 @@ def register_target[T: Target](target: type[T], *, replace: bool = False) -> typ
     """
     Registers a target class on the process-global registry.
 
+    Like ``temporary_registrations``, registering is not thread-safe. Never register
+    while another thread resolves or runs workflows.
+
     Args:
         target: The self-describing target class, keyed by its ``backend``.
 

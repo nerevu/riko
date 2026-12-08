@@ -21,20 +21,14 @@ from typing import TYPE_CHECKING, Self, TypedDict, Unpack, overload
 
 from attrs import define, evolve, field
 
-from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import (
     ASYNC_CLEANUP_MSG,
-    ASYNC_CLOSE_MSG,
-    get_async_closer,
-    get_sync_closer,
     is_async_callable,
     is_awaitable,
     require_value,
 )
-from riko.base._iterutils import raise_failures
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, MissingType
-from riko.types._io import resolve_closer
 
 from ._backend import CapacityLimiter, create_task_group, run_from_thread
 from ._backend import asyncify as _asyncify
@@ -46,8 +40,6 @@ if TYPE_CHECKING:
     from anyio import CapacityLimiter
     from anyio.abc import TaskGroup
 
-    from riko.types._io import Closable
-    from riko.types._streams import AnyIterable
     from riko.types._wrappers import AsyncFunc, Func
 
 logger: Logger = get_logger(__name__)
@@ -384,108 +376,3 @@ async def amap_values[K, V, R](
 
     """
     return {key: await func(value) for key, value in item.items()}
-
-
-class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
-    """
-    Closes ``value`` on exit when it has a ``close`` method.
-
-    Unlike :func:`contextlib.closing`, a value with no closer (such as a plain iterator)
-    passes through untouched. Callers needn't check first. Entering returns ``value``.
-    When the block raises and closing fails too, the block's error propagates with the
-    close failure noted on it.
-
-    Args:
-        value: The value to close on exit.
-
-    Raises:
-        InvalidPipelineError: If ``value`` can only close asynchronously, or its
-            ``close`` returns an awaitable.
-
-    Examples:
-        >>> def gen():
-        ...     yield 1
-        ...     yield 2
-        >>>
-        >>> def main():
-        ...     with maybe_closing(gen()) as stream:
-        ...         for item in stream:
-        ...             break
-        ...
-        ...     print(item, stream.gi_running, stream.gi_frame)
-        >>>
-        >>> main()
-        1 False None
-
-    """
-
-    __slots__ = ("value",)
-
-    def __init__(self, value: T) -> None:
-        self.value = value
-
-        if get_sync_closer(value) is None and get_async_closer(value) is not None:
-            raise InvalidPipelineError(ASYNC_CLOSE_MSG)
-
-    def __enter__(self) -> T:
-        return self.value
-
-    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
-        closer, result = get_sync_closer(self.value), None
-
-        try:
-            result = None if closer is None else closer()
-        except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-            raise_failures("closing the stream", failure, primary=error)
-
-        if result is not None:
-            require_value(result, ASYNC_CLEANUP_MSG)
-
-
-class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
-    """
-    Closes ``stream`` on exit when it has an ``aclose`` or ``close`` method.
-
-    Unlike :func:`contextlib.aclosing`, a stream with no closer (such as a plain async
-    iterator) passes through untouched. Callers needn't check first. Entering returns
-    ``stream``. When the block raises and closing fails too, the block's error
-    propagates with the close failure noted on it.
-
-    Args:
-        stream: The value to close on exit, such as an async iterator or a file handle.
-
-    Examples:
-        >>> from riko import run
-        >>>
-        >>> async def gen():
-        ...     yield 1
-        ...     yield 2
-        >>>
-        >>> async def main():
-        ...     async with maybe_aclosing(gen()) as items:
-        ...         async for item in items:
-        ...             break
-        ...
-        ...     print(item, items.ag_running, items.ag_frame)
-        >>>
-        >>> run(main)
-        1 False None
-
-    """
-
-    __slots__ = ("stream",)
-
-    def __init__(self, stream: T) -> None:
-        self.stream = stream
-
-    async def __aenter__(self) -> T:
-        return self.stream
-
-    async def __aexit__(
-        self, kind: object, error: BaseException | None, *_: object
-    ) -> None:
-        if (closer := resolve_closer(self.stream, is_async=True)) is not None:
-            try:
-                await maybe_async(closer)
-            except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-                raise_failures("closing the stream", failure, primary=error)

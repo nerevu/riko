@@ -3,7 +3,7 @@ Smoke-tests fail_first.py's choice of test files to overlay.
 
 Run after editing fail_first.py:
 
-    uv run --active pytest .claude/skills/triage/test_fail_first.py
+    uv run --active --no-sync pytest .claude/skills/triage/test_fail_first.py
 """
 
 from __future__ import annotations

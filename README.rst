@@ -487,8 +487,8 @@ Parallel processing
 By default, ``processors`` process one ``item`` at a time. You can declare
 execution-wide concurrency on a ``Pipeline`` via ``with_execution``. This allows you
 to select where per-item work runs (``executor``), cap how much work runs at once
-(``concurrency``), and choose whether items keep their source order (``ordered``).
-``operators`` such as ``sort`` and ``count`` are not impacted.
+(``concurrency``), and choose whether items keep their source order (``ordered``,
+True by default). ``operators`` such as ``sort`` and ``count`` are not impacted.
 
 Like every other ``Pipeline`` method, it derives a new ``pipeline`` rather than mutating
 the definition.
@@ -503,19 +503,18 @@ the definition.
     # The following pipeline will:
     #   1. fetch a (cached) RSS feed
     #   2. filter for items with an 'a' in the title
-    #   3. hash each title
-    #   4. perform the hashing in parallel four items at a time
-    #
-    # Note: no point in sorting before the hash since unordered execution (the
-    # default) doesn't guarantee order
+    #   3. sort the items ascending by title
+    #   4. hash each title
+    #   5. perform the hashing in parallel four items at a time
     >>> pipeline = (
     ...     Pipeline.from_module(Sources.FETCH, conf=fetch_conf)    # 1
     ...     .filter(conf={'rule': filter_rule})                     # 2
-    ...     .hash(options={'field': 'title'})                       # 3
-    ...     .with_execution(concurrency=4)                          # 4
+    ...     .sort(options={'field': 'title'})                       # 3
+    ...     .hash(options={'field': 'title'})                       # 4
+    ...     .with_execution(concurrency=4)                          # 5
     ... )
     >>>
-    >>> sorted(item['title'] for item in pipeline)[:3]
+    >>> [item['title'] for item in pipeline][:3]
     ['Donations', 'FAQ', 'General Comments']
 
 Asynchronous processing

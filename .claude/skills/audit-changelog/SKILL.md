@@ -66,7 +66,7 @@ python .claude/skills/audit-changelog/changelog_stats.py --rev HEAD --groups
 python .claude/skills/tidy/changelog_widows.py
 python .claude/skills/wrapup/surface_diff.py --ref "$TAG"
 python .claude/skills/audit-changelog/changelog_refs.py
-uv run --active python .claude/skills/audit-changelog/changelog_refs.py --cited
+uv run --active --no-sync python .claude/skills/audit-changelog/changelog_refs.py --cited
 mkdir -p "$SCRATCH/rel" && git archive "$TAG" | tar -x -C "$SCRATCH/rel"
 ```
 
@@ -145,11 +145,11 @@ python .claude/skills/tidy/release_probe.py "${TAG#v}" PROBE.py --root "$SCRATCH
 ```
 
 It prints the venv path; later probes run that venv's `bin/python` from the venv's
-folder. For a pre-2026 release add `--python cpython-3.8-macos-x86_64 --build-pin
-'setuptools<58' --build-pin 'cython<3'` (see `.claude/skills/tidy/SKILL.md` §3.6).
-Run the same probe at HEAD with `uv run --active --project REPO python PROBE.py`
-from the probe's scratch folder: it imports the repo's riko and writes nothing at the
-repo root.
+folder. For a pre-2026 release add
+`--python cpython-3.8-macos-x86_64 --build-pin 'setuptools<58' --build-pin 'cython<3'`
+(see `.claude/skills/tidy/SKILL.md` §3.6). Run the same probe at HEAD with
+`uv run --active --no-sync --project REPO python PROBE.py` from the probe's scratch
+folder: it imports the repo's riko and writes nothing at the repo root.
 
 - Every probe prints `riko.__file__` first: the tag run must not import the repo.
 - Show input, tag output, and HEAD output for every claim; only a surviving delta

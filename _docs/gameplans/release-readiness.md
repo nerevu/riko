@@ -9,7 +9,8 @@ implementation mechanics leak into the user model. This plan owns the cross-cutt
 parts owned elsewhere to their owners.
 
 > **Scope:** A release gate — not a single P-phase; it *pulls forward and sequences*
-> items across P9/P11/P12/P13 plus new API-shape decisions. Guiding triage in § 8.
+> items across discoverability, pub/sub, errors and events, and test layering plus new
+> API-shape decisions. Guiding triage in § 8.
 >
 > **Provenance.** Folded in from the untracked `_docs/ux_polish.md` scratch analysis.
 >
@@ -21,10 +22,11 @@ parts owned elsewhere to their owners.
 > Workflow v1 → v2 persisted-format migration/cutoff. Owned-elsewhere clusters this plan
 > only *sequences*:
 >
-> - **Pub/sub 1.0 contract** → [fanout-topology.md](fanout-topology.md) **F1/F4/F5** +
->   P11;
-> - **Fluent discoverability** → [module-enums.md](module-enums.md) (P9);
-> - **Error hierarchy** → P12 ([MILESTONES.md](../MILESTONES.md));
+> - **Pub/sub 1.0 contract** → [fanout-topology.md](fanout-topology.md) **F1/F4/F5**,
+>   delivered by R7.pubsub;
+> - **Fluent discoverability** → [module-enums.md](module-enums.md)
+>   (`module-enums.fluent-discoverability`);
+> - **Error hierarchy** → execution-semantics (§ 5);
 > - **Execution, Context/resources, state, identity, batching** →
 >   [execution-semantics.md](execution-semantics.md);
 > - **Unified CLI** → [cli.md](cli.md).
@@ -196,7 +198,7 @@ SyncCollection(mod, srcs)    → Pipeline(Workflow.parse(dag))  # hand-wired uni
 AsyncCollection(mod, srcs)   → Pipeline(Workflow.parse(dag))  # same, iterated with async for
 ```
 
-## 5. Error UX (owned by P12 / execution-semantics)
+## 5. Error UX (owned by execution-semantics)
 
 Pull stable errors forward before declaring the API stable. The release surface needs
 actionable, Riko-owned exceptions rather than bare `ValueError`/`RuntimeError`/deep
@@ -276,11 +278,11 @@ Same principle for optional parser/frame/finance/connector dependencies.
   `Context`, `Resource`, `Publisher`/`Subscription`, `Backends`/`Formats`, and normal
   iteration rather than private runtime helpers or removed compatibility APIs.
 
-## 9. Pre-public-release triage (the gate)
+## 9. Pre-1.0 triage (the gate)
 
-**Must land:** remaining P9 discoverability/stubs aligned to
-`Sources`/`Transforms`/`Backends`/`Formats`; strict configuration validation; the
-Pipeline/private-execution split and `with_execution(...)`; P12/stable state+identity
+**Must land:** `module-enums.fluent-discoverability` (stubs aligned to
+`Sources`/`Transforms`/`Backends`/`Formats`); strict configuration validation; the
+Pipeline/private-execution split and `with_execution(...)`; stable state and identity
 errors; unified CLI; wheel/dependency smoke tests; the pub/sub release contract; and
 removal of superseded Python surfaces according to §1.1.
 
@@ -333,7 +335,7 @@ with its matching regression test.
   lives in [implementation-sequence.md](implementation-sequence.md); phase status
   remains in [PHASE_CHECKLISTS.md](../PHASE_CHECKLISTS.md), and P-track history/file
   maps remain in [MILESTONES.md](../MILESTONES.md).
-- P8 and P10 foundations are retained. P9 completion can proceed independently where it
-  does not encode removed runtime classes or the removed `Sinks` module category.
-  P11/P12 are reshaped by the finalized execution/resource/state contracts rather than
-  implemented from their older phase sketches verbatim.
+- P8 and P10 foundations are retained. `module-enums.fluent-discoverability` can proceed
+  independently where it does not encode removed runtime classes or the removed `Sinks`
+  module category. P11/P12 are reshaped by the finalized execution/resource/state
+  contracts rather than implemented from their older phase sketches verbatim.

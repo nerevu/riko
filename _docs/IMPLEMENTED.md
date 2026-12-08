@@ -109,18 +109,18 @@ directly to an async operator now flows through the wrapper as an `AsyncIterator
 `AsyncPipe` collection path buffered non-Feed-native parsers at the
 `_materialize_legacy_source` seam until the move to `Pipeline` removed it (2026-10-02).
 
-**Tees (R7.tee, sync and async).** `Tee` (`riko/base/_iterutils.py`) and `AsyncTee`
-(`riko/bado/itertools.py`) wrap their source in `auto_close`/`aauto_close`, each of
+**Tees (R7.tee, sync and async).** `Tee` (`riko/base/_tee.py`) and `AsyncTee`
+(`riko/bado/_async_tee.py`) wrap their source in `auto_close`/`aauto_close`, each of
 which claims its close with one atomic pop of a one-item list, and share one lifecycle
 state (`_TeeState`: idle, reading, done, closed). Every upstream read publishes one
-`TeeRead` (`from_lag` for an overflow, `from_interrupt` for a read cut short,
+`TeeRead` (`from_buffer` for an overflow, `from_interrupt` for a read cut short,
 `from_item` for an item, copied per sibling when isolating) that `deliver` applies to
 the branch buffers; the reader re-reads the live sibling set after the read, so a branch
 closed mid-read gets no copy, and publishes before closing the source. The wrapper
 closes the source on any failed or cancelled read (shielded under `aauto_close`), so the
 tee's own close after a read that carries an error repeats it harmlessly there and is
 the real close only for an overflow or a failed copy; `AsyncTee._aclose_source`'s shield
-keeps a close owed by a cancelled reader running. `require_idle`, `is_lagging`, and
+keeps a close owed by a cancelled reader running. `require_idle`, `is_buffered`, and
 `log_failure` are plain helpers both tees call (no base class). Each tee ends a
 branch from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and claims the
 reading branch by setting `_advancer` (`Tee._pull` under its lock, `AsyncTee._apull`
@@ -230,17 +230,30 @@ the one owner of the unknown-cast-type fallback: `None`/`""` resolve to `CastTyp
 silently, an unknown name logs one warning and resolves to `PASS`; `cast_value`, the
 decorator caster builder, the sort key builder (`def_itemgetter`, which treats `PASS` as
 no casting so a sort rule never warns per item), and `resolve_conf`'s typed values all
-call it. `DotDict` is literal: `[]`, `in`, and `get` share one lookup that answers a
+call it. `DotDict` (`riko/base/_dotdict.py`, below every layer that reads items or
+configuration) is literal: `[]`, `in`, and `get` share one lookup that answers a
 stored key from the casefolded store and only then walks a dotted path through nested
 mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
 constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
 other path at a list or tuple warns and leaves it unchanged) and every other write is
-literal; `match_key` returns the stored spelling for every mapping kind. Configuration
+literal; `match_key` returns the stored spelling for every mapping kind. Its store is
+a plain `dict` (not the `OrderedDict` `CaseInsensitiveDict` declares), built in one
+step by `_build_store`, which `__init__` and `update` share: `None`, then an exact
+`dict` (inline, before any call), then another `DotDict` (its store copied), then one
+`is_mapping`, then an iterable of pairs, then any other object through its `keys()`
+and `__getitem__` (the `dict.update` protocol; an object with neither raises).
+`is_mapping` (`riko/base/_guards.py`)
+answers `dict` first, rejects common non-mapping types by exact type through
+`_NON_MAPPING_TYPES`, and only then pays the `CaseInsensitiveDict`/`Mapping` ABC
+check (2026-12-04: test-suite mean 278 → 210 ns per call). Configuration
 (typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
-`type`/`value`, `terminal`, and `subkey` keys match case-insensitively through
-`casefold_keys` (`riko/base/_funcutils.py`), which execution planning and workflow
-loading share; `prepare` merges conf over the module defaults case-insensitively (last
-key wins) into plain data, and rejects a non-string key with `TypeError`.
+keys are lowercased once per prepared module by `normalize_conf`
+(`riko/parsing/config.py`), whose `NormalizedConf` result is the only type
+`resolve_conf` and `conf_is_dynamic` accept; execution planning and workflow loading
+read conf through `DotDict`, and `parse_pipedef` rejects non-string conf keys with
+`InvalidPipelineError`; `prepare` merges conf over the module defaults
+case-insensitively (last key wins) into plain data, and rejects a non-string key with
+`TypeError`.
 `alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
 (a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
 live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the
@@ -276,7 +289,14 @@ replaced by `Pipeline.with_execution(executor=, concurrency=, ordered=)` (since
 2026-10-03; see the private execution runtime section below), which consumes the pool
 mechanics in `riko/execution/_pools.py`. `with_execution(strict=, overrides=)` records
 splitter strictness and per-run setting overrides (only `branch_buffer`, merged into the
-current ones) on `ExecutionSettings`; neither is honored yet. `Pipeline.map(func)`
+current ones) on `ExecutionSettings`. Since R7.fan-in C2, every tee site a run builds
+(explicit splitters, shared-port fan-out, and the `split` module's own tee, reached
+through `ExecutionExtras.tee_limits`, delivered only to a splitter decorated with
+`takes_tee_limits=True`) takes
+`ExecutionSettings.tee_limits`, a `TeeLimits(buffer, strict)` (`riko/base/_tee.py`). A
+strict tee reads upstream before reporting an overflow, and a strict run checks each
+splitter port's item count against its input (`_wrap`/`_awrap`, like
+`zip(strict=True)`). `Pipeline.map(func)`
 replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native,
 so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
 conveniences have no replacement yet.
@@ -287,11 +307,14 @@ A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, 
 default. Mixing sync and async iteration raises `PipelineStateError`, and so does a read
 or close while another read is in progress (2026-12-03). A run enters the
 `_open_run`/`_aopen_run` context managers through an `ExitStack`/`AsyncExitStack`; they
-close the seed when planning fails, and a run closed before its first read closes its
-seed too. `open()` starts the run on entering the block and passes the block's error to
-the stack, so a failed cleanup is noted on that error. Pinned by `TestPipelineStream` in
-`tests/public/test_pipeline.py` and the close matrix in
-`tests/internal/test_plan_closes.py`.
+close the seed when planning fails, an execution closes a seed it has not opened yet
+when the run fails to start after planning, and a run closed before its first read
+closes its seed too; on each of these paths a native coroutine seed closes unrun
+(`closing_unread_seed` in `riko/execution/_execution.py`). `open()` starts the run on
+entering the block and passes the block's error to the stack, so a failed cleanup is
+noted on that error. Pinned by `TestPipelineStream` in
+`tests/public/test_pipeline_stream.py` and the close matrices in
+`tests/internal/test_plan_closes.py` and `tests/internal/test_seed_closes.py`.
 
 ### Feed reuse
 
@@ -307,16 +330,30 @@ authoritative. Synchronous `Items` retain their ordinary iterable semantics.
 
 Async mapping uses **bounded worker concurrency**: it does not create one task per
 source item, materialize the entire source, or permit unbounded result buffering.
-Order-preserving streaming ships through `async_map_stream` / `async_map_ordered_stream`
-(`riko/bado/itertools.py`). Async ordering currently uses batched windows rather than a
-true indexed reorder buffer; the sync pool keeps order with a sliding `Executor.submit`
-look-ahead window (`riko/execution/_pools.py`).
+Order-preserving streaming ships through `async_map_stream` (`ordered=True`, the
+default; `riko/bado/_concurrent.py`). Async ordering currently uses batched windows
+rather than a true indexed reorder buffer: `async_map_stream(ordered=True)` maps each
+window on one pool-hosted worker (so any task may close it), while an ordered
+`async_flat_map` keeps the `_gen_windows` generator path. An unordered `async_flat_map`
+is a `_HostedFlatMap`, which runs its pool in a root task of its own (described under
+`riko/execution/` below). The sync pool keeps order with a sliding
+`Executor.submit` look-ahead window (`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
 `math.inf` for no limit, and rejects `limit=0` like the streaming variants (which take a
 fixed worker count of at least 1); it preserves legitimate `None` results. Eager
 materialization is by design, with the streaming variants above as the bounded
 alternative.
+
+A mapped call or pool source read cancelled by something other than an enclosing scope
+(say, it awaited a cancelled future) raises `CancelledCallError` rather than ending its
+task group as if the stream had finished: `_raising_own_cancellation`
+(`riko/bado/_concurrent.py`) guards the call and every pool source read. The in-task
+`_gen_batches` read behind an ordered `async_flat_map` stays unguarded until the single
+async driver reads sources in a task it owns. `async_map_stream` and `async_merge` open
+their source through `_open_source`, which also closes a source that is not its own
+iterator once the block exits. An unlimited (`math.inf`) unordered pool checkpoints
+after starting each call, so calls run while the feeder is still reading.
 
 ## 7. Timeout
 
@@ -352,7 +389,7 @@ receiver's execution settings; an operand with other settings, inputs, or a test
 refused. Since union reads in turn, later split branches buffer up to
 `RIKO_BRANCH_BUFFER` items and a longer stream raises `PipelineError`.
 
-The internal `async_merge` primitive (`riko/bado/itertools.py`) also ships — bounded,
+The internal `async_merge` primitive (`riko/bado/_concurrent.py`) also ships — bounded,
 arrival-order — but has no production caller since the collection classes were deleted.
 The user-facing `merge` operator is not yet built.
 
@@ -480,10 +517,13 @@ Module discovery is the derived catalog. `list_modules()` / `list_module_metadat
 both take the same filters) discover built-in pipes via `pkgutil` and read
 `ModuleMetadata` off the decorator-set wrapper attributes (`type`, `subtype`, `subtypes`
 as a `frozenset`, `pollable`); subtype is derived (see `get_module_subtypes` in
-`riko/modules/_derive.py`). The catalog is derived, not declared. Since P8 it
-**overlays** registry (runtime-registered + entry-point) modules via
-`gen_registry_catalog`, so extension modules are discoverable too. Unqualified names are
-reserved for built-ins; dotted namespaces for extensions.
+`riko/modules/_derive.py`). The catalog is derived, not declared. Since P8
+`list_module_metadata` lists the union of built-in and registry (runtime-registered +
+entry-point) names, reading each through `get_module_metadata` once, so extension
+modules are discoverable too and a registered override shadows its built-in. The
+generated module names and ids read the built-ins alone (`gen_module_catalog`), so an
+override never changes them. Unqualified names are reserved for built-ins; dotted
+namespaces for extensions.
 
 **Typed discovery.** `list_modules(*, type, subtype, category)` and
 `describe_module(name) -> ModuleDefinition | None` (both in `riko/modules/_metadata.py`,
@@ -717,8 +757,11 @@ Decimal zero with `Decimal(0)`), and
 infinities/NaN carry stable tags. Cyclic structures raise `CyclicIdentityError`;
 unsupported values raise `IdentityEncodingError` (both under the new `IdentityError`
 branch of the `RikoError` tree). `canonical_key(value)` never raises: it returns the
-canonical bytes, or the value's `id()` when the value cannot be encoded. Definition
-fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
+canonical bytes; a value holding a lone surrogate keys on the same canonical text
+encoded with `surrogatepass` (never valid UTF-8, so it cannot equal real canonical
+bytes), and only an unsupported or cyclic value keys on its `id()`. Aware datetimes past
+UTC's year range encode with an expanded ISO year (`0000`, `10000`).
+Definition fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
 `Workflow.input_schemas`) compare through it with attrs `eq=canonical_key`, so `1` and
 `True` stay unequal (2026-12-03).
 
@@ -1183,10 +1226,10 @@ deferred.
 > deadline passes (an infinite timeout joins them unbounded), since `cancel_futures`
 > stops only queued work, and waits out busy threads, which cannot be stopped; the
 > execution releases the pool before unwinding its exit stack, so no worker outlives a
-> resource); async maps through `async_flat_map` over
-> `async_map_stream`/`async_map_ordered_stream` (fixed ordered batches; the sliding
-> window waits on R7's dedicated-task hosting) under one shared `Semaphore` budget, and
-> the process executor is refused under async. Concurrent pulling of fan-in branches is
+> resource); async maps through `async_flat_map` over `_gen_windows` (fixed ordered
+> batches; the sliding window waits on R7's dedicated-task hosting) or `_HostedFlatMap`
+> (unordered) under one shared `Semaphore` budget, and the process executor is refused
+> under async. Concurrent pulling of fan-in branches is
 > deferred to R7. Cutover steps 2–5 are done (ordered checklist:
 > [v1-cutover.md](gameplans/v1-cutover.md); step 5 deleted the v1 compiler on
 > 2026-10-03): the fixture trees hold `WorkflowDocument`s, the console scripts run,
@@ -1201,12 +1244,21 @@ rather than deriving one from another. `AsyncExecution` holds no task group of i
 a group entered in the consumer's task would sit open across every `yield` of
 `Pipeline.__aiter__`, so a bare `break` (finalized later from another task) would cancel
 the caller's scope. The ordered (default) run path holds no task group across a `yield`
-(an ordered concurrent map joins each batch's tasks before yielding), but an
-`ordered=False` concurrent map does, through `_pool_stream`'s task group
-(`riko/bado/itertools.py`), and a bare `break` out of it still cancels the caller
-(tripwire
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`).
-Task hosting for fan-out, this path included, belongs to R7.fan-in.
+(an ordered concurrent map joins each batch's tasks before yielding). An `ordered=False`
+concurrent map is a `_HostedFlatMap` (`riko/bado/_concurrent.py`): on its first read it
+starts its worker pool in a native root task (`start_root_task`,
+`riko/bado/_backend.py`) under a cancel scope of its own, so a bare `break`, a timeout,
+or a close from any task stops the calls without touching the caller's scopes. The host
+flattens each finished batch into an unbuffered memory stream, so a call's rows stay
+contiguous and up to `limit + 1` finished batches may wait on the consumer; it closes
+each batch even when cancelled mid-batch. A pool failure is held on the stream rather
+than sent in-band (a mapped `MISSING` is data): once the host records it, the next read
+raises it, even partway through a batch, or close raises it if it was never read. Close
+cancels the scope and waits for the host to finish, and repeats on every call. The
+execution keeps each unordered stream in its `_hosted` list, and `_aunwind` closes them
+first, through the cleanup-error recorder inside the shielded shutdown-timeout window,
+so no call outlives a resource and a body error stays primary with the held failure
+noted. Task hosting for the rest of fan-out belongs to R7.fan-in.
 `riko/execution/_adapt.py` holds what the two executions share across the sync/async
 boundary: `to_sync(call, stream)` (an async stream re-exposed as a lazy sync iterator;
 the sync execution's portal drain and the worker-side upstream reader are the same
@@ -1228,7 +1280,7 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   (`asyncify.using(abandon_on_cancel=True)` in `riko/bado/_util.py`): the unwind records
   the `TimeoutError` and returns, the call finishes on its thread, and an error it
   raises afterwards is logged as a warning. A sync-closable seed closes inline on the
-  event loop and is not bounded (strict xfail, owned by R11).
+  event loop and is not bounded (strict xfail, owned by R11.lifecycle).
 - Shutdown order is explicit (stop accepting work → shielded unwind), not generic
   exit-stack LIFO. The primary execution error is threaded into the exit stack's
   `__exit__` / `__aexit__`, so a resource context manager observes, replaces, or
@@ -1242,7 +1294,14 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   native context manager replaced it with), each cleanup failure is noted on that
   primary and logged, and the primary is raised; with no primary, a lone failure is
   raised bare and several as an `ExceptionGroup`. A `GeneratorExit` from closing a run
-  early counts as no primary, so that close raises the failure. A native replacement
+  early counts as no primary, so that close raises the failure. A `BaseExceptionGroup`
+  (one carrying `KeyboardInterrupt` or cancellation) gets the same notes. Every context
+  manager the execution enters (`enter_context`/`enter_async_context`, lifecycle
+  resources included) is wrapped in `PassingClose`/`AsyncPassingClose`
+  (`riko/execution/_resource_acquisition.py`): when its exit raises that exact
+  `GeneratorExit` back inside an error group, as a task group does, the wrapper strips
+  that instance and the exit stack hands the original close to the context managers
+  entered before it; anything else in the group still raises. A native replacement
   with no cleanup failures propagates bare. At the `with pipeline.open(...)` boundary a
   failed close replaces the block's own error, as plain Python context managers do.
 
@@ -1309,8 +1368,8 @@ semantics are proven directly: ambient cancellation of the shutdown task still u
 resources, a resource context manager receives and can suppress the primary error, a
 lone cleanup failure raises bare, concurrent first-use is single-flight, and a sync
 factory's async cleanup is rejected before any value is produced, and a bridged async
-cleanup that outlives the shutdown timeout is reported at exit. Deferred to R11
-(provider sessions): true lazy-open-on-first-use — `lazy=` is recorded but every bound
+cleanup that outlives the shutdown timeout is reported at exit. Deferred to
+R11.lifecycle: true lazy-open-on-first-use — `lazy=` is recorded but every bound
 resource is acquired, used or not — and resource-to-resource dependency ordering.
 
 **EventSink transport.** Each execution holds an `EventSink` with a no-op default
@@ -1445,7 +1504,7 @@ run:
   `embed=<callable>` with each call. The embed is re-selected against
   **whether the host pipe actually runs sync or async**
   (`select_embed(embed, host_is_async=, run_sync=, to_sync=)` in `_adapt.py`, which the
-  shared base execution's `_select_embed` calls once, with each execution's own
+  shared base execution's `_build_extras` calls once, with each execution's own
   async-to-sync drain), so an adapted loop node gets an embed matching
   how it really runs. On adaptation the runner forwards a synthesized wrapper matching
   the host: `adapt_embed(embed, to_sync)` / `async_adapt_embed(embed, run_sync)` copy
@@ -1522,10 +1581,10 @@ run:
   enclosing iterator. A bare `break` out of `async for` over an ordered (default)
   `Pipeline` is safe but releases the run only when the abandoned generator is garbage
   collected and warns with a `ResourceWarning`; `async with pipeline.open()` is the
-  prompt-release form. Under `ordered=False` a concurrent async run still cancels the
-  caller on a bare `break` until R7.fan-in (both rows of
-  `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`;
-  the `unordered` row is the strict-xfail tripwire).
+  prompt-release form. Under `ordered=False` each concurrent async map hosts its calls
+  in a root task of its own, so a bare `break` leaves the caller's scopes intact there
+  too (both rows of
+  `tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`).
 - **Fluent authoring** derives definitions immutably in the definitions layer, with no
   normalize/runtime import: the canonical constructor takes `(workflow)` — it accepts a
   `Workflow` (or defaults to the empty `Workflow`), raising `TypeError` on any other
@@ -1667,10 +1726,10 @@ so `in:1` and `in:01` are one port.
 **Process executor ships each call once** (2026-10-16). `build_tracked_call`
 (`riko/execution/_concurrency.py`) pickles a mapped node's prepared call once on first
 pull; each task carries those bytes and `run_pickled_item` unpickles them through a
-per-worker `lru_cache` (`settings.pickled_call_cache_size`,
-`RIKO_PICKLED_CALL_CACHE_SIZE`), so a call is rebuilt once per worker rather than once
-per item (measured ~22–30% faster per item on a four-worker pool). The thread executor
-maps the call directly.
+per-worker `lru_cache` keyed by node and bytes (`settings.pickled_call_cache_size`,
+`RIKO_PICKLED_CALL_CACHE_SIZE`), so a call is rebuilt once per worker and node rather
+than once per item (measured ~22–30% faster per item on a four-worker pool). The thread
+executor maps the call directly.
 
 **Prepare once per plan** (2026-10-13). A node's module is prepared once per execution
 plan, not once per item: `PreparedNode.sync_interface`/`async_interface` (cached
@@ -1832,7 +1891,7 @@ Owner:
   first-in-first-out when one object is read more than once, and a miss derives from the
   last input. A processor or callable node fed a secondary input stream runs
   whole-stream too, so the table applies and its declared `preserve`/`derive` mode does
-  not (owned by feed-native-streaming.lazy-operators/R10 beside `join`; tripwire
+  not (owned by feed-native-streaming.lazy-operators beside `join`; tripwire
   `tests/internal/test_execution.py::TestBuildEnvelopeStream::test_keeps_a_fan_in_node_s_declared_identity`).
   Riko's operators declare `normalize_item` (`NormalizesItems`), applied before tracking
   so dicts and scalars keep identity; a node's mode comes from `DeclaresIdentity`
@@ -1863,7 +1922,7 @@ Owner:
 > `build_write` exist, but no production code drives a session: `Pipeline.write(dest)`
 > only declares a validated `WriteNode`, and `WriteNode` execution (R5C) will be the
 > sessions' first caller, run under the `SyncExecution`/`AsyncExecution` exit stacks.
-> R11 adds provider-native targets/sessions →
+> Provider integrations add provider-native targets/sessions →
 > [execution-semantics.md](gameplans/execution-semantics.md),
 > [effects.md](gameplans/effects.md),
 > [implementation-sequence.md](gameplans/implementation-sequence.md). The shipped

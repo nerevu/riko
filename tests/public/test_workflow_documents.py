@@ -30,7 +30,7 @@ from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Backends, DocumentShape, Formats
 from riko.types._frozendict import freeze
 from riko.types._workflow import Endpoint, NodeId
-from riko.types.modules import TruncateRawConf
+from riko.types.modules import ConfArg, ItemBuilderRawConf, Param, TruncateRawConf
 from tests import FAN_IN_DAG, FAN_IN_MODULES, OUT_MODULE, TWO_NODES
 from tests._execution import FETCH_NODE
 from tests._workflows import (
@@ -83,6 +83,11 @@ _CHAINED = {"nodes": TWO_NODES, "edges": [build_edge("a", "b")]}
 _ERRORS = {"errors": {"node_id": "a", "port": "_OUTPUT2"}}
 _ROUTED = {"nodes": [{"id": "a", "name": "route"}], "outputs": _ERRORS}
 _EXPLICIT_EMPTY = {"nodes": _FETCH_NODES, "outputs": {}}
+_SURROGATE_ATTR = Param(
+    key=ConfArg(type="text", value="x"), value=ConfArg(type="text", value="\ud800")
+)
+_SURROGATE_CONF = ItemBuilderRawConf(attrs=[_SURROGATE_ATTR])
+_SURROGATE_NODE = {"name": "itembuilder", "conf": _SURROGATE_CONF}
 _REPEATED = [{"name": "fetch"}, {"name": "filter"}, {"name": "filter"}]
 _TAKEN_ID = [{"name": "fetch"}, {"id": "fetch-1", "name": "sort"}]
 _NULL_STRING = {"type": ("string", "null"), "default": None}
@@ -271,6 +276,15 @@ MISREAD_SHAPES = [
     pytest.param(RAW_WORKFLOW, DocumentShape.DAG, id="v2-as-dag"),
     pytest.param(RAW_WORKFLOW, DocumentShape.V1, id="v2-as-v1"),
 ]
+
+
+def _build_cyclic(**items: object) -> dict[str, object]:
+    """Builds a mapping that holds itself under ``self``."""
+    cyclic: dict[str, object] = dict(items)
+    cyclic["self"] = cyclic
+    return cyclic
+
+
 PARSE_REJECTIONS = [
     pytest.param({"pipeline": []}, None, "'nodes' or 'modules'", id="unknown-shape"),
     pytest.param(RAW_WORKFLOW, "v3", "Invalid shape", id="unknown-declared-shape"),
@@ -298,6 +312,25 @@ PARSE_REJECTIONS = [
     pytest.param(
         ["not", "a", "mapping"], None, "document must be a mapping", id="non-mapping"
     ),
+    pytest.param(
+        r'{"nodes": [{"name": "fetch", "conf": {"url": "\ud800"}}]}',
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-value",
+    ),
+    pytest.param(
+        r'{"nodes": [{"name": "fetch", "conf": {"\udfff": "a"}}]}',
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-key",
+    ),
+    pytest.param(
+        {"nodes": [{"name": "fetch", "conf": {"url": "\ud800"}}]},
+        None,
+        "not valid Unicode",
+        id="lone-surrogate-mapping",
+    ),
+    pytest.param(_build_cyclic(nodes=[]), None, "refers to itself", id="cyclic"),
 ]
 
 
@@ -651,6 +684,7 @@ NON_JSON_NODE_VALUES = [
     pytest.param("embed", date(2020, 6, 15), id="embed-date"),
     pytest.param("policy", {"a", "b"}, id="policy-set"),
     pytest.param("params", nan, id="params-nan"),
+    pytest.param("conf", _build_cyclic(), id="conf-cyclic"),
 ]
 # Each row: the edge's extra keys, and the edge type it normalizes to.
 EDGE_FAMILY_INFERENCE = [
@@ -938,6 +972,11 @@ MALFORMED_MODULES = [
         {"id": "f", "type": "fetch", "conf": {"url": {"VALUE": 1, "value": 2}}},
         "differ only in case",
         id="nested-case-colliding-conf-keys",
+    ),
+    pytest.param(
+        {"id": "i", "type": "input", "conf": {"default": {1: "x"}}},
+        "mapping key must be of type str",
+        id="non-string-conf-key",
     ),
 ]
 MALFORMED_DOCUMENTS = [
@@ -1265,6 +1304,17 @@ class TestMigrate:
             Workflow.parse(document)
 
 
+NON_UNICODE_WORKFLOWS = [
+    pytest.param(
+        partial(Workflow.from_raw, {"nodes": [_SURROGATE_NODE]}), id="from-raw"
+    ),
+    pytest.param(
+        lambda: Pipeline.from_module("itembuilder", conf=_SURROGATE_CONF).workflow,
+        id="from-module",
+    ),
+]
+
+
 class TestSerialize:
     def test_golden_bytes(self):
         flow = Workflow.from_raw(RICH_RAW)
@@ -1338,6 +1388,7 @@ class TestSerialize:
                         "off": False,
                         "blank": "",
                         "one": 1,
+                        "emoji": "\U0001f600",
                         "tags": ["b", "a", "c"],
                         "nested": MappingProxyType({"k": 2, "items": [1, 2]}),
                     },
@@ -1374,3 +1425,8 @@ class TestSerialize:
     def test_a_callable_node_has_no_document_form(self):
         with pytest.raises(InvalidPipelineError, match=CALLABLE_MATCH):
             Workflow.serialize(CALLABLE_FLOW)
+
+    @pytest.mark.parametrize("build", NON_UNICODE_WORKFLOWS)
+    def test_a_string_that_is_not_valid_unicode_has_no_document_form(self, build):
+        with pytest.raises(InvalidPipelineError, match="not valid Unicode"):
+            build().serialize()

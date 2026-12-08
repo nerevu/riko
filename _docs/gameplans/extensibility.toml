@@ -1,8 +1,14 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
 id = "module-contract"
 blocked_by = ["R4E"]
+
+[[slices]]
+id = "module-definitions"
+deferred = true
 
 [[slices]]
 id = "plugin-ecosystem"
@@ -13,8 +19,17 @@ id = "workflow-v2"
 lands_with = ["extensibility.module-contract"]
 
 [[slices]]
+id = "node-lifecycle-events"
+
+[[slices]]
 id = "observability"
-blocked_by = ["extensibility.module-contract", "P12.payloads"]
+blocked_by = [
+  "extensibility.module-contract",
+  "R5B",
+  "R6",
+  "R7.pubsub",
+  "extensibility.node-lifecycle-events",
+]
 
 [[slices]]
 id = "integrations"
@@ -28,3 +43,23 @@ blocked_by = ["extensibility.module-contract", "R6", "R7"]
 id = "visual-tooling"
 blocked_by = ["extensibility.module-contract", "extensibility.workflow-v2"]
 issues = [17]
+
+[[slices]]
+id = "external-packages"
+blocked_by = ["R7.pubsub"]
+issues = [9]
+
+[[slices]]
+id = "preview"
+blocked_by = ["R5C", "extensibility.module-contract"]
+
+[[slices]]
+id = "dry-run"
+blocked_by = ["R5C", "extensibility.module-contract"]
+
+[[slices]]
+id = "one-store-kind"
+deferred = true
+
+[[slices]]
+id = "thread-safe-registration"

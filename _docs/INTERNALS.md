@@ -62,22 +62,25 @@ at call sites.
   read without network). `UserAgent.RANDOM` draws from both. The drift guard in
   `tests/internal/test_codegen.py` skips when `fake-useragent` is not installed.
 - **Planning blocks** — `riko/cli/_gen_planning.py` (`manage codegen --planning`)
-  rewrites the `<!-- planning-* -->` blocks in `PLANNING_DOCS`: the R/P tracker tables
-  in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph, next-up, lanes, and decisions in
-  `_docs/gameplans/implementation-sequence.md`, and the slice table in each other
-  gameplan listed there (`_docs/gameplans/feed-native-streaming.md`). Its source is the
-  planning model from `riko/cli/_planning.py` (`load_planning`), which joins the facts
-  in `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders,
-  areas, lanes, decisions) to the titles and prose in their Markdown homes
-  (`### <id>: name` headings, whose summary is the first sentence of the paragraph right
-  after them unless it is a lead-in, and `**<id>: title.**` lead-ins, whose title is
-  the bold text minus its final period; a phase's exit items are its
-  `**<phase>.add: title.**`, `.migrate`, and `.delete` lead-ins) by id, and derives
-  status, landing dates, order, next-up, and unlocks. Edit the TOML or the lead-in,
-  never a block. `manage lint --docs` reports planning-data problems (unknown refs,
-  cycles, dead ends, missing Markdown homes, landed before a predecessor) and stale,
-  missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json` prints
-  the whole model with links pinned to the current commit instead of writing any
+  rewrites the `<!-- planning-* -->` blocks in the documents `get_planning_docs`
+  returns: the R/P tracker tables in `_docs/PHASE_CHECKLISTS.md`, the Mermaid graph,
+  next-up, lanes, and decisions in `_docs/gameplans/implementation-sequence.md`, and the
+  slice table in each gameplan whose TOML lists top-level slices
+  (`_docs/gameplans/feed-native-streaming.md`). Its source is the planning model from
+  `riko/cli/_planning.py` (`load_planning`), which joins the facts in
+  `_docs/gameplans/*.toml` (dates, `blocked_by`/`scheduled_after` edges, riders, areas,
+  lanes, decisions) to the titles and prose in their Markdown homes (`### <id>: name`
+  headings, whose summary is the first sentence of the paragraph right after them unless
+  it is a lead-in, and `**<id>: title.**` lead-ins, whose title is the bold text minus
+  its final period; an R-phase's exit criteria are its last three lead-ins,
+  `**<phase>.add: title.**`, `.migrate`, and `.delete`, which have no TOML entry and
+  count as met when the phase lands) by id, and derives status, landing dates, order,
+  next-up, and unlocks. Edit the TOML or the lead-in, never a block.
+  `manage lint --docs` reports planning-data problems (unknown refs, cycles, dead ends,
+  open R-track slices no milestone waits for, missing Markdown homes, landed before a
+  predecessor, a complete phase, plan, or lane still holding a deferred slice) and
+  stale, missing, or unknown planning blocks. `python -m riko.cli._gen_planning --json`
+  prints the whole model with links pinned to the current commit instead of writing any
   document. Each Markdown home records the line it starts on and its heading's text,
   exported as `line`, `doc`, and `section`; a heading's `plan_url` is its rendered
   anchor, while a lead-in, which has no anchor of its own, links to its line in the
@@ -86,28 +89,45 @@ at call sites.
   external page's contract, `_docs/forward-track.schema.json`, with its page copy in
   `_docs/forward-track.toml`. Run as a module it prints the view for the current commit
   and exits 1 when the view breaks the schema or its cross-reference checks. Work items
-  read `<ref> · <title>` (a rider takes the ref of the slice it rides and keeps its own
-  tag; an exit item reads `<phase> · ADD`) and carry the optional `planUrl` and
-  `location` (`implementation-sequence.md › R7 › R7.fan-in`). Open phases become
-  `areas`: one card per phase (its open milestones and the other-area phases it really
-  `needs`), placed by `_place` on a grid of real in-area `edges`; `areaEdges` are the
-  cross-area dependencies, transitively reduced. `plans` is the shelf: each plan
-  file with slices that land with no phase (`lands_with` empty), its title from the
-  Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
-  `complete`, `deferred`), `needs` (its unfinished blockers, a slice of its own plan
-  by label), and row and column from `_place_shelf`, which centers each parent over
-  the children only it leads to. The page opens each plan on its first slices and
-  reveals the rest per card, compacting empty columns and drawing a dashed "via"
-  connector through a hidden slice.
-  `manage codegen --progress` (left out of `--all`) renders the validated view through
-  `_docs/forward-track/index.html.j2` (its `style.css` and `controls.js` inlined, and no
-  document wrapper since the artifact host adds one) to `output/forward-track.html`,
-  which is never committed: overview tiles, Next up, Phases, History, Scheduled work
-  (area boxes stacked per column, cards on a CSS grid, elbow connectors drawn by the
-  script) beside Release gates, then the full-width plans shelf (one disclosure row
-  per plan), and a dialog per phase. It refuses (exit 1, no file)
-  when the view fails its checks. Claude republishes the page to the progress-view
-  artifact (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
+  read `<ref> · <title>` (a phase's work items are its slices and riders; a rider takes
+  the ref of the slice it rides and keeps its own tag) and carry the optional `planUrl`
+  and `location` (`implementation-sequence.md › R7 › R7.fan-in`); they list ready items
+  first, then planned and deferred, then complete, and a rider counts as next up with
+  its host. A phase's exit criteria are not work items: they are its "Closes when" list,
+  read from its last three lead-ins and met when the phase lands. Scheduled work is
+  whatever an accepted milestone needs: `PlanningData.get_gate` follows only
+  prerequisites (`blocked_by`, a container waiting on its slices, a rider shipping with
+  its host), while `get_leg` also follows chosen orders and only ranks the ready queue.
+  Open phases and plans with gated slices (`PlanningData.gated_slices`) become `areas`:
+  one card per phase, and one `kind: "plan"` card per gated plan placed by the plan
+  TOML's top-level `area` (a gated plan without one is a planning problem), whose `work`
+  is every slice of its plan no phase carries, tagged with its gate or `No release yet`.
+  A card lists its open milestones and the other-area cards it really `needs`. An area's
+  cards run next up first; each connected group is placed by `_place` on a grid of real
+  in-area `edges`, and the groups pack into bands five columns wide in the `wide` area
+  and two in any other; `areaEdges` are the cross-area dependencies, transitively
+  reduced. Each milestone lists its `prerequisites` ready, then pending, then landed,
+  and carries its gate `lane` (0 for the longest chain of gates, then one lane per gate
+  that branches fork from) and the gate it comes `after`; only a gate that follows the
+  one above it gets a connector. `plans` is the shelf of plans with no card: each plan
+  file without a gated slice whose slices do not all land with a phase, its title from
+  the Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
+  `complete`, `deferred`), `needs` (its unfinished blockers, a slice of its own plan by
+  label), and row and column from `_place_shelf`, which centers each parent over the
+  children only it leads to. The page opens each plan on its first slices and reveals
+  the rest per card, compacting empty columns and drawing a dashed "via" connector
+  through a hidden slice. `manage codegen --progress` (left out of `--all`) renders the
+  validated view through `_docs/forward-track/index.html.j2` (its `style.css` and
+  `controls.js` inlined, and no document wrapper since the artifact host adds one) to
+  `output/forward-track.html`, which is never committed: overview tiles, Next up, Phases
+  (by number), History, Scheduled work (area boxes on a grid of equal columns, the n-th
+  area of each column sharing a row, a `wide` bottom area on its own full-width row,
+  cards on a CSS grid, elbow connectors drawn by the script, dashed cards for plans)
+  beside Release gates (one lane box per gate lane, each gate showing three rows before
+  a "Show N more" toggle), then the full-width plans shelf (one disclosure row per
+  plan), and a dialog per phase and per plan card. It refuses (exit 1, no file) when the
+  view fails its checks. Claude republishes the page to the progress-view artifact
+  (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the
   verb, API-surface, and planning generators: it builds the block patterns
   (`<!-- key -->`/`<!-- /key -->` in Markdown, `.. begin key`/`.. end key` in RST),
@@ -444,7 +464,7 @@ sync when source is moved between package groups.
   are collected; avoid copying the same happy-path example into multiple files.
 - **Pub/sub state.** Runtime pub/sub lives under `riko/runtime/_pubsub/`; tests reset
   that context-local hub state between cases.
-- **`DotDict`.** The implementation lives in `riko/parsing/_dotdict.py`; fast paths
+- **`DotDict`.** The implementation lives in `riko/base/_dotdict.py`; fast paths
   for simple keys should remain simple rather than routing everything through
   dotted-path parsing. A read checks the casefolded store first and walks a dotted path
   only when no key has the whole name. Item assignment and `update` are literal and
@@ -524,7 +544,7 @@ sync when source is moved between package groups.
   "Define once" applies per release section, so each section glosses its own first
   ``PipeDef`` as "pipe definition (``PipeDef``)".
 - **One citation form per name.** A name importable from two places is cited by its
-  stable path (``riko.async_map``, not ``riko.bado.itertools.async_map``) unless the
+  stable path (``riko.async_map``, not ``riko.bado._concurrent.async_map``) unless the
   change is specific to the other location (a re-export removal). A method carries its
   receiver, spelled by the variable-naming rule (``pipeline.open(items)``,
   ``flow.serialize``, ``resource.strategy``); a classmethod or constructor carries its

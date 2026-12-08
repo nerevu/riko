@@ -599,9 +599,9 @@ Bounded parallelism
 
 Bounded ``concurrency`` with backpressure is an execution-wide setting declared with
 ``with_execution``. It caps the number of in-flight ``items`` across the whole run,
-and ``ordered`` determines whether items keep source order. By default, items
-arrive as they complete. Here ``hash`` processes each token the ``tokenizer`` emits,
-at most two at a time, in source order.
+and ``ordered`` determines whether items keep source order. By default, they do.
+``ordered=False`` yields items as they complete. Here ``hash`` processes each token the
+``tokenizer`` emits, at most two at a time, in source order.
 
 .. code-block:: python
 
@@ -899,11 +899,18 @@ branch in turn.
     >>> len(list(merged)) == len(list(left)) + len(list(right))
     True
 
-A ``split`` branch that reads behind its siblings buffers ``items`` it has not read yet,
-up to ``RIKO_BRANCH_BUFFER`` (1024 by default). Since a ``union`` reads its branches in
-turn, later ``split`` branches hold their entire ``stream`` until their turn comes.
-Therefore, a ``union`` run of ``split`` branches whose ``stream`` holds more than
-``RIKO_BRANCH_BUFFER`` items fails with ``PipelineError``.
+A ``split`` branch that reads behind its siblings buffers ``items`` it hasn't yet read.
+Up to ``RIKO_BRANCH_BUFFER`` (1024 by default), or a pipeline's
+``with_execution(overrides={"branch_buffer": …})`` for its runs.
+
+Since a ``union`` reads its branches in turn, later ``split`` branches hold their entire
+``stream`` until their turn comes. Therefore, a ``union`` run of ``split`` branches
+whose ``stream`` holds more items than the buffer fails with ``PipelineError``.
+
+By default, a read fails as soon as a sibling branch is a full buffer behind, even when
+the ``stream`` has ended. ``with_execution(strict=True)`` with a full branch first
+checks the ``source`` for another item and fails only if one remains. A run also fails
+when a branch yields a different number of ``items`` than the ``split`` read.
 
 Publishing to subscribers
 '''''''''''''''''''''''''
@@ -932,8 +939,8 @@ continues. The subscription's ``func`` will see each ``item`` as it is published
    Pending. ``Pipeline.subscribe`` and ``publish`` exist but raise
    ``NotImplementedError`` until local subscriptions and publishing land.
 
-``publish`` is designed to compose in a ``Pipeline`` chain via ``.publish(...)``.
-The ``stream`` will continue down the main ``pipeline`` while a copy flows to each
+``publish`` is designed to compose in a ``Pipeline`` chain via ``.publish(…)``. The
+``stream`` will continue down the main ``pipeline`` while a copy flows to each
 subscription. A subscription's ``func`` will run as each ``item`` is received. Its
 return value is discarded and the ``item`` passes through unchanged. ``isolate`` will
 keep a subscriber's failures out of the main ``pipeline``:
@@ -993,7 +1000,7 @@ handles the ``items`` published to it.
 |                               |                           | ``subscribe``; its return  |
 |                               |                           | value is discarded         |
 +-------------------------------+---------------------------+----------------------------+
-| ``Pipeline`` chain            | ``split(2)`` ends the     | ``.publish(...)`` stays in |
+| ``Pipeline`` chain            | ``split(2)`` ends the     | ``.publish(…)`` stays in   |
 |                               | chain with N branches     | the chain                  |
 +-------------------------------+---------------------------+----------------------------+
 
@@ -1102,7 +1109,7 @@ the ``WorkflowModule`` above.
     run-pipe -p flow.json
 
 ``build-workflow`` also converts a serialized pipe definition (``PipeDef``, the older
-``{"src": ..., "tgt": ...}`` wire format). ``compile-workflow`` takes ``WorkflowDocument``\s
+``{"src": …, "tgt": …}`` wire format). ``compile-workflow`` takes ``WorkflowDocument``\s
 only. ``run-pipe -p`` runs a ``WorkflowDocument``, a ``WorkflowModule`` such as
 ``flow.py``, or a pipe script (a Python file that defines ``pipe(test=False)``).
 
@@ -1198,12 +1205,13 @@ Keep the following execution behaviors in mind:
 - By default, ``processors`` process one ``item`` at a time, whether
   iterated sync or async. Use ``with_execution`` to set ``concurrency``. This does not affect
   ``operators`` such as ``sort``/``count``.
-- Parallel execution is unordered by default. Ordering can reduce throughput since slow
-  items can block the entire stream. See `Bounded parallelism`_ for how far ahead the
-  ``source`` is pulled.
+- Parallel execution keeps source order by default. Ordering can reduce throughput
+  since slow items can block the entire stream. Pass ``ordered=False`` to yield items as
+  they complete. See `Bounded parallelism`_ for how far ahead the ``source`` is pulled.
 - ``split`` reads the upstream ``stream`` once. A branch may read up to
-  ``RIKO_BRANCH_BUFFER`` ``items`` (1024 by default) behind its siblings, and a run that
-  falls further behind fails (see `Splitting into branches`_).
+  ``RIKO_BRANCH_BUFFER`` items (1024 by default) behind its siblings. A run that falls
+  further behind fails (see `Splitting into branches`_). To replace a pipeline run's
+  cap, call ``with_execution(overrides={"branch_buffer": …})``.
 - ``publish``/``subscribe`` raise ``NotImplementedError`` until local subscriptions land
   (see `Fanning out a stream`_).
 - Don't infer that parallel execution is faster. Measure the actual workload;

@@ -60,6 +60,12 @@ module its imports allow (this file, else the lowest ``tests/_*.py``), after
 checking riko for an existing equivalent. Shared constants use immutable types:
 ``freeze(...)`` for rows and mappings, frozen node definitions, and tuples.
 
+A fixture holds only what its test reads plus what the code under test requires of
+its input, so a rule added elsewhere never grows it. A validator test is the
+exception: a case that expects a problem breaks exactly that rule, and a case that
+expects none breaks no rule, so each case isolates one rule and a later rule cannot
+change what an earlier case shows.
+
 Every bound a test sets (``mark.timeout``, ``fail_after``, a ``wait``/``join``/
 ``result`` timeout, and the ``timeout``/``faulthandler_timeout`` globals in
 ``pyproject.toml``) is the smallest feasible value, never a round guess: measure the
@@ -110,7 +116,9 @@ from riko.types._frozendict import freeze
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from riko.runtime._pipeline import Pipeline
     from riko.types._feed import _ItemEnvelope
+    from riko.types._streams import Item, Items
 
 SCRIPT_TIMEOUT = 5
 X_ROWS = freeze([{"x": 1}, {"x": 2}])
@@ -165,6 +173,19 @@ def get_values(stream: Iterable[Mapping[str, Any]], key: str) -> list[Any]:
 def get_envelope_values[T](envelopes: Iterable[_ItemEnvelope[T]]) -> list[T]:
     """Gets the value each of ``envelopes`` carries, in order."""
     return [envelope.value for envelope in envelopes]
+
+
+def tag_db(item: Item, db: int) -> dict[str, object]:
+    """Gets a copy of ``item`` tagged with the ``db`` resource value."""
+    return {**item, "db": db}
+
+
+def first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
+    """Gets the first item of a ``pipeline.open(seed)`` run, leaving it early."""
+    with pipeline.open(seed) as stream:
+        item = next(stream)
+
+    return item
 
 
 def run_python(

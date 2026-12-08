@@ -12,8 +12,9 @@ from collections.abc import AsyncIterator, Iterator
 from functools import partial
 from typing import TYPE_CHECKING, Protocol, Self
 
+from riko.bado._aiterutils import aauto_close
 from riko.bado._util import maybe_async
-from riko.bado.itertools import aauto_close, aiter_sentinel
+from riko.bado.itertools import aiter_sentinel
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._iterutils import log_failure
 from riko.base._sentinels import MISSING, MissingType
@@ -60,7 +61,8 @@ class to_sync[T]:  # noqa: N801
     """
     Reads an async stream from sync code, then closes the stream.
 
-    Exhausting, failing, or closing the result closes ``stream``.
+    Exhausting, failing, or closing the result closes ``stream``. A closed wrapper is
+    exhausted, as a closed generator is.
 
     Args:
         bridge: Runs an awaitable to completion on the event loop that runs
@@ -93,6 +95,9 @@ class to_sync[T]:  # noqa: N801
         return self
 
     def __next__(self) -> T:
+        if not self._open:
+            raise StopIteration
+
         try:
             item = self._bridge(maybe_async(anext, self.stream))
         except StopAsyncIteration:

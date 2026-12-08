@@ -9,41 +9,47 @@ scope a run's acquired resources and adapted work.
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack, ExitStack, contextmanager
+from contextlib import AsyncExitStack, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Never, Self, overload
+from inspect import iscoroutine
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Never, Self, overload
 
 from attrs import Factory, define, field
 
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import CapacityLimiter, Event, lowlevel
 from riko.bado._util import async_runner, asyncify
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._funcutils import map_values, resolve_default
+from riko.base._iterutils import maybe_closing
 from riko.definitions._context import Context
 from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
+from riko.types._streams import is_item_or_iterable
 from riko.types._workflow import parse_port
 
 from ._adapt import select_embed
-from ._prepared import NodeInputs
+from ._prepared import ExecutionExtras, NodeInputs, PreparedSplitter
 from ._provenance import PLACEHOLDER
+from ._resource_acquisition import PassingClose
+from ._resource_view import ResourceView
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Mapping
-    from contextlib import AbstractContextManager
+    from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
 
     from anyio import CapacityLimiter as Limiter
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
-    from riko.definitions._resource_definition import Resource
+    from riko.definitions._resource_definition import Resource, Values
     from riko.types._events import EventSink
     from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
     from riko.types._frozendict import FrozenWorkflowEdges
     from riko.types._workflow import OutputName, PortKey, PortName, ResourceName
-    from riko.types._wrappers import AnyModuleWrapper, Func
+    from riko.types._wrappers import Func
 
     from ._adapt import Drain, WorkerCall
     from ._prepared import ExecutionPlan, PreparedNode
@@ -57,6 +63,44 @@ _budgets: RunVar[_ThreadBudget] | None = (
     None if lowlevel is None else lowlevel.RunVar("node_threads")
 )
 _on_node_thread: ContextVar[bool] = ContextVar("on_node_thread", default=False)
+
+
+@overload
+def closing_unread_seed(
+    seed: object, *, is_async: Literal[False] = ...
+) -> AbstractContextManager[object]: ...
+@overload
+def closing_unread_seed(
+    seed: object, *, is_async: Literal[True]
+) -> AbstractAsyncContextManager[object]: ...
+def closing_unread_seed(
+    seed: object, *, is_async: bool = False
+) -> AbstractContextManager[object] | AbstractAsyncContextManager[object]:
+    """
+    Closes a seed no run has read when the block it guards exits.
+
+    A native coroutine closes without running, and an item or item stream closes when
+    it has a close. Any other value passes through untouched.
+
+    Keyword Args:
+        is_async: Whether the block is async: ``async with`` guards it and the seed's
+            ``aclose`` is preferred. Otherwise ``with`` guards it (default: False).
+
+    Raises:
+        InvalidPipelineError: If ``is_async`` is false and ``seed`` can only close
+            asynchronously.
+
+    """
+    closer: AbstractContextManager[object] | AbstractAsyncContextManager[object]
+
+    if not (iscoroutine(seed) or is_item_or_iterable(seed)):
+        closer = nullcontext()
+    elif is_async:
+        closer = maybe_aclosing(seed)
+    else:
+        closer = maybe_closing(seed)
+
+    return closer
 
 
 class _NullEventSink:
@@ -76,6 +120,7 @@ class _NullEventSink:
 
 _NULL_EVENT_SINK = _NullEventSink()
 DEFAULT_ENVELOPES: tuple[_ItemEnvelope[object], ...] = (PLACEHOLDER,)
+BRANCH_COUNT_MSG = "splitter node {!r} port {!r} yielded {} items than it read"
 SHUTDOWN_MSG = "shutting down the execution"
 
 
@@ -180,7 +225,9 @@ def _resolve_thread_budget() -> _ThreadBudget:
     return budget
 
 
-def _event_sink[S: (ExitStack, AsyncExitStack)](self: _BaseExecution[S]) -> EventSink:
+def _event_sink[S: (ExitStack[bool], AsyncExitStack[bool])](
+    self: _BaseExecution[S],
+) -> EventSink:
     return resolve_default(self.settings.event_sink, _NULL_EVENT_SINK)
 
 
@@ -188,7 +235,7 @@ events = Factory(_event_sink, takes_self=True)
 
 
 @define(eq=False)
-class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
+class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
     """
     Shares the state and checks both executions run, plus their one worker-thread call.
 
@@ -377,24 +424,32 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
     def _worker(self, limiter: CapacityLimiter | None = None) -> WorkerCall:
         return partial(self._run_on_node_thread, asyncify.using(limiter=limiter))
 
-    def _select_embed(
-        self, node: PreparedNode, to_sync: Drain[object]
-    ) -> AnyModuleWrapper | None:
+    def _build_extras[V](
+        self,
+        node: PreparedNode | PreparedSplitter,
+        inputs: NodeInputs[V],
+        values: Values | None,
+        to_sync: Drain[object],
+    ) -> ExecutionExtras[V]:
         """
+        Builds the keyword arguments the execution adds to a node's call.
+
         Selects a loop node's embed for the mode its host pipe runs in.
 
         Args:
-            node: The prepared node whose embed to select.
+            node: The prepared node or splitter being built.
+            inputs: The streams wired onto the node's input ports.
+            values: The values acquired for the node's bindings, keyed by slot.
             to_sync: Pulls an async-only embed's output stream under a sync host.
 
         Returns:
-            The embed's callable for the host pipe's mode, else ``None`` when the node
-            has no embed.
+            The node's positional input streams, its acquired values as a resource view,
+            its embed for the host's mode, and a splitter's split limits.
 
         """
         module = node.module
 
-        if node.embed is None:
+        if isinstance(node, PreparedSplitter) or node.embed is None:
             embed = None
         else:
             is_async = self.is_async and module.async_pipe is not None
@@ -406,7 +461,12 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
                 to_sync=to_sync,
             )
 
-        return embed
+        view = None if values is None else ResourceView(values)
+        tee_limits = self.settings.tee_limits if module.takes_tee_limits else None
+
+        return ExecutionExtras(
+            others=inputs.others, resources=view, embed=embed, tee_limits=tee_limits
+        )
 
     @overload
     def enter_context(
@@ -420,6 +480,9 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         """
         Enters a synchronous ``cm`` on the execution exit stack.
 
+        When ``cm`` only wraps an early close in an error group, the context managers
+        entered before it still see the original close.
+
         Args:
             cm: A synchronous context manager to own for the execution.
 
@@ -428,7 +491,7 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
 
         """
         self._require_open("add a resource to")
-        return self._stack.enter_context(cm)
+        return self._stack.enter_context(PassingClose(cm))
 
     def _require_bindings(
         self, binding: Mapping[str, ResourceName]
@@ -438,8 +501,8 @@ class _BaseExecution[S: (ExitStack, AsyncExitStack)]:
         available = {} if context is None else context.resources
 
         if missing := sorted(set(binding.values()).difference(available)):
-            names = ", ".join(repr(name) for name in missing)
-            msg = f"resource(s) {names} not provided by the context"
+            names = ", ".join(map(repr, missing))
+            msg = f"the context doesn't provide resource(s) {names}"
             raise InvalidPipelineError(msg)
 
         return map_values(available.__getitem__, binding)

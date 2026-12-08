@@ -13,7 +13,8 @@ from typing import TYPE_CHECKING
 
 from riko.bado._backend import async_sleep, is_async
 from riko.bado._backend import run as async_run
-from riko.bado.itertools import alist, async_map
+from riko.bado._concurrent import async_map
+from riko.bado.itertools import alist
 from riko.base._config import get_worker_cnt, settings
 from riko.base._paths import get_path
 from riko.definitions._workflow_definition import Workflow

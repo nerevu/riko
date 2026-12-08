@@ -94,22 +94,27 @@ private execution mode and adapts only when that side is absent.
   discovery views (`_scanned`, `_entry_points`, `_collisions` in
   `riko/runtime/_registry.py`) can become one cached name → entry-points index when the
   registry is next changed (external audit, triage 2026-11-27).
+- **Thread-safe registration.** Registering while another thread resolves or runs
+  workflows can leave a stale wrapper in the resolver's cache; planned as
+  [extensibility.md **thread-safe-registration**](extensibility.md#slices).
 
 ## Open ideas
 
-- **One store kind via a document adapter (2026-10-10, unscheduled).** Today
-  `DirectoryStore.load` returns a `Workflow` while the package/mapping/composite stores
-  return a `ResolvedWorkflow`, so `WorkflowResolver` keeps two slots (`module_store`,
-  `document_store`), hard-codes module-first precedence, and owns the document→module
-  build and its cache (`WorkflowResolver.load`, `_resolved_flows`, cleared on
-  `register_dispatcher`/`register`/`reset`). The difference is deliberate: building a
-  `ResolvedWorkflow` from a graph needs the dispatcher (to look up each node's pipe),
-  and the dispatcher already holds the resolver, so a `DirectoryStore` that returned
-  modules would close a store → dispatcher → resolver → store cycle;
-  `WorkflowResolver.load_workflow` also needs the `Workflow` itself. Option: keep
-  `DirectoryStore` as is and add an adapter `ModuleStore` that wraps a `DocumentStore`
-  (`WorkflowStore[Workflow]`) plus the dispatcher and owns the build + cache. Then the
-  resolver holds one `ModuleStore` (e.g.
+- **One store kind via a document adapter (2026-10-10; the extensibility one-store-kind
+  slice, deferred).** Today `DirectoryStore.load` returns a `Workflow` while the
+  package/mapping/composite stores return a `ResolvedWorkflow`, so `WorkflowResolver`
+  keeps two slots (`module_store`, `document_store`), hard-codes module-first
+  precedence, and owns the document→module build and its cache (`WorkflowResolver.load`,
+  `_resolved_flows`, cleared on `register_dispatcher`/`register`/`restoring`/`reset`,
+  and dropped when the dispatcher's registry `generation` changes, which every module
+  registration, restore, or reset bumps). The
+  difference is deliberate: building a `ResolvedWorkflow` from a graph needs the
+  dispatcher (to look up each node's pipe), and the dispatcher already holds the
+  resolver, so a `DirectoryStore` that returned modules would close a store → dispatcher
+  → resolver → store cycle; `WorkflowResolver.load_workflow` also needs the `Workflow`
+  itself. Option: keep `DirectoryStore` as is and add an adapter `ModuleStore` that
+  wraps a `DocumentStore` (`WorkflowStore[Workflow]`) plus the dispatcher and owns the
+  build + cache. Then the resolver holds one `ModuleStore` (e.g.
   `CompositeStore(PackageStore(...), DocumentModuleStore(...))`), precedence becomes
   composite order, and `load_workflow` reads through the wrapped document store. Cost:
   the dispatcher must reach the adapter (late registration, as `register_dispatcher`

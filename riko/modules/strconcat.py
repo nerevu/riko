@@ -85,11 +85,11 @@ def async_pipe(*args: Any, **kwargs: object) -> str:
                 list. A str is used verbatim. A dict resolves to a value and must hold
                 one of:
 
-                    subkey (str): Item field supplying the piece. A dotted
-                    path reads a nested value, e.g. ``"img.src"``.
+                    subkey (str): Item field supplying the piece. A dotted path reads a
+                        nested value, e.g. ``"img.src"``.
 
-                    terminal (str): Name of the input port (``in:<name>``) whose
-                    stream supplies the piece.
+                    terminal (str): Name of the input port (``in:<name>``) whose stream
+                        supplies the piece.
 
         context (Context): the run environment
 
@@ -143,11 +143,11 @@ def pipe(*args: Any, **kwargs: object) -> str:
                 list. A str is used verbatim. A dict resolves to a value and must hold
                 one of:
 
-                    subkey (str): Item field supplying the piece. A dotted
-                    path reads a nested value, e.g. ``"img.src"``.
+                    subkey (str): Item field supplying the piece. A dotted path reads a
+                        nested value, e.g. ``"img.src"``.
 
-                    terminal (str): Name of the input port (``in:<name>``) whose
-                    stream supplies the piece.
+                    terminal (str): Name of the input port (``in:<name>``) whose stream
+                        supplies the piece.
 
         context (Context): the run environment
 

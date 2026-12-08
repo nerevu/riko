@@ -16,7 +16,7 @@ from typing import (
 
 from attrs import define, field
 
-from riko.base._config import BUILTIN_PROVIDER, SINK_NAMES
+from riko.base._config import BUILTIN_PROVIDER, SINK_NAMES, Limit
 from riko.base._require_guards import require_from_form
 from riko.base._strutils import replacer
 
@@ -1004,7 +1004,7 @@ class UdfConf(TypedDict):
 
 class UniqConf(TypedDict, total=False):
     uniq_key: str
-    limit: int
+    limit: Limit
 
 
 class UrlBuilderConf(TypedDict, total=False):

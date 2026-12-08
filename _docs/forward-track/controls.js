@@ -7,13 +7,40 @@ function drawWires() {
     const marker = `arrow-${index}`;
     svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
     svg.innerHTML = `<defs><marker id="${marker}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>`;
-    for (const pair of graph.dataset.edges.split(' ').filter(Boolean)) {
-      const [a, b] = pair.split('>').map(id => document.getElementById(id).getBoundingClientRect());
-      const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top;
-      const x2 = b.left + b.width / 2 - box.left, y2 = b.top - box.top;
-      const mid = (y1 + y2) / 2;
+    const edges = graph.dataset.edges.split(' ').filter(Boolean).map(pair => pair.split('>').map(id => document.getElementById(id)));
+    const row = element => parseInt(element.closest('.cell')?.style.gridRowStart || '0', 10);
+    const floors = new Map();
+    for (const [from, to] of edges) {
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      if (b.top >= a.bottom + 8) floors.set(to, Math.max(floors.get(to) ?? -Infinity, a.bottom));
+    }
+    for (const [from, to] of edges) {
+      const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+      const below = b.top >= a.bottom + 8;
+      const side = b.left >= a.right ? 1 : b.right <= a.left ? -1 : 0;
+      const overlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
       const path = document.createElementNS(SVG, 'path');
-      path.setAttribute('d', Math.abs(x1 - x2) < 2 ? `M${x1} ${y1}V${y2 - 2}` : `M${x1} ${y1}V${mid}H${x2}V${y2 - 2}`);
+      const skips = graph.classList.contains('lgraph') && row(to) - row(from) > 1;
+      if (skips) {
+        const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top;
+        const x2 = b.left + b.width / 2 - box.left, y2 = b.top - box.top;
+        const gutter = (x1 < x2 ? b.left - 6 : b.right + 6) - box.left;
+        path.setAttribute('d', `M${x1} ${y1}V${y1 + 13}H${gutter}V${y2 - 13}H${x2}V${y2 - 2}`);
+      } else if (below || side === 0) {
+        const x1 = a.left + a.width / 2 - box.left, y1 = a.bottom - box.top;
+        const x2 = b.left + b.width / 2 - box.left, y2 = b.top - box.top;
+        const mid = ((floors.get(to) ?? a.bottom) - box.top + y2) / 2;
+        path.setAttribute('d', Math.abs(x1 - x2) < 2 ? `M${x1} ${y1}V${y2 - 2}` : `M${x1} ${y1}V${mid}H${x2}V${y2 - 2}`);
+      } else if (overlap > 16) {
+        const y = Math.max(a.top, b.top) + Math.min(overlap / 2, 32) - box.top;
+        const x1 = (side > 0 ? a.right : a.left) - box.left, x2 = (side > 0 ? b.left - 2 : b.right + 2) - box.left;
+        path.setAttribute('d', `M${x1} ${y}H${x2}`);
+      } else {
+        const x1 = (side > 0 ? a.right : a.left) - box.left, y1 = a.top + a.height / 2 - box.top;
+        const x2 = (side > 0 ? b.left - 2 : b.right + 2) - box.left, y2 = b.top + Math.min(b.height / 2, 32) - box.top;
+        const mid = ((side > 0 ? a.right + b.left : a.left + b.right) / 2) - box.left;
+        path.setAttribute('d', `M${x1} ${y1}H${mid}V${y2}H${x2}`);
+      }
       path.setAttribute('fill', 'none');
       path.setAttribute('stroke', 'currentColor');
       path.setAttribute('stroke-width', '2');
@@ -213,7 +240,7 @@ document.querySelectorAll('[data-shelf]').forEach(initShelf);
 
 document.querySelectorAll('[data-open]').forEach(opener => {
   opener.addEventListener('click', event => {
-    const link = event.target.closest('a');
+    const link = event.target.closest('a, button');
     if (link !== null && link !== opener) return;
     event.preventDefault();
     document.getElementById(opener.dataset.open).showModal();
@@ -225,6 +252,13 @@ document.querySelectorAll('[data-open][role="button"]').forEach(card => {
       event.preventDefault();
       card.click();
     }
+  });
+});
+document.querySelectorAll('.gate .more').forEach(button => {
+  button.addEventListener('click', () => {
+    const expanded = button.closest('.gate').classList.toggle('expanded');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = expanded ? 'Show fewer' : button.dataset.more;
   });
 });
 document.querySelectorAll('dialog').forEach(dialog => {

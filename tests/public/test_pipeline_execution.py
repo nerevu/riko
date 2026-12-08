@@ -15,7 +15,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from riko.bado._backend import async_sleep, fail_after
+from riko.bado import run
+from riko.bado._backend import (
+    async_sleep,
+    create_task_group,
+    fail_after,
+    get_cancelled_exc_class,
+)
+from riko.base._exceptions import CancelledCallError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
@@ -126,7 +133,7 @@ class TestWithExecution:
         assert pipeline.settings == ExecutionSettings()
         assert pipeline.settings.executor is Executor.AUTO
         assert pipeline.settings.concurrency is None
-        assert pipeline.settings.ordered is False
+        assert pipeline.settings.ordered is True
         assert pipeline.settings.event_sink is None
         assert pipeline.settings.shutdown_timeout == pytest.approx(30)
         assert pipeline.settings.strict is False
@@ -194,6 +201,22 @@ class TestWithExecution:
         pipeline = HASH.with_execution(overrides={"branch_buffer": 8})
         merged = pipeline.with_execution(overrides=overrides)
         assert dict(merged.settings.overrides) == expected
+
+    @skipif_sync
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    def test_a_map_call_cancelled_from_within_raises(self, ordered):
+        async def cancelled(_):
+            raise get_cancelled_exc_class()
+
+        execution = {"concurrency": 1, "ordered": ordered}
+        pipeline = Pipeline().map(cancelled).with_execution(**execution)
+
+        async def read():
+            async with pipeline.open([{"a": 1}]) as stream:
+                return [item async for item in stream]
+
+        with pytest.raises(CancelledCallError):
+            run(read)
 
     @pytest.mark.parametrize(("kwargs", "error", "match"), INVALID_SETTINGS)
     def test_invalid_settings_raise_at_call_time(self, kwargs, error, match):
@@ -291,7 +314,10 @@ class TestExecutionSettings:
     ) -> None:
         mapped = Pipeline().map(_wait_or_block)
         pipeline = mapped.with_execution(
-            executor="process", concurrency=2, shutdown_timeout=shutdown_timeout
+            executor="process",
+            concurrency=2,
+            ordered=False,
+            shutdown_timeout=shutdown_timeout,
         )
         items = [
             {"dir": str(tmp_path), "role": blocker},
@@ -336,11 +362,13 @@ class TestExecutionSettings:
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncBoundedParallel:
+    @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_parallel_matches_sequential_as_multiset(self):
+    async def test_parallel_matches_sequential_as_multiset(self, ordered):
         pipeline = tokenized("a,bb,ccc,dddd", hashed=True)
         sequential = [item async for item in pipeline]
-        parallel = [item async for item in pipeline.with_execution(concurrency=4)]
+        settings = {"concurrency": 4, "ordered": ordered}
+        parallel = [item async for item in pipeline.with_execution(**settings)]
         assert len(parallel) == len(sequential) == 4
         assert _by_content(parallel) == _by_content(sequential)
 
@@ -432,14 +460,14 @@ def branch_log():
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncPipelineFanInParallel:
+    @pytest.mark.parametrize("count", [2, 3])
     @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_fan_in_yields_every_branch(self, branch_log, ordered):
-        pipeline = _fanned_in(BRANCHES[:2]).with_execution(
-            concurrency=2, ordered=ordered
-        )
+    async def test_fan_in_yields_every_branch(self, branch_log, ordered, count):
+        branches = BRANCHES[:count]
+        pipeline = _fanned_in(branches).with_execution(concurrency=2, ordered=ordered)
         items = [item async for item in pipeline]
-        assert sorted(item["content"] for item in items) == sorted(BRANCHES[:2])
+        assert sorted(item["content"] for item in items) == sorted(branches)
 
     @FANIN_PENDING
     @pytest.mark.parametrize("ordered", [False, True])
@@ -463,3 +491,77 @@ class TestAsyncPipelineFanInParallel:
             peak = max(peak, active)
 
         assert peak == 2
+
+
+async def _wait_for_cancel(log: list[str]) -> None:
+    try:
+        await async_sleep(inf)
+    finally:
+        log.append("cancelled")
+
+
+async def _fail_on_cancel(log: list[str]) -> None:
+    try:
+        await async_sleep(inf)
+    finally:
+        log.append("cancelled")
+        raise OSError("child cleanup failed")
+
+
+def _build_task_owning(child, log: list[str]) -> Pipeline:
+    async def owns_child():
+        async with create_task_group() as group:
+            group.start_soon(child, log)
+            yield {"owner": "svc"}
+
+    def use(item, *, svc):
+        return {"n": item, "owner": svc["owner"]}
+
+    resourced = Pipeline().with_resource("svc", owns_child)
+    return resourced.map(use, resources={"svc": "svc"})
+
+
+# A resource's task group owns a child task that either waits to be cancelled or
+# fails while it is cancelled.
+EARLY_CLOSE_CHILDREN = [
+    pytest.param(_wait_for_cancel, nullcontext(), id="waits"),
+    pytest.param(
+        _fail_on_cancel,
+        pytest.raises(
+            ExceptionGroup, check=lambda group: group.subgroup(OSError) is not None
+        ),
+        id="fails",
+    ),
+]
+
+
+@skipif_sync
+class TestWithResource:
+    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
+    def test_early_close_cancels_the_resource_task(self, child, closing):
+        log: list[str] = []
+        pipeline = _build_task_owning(child, log)
+
+        with closing, pipeline.open([1, 2, 3]) as stream:
+            assert next(stream) == {"n": 1, "owner": "svc"}
+
+        assert log == ["cancelled"]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=RuntimeError,
+        reason=(
+            "hosting async resources in an execution-owned task is not yet implemented"
+        ),
+    )
+    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
+    @pytest.mark.anyio
+    async def test_async_early_close_cancels_the_resource_task(self, child, closing):
+        log: list[str] = []
+        pipeline = _build_task_owning(child, log)
+
+        with closing:
+            async with pipeline.open([1, 2, 3]) as stream:
+                assert await anext(stream) == {"n": 1, "owner": "svc"}
+
+        assert log == ["cancelled"]

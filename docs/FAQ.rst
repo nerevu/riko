@@ -596,11 +596,11 @@ The ways to consume one ``Pipeline``:
 | ``with pipeline.open(items)``         | context manager; ``async with`` for    | closes the run when the block exits,           |
 |                                       | async                                  | including on ``break``                         |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
-| ``pipeline.with_execution(...)``      | thread/process executor                | ``concurrency`` limit; optionally ordered      |
+| ``pipeline.with_execution(…)``        | thread/process executor                | ``concurrency`` limit; ordered by default      |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
 | ``pipeline.split(n)``                 | streaming fan-out                      | one ``pipeline`` per branch                    |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
-| ``pipeline.publish(...)``             | local subscriptions (pending)          | the main stream continues while a copy flows   |
+| ``pipeline.publish(…)``               | local subscriptions (pending)          | the main stream continues while a copy flows   |
 |                                       |                                        | to each subscription                           |
 +---------------------------------------+----------------------------------------+------------------------------------------------+
 
@@ -624,8 +624,8 @@ across the whole run. Every ``processor`` step shares that limit. ``operators`` 
 - ``executor``: where each ``item``'s work runs. ``"inline"`` runs it in the calling
   thread without workers, ``"thread"`` uses a thread pool, and ``"process"`` uses
   worker processes. The default, ``"auto"``, picks for you.
-- ``ordered``: whether results keep their source order (default: False, i.e.,
-  results arrive as they finish).
+- ``ordered``: whether results keep their source order (default: True). Pass
+  ``False`` to get results as they finish.
 
 When you iterate with ``for``, the default executor uses a thread pool once
 ``concurrency`` > 1. ``"auto"`` concurrency sizes the pool based on the machine's number
@@ -672,9 +672,8 @@ logs a warning and keeps the default. Defaults are shown in parentheses. A bound
 or ``inf``.
 
 - ``RIKO_CONCURRENCY_LIMIT``: the default number of concurrent calls in async mapping
-  and async runs (``16``). It takes a whole number, never ``inf``, because streaming
-  maps need a finite worker count. Pass ``limit=inf`` to ``riko.async_map`` to lift
-  the cap for one call.
+  and async runs (``16``; ``inf`` for no limit). Pass ``limit=inf`` to
+  ``riko.async_map`` or ``riko.async_map_stream`` to lift the cap for one call.
 - ``RIKO_NODE_THREADS``: threads for work that cannot run natively: i.e., a sync-only
   module that reads its whole input in one call in an async run, and the sync inputs of
   an async-only module in a sync run (``40``).
@@ -687,7 +686,8 @@ or ``inf``.
 - ``RIKO_SHUTDOWN_TIMEOUT``: seconds a run's cleanup, and its stopped worker processes,
   get before being killed (``30``).
 - ``RIKO_BRANCH_BUFFER``: the most items one ``split`` branch may fall behind its
-  siblings before the run fails (1024; ``inf`` for no limit).
+  siblings before the run fails (1024; ``inf`` for no limit). To replace a pipeline
+  run's cap, call ``with_execution(overrides={"branch_buffer": …})``.
 - ``RIKO_EXCHANGE_API``: the ``exchangerate`` module's rates API URL.
 - ``RIKO_PICKLED_CALL_CACHE_SIZE``: how many prepared calls are cached for worker
   processes (``32``).
@@ -727,7 +727,7 @@ multiple times).
 A ``pipeline`` that starts from a ``source`` ``module`` such as ``fetch`` or
 ``itembuilder`` needs no seed, and each run recreates the source. The stream a run
 returns is single-use. Like any Python iterator, once it is consumed, iterating it
-again yields nothing. Exhausting a run, or leaving its ``with pipeline.open(...)``
+again yields nothing. Exhausting a run, or leaving its ``with pipeline.open(…)``
 block, closes it.
 
 .. code-block:: python
@@ -850,7 +850,7 @@ to ``sw-{n}``. The terse form is just:
     }
 
 A scalar ``conf`` value may be written plainly, as ``count`` is above, or as a
-``{"type": ..., "value": ...}`` mapping (the Yahoo! Pipes form) to have it cast
+``{"type": …, "value": …}`` mapping (the Yahoo! Pipes form) to have it cast
 from a string. E.g., ``{"count": {"type": "int", "value": "3"}}``. A **bare**
 ``{"value": "3"}`` is neither: it carries no ``type``, so it stays an ordinary
 nested mapping rather than being unwrapped to ``3``.
@@ -863,7 +863,7 @@ input stream with
 ``["f2", "u", "in:1"]``.
 
 ``build-workflow`` detects which form it was handed—a serialized ``PipeDag``, a
-serialized ``PipeDef`` (the older ``{"src": ..., "tgt": ...}`` wire format), or a
+serialized ``PipeDef`` (the older ``{"src": …, "tgt": …}`` wire format), or a
 ``WorkflowDocument``—and always emits a ``WorkflowDocument``. So it is also how a
 stored ``PipeDef`` is brought forward. Pass ``--format {dag,v1,v2}`` to pin the reading,
 and ``-c``/``--compact`` for the byte-stable condensed single-line form.
@@ -921,7 +921,7 @@ Yes. ``riko.ext`` exposes ``processor``, ``operator``, and ``splitter``
 decorators plus supported protocols and metadata types. Decorated functions can
 be called directly and composed with ordinary Python.
 
-To make a module resolvable by name (so ``Pipeline.from_module('your.module', ...)``,
+To make a module resolvable by name (so ``Pipeline.from_module('your.module', …)``,
 ``.pipe('your.module')``, and the ``|`` operator can find it), package it so it
 exposes ``pipe`` and/or ``async_pipe`` functions, then either register it with the
 module registry at runtime or declare an entry point.

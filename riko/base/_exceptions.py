@@ -169,6 +169,13 @@ class EmptyPipelineError(PipelineError, LookupError):
         super().__init__("pipeline produced no items")
 
 
+class CancelledCallError(RikoError):
+    """Raised when a mapped call or its source is cancelled other than by its caller."""
+
+    def __init__(self) -> None:
+        super().__init__("a mapped call or its source was cancelled")
+
+
 class PubSubError(RikoError):
     """Base class for pub/sub errors."""
 
@@ -211,6 +218,7 @@ class ResourceInterpretationWarning(RikoWarning):
 
 
 __all__ = [
+    "CancelledCallError",
     "CyclicIdentityError",
     "DuplicateReceiverError",
     "EmptyPipelineError",

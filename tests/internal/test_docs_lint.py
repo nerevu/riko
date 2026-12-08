@@ -27,7 +27,7 @@ from riko.cli._lint_rst import (
     gen_unrendered_literal_lines,
 )
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
-from riko.cli._planning import PlanningError
+from riko.cli._planning import PlanningData, PlanningError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
@@ -53,7 +53,7 @@ _RUN_BINDING = (
 )
 
 _RUN_DOC = ">>> from riko import run\n>>> g = list\n>>> x = run(g())"
-_EXIT = "**R90.add: A.** a\n\n**R90.migrate: B.** b\n\n**R90.delete: C.** c\n"
+_BLOCK = ".. code-block:: python\n\n"
 
 EXAMPLE_PROSE = [
     pytest.param(">>> a\n1\n\nWith b\nand c:\n\n>>> b", ["With b"], id="multi-line"),
@@ -82,15 +82,32 @@ EXAMPLE_RULES = [
     pytest.param(
         "mod.py",
         _doctest("from riko.runtime._pipeline import Pipeline"),
-        ['imports Pipeline privately (use "from riko import Pipeline")'],
+        ['imports Pipeline outside its public path (use "from riko import Pipeline")'],
         id="stable-name",
     ),
     pytest.param(
         "mod.py",
         _doctest("from riko.modules._decorators import processor"),
-        ['imports processor privately (use "from riko.ext import processor")'],
+        [
+            (
+                "imports processor outside its public path "
+                '(use "from riko.ext import processor")'
+            )
+        ],
         id="extension-name",
     ),
+    pytest.param(
+        "mod.py",
+        _doctest("from riko.bado.itertools import aauto_close"),
+        [
+            (
+                "imports aauto_close outside its public path "
+                '(use "from riko.ext import aauto_close")'
+            )
+        ],
+        id="public-module-not-exporting",
+    ),
+    pytest.param("mod.py", _doctest("from riko.bado import run"), [], id="subpackage"),
     pytest.param(
         "mod.py", _doctest("from riko.cli._docs import gen_todo_lines"), [], id="nopub"
     ),
@@ -500,10 +517,52 @@ class TestLabelStragglers:
         assert list(offenders) == [f"{parent}/_docs/ROADMAP.md:1: cli C2"]
 
 
-PLAIN_BLOCK_CASES = [
+UNSCHEDULED_CASES = [
+    pytest.param("**a: Old work.** Unscheduled for now.\n", [], id="deferred-lead-in"),
     pytest.param(
-        ".. code-block:: python\n\n    # pipe.py\n    x = 1\n", [], id="file-comment"
+        "**b: New work.** Unscheduled for now.\n", ["plan.md:1: Unscheduled"], id="open"
     ),
+    pytest.param(
+        "Intro.\n\n* **Unsequenced** - no owner.\n",
+        ["plan.md:3: Unsequenced"],
+        id="bullet",
+    ),
+    pytest.param("Scheduled work only.\n", [], id="no-marker"),
+    pytest.param("Say `unscheduled` only in a lead-in.\n", [], id="code-span"),
+    pytest.param(
+        "Example:\n\n```text\nstatus: unscheduled\n```\n\n~~~\nunsequenced\n~~~\n",
+        [],
+        id="fenced",
+    ),
+    pytest.param(
+        "```\nx\n```\n\nStill unscheduled.\n",
+        ["plan.md:5: unscheduled"],
+        id="after-fence",
+    ),
+]
+
+
+class TestUnscheduledLint:
+    """The internal-docs lint over work marked unscheduled outside a deferred slice."""
+
+    @pytest.mark.parametrize(("text", "expected"), UNSCHEDULED_CASES)
+    def test_only_a_deferred_lead_in_may_say_unscheduled(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        docs_root: Path,
+        text: str,
+        expected: list[str],
+    ) -> None:
+        path = docs_root / "plan.md"
+        path.write_text(text, encoding="utf-8")
+        slices = [{"id": "a", "deferred": True}, {"id": "b"}]
+        data = PlanningData.from_documents({"plan": {"slices": slices}}, {})
+        monkeypatch.setattr(_docs, "_gameplan_paths", lambda: [path])
+        assert list(_docs._gen_unscheduled_offenders(data)) == expected
+
+
+PLAIN_BLOCK_CASES = [
+    pytest.param(f"{_BLOCK}    # pipe.py\n    x = 1\n", [], id="file-comment"),
     pytest.param(
         ".. code-block:: python\n\n    x = 1\n\n.. note::\n\n   Pending. Soon.\n",
         [],
@@ -577,15 +636,9 @@ BINDING_CASES = [
     pytest.param("def f(workflow: WorkflowLike | None): ...\n", [1], id="like-param"),
     pytest.param("def f(workflow: RawWorkflow): ...\n", [], id="raw-param"),
     pytest.param("def f(workflow: list[Workflow]): ...\n", [], id="container-param"),
-    pytest.param(
-        "def f(workflow: Callable[..., Workflow]): ...\n", [], id="callable-param"
-    ),
-    pytest.param(
-        "def f(workflow: Optional[Workflow]): ...\n", [1], id="optional-param"
-    ),
-    pytest.param(
-        "def f() -> list[Workflow]: ...\nworkflow = f()\n", [], id="container-helper"
-    ),
+    pytest.param("def f(workflow: Callable[..., Workflow]): ...\n", [], id="callable"),
+    pytest.param("def f(workflow: Optional[Workflow]): ...\n", [1], id="optional"),
+    pytest.param("def f() -> list[Workflow]: ...\nworkflow = f()\n", [], id="in-list"),
     pytest.param("workflow = Workflow.parse(dag)\n", [1], id="parsed-local"),
     pytest.param("workflow = pipeline.workflow\n", [1], id="attribute-local"),
     pytest.param("workflow = load(dag)\n", [], id="unknown-call"),
@@ -654,38 +707,6 @@ class TestBindingLint:
         assert [issue.path.name for issue in gen_binding_issues(tmp_path)] == [
             "GUIDE.rst"
         ]
-
-
-PHASE_CLOSURES = [
-    pytest.param(f"### R90: Done\n\n**R90.slice: S.** s\n\n{_EXIT}", [], id="closed"),
-    pytest.param(
-        "### R90: Open\n\n**R90.delete: C.** c\n\n**R90.migrate: B.** b\n\n"
-        "**R90.add: A.** a\n",
-        ["R90"],
-        id="unordered",
-    ),
-    pytest.param(
-        f"### R90: Open\n\n{_EXIT}\n**R90.slice: S.** s\n", ["R90"], id="not-last"
-    ),
-    pytest.param("### R90 — Old\n\nNo exit.\n", ["no phase heading found"], id="none"),
-]
-
-
-class TestPhaseClosure:
-    """The sequence lint over each planning phase's exit items."""
-
-    @pytest.mark.parametrize(("text", "expected"), PHASE_CLOSURES)
-    def test_offenders_name_each_open_phase(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        tmp_path: Path,
-        text: str,
-        expected: list[str],
-    ) -> None:
-        path = tmp_path / "sequence.md"
-        path.write_text(text, encoding="utf-8")
-        monkeypatch.setattr(_docs, "SEQUENCE_PATH", path)
-        assert _docs._phase_closure_offenders() == expected
 
 
 TERM_PATTERNS = [

@@ -24,7 +24,7 @@ import networkx as nx
 from attrs import define, field
 
 from riko.base._guards import require_listlike, require_mapping
-from riko.base._iterutils import gen_non_null
+from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import GAMEPLANS_DIR, SEQUENCE_PATH, TRACKER_PATH
 from riko.base._require_guards import (
     require_from_form,
@@ -59,7 +59,7 @@ type Container = Node | Lane | PlanFile
 type ProblemKind = Literal[
     "ids", "graph", "progress", "date", "markdown", "missing_home"
 ]
-type _HomeKind = Literal["home", "area", "reason", "problem"]
+type _HomeKind = Literal["home", "area", "exit", "reason", "problem"]
 
 _ID = re.compile(r"[A-Za-z0-9-]+")
 _TRACK = re.compile(r"[A-Za-z]*")
@@ -89,7 +89,7 @@ _PHASE_KEYS = _CONTAINER_KEYS.union({"area", "doc", "decisions"})
 _LANE_KEYS = _CONTAINER_KEYS.union({"owner", "trigger"})
 _MILESTONE_KEYS = frozenset({*_EDGE_KEYS, "doc", "landed", "proposed"})
 _DECISION_KEYS = frozenset({"id", "settled"})
-_FILE_KEYS = frozenset({"phases", "milestones", "lanes", "slices"})
+_FILE_KEYS = frozenset({"area", "phases", "milestones", "lanes", "slices"})
 _SEQUENCE_DOC = SEQUENCE_PATH.name
 _TRACKER_DOC = relpath(TRACKER_PATH, GAMEPLANS_DIR)
 _AREAS_HEADING = "Areas"
@@ -97,6 +97,7 @@ _STARTED: frozenset[Status] = frozenset({"in_progress", "complete"})
 _DONE: frozenset[Status] = frozenset({"complete", "deferred"})
 _MET = frozenset({"complete", "settled"})
 
+EXIT_IDS = ("add", "migrate", "delete")
 NEXT_COUNT = 5
 
 
@@ -158,8 +159,8 @@ class Problem(NamedTuple):
 
     Attributes:
         message: A one-line message naming the offending id.
-        kind: What sort of problem it is; ``missing_home`` marks an id or area
-            whose Markdown home is not written yet.
+        kind: What sort of problem it is; ``missing_home`` marks an id, area, or
+            exit lead-in whose Markdown home is not written yet or not in place.
 
     """
 
@@ -185,7 +186,7 @@ class _Homes(NamedTuple):
     problems: tuple[str, ...]
 
 
-def _natural_key(ref: str) -> tuple[str | int, ...]:
+def get_natural_key(ref: str) -> tuple[str | int, ...]:
     """Gets a sort key that orders digit runs by value, so ``X4A < X4B < X10``."""
     parts = _DIGITS.split(ref)
     return tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
@@ -461,7 +462,7 @@ class Section:
     A titled piece of planning prose in a Markdown file.
 
     A heading is a planning phase or milestone's home, and a lead-in paragraph is a
-    slice, decision, area, lane, or edge reason's home.
+    slice, decision, area, lane, edge reason, or ``R`` track exit criterion's home.
 
     Attributes:
         kind: Whether it is a heading or a lead-in paragraph.
@@ -730,7 +731,7 @@ class Node:
 
         Raises:
             PlanningError: If the table breaks the schema, or an ``R`` track planning
-                phase has no area.
+                phase has no area or lists an exit criterion as a slice.
 
         """
         table = _require_table(value, what, _PHASE_KEYS)
@@ -740,9 +741,18 @@ class Node:
         decisions = require_listlike(
             table.get("decisions", ()), where, error=PlanningError
         )
+        slices = _build_slices(node_id, what, **table)
+        exits = [item.id for item in slices if item.id in EXIT_IDS]
+        is_main = _get_track(node_id) == "R"
 
-        if area is None and _get_track(node_id) == "R":
+        if area is None and is_main:
             raise PlanningError(f"{what}: missing 'area'")
+        elif exits and is_main:
+            msg = (
+                f"{what}: slice {exits[0]!r} is an exit criterion; write it as a "
+                "lead-in, not a slice"
+            )
+            raise PlanningError(msg)
 
         return cls(
             kind="phase",
@@ -751,7 +761,7 @@ class Node:
             area=area,
             blocked_by=_require_refs(table, "blocked_by", what),
             scheduled_after=_require_refs(table, "scheduled_after", what),
-            slices=_build_slices(node_id, what, **table),
+            slices=slices,
             decisions=tuple(
                 Decision.from_table(node_id, entry, f"{what}.decisions[{index}]")
                 for index, entry in enumerate(decisions)
@@ -860,6 +870,7 @@ class PlanFile:
 
     Attributes:
         id: The file's stem.
+        area: Its area key, which places its gated slices on the forward track.
         phases: The planning phases it declares.
         milestones: The milestones it declares.
         lanes: The lanes it declares.
@@ -873,6 +884,7 @@ class PlanFile:
     scheduled_after: ClassVar[tuple[str, ...]] = ()
 
     id: str
+    area: str | None = None
     phases: tuple[Node, ...] = ()
     milestones: tuple[Node, ...] = ()
     lanes: tuple[Lane, ...] = ()
@@ -901,6 +913,7 @@ class PlanFile:
         lanes = _require_tables(table, "lanes", what)
         return cls(
             id=stem,
+            area=_require_optional(str, table, "area", what),
             phases=tuple(
                 Node.from_phase_table(key, value, f"{what} phases.{key}")
                 for key, value in phases
@@ -996,6 +1009,11 @@ class PlanningData:
         return by_id
 
     @cached_property
+    def slice_docs(self) -> frozenset[str]:
+        """Each slice-listing plan's Markdown file, relative to the plans directory."""
+        return frozenset(f"{plan.id}.md" for plan in self.plans if plan.slices)
+
+    @cached_property
     def slices(self) -> Mapping[str, Slice]:
         """Every slice, implicit ones included, keyed by ref."""
         slices: dict[str, Slice] = {}
@@ -1055,32 +1073,57 @@ class PlanningData:
         inherited = () if owner is None or item.lands_with else owner.blocked_by
         return (*item.blocked_by, *inherited)
 
-    @cached_property
-    def _graph(self) -> nx.DiGraph[str]:
+    def _build_graph(self, *edges: Edge, chained: bool) -> nx.DiGraph[str]:
+        """
+        Builds the ref graph of slice membership, riders, and ``edges``.
+
+        A chained graph also runs each container's self-landing slices in order and
+        points a container's edges at its first one. Otherwise a container's edges
+        reach each of its self-landing slices, as its blockers do, and a rider also
+        leads to its hosts, since it ships with them.
+        """
         graph: nx.DiGraph[str] = nx.DiGraph()
         graph.add_nodes_from(chain(self.containers, self.slices))
+        landers = {
+            owner.id: [item.ref for item in owner.slices if item.is_chained]
+            for owner in self._owners
+        }
 
         for owner in self._owners:
             refs = [item.ref for item in owner.slices if item.ref != owner.id]
-            landers = [item.ref for item in owner.slices if item.is_chained]
             graph.add_edges_from((ref, owner.id) for ref in refs)
-            graph.add_edges_from(pairwise(landers))
+
+            if chained:
+                graph.add_edges_from(pairwise(landers[owner.id]))
 
         for item in self.slices.values():
-            hosts = (host for host in item.lands_with if host in graph)
+            hosts = [host for host in item.lands_with if host in graph]
             graph.add_edges_from((host, item.ref) for host in hosts)
 
-        for edge in self.edges:
+            if not chained:
+                graph.add_edges_from((item.ref, host) for host in hosts)
+
+        for edge in edges:
+            down = edge.downstream
+            first = [self._entries.get(down, down)]
+            targets = first if chained else landers.get(down) or [down]
             if edge.upstream in graph:
-                target = self._entries.get(edge.downstream, edge.downstream)
-                graph.add_edge(edge.upstream, target)
+                graph.add_edges_from((edge.upstream, target) for target in targets)
 
         return graph
 
     @cached_property
+    def _graph(self) -> nx.DiGraph[str]:
+        return self._build_graph(*self.edges, chained=True)
+
+    @cached_property
+    def _gate_graph(self) -> nx.DiGraph[str]:
+        return self._build_graph(*self.blocking_edges, chained=False)
+
+    @cached_property
     def _groups(self) -> list[list[str]]:
         components = nx.strongly_connected_components(self._graph)
-        return [sorted(group, key=_natural_key) for group in components]
+        return [sorted(group, key=get_natural_key) for group in components]
 
     @cached_property
     def order(self) -> tuple[str, ...]:
@@ -1094,7 +1137,7 @@ class PlanningData:
         groups = self._groups
         condensed = nx.condensation(self._graph, scc=[set(group) for group in groups])
         indexes = nx.lexicographical_topological_sort(
-            condensed, key=lambda index: _natural_key(groups[index][0])
+            condensed, key=lambda index: get_natural_key(groups[index][0])
         )
         return tuple(chain.from_iterable(groups[index] for index in indexes))
 
@@ -1173,6 +1216,23 @@ class PlanningData:
         return tuple(refs)
 
     @cached_property
+    def gated_slices(self) -> Mapping[str, str]:
+        """
+        Each open plan slice an accepted milestone waits on, mapped to that milestone.
+
+        A plan slice is a top-level slice of a plan file. It counts while it is
+        self-landing and neither complete nor deferred, and its milestone is its gate.
+        """
+        plans = gen_instances(self._owners, PlanFile)
+        legs = {
+            item.ref: self.get_gate(item.ref)
+            for plan in plans
+            for item in plan.slices
+            if not item.lands_with and self._progress[item.ref].status not in _DONE
+        }
+        return {ref: leg for ref, leg in legs.items() if leg is not None}
+
+    @cached_property
     def next_slices(self) -> tuple[str, ...]:
         """The first few slices to work on next: the head of ``ready_slices``."""
         return self.ready_slices[:NEXT_COUNT]
@@ -1219,9 +1279,9 @@ class PlanningData:
         item = self.slices.get(ref)
         return self._get_unmet(*(() if item is None else self._get_blockers(item)))
 
-    def get_leg(self, ref: str) -> str | None:
-        """Gets the earliest accepted milestone that transitively depends on a ref."""
-        later = nx.descendants(self._graph, ref) if ref in self._graph else set()
+    def _get_milestone(self, graph: nx.DiGraph[str], ref: str) -> str | None:
+        """Gets the earliest accepted milestone ``graph`` leads to from a ref."""
+        later = nx.descendants(graph, ref) if ref in graph else set()
         legs = (
             other
             for other in later
@@ -1230,6 +1290,35 @@ class PlanningData:
             and not node.proposed
         )
         return min(legs, key=self._positions.__getitem__, default=None)
+
+    def get_leg(self, ref: str) -> str | None:
+        """
+        Gets the earliest accepted milestone that transitively depends on a ref.
+
+        Chosen orders count, so a ref ranks with the milestone work it is scheduled
+        among; the milestone whose release needs the ref is ``get_gate``.
+        """
+        return self._get_milestone(self._graph, ref)
+
+    def get_gate(self, ref: str) -> str | None:
+        """
+        Gets the earliest accepted milestone whose release needs a ref.
+
+        Only prerequisites count: ``blocked_by`` edges, a container waiting on its
+        slices, and a host carrying its riders. A chosen order, including the order of a
+        container's slices, never pulls a ref into a release.
+
+        Examples:
+            >>> slices = [{"id": "a"}, {"id": "b"}]
+            >>> milestone = {"doc": "plan.md", "blocked_by": ["feed.b"]}
+            >>> plan = {"milestones": {"MX": milestone}}
+            >>> feed = {"area": "core", "slices": slices}
+            >>> data = PlanningData.from_documents({"plan": plan, "feed": feed}, {})
+            >>> data.get_leg("feed.a"), data.get_gate("feed.a"), data.get_gate("feed.b")
+            ('MX', None, 'MX')
+
+        """
+        return self._get_milestone(self._gate_graph, ref)
 
     def _gen_homes(self) -> Iterator[tuple[_HomeKind, str, Section]]:  # noqa: C901
         """Generates each parsed section's role, or a problem naming it."""
@@ -1255,6 +1344,13 @@ class PlanningData:
                     pass
                 case "heading":
                     yield "problem", f"{where} names no planning id", section
+                case "lead_in" if (
+                    owner is not None
+                    and _get_track(owner) == "R"
+                    and isinstance(self.containers.get(owner), Node)
+                    and ref in {f"{owner}.{slug}" for slug in EXIT_IDS}
+                ):
+                    yield "exit", ref, section
                 case "lead_in" if owner is not None and ref.startswith(f"{owner}."):
                     if ref in self.slices or ref in self.decisions:
                         yield "home", ref, section
@@ -1306,7 +1402,7 @@ class PlanningData:
 
     @property
     def sections(self) -> Mapping[str, Section]:
-        """Each Markdown home keyed by planning phase, slice, area, or lane id."""
+        """Each Markdown home keyed by planning phase, slice, area, lane, or exit id."""
         return self._homes.sections
 
     @property
@@ -1318,6 +1414,23 @@ class PlanningData:
     def areas(self) -> frozenset[str]:
         """The area keys declared in Markdown; each one's home is in ``sections``."""
         return self._homes.areas
+
+    def get_exits(self, ref: str) -> tuple[Section, ...]:
+        """
+        Gets an ``R`` track planning phase's exit lead-ins, in ``EXIT_IDS`` order.
+
+        An exit criterion has no status of its own: it is met when its planning phase
+        lands.
+
+        Args:
+            ref: The planning phase id.
+
+        Returns:
+            The exit lead-ins present in Markdown, missing ones skipped.
+
+        """
+        found = (self.sections.get(f"{ref}.{slug}") for slug in EXIT_IDS)
+        return tuple(gen_non_null(found))
 
     def _gen_id_problems(self) -> Iterator[str]:
         """Generates duplicate ids, unknown refs, decision hosts, and bad flips."""
@@ -1372,8 +1485,58 @@ class PlanningData:
             ):
                 yield f"planning phase {owner.id} unlocks nothing"
 
+    def _gen_release_problems(self) -> Iterator[str]:
+        """
+        Generates open ``R`` track slices no milestone waits for, and arealess plans.
+
+        A slice holds back its container and the hosts it lands with. A plan with
+        slices a milestone waits on needs an area to place its forward-track card.
+        """
+        graph: nx.DiGraph[str] = nx.DiGraph()
+        graph.add_nodes_from(self.slices)
+        graph.add_edges_from((e.upstream, e.downstream) for e in self.blocking_edges)
+
+        for owner in self._owners:
+            graph.add_edges_from(
+                (item.ref, owner.id) for item in owner.slices if item.ref != owner.id
+            )
+            graph.add_edges_from(
+                (item.ref, host) for item in owner.slices for host in item.lands_with
+            )
+
+        milestones = {
+            owner.id
+            for owner in self._owners
+            if isinstance(owner, Node) and owner.kind == "milestone"
+        }
+
+        for owner in self._owners:
+            if isinstance(owner, Node) and owner.kind == "phase" and owner.track == "R":
+                open_refs = (
+                    item.ref
+                    for item in owner.slices
+                    if self._progress[item.ref].status not in _DONE
+                )
+                yield from (
+                    f"{ref} gates no milestone"
+                    for ref in open_refs
+                    if nx.descendants(graph, ref).isdisjoint(milestones)
+                )
+
+        gated = {self.slices[ref].container for ref in self.gated_slices}
+        yield from (
+            f"plan {owner.id} has slices a milestone waits on but no area"
+            for owner in self._owners
+            if isinstance(owner, PlanFile) and owner.id in gated and owner.area is None
+        )
+
     def _gen_progress_problems(self) -> Iterator[str]:
-        """Generates landings out of step with their prerequisites and decisions."""
+        """
+        Generates landings out of step with their prerequisites and decisions.
+
+        A complete planning phase, plan, or lane holding a deferred slice is one too:
+        the slice moves to the work its revival condition belongs to first.
+        """
         open_decisions = {
             ref for ref, item in self.decisions.items() if item.settled is None
         }
@@ -1403,6 +1566,12 @@ class PlanningData:
             if isinstance(owner, Node) and owner.landed is not None:
                 unmet = self._get_unmet(*owner.blocked_by)
                 yield from (f"{owner.id} landed before {r} completed" for r in unmet)
+
+            if self._progress[owner.id].status == "complete":
+                deferred = (item.ref for item in owner.slices if item.deferred)
+                yield from (
+                    f"{owner.id} is complete but holds deferred {r}" for r in deferred
+                )
 
     def _gen_date_problems(self, today: date) -> Iterator[str]:
         """Generates dates after ``today``."""
@@ -1442,10 +1611,32 @@ class PlanningData:
             )
             missing = ((label, ref) for label, ref in named if ref not in self.sections)
             yield from (f"{label} {ref} has no Markdown home" for label, ref in missing)
-            area = owner.area if isinstance(owner, Node) else None
+            area = owner.area if isinstance(owner, Node | PlanFile) else None
 
             if area is not None and area not in self.areas:
-                yield f"planning phase {owner.id} names unknown area {area}"
+                yield f"{owner.label} {owner.id} names unknown area {area}"
+
+    def _gen_exit_problems(self) -> Iterator[str]:
+        """Generates ``R`` track planning phases whose exits do not close them."""
+        for owner in self._owners:
+            home = self.sections.get(owner.id)
+
+            if isinstance(owner, Node) and owner.track == "R" and home is not None:
+                items = chain(owner.slices, owner.decisions)
+                refs = (item.ref for item in items if item.id is not None)
+                found = gen_non_null(self.sections.get(ref) for ref in refs)
+                others = gen_non_null(s.line for s in found if s.doc == home.doc)
+                lines = list(gen_non_null(s.line for s in self.get_exits(owner.id)))
+
+                if (
+                    len(lines) < len(EXIT_IDS)
+                    or lines != sorted(lines)
+                    or max(others, default=0) > lines[0]
+                ):
+                    yield (
+                        f"planning phase {owner.id} exit lead-ins must be its last "
+                        "three, ordered add, migrate, delete"
+                    )
 
     def gen_problems(self, today: date) -> Iterator[Problem]:
         """
@@ -1456,20 +1647,26 @@ class PlanningData:
 
         Yields:
             Duplicate ids, unknown refs, malformed test ids, cycles, planning phases
-            that unlock nothing, landings out of step with their prerequisites, work
-            started under an open decision, future dates, Markdown naming no planning
+            that unlock nothing, open ``R`` track slices no milestone waits for,
+            plans a milestone waits on with no area,
+            landings out of step with their prerequisites, work
+            started under an open decision, complete containers holding a deferred
+            slice, future dates, Markdown naming no planning
             id, lead-ins whose bold title lacks a final period, plan files with no
-            Markdown file, and ids or areas with no Markdown home, each tagged with
-            its kind.
+            Markdown file, ids or areas with no Markdown home, and ``R`` track
+            planning phases whose last three lead-ins are not their exits ordered
+            add, migrate, delete, each tagged with its kind.
 
         """
         found: tuple[tuple[ProblemKind, Iterable[str]], ...] = (
             ("ids", self._gen_id_problems()),
             ("graph", self._gen_graph_problems()),
+            ("graph", self._gen_release_problems()),
             ("progress", self._gen_progress_problems()),
             ("date", self._gen_date_problems(today)),
             ("markdown", self._gen_markdown_problems()),
             ("missing_home", self._gen_missing_homes()),
+            ("missing_home", self._gen_exit_problems()),
         )
 
         for kind, messages in found:

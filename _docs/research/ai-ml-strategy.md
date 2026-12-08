@@ -31,10 +31,11 @@ recommendations, not commitments.
    [monthly-dashboard.md](../gameplans/monthly-dashboard.md) § 6, the `simhash` module
    in [enrichment-modules.md](../gameplans/enrichment-modules.md) § 8, and the
    advisory-only rename rule in [highergov-feed.md](../gameplans/highergov-feed.md).
-6. **`machine-learning.md` / `riko-ml`**: deferred to P14 (extensions outside core).
-   Trigger: several integrations need shared model lifecycle, prediction, persistence,
-   and evaluation contracts (assessment § 6). Until then, adapters such as River ship
-   as optional extras or single-purpose ecosystem packages.
+6. **`machine-learning.md` / `riko-ml`**: deferred to `extensibility.external-packages`
+   (extensions outside core). Trigger: several integrations need shared model
+   lifecycle, prediction, persistence, and evaluation contracts (assessment § 6). Until
+   then, adapters such as River ship as optional extras or single-purpose ecosystem
+   packages.
 7. **Long tail** (classical ML, time-series forecasting, mathematical optimization,
    graph algorithms/GNNs, bandits, custom deep learning, GANs/diffusion): recorded here
    only; no owner.

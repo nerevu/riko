@@ -4,24 +4,23 @@
 from __future__ import annotations
 
 import typing
-from collections import OrderedDict
 from collections.abc import Iterable, Mapping, MutableMapping
 from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from riko.base._funcutils import casefold_keys
-from riko.base._guards import is_known_sequence, is_mapping
-from riko.base._logging import get_logger
-from riko.base._sentinels import MISSING, MissingType, is_missing_type
+from ._guards import is_known_sequence, is_mapping
+from ._logging import get_logger
+from ._sentinels import MISSING, MissingType, is_missing_type
 
 if TYPE_CHECKING:
     from logging import Logger
 
     from _typeshed import SupportsKeysAndGetItem
 
-    from riko.base._sentinels import StreamState
     from riko.types._streams import Item, StatefulItem
+
+    from ._sentinels import StreamState
 
 logger: Logger = get_logger(__name__)
 
@@ -224,11 +223,13 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
     """
 
+    _store: dict[str, tuple[str, VT]]
+
     def __init__(
         self, data: DotDictInput[VT] | Item | None = None, **kwargs: VT
     ) -> None:
-        self._store = OrderedDict()
-        self._fill(data, **kwargs)
+        # requests types _store as OrderedDict, and Item values are wider than VT.
+        self._store = self._build_store(data, **kwargs)  # pyright: ignore[reportIncompatibleVariableOverride, reportArgumentType]
 
     @classmethod
     def is_self[V](cls, value: Mapping[str, V]) -> TypeGuard[DotDict[V]]:
@@ -366,21 +367,38 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
             >>> r.update({"author.name": "baz"}, title="foo")
             >>> list(r)
             ['author', 'author.name', 'title']
+            >>> r.update([("Link", "url")])
+            >>> r["link"]
+            'url'
 
         """
-        self._fill(data, **kwargs)
+        self._store.update(self._build_store(data, **kwargs))
 
-    def _fill(self, data: object, **kwargs: VT) -> None:
-        """Stores each key of a mapping or each pair of an iterable literally."""
-        if isinstance(data, DotDict):
-            self._store.update(data._store)
-        elif isinstance(data, Mapping):
-            self._store.update({k.casefold(): (k, v) for k, v in data.items()})
+    def _build_store(
+        self,
+        data: DotDictInput[VT] | SupportsKeysAndGetItem[str, VT] | None,
+        **kwargs: VT,
+    ) -> dict[str, tuple[str, VT]]:
+        """Builds a literal-keyed store from a mapping, keys object, or pairs."""
+        store: dict[str, tuple[str, VT]]
+
+        if data is None:
+            store = {}
+        elif type(data) is dict:
+            store = {k.casefold(): (k, v) for k, v in data.items()}
+        elif isinstance(data, DotDict):
+            store = data._store.copy()
+        elif is_mapping(data):
+            store = {k.casefold(): (k, v) for k, v in data.items()}
         elif isinstance(data, Iterable):
-            self._store.update({k.casefold(): (k, v) for k, v in data})
+            store = {k.casefold(): (k, v) for k, v in data}
+        else:
+            store = {k.casefold(): (k, data[k]) for k in data.keys()}  # noqa: SIM118
 
         if kwargs:
-            self._store.update({k.casefold(): (k, v) for k, v in kwargs.items()})
+            store.update({k.casefold(): (k, v) for k, v in kwargs.items()})
+
+        return store
 
     def __or__[T](self, other: SupportsKeysAndGetItem[str, T]) -> DotDict[VT | T]:
         """
@@ -406,7 +424,8 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         """
         if is_mapping(other):
             mine = {folded: v for folded, (_, v) in self._store.items()}
-            result = mine == casefold_keys(other)
+            fold = lambda k: k.casefold() if isinstance(k, str) else k
+            result = mine == {fold(k): v for k, v in other.items()}
         else:
             result = NotImplemented
 

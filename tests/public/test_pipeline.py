@@ -4,9 +4,7 @@
 from __future__ import annotations
 
 import gc
-import warnings
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import suppress
 from dataclasses import replace
 from functools import partial
 from math import inf
@@ -18,7 +16,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from conftest import QUIET_LEAKS
 from riko.bado._backend import (
     Event,
     async_sleep,
@@ -27,8 +24,9 @@ from riko.bado._backend import (
     fail_after,
     run,
 )
-from riko.bado.itertools import alist, as_async, async_map
-from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT
+from riko.bado._concurrent import async_map
+from riko.bado.itertools import alist, as_async
+from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT, require_int
 from riko.base._config import settings as config
 from riko.base._exceptions import (
     EmptyPipelineError,
@@ -61,7 +59,15 @@ from riko.types.modules import (
     StrReplaceConfRule,
     TokenizerRawConf,
 )
-from tests import X_ROW, X_ROWS, async_test, get_values, skipif_sync
+from tests import (
+    X_ROW,
+    X_ROWS,
+    async_test,
+    first_in_open,
+    get_values,
+    skipif_sync,
+    tag_db,
+)
 from tests._execution import (
     RELAY_DEFINITION,
     AsyncCloseAsyncIterator,
@@ -76,16 +82,7 @@ from tests._execution import (
     registered_modules,
     tag_source,
 )
-from tests._lifecycle import (
-    CONTENT_ROWS,
-    EXPECTED,
-    HASH,
-    HASH_UNORDERED,
-    ITEMS,
-    SRC,
-    VALUE,
-    tokenized,
-)
+from tests._lifecycle import CONTENT_ROWS, EXPECTED, HASH, ITEMS, SRC, VALUE, tokenized
 from tests._resources import (
     CREDENTIAL,
     Connection,
@@ -128,9 +125,7 @@ _STRR_ASSIGN = methodcaller(
 )
 
 _SMOKE = pytest.mark.smoke
-_IN_FLIGHT = DEF_CONCURRENCY_LIMIT + 4
-_CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
-_CLEANUP_NOTE = "also failed: RuntimeError('cleanup failed')"
+_IN_FLIGHT = require_int(DEF_CONCURRENCY_LIMIT) + 4
 _A, _BB, _CCC = {"content": "a"}, {"content": "bb"}, {"content": "ccc"}
 _ASSIGNED = [_A, _BB, {"content": "CCC"}]
 
@@ -157,23 +152,6 @@ PREDICATE_PENDING = pytest.mark.xfail(
 )
 
 READER = "settings_resource_reader"
-
-
-def _swallow_read_errors() -> Generator[int]:
-    """Yields a resource that swallows a run's failed read."""
-    with suppress(ValueError):
-        yield 7
-
-
-def _fail_read(_item: Item, db: int) -> Item:
-    raise ValueError(f"read failed with {db}")
-
-
-SWALLOWING = (
-    Pipeline()
-    .map(_fail_read, resources=["db"])
-    .with_resource("db", _swallow_read_errors)
-)
 
 
 def boom():
@@ -253,10 +231,6 @@ class TestPipelineConstruction:
 
         with pytest.raises(TypeError, match=match):
             Pipeline(value)
-
-
-def _tag_db(item: Item, db: int) -> dict[str, object]:
-    return {**item, "db": db}
 
 
 def _assert_embed(node):
@@ -392,7 +366,7 @@ class TestPipelineChaining:
 
     def test_or_combines_the_resources_each_side_provides(self):
         db = Resource.from_external(7)
-        tagged = Pipeline().map(_tag_db, resources=["db"]).with_resource("db", db)
+        tagged = Pipeline().map(tag_db, resources=["db"]).with_resource("db", db)
         pipeline = Pipeline.from_module("sort").with_resource("db", db) | tagged
         assert pipeline.context is not None
         assert dict(pipeline.context.resources) == {"db": db}
@@ -967,11 +941,6 @@ IN_FLIGHT_LIMITS = [
     pytest.param(None, DEF_CONCURRENCY_LIMIT, id="default"),
     pytest.param(inf, _IN_FLIGHT, id="unbounded"),
 ]
-BAD_LIMITS = [
-    pytest.param(-1, ValueError, "at least 1", id="negative"),
-    pytest.param(0, ValueError, "at least 1", id="zero"),
-    pytest.param(2.5, TypeError, "an integer or math.inf", id="fraction"),
-]
 
 
 class TestAsyncMap:
@@ -1007,11 +976,10 @@ class TestAsyncMap:
 
         assert len(caught.value.exceptions) == 2
 
-    @pytest.mark.parametrize(("limit", "error", "message"), BAD_LIMITS)
     @async_test
-    async def test_async_map_rejects_an_invalid_limit(self, limit, error, message):
-        with pytest.raises(error, match=f"limit must be {message}"):
-            await async_map(_fail, range(3), limit=limit)
+    async def test_async_map_rejects_an_invalid_limit(self):
+        with pytest.raises(ValueError, match="limit must be at least 1"):
+            await async_map(_fail, range(3), limit=0)
 
 
 UNION_NODE_IDS = [
@@ -1050,6 +1018,12 @@ UNION_REJECTIONS = [
 ]
 
 
+UNION_DRAINS = [
+    pytest.param(list, id="sync"),
+    pytest.param(partial(run, alist), id="async", marks=skipif_sync),
+]
+
+
 class TestPipelineFanIn:
     @pytest.mark.smoke
     def test_fan_in_merges_every_source(self):
@@ -1063,7 +1037,8 @@ class TestPipelineFanIn:
         merged = Pipeline.union(fetch, fetch)
         assert len(list(merged)) == len(list(fanned_in_fetches(_FEED, _FEED)))
 
-    def test_union_yields_each_pipeline_in_operand_order(self):
+    @pytest.mark.parametrize("drain", UNION_DRAINS)
+    def test_union_yields_each_pipeline_in_operand_order(self, drain):
         key = ConfArg(type="text", value="content")
         rows = (_A, _BB, _CCC)
         attrs = (
@@ -1071,7 +1046,7 @@ class TestPipelineFanIn:
         )
         builders = (ItemBuilderRawConf(attrs=a) for a in attrs)
         first, *others = (Pipeline.from_module("itembuilder", conf=c) for c in builders)
-        assert list(first.union(*others)) == list(rows)
+        assert drain(first.union(*others)) == list(rows)
 
     @pytest.mark.parametrize(("build", "expected"), UNION_NODE_IDS)
     def test_union_names_each_merged_node(self, build, expected):
@@ -1548,15 +1523,12 @@ class TestSplit:
         with pytest.raises(InvalidPipelineError, match=match):
             Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=PipelineError,
-        reason="per-run branch buffer overrides are not honored yet",
-    )
     def test_a_branch_buffer_override_lets_a_branch_lag_past_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        monkeypatch.setattr(split_module, "settings", replace(config, branch_buffer=1))
+        capped = replace(config, branch_buffer=1)
+        monkeypatch.setattr("riko.definitions._settings.config", capped)
+        monkeypatch.setattr(split_module, "settings", capped)
         split = ModuleNode(id="split-1", name="split", conf={"splits": 2})
         union = ModuleNode(id="union-1", name="union")
         ports = [("out", "in"), ("out:1", "in:1")]
@@ -1586,13 +1558,6 @@ class TestPipelineConditionalNodes:
         assert get_values(pipeline(items), "rate") == ["$1 / hr", "$1"]
 
 
-def _first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
-    with pipeline.open(seed) as stream:
-        item = next(stream)
-
-    return item
-
-
 async def _alist_pipeline(pipeline: Pipeline) -> list[object]:
     return [item async for item in pipeline]
 
@@ -1606,7 +1571,7 @@ async def _afirst_in_open(pipeline: Pipeline, seed: Items | None = None) -> obje
 
 UNSEEDED_RUNS = [
     pytest.param(list, id="iter"),
-    pytest.param(_first_in_open, id="open"),
+    pytest.param(first_in_open, id="open"),
     pytest.param(Pipeline.first, id="first"),
 ]
 ASYNC_UNSEEDED_RUNS = [
@@ -1639,232 +1604,3 @@ class TestAsyncPipelineSeeding:
 
         with pytest.raises(InvalidPipelineError, match=r"'reverse-1'.*requires a seed"):
             await run(pipeline)
-
-
-def _is_unclosed_run_warning(warning: warnings.WarningMessage) -> bool:
-    return "unclosed pipeline run" in str(warning.message)
-
-
-def _start_and_drop(pipeline: Pipeline) -> None:
-    stream = pipeline(SRC)
-    next(stream)
-
-
-def _gen_failing_cleanup() -> Generator[Item]:
-    """Yields ``SRC``, then fails while closing."""
-    try:
-        yield from SRC
-    finally:
-        raise RuntimeError("cleanup failed")
-
-
-def _fail_cleanup(_value: object) -> None:
-    raise RuntimeError("cleanup failed")
-
-
-def _fail_in_open(pipeline: Pipeline, seed: Items) -> None:
-    with pipeline.open(seed) as stream:
-        assert next(stream)
-        raise ValueError("body")
-
-
-async def _afail_in_open(pipeline: Pipeline, seed: Items) -> None:
-    async with pipeline.open(seed) as stream:
-        assert await anext(stream)
-        raise ValueError("body")
-
-
-FAILING_CLEANUPS = [
-    pytest.param(
-        Pipeline()
-        .map(_tag_db, resources=["db"])
-        .with_resource("db", Resource.from_factory(lambda: 7, cleanup=_fail_cleanup)),
-        lambda: SRC,
-        id="resource",
-    ),
-    pytest.param(Pipeline(), _gen_failing_cleanup, id="source"),
-]
-
-FINISHES = [
-    pytest.param(list, id="finished"),
-    pytest.param(methodcaller("close"), id="closed"),
-]
-
-
-ABANDONED_ASYNC_RUNS = [
-    pytest.param(HASH, id="ordered"),
-    pytest.param(
-        HASH_UNORDERED,
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=RuntimeError,
-            reason="abandoning an unordered async run without cancelling the caller "
-            "is not yet implemented",
-        ),
-        id="unordered",
-    ),
-]
-
-
-class TestPipelineStream:
-    """A called pipeline is a single-use stream, iterated in one mode only."""
-
-    @pytest.mark.parametrize("finish", FINISHES)
-    def test_a_finished_or_closed_stream_yields_nothing_more(self, finish):
-        stream = Pipeline()(SRC)
-        assert next(stream) == SRC[0]
-        finish(stream)
-        assert list(stream) == []
-        assert next(stream, None) is None
-
-    def test_a_partly_consumed_stream_can_be_reentered(self):
-        stream = Pipeline()(SRC)
-        assert next(stream) == SRC[0]
-        assert list(stream) == SRC[1:]
-
-    def test_dropping_a_started_unclosed_stream_warns(self):
-        with pytest.warns(ResourceWarning, match="unclosed pipeline run"):
-            _start_and_drop(HASH)
-
-    @pytest.mark.parametrize("finish", FINISHES)
-    def test_dropping_a_finished_or_closed_stream_does_not_warn(self, finish):
-        stream = HASH(SRC)
-        assert next(stream)
-        finish(stream)
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            del stream
-            gc.collect()
-
-        assert not any(map(_is_unclosed_run_warning, caught))
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    def test_a_failed_close_still_finishes_the_run(self, pipeline, seed):
-        stream = pipeline(seed())
-        assert next(stream)
-
-        with _CLEANUP_FAILED:
-            stream.close()
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            del stream
-            gc.collect()
-
-        assert not any(map(_is_unclosed_run_warning, caught))
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    def test_leaving_open_early_raises_a_failed_cleanup(self, pipeline, seed):
-        with _CLEANUP_FAILED:
-            _first_in_open(pipeline, seed())
-
-    def test_a_resource_that_swallows_a_read_error_ends_the_run(self):
-        assert list(SWALLOWING(SRC)) == []
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    def test_a_failed_cleanup_is_noted_on_the_with_block_error(self, pipeline, seed):
-        with pytest.raises(ValueError, match="body") as info:
-            _fail_in_open(pipeline, seed())
-
-        assert [note.endswith(_CLEANUP_NOTE) for note in info.value.__notes__] == [True]
-
-    def test_with_on_a_stream_points_at_open(self):
-        stream = Pipeline()(SRC)
-
-        with pytest.raises(TypeError, match="open"), stream:  # pyright: ignore[reportGeneralTypeIssues]
-            pass
-
-
-class TestAsyncPipelineStream:
-    @async_test
-    async def test_a_consumed_async_stream_yields_nothing_more(self):
-        stream = Pipeline()(SRC)
-        assert [item async for item in stream] == SRC
-        assert [item async for item in stream] == []
-        assert await anext(stream, None) is None
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    @async_test
-    async def test_a_failed_aclose_still_finishes_the_run(self, pipeline, seed):
-        stream = pipeline(seed())
-        assert await anext(stream)
-
-        with _CLEANUP_FAILED:
-            await stream.aclose()
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            del stream
-            gc.collect()
-
-        assert not any(map(_is_unclosed_run_warning, caught))
-
-    @QUIET_LEAKS
-    @pytest.mark.parametrize("pipeline", ABANDONED_ASYNC_RUNS)
-    @async_test
-    async def test_bare_break_leaves_the_callers_cancel_scope_intact(self, pipeline):
-        source = [{"content": str(index)} for index in range(5)]
-
-        with fail_after(1), warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-
-            async for _ in source | pipeline:
-                break
-
-            gc.collect()
-
-            for _ in range(5):
-                await checkpoint()
-
-        assert any(map(_is_unclosed_run_warning, caught))
-
-    @async_test
-    async def test_mixing_sync_and_async_iteration_raises(self):
-        sync_stream = HASH(SRC)
-        async_stream = HASH(SRC)
-        assert next(sync_stream)
-        assert await anext(async_stream)
-
-        with pytest.raises(PipelineStateError, match="cannot asynchronously iterate"):
-            await anext(sync_stream)
-
-        with pytest.raises(PipelineStateError, match="cannot synchronously iterate"):
-            next(async_stream)
-
-        with pytest.raises(PipelineStateError, match="cannot synchronously close"):
-            async_stream.close()
-
-        await sync_stream.aclose()
-        await async_stream.aclose()
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    @async_test
-    async def test_leaving_async_open_early_raises_a_failed_cleanup(
-        self, pipeline, seed
-    ):
-        with _CLEANUP_FAILED:
-            async with pipeline.open(seed()) as stream:
-                assert await anext(stream)
-
-    @async_test
-    async def test_a_resource_that_swallows_an_async_read_error_ends_the_run(self):
-        assert [item async for item in SWALLOWING(SRC)] == []
-
-    @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
-    @async_test
-    async def test_a_failed_cleanup_is_noted_on_the_async_with_block_error(
-        self, pipeline, seed
-    ):
-        with pytest.raises(ValueError, match="body") as info:
-            await _afail_in_open(pipeline, seed())
-
-        assert [note.endswith(_CLEANUP_NOTE) for note in info.value.__notes__] == [True]
-
-    @async_test
-    async def test_async_with_on_a_stream_points_at_open(self):
-        stream = Pipeline()(SRC)
-
-        with pytest.raises(TypeError, match="open"):
-            async with stream:  # pyright: ignore[reportGeneralTypeIssues]
-                pass

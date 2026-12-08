@@ -6,16 +6,13 @@ Application code imports from this namespace; extension authors use ``riko.ext``
 ``riko.bado`` exposes the supported async-runtime namespace.
 """
 
+from riko.bado._aiterutils import as_async
 from riko.bado._backend import async_chain, async_sleep, backend, is_async, is_sync, run
+from riko.bado._concurrent import async_map, async_map_stream
 from riko.bado._util import async_return
-from riko.bado.itertools import (
-    alist,
-    as_async,
-    async_map,
-    async_map_stream,
-    materialize,
-)
+from riko.bado.itertools import alist, materialize
 from riko.base._exceptions import (
+    CancelledCallError,
     EmptyPipelineError,
     InvalidPipelineError,
     PipelineError,
@@ -83,6 +80,7 @@ __copyright__ = "Copyright 2015 Reuben Cummings"
 
 __all__ = [
     "Backends",
+    "CancelledCallError",
     "CastType",
     "Context",
     "DocumentShape",

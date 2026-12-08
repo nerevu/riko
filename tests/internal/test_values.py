@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import typing
 from contextlib import contextmanager
@@ -48,12 +49,14 @@ from riko.base._canonical import (
     IdentityDomain,
     canonical_bytes,
     canonical_json,
+    canonical_key,
     canonicalize,
     digest,
     repr_cache,
 )
-from riko.base._config import load_settings
+from riko.base._config import load_settings, require_limit
 from riko.base._dateutils import TZINFOS
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import (
     CyclicIdentityError,
     IdentityEncodingError,
@@ -105,7 +108,6 @@ from riko.coercion.cast import cast_datetime, cast_value, resolve_cast_type
 from riko.definitions._nodes import ModuleNode, StreamEdge, WriteNode, require_binding
 from riko.definitions._write import WriteMode
 from riko.modules._sortutils import def_itemgetter
-from riko.parsing._dotdict import DotDict
 from riko.rss.feeds import augment_entries, resolve_date
 from riko.types import _workflow as workflow_types
 from riko.types._enums import CastType, Executor
@@ -143,6 +145,11 @@ _INVALID: list[tuple[Func[object], object]] = [
 ]
 
 _UNSORTABLE = object()
+_LIMIT_ENV = "RIKO_CONCURRENCY_LIMIT"
+_MIN_EAST = datetime.min.replace(tzinfo=timezone(timedelta(hours=1)))
+_MAX_WEST = datetime.max.replace(tzinfo=timezone(timedelta(hours=-1)))
+_FIRST_HOUR_EAST = datetime(1, 1, 1, 1, tzinfo=timezone(timedelta(hours=2)))
+_LONE_SURROGATE = b"x\xff"
 NOON_UTC = datetime(2020, 6, 15, 12, tzinfo=UTC)
 NOON_TT = time.struct_time((2020, 6, 15, 12, 0, 0, 0, 0, -1))
 NOON_EST = datetime(2020, 6, 15, 7, tzinfo=timezone(timedelta(hours=-5)))
@@ -166,6 +173,8 @@ GOLDEN_BYTES = {
     "path": (PurePosixPath("a/b"), b'["path","posix","a/b"]'),
     "date": (date(2020, 6, 15), b'["date","2020-06-15"]'),
     "datetime": (NOON_UTC, b'["dt","2020-06-15T12:00:00+00:00"]'),
+    "datetime-min-east": (_MIN_EAST, b'["dt","0000-12-31T23:00:00+00:00"]'),
+    "datetime-max-west": (_MAX_WEST, b'["dt","10000-01-01T00:59:59.999999+00:00"]'),
     "inf": (float("inf"), b'["float","inf"]'),
     "neg-inf": (float("-inf"), b'["float","-inf"]'),
     "nan": (float("nan"), b'["float","nan"]'),
@@ -243,12 +252,37 @@ EQUIVALENT_PAIRS = [
     pytest.param(Decimal("-0.00"), Decimal(0), id="decimal-negative-zero-exponent"),
     pytest.param(datetime(2020, 6, 15, 12), NOON_UTC, id="naive-datetime-utc"),
     pytest.param(NOON_EST, NOON_UTC, id="aware-datetime-utc"),
+    pytest.param(_MIN_EAST, _FIRST_HOUR_EAST, id="out-of-range-utc-instant"),
     pytest.param(
         {(1, (2, 3)): "x", (1, 2, 3): "y"},
         {(1, 2, 3): "y", (1, (2, 3)): "x"},
         id="nested-tuple-keys",
     ),
     pytest.param(REPEATABLE_VALUE, REPEATABLE_VALUE, id="repeatable"),
+]
+
+# Equal values whose keys must match: distinct objects holding a lone surrogate.
+CANONICAL_KEY_MATCHES = [
+    pytest.param(
+        _LONE_SURROGATE.decode("utf-8", "surrogateescape"),
+        _LONE_SURROGATE.decode("utf-8", "surrogateescape"),
+        id="lone-surrogate-str",
+    ),
+    pytest.param(
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        id="lone-surrogate-tuple",
+    ),
+]
+
+
+# Values Python calls equal whose keys must differ, lone surrogates included.
+CANONICAL_KEY_MISMATCHES = [
+    pytest.param(
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), True),
+        id="lone-surrogate-tuple-int-vs-bool",
+    )
 ]
 
 
@@ -266,6 +300,16 @@ class TestCanonicalBytes:
     @pytest.mark.parametrize(("left", "right"), EQUIVALENT_PAIRS)
     def test_equivalent_values_encode_identically(self, left, right):
         assert canonical_bytes(left) == canonical_bytes(right)
+
+    @pytest.mark.parametrize(("left", "right"), CANONICAL_KEY_MATCHES)
+    def test_canonical_keys_match_equal_values(self, left, right):
+        assert left is not right
+        assert canonical_key(left) == canonical_key(right)
+
+    @pytest.mark.parametrize(("left", "right"), CANONICAL_KEY_MISMATCHES)
+    def test_canonical_keys_keep_conflated_values_apart(self, left, right):
+        assert left == right
+        assert canonical_key(left) != canonical_key(right)
 
     def test_distinct_nan_keys_sort_by_full_pair(self):
         first, second = float("nan"), float("nan")
@@ -1098,7 +1142,8 @@ class TestWorkflowIndex:
 ENV_OVERRIDES = [
     pytest.param("RIKO_NODE_THREADS", "-1", "node_threads", 40, id="int-below-min"),
     pytest.param("RIKO_NODE_THREADS", "many", "node_threads", 40, id="int-malformed"),
-    pytest.param("RIKO_CONCURRENCY_LIMIT", "0", "concurrency_limit", 16, id="limit-0"),
+    pytest.param(_LIMIT_ENV, "0", "concurrency_limit", 16, id="limit-0"),
+    pytest.param(_LIMIT_ENV, "inf", "concurrency_limit", inf, id="limit-inf"),
     pytest.param("RIKO_DISCOVERY_TIMEOUT", "0", "discovery_timeout", 10, id="disc-0"),
     pytest.param(
         "RIKO_STREAMING_THRESHOLD", "-5", "streaming_threshold", 1024**2, id="neg-int"
@@ -1284,6 +1329,15 @@ class TestGetAsyncCloser:
         assert [closer is None for closer in closers] == [False, False, True]
 
 
+LIMIT_REJECTIONS = [
+    pytest.param(0, 1, ValueError, "at least 1, got 0", id="zero"),
+    pytest.param(-1, 1, ValueError, "at least 1, got -1", id="negative"),
+    pytest.param(-1, 0, ValueError, "at least 0, got -1", id="below-minimum-zero"),
+    pytest.param(True, 1, TypeError, "an integer or math.inf, got True", id="bool"),
+    pytest.param(2.5, 1, TypeError, "an integer or math.inf, got 2.5", id="fraction"),
+]
+
+
 class TestRequireGuards:
     @pytest.mark.parametrize(("require", "value"), _INVALID)
     def test_document_error_is_the_default(self, require, value):
@@ -1294,6 +1348,19 @@ class TestRequireGuards:
     def test_caller_can_pick_the_error(self, require, value):
         with pytest.raises(ValueError, match="field"):
             require(value, "field", error=ValueError)
+
+    @pytest.mark.parametrize(("value", "minimum"), [(inf, 1), (4, 1), (0, 0)])
+    def test_require_limit_passes_a_valid_limit_through(self, value, minimum):
+        assert require_limit(value, minimum=minimum) == value
+
+    def test_require_limit_names_the_limit_in_its_error(self):
+        with pytest.raises(ValueError, match=r"^buffer must be at least 1, got 0$"):
+            require_limit(0, "buffer")
+
+    @pytest.mark.parametrize(("value", "minimum", "error", "tail"), LIMIT_REJECTIONS)
+    def test_require_limit_rejects_a_bad_limit(self, value, minimum, error, tail):
+        with pytest.raises(error, match=f"^limit must be {re.escape(tail)}$"):
+            require_limit(value, minimum=minimum)
 
 
 _UNSUPPORTED_FORMS = [
@@ -1509,9 +1576,7 @@ ERRORS = [
     pytest.param(errors.PipelineError("plain"), id="pipeline"),
     pytest.param(errors.InvalidPipelineError("bad"), id="invalid"),
     pytest.param(errors.EmptyPipelineError(), id="empty"),
-    pytest.param(
-        errors.PipelineStateError("closed", "read", subject="run"), id="state"
-    ),
+    pytest.param(errors.PipelineStateError("done", "read", subject="run"), id="state"),
     pytest.param(
         errors.UnsupportedModuleError("trunkate", "why", candidates=iter(["truncate"])),
         id="module",

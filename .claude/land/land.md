@@ -1,10 +1,9 @@
 # riko land steps
 
-riko's steps and rules for `/land`. The shared skill
-(`~/.claude/skills/land/SKILL.md`) applies each section at its phase; `$G` is
-`~/.claude/skills/land/gates.py`, and `<manage>` is
-`uv run --active python -m riko.cli.manage` (the `manage` entry point can collide
-with mezmorize's).
+riko's steps and rules for `/land`. The shared skill (`~/.claude/skills/land/SKILL.md`)
+applies each section at its phase; `$G` is `~/.claude/skills/land/gates.py`, and
+`<manage>` is `uv run --active --no-sync python -m riko.cli.manage` (the `manage` entry
+point can collide with mezmorize's).
 
 ## Before the gates
 
@@ -28,7 +27,7 @@ from the upgrade or from the change itself), sync
 hand. Run:
 
 ```bash
-uv run --active pytest -p no:cacheprovider --no-cov tests/internal/test_upstream.py -rX
+uv run --active --no-sync pytest -p no:cacheprovider --no-cov tests/internal/test_upstream.py -rX
 ```
 
 For each unexpected pass: raise the `meza>=` floor in `pyproject.toml` to the
@@ -44,7 +43,7 @@ Name every deleted workaround in the report.
 One Bash call runs, in order:
 
 ```bash
-uv run --active python -m riko.cli.manage upgrade --daily
+uv run --active --no-sync python -m riko.cli.manage upgrade --daily
 python .claude/skills/wrapup/repoint_hashes.py
 python ~/.claude/skills/land/gates.py run prettify
 python ~/.claude/skills/land/gates.py run codegen   # only when codegen applies
@@ -74,10 +73,10 @@ never runs a whole-tree gate (`lint --all`, `lint --check-types`, `manage test`,
 `manage codegen --all`, or a whole-tree `prettify`):
 
 ```bash
-uv run --active python -m riko.cli.manage prettify -w <file>  # once per touched file
-uv run --active pytest -q --no-cov -p no:cacheprovider <files>
-uv run --active basedpyright <files>
-uv run --active ruff check <files>
+uv run --active --no-sync python -m riko.cli.manage prettify -w <file>  # once per touched file
+uv run --active --no-sync pytest -q --no-cov -p no:cacheprovider <files>
+uv run --active --no-sync basedpyright <files>
+uv run --active --no-sync ruff check <files>
 ```
 
 ### Tidy and the gate run
@@ -234,3 +233,5 @@ an exported surface.
   a dropped or folded draft moves to `.claude/skills/disposed/`, which is
   git-ignored and cleared only by the user, never deleted by an agent. A promoted
   draft may become a skill helper, a basedpyright or lint gate, or a new lint module.
+  A deferral follows `/wrapup` step 6's bounds: an event trigger, at most two
+  deferrals, and the draft's `Deferred:` header line updated.

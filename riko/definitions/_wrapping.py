@@ -153,9 +153,14 @@ def build_call(
     Args:
         pipe: The pipe to call.
 
-        extras: The names of the extra inputs delivered with each item: a named
-            input stream under its port name, positional streams as ``others``, bound
-            resources as ``resources``, and a loop's embed as ``embed``.
+        extras: The names of the extra inputs delivered with each item. Must be one of:
+
+            - port name: named input stream
+            - ``others``: positional streams
+            - ``resources``: bound resources
+            - ``embed``: a loop's embed
+            - ``tee_limits``: the tee limits of a splitter decorated with
+              ``takes_tee_limits=True``
 
     Keyword Args:
         conf: The module configuration.

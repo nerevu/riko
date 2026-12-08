@@ -13,13 +13,13 @@ import pytest
 from urllib3.response import HTTPResponse
 
 from riko.base._config import STREAMING_THRESHOLD
+from riko.base._dotdict import DotDict, match_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._paths import get_path
 from riko.base._sentinels import MISSING
 from riko.io._sync import Fetch
 from riko.parsing import documents
-from riko.parsing._dotdict import DotDict, match_key
-from riko.parsing.config import conf_is_dynamic, get_skip, resolve_conf
+from riko.parsing.config import conf_is_dynamic, get_skip, normalize_conf, resolve_conf
 from riko.parsing.documents import XML_PARSER, any2dict
 from tests._loopback import ForwardOnly
 
@@ -240,6 +240,18 @@ class TestDotDict:
     def test_constructor_keeps_dotted_keys(self):
         assert list(DotDict({"x.y": 1}, **{"z.w": 2})) == ["x.y", "z.w"]
 
+    def test_update_reads_a_keys_object_like_dict_update(self):
+        class Keyed:
+            def keys(self):
+                return ["A"]
+
+            def __getitem__(self, key):
+                return 1
+
+        d = DotDict()
+        d.update(Keyed())
+        assert d.asdict() == {"A": 1}
+
     def test_pop_never_follows_a_path(self):
         d = DotDict({"a": {"b": 1}, "c.d": 2})
         assert (d.pop("a.b", None), d.pop("C.D")) == (None, 2)
@@ -414,10 +426,10 @@ RESOLVED_CONFS = [
     ),
     pytest.param(
         None,
-        make_dataclass("Conf", [("Field", str)])("x"),
+        {"c": make_dataclass("Conf", [("Field", str)])("x")},
         {},
-        {"field": "x"},
-        id="dataclass-conf",
+        {"c": {"field": "x"}},
+        id="nested-dataclass-conf",
     ),
     pytest.param(
         None, {"type": "module", "value": 5}, {}, 5, id="module-value-passes-through"
@@ -455,40 +467,61 @@ EMPTY_SUBKEY_CONFS = [
     pytest.param({"s": {"type": "text", "subkey": ""}}, id="nested-empty-subkey"),
 ]
 
+NORMALIZED_CONFS = [
+    pytest.param(
+        {"Type": "module", "Value": [{"Key": 1}]},
+        {"type": "module", "value": [{"Key": 1}]},
+        id="typed-value-kept-as-given",
+    ),
+    pytest.param({"a": (1, {"B": 2})}, {"a": [1, {"b": 2}]}, id="tuple-becomes-list"),
+    pytest.param({"Title": 1, "TITLE": 2}, {"title": 2}, id="later-key-wins"),
+]
+
 
 class TestResolveConf:
     @pytest.mark.parametrize(("item", "conf", "streams", "expected"), RESOLVED_CONFS)
     def test_resolves_conf(self, item, conf, streams, expected):
         terminals = {name: iter(values) for name, values in streams.items()}
-        assert resolve_conf(item, conf=conf, **terminals) == expected
+        parsed = resolve_conf(item, conf=normalize_conf(conf), **terminals)
+        assert parsed == expected
+
+    @pytest.mark.parametrize(("conf", "expected"), NORMALIZED_CONFS)
+    def test_normalizes_conf_idempotently(self, conf, expected):
+        normalized = normalize_conf(conf)
+        assert normalized == expected
+        assert normalize_conf(normalized) == normalized
 
     @pytest.mark.parametrize("conf", EMPTY_SUBKEY_CONFS)
     def test_an_empty_subkey_is_static(self, conf):
-        assert not conf_is_dynamic(conf)
-        assert resolve_conf({"": "y"}, conf=conf) == resolve_conf(None, conf=conf)
+        normalized = normalize_conf(conf)
+        assert not conf_is_dynamic(normalized)
+        static = resolve_conf(None, conf=normalized)
+        assert resolve_conf({"": "y"}, conf=normalized) == static
 
     def test_an_uppercase_subkey_is_dynamic(self):
-        assert conf_is_dynamic({"x": {"SUBKEY": "title"}})
+        assert conf_is_dynamic(normalize_conf({"x": {"SUBKEY": "title"}}))
 
     def test_each_call_parses_afresh(self):
         conf = {"field": {"type": "text", "value": "x"}}
-        first, second = resolve_conf(None, conf=conf), resolve_conf(None, conf=conf)
+        normalized = normalize_conf(conf)
+        first = resolve_conf(None, conf=normalized)
+        second = resolve_conf(None, conf=normalized)
         assert first == second
         assert first is not second
 
     def test_a_location_value_is_left_uncast(self):
         conf = {"type": "location", "value": "isle of wight, uk"}
-        assert resolve_conf(None, conf=conf) == "isle of wight, uk"
+        assert resolve_conf(None, conf=normalize_conf(conf)) == "isle of wight, uk"
 
     def test_typed_value_holding_a_mapping_raises(self):
         conf = {"type": "text", "value": {"a": 1}}
 
         with pytest.raises(InvalidPipelineError, match="unresolved input reference"):
-            resolve_conf(None, conf=conf)
+            resolve_conf(None, conf=normalize_conf(conf))
 
     def test_terminal_ref_to_a_non_stream_raises(self):
         with pytest.raises(InvalidPipelineError, match="terminal 'rep'"):
-            resolve_conf(None, conf={"part": _TERMINAL_REF}, rep="text")
+            resolve_conf(None, conf=normalize_conf({"part": _TERMINAL_REF}), rep="text")
 
 
 ANY2DICT_LISTS = [

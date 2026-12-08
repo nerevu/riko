@@ -24,7 +24,7 @@ from ._geo import AnyLocation
 if TYPE_CHECKING:
     from types import TracebackType
 
-    from riko.parsing._dotdict import DotDict
+    from riko.base._dotdict import DotDict
 
     from ._rss import RSSEntry
     from ._scalars import DateDict
@@ -81,12 +81,12 @@ type Feed = AnyIterable[Item]
 type InputLike = ItemOrIterable | Awaitable[ItemOrIterable]
 
 
-def is_item_or_iterable(val: InputLike | None) -> TypeIs[ItemOrIterable]:
+def is_item_or_iterable(val: object) -> TypeIs[ItemOrIterable]:
     """
     Checks whether ``val`` is an item or an iterable (not an awaitable).
 
     Args:
-        val: An Item, iterable, or awaitable.
+        val: Any value, such as an item, an iterable, or an awaitable.
 
     Returns:
         Whether ``val`` is an item or an iterable of items.
@@ -161,7 +161,7 @@ def require_async_stream[T](value: AnyIterable[T], name: str) -> AsyncStreamOf[T
         TypeError: If ``value`` isn't an async iterator.
 
     Examples:
-        >>> from riko.bado.itertools import as_async
+        >>> from riko import as_async
         >>>
         >>> stream = require_async_stream(as_async([1]), "count")
         >>> require_async_stream([1], "count")

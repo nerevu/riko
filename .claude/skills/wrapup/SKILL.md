@@ -151,12 +151,13 @@ Owner semantics — each concept has one owner, update it there and nowhere else
   lives; landing status lives in the planning TOML. New/changed behavior and
   mechanism notes go here (this is where "how it works" lives; docstrings state
   only what the caller gets).
-- **Planning data (`_docs/gameplans/*.toml`)** — authoritative status. Status,
-  landing dates, order, and next-up are derived, never written: set a slice's
+- **Planning data (`_docs/gameplans/*.toml`)** — authoritative status. Status, landing
+  dates, order, and next-up are derived, never written: set a slice's
   `designing`/`started`/`landed` date (or a decision's `settled`) in the owning TOML,
   add or edit the `**<id>: <title>.**` lead-in in the gameplan for a new slice or
-  decision, then run `uv run --active python -m riko.cli.manage codegen --planning`.
-  Never hand-edit a `<!-- planning-* -->` block; no prose narratives.
+  decision, then run
+  `uv run --active --no-sync python -m riko.cli.manage codegen --planning`. Never
+  hand-edit a `<!-- planning-* -->` block; no prose narratives.
 - **`_docs/PHASE_CHECKLISTS.md`** — generated status tables plus done-phase
   summaries. Its `Suite:` line belongs to `/land`, which writes it after the suite
   passes; wrapup never edits it.
@@ -229,7 +230,7 @@ are current, the next step's hunk list:
   what `/land` must gate in the report, and hand over as step 5's "Unanticipated
   follow-up" paragraph says.
   When a landed gate failed at setup, run only
-  `uv run --active python -m riko.cli.manage lint --docs` here instead.
+  `uv run --active --no-sync python -m riko.cli.manage lint --docs` here instead.
 
 A fix here is one extra Edit response followed by one re-run. Never `record tidy` over
 wrapup's own edits: tidy never read them, and the next `/land` scopes them for free.
@@ -275,10 +276,17 @@ whole tree, in order, each with its owner (gameplan section, handoff section, or
 row) and the test or xfail it flips. Derive it from the evidence, not recollection: open
 next actions in the handoff sections first, then the generated next-up block
 (`<!-- planning-next -->`) in `_docs/gameplans/implementation-sequence.md`, taken in row
-order from row 1; never skip a row that a later row is scheduled after. Below it,
-a **Suggested command** line: the one prompt to paste after `/clear` that starts docket
+order from row 1; never skip a row that a later row is scheduled after. Below it, a
+**Suggested command** line: the one prompt to paste after `/clear` that starts docket
 item 1 cold (a skill invocation such as `/go …` or `/triage …` with the file, function,
-or test named).
+or test named). Use `/architect …` instead of `/go …` when the item is too big for `/go`
+by the triggers in its **Too big for /go** section (`~/.claude/commands/go.md`): it
+spans several components or more than about six source files, reshapes a public surface,
+data model, or serialized format, needs a design pass first, splits into parallel
+pieces, or won't fit one session. A whole slice or gameplan section is usually
+`/architect`; a single named fix or follow-up is usually `/go`. When docket item 1 is an
+unsliced phase (its `planning-next` row names the phase itself, not a slice), the
+Suggested command is `/architect Slice <phase>`.
 
 **Merge check.** On a phase branch, judge from the step-1 merge evidence whether the
 phase should merge into `next` soon. No threshold decides it; weigh: the phase's planned
@@ -332,10 +340,18 @@ never reads them) and list them in the report.
 **Routine** (step 4): build and rehearse a commit plan for wrapup's edits with `/land`'s
 scripts, from the hunk list step 4 printed, following "Commit plan" steps 3–4 in
 `~/.claude/skills/land/SKILL.md` and `.claude/land/land.md` (house tags, 50-character
-subjects, `--out` in the scratchpad, no `--copy`). The plan's steps are prose edits
-(IMPLEMENTED, gameplan, ROADMAP, a planning TOML with the blocks it regenerates,
-`--remap`'s `CLASS_HISTORY` refs) as one `[DEV]` commit, and a `CHANGES.rst` line as a
-`fixup` of the code commit it describes.
+subjects, `--out <scratchpad>/plan-out`, no `--copy`). Docs travel with their code: a
+hunk that records what a branch commit did (an IMPLEMENTED, KEY_PATHS, RUNTIME_CONTRACT,
+or gameplan sentence about shipped behavior or a moved path, a `CHANGES.rst` line,
+`--remap`'s `CLASS_HISTORY` ref for a fix) is a `fixup` of the earliest branch commit
+that makes it true, split per target. Pick that commit by what the sentence describes
+(`git log -S`/`-G` on the names it cites), even when step 4's
+`fixup_map.py --blame-only` offers a target: blame follows the prose's last rewrite, so
+its offer for a record hunk can be a later commit or nothing. A blame offer is a lead
+only for a hunk that amends prose a branch commit wrote (corrects that commit's own
+wording). Only prose with no branch code commit behind it (planning rulings, design
+records, new slices, a planning TOML with the blocks it regenerates) forms the one
+`[DEV]` commit; a plan with none needs no `[DEV]` commit at all.
 
 `CLASS_HISTORY` cites an unmerged fix by its subject, which a rebase keeps, and only a
 merged fix by hash, so no citation goes stale and there is no repoint commit; memory
@@ -352,7 +368,9 @@ put `chain.txt` on the clipboard with `pbcopy`.
 sits below every fixup target, and the rebase keeps each commit before the first one it
 changes. The line is plain git: guards that the working tree holds every change the
 new tip makes, `git update-ref` (guarded by the old tip), `git reset -q --` over the
-changed paths, the push, and `git worktree remove` for the throwaway worktree, so it
+changed paths, the push, and `git worktree remove` for each clean worktree the
+`--out` folder's `worktrees.txt` records (this run's and any an earlier rerun with the
+same `--out` left; never another session's), so it
 works with anything staged (a changed file's extra edits stay unstaged). When a plan
 hunk overlaps an uncommitted edit, `chain.txt` holds a `handover.py --out` run line
 instead (the rehearsal says why), which restores staged and unstaged changes as they
@@ -364,10 +382,18 @@ Memory repoints need nothing here: step 1 already ran `repoint_hashes.py`, and t
 `/land` chain, another session's work), which wrapup's edits cannot be split from: no
 plan. When step 1 found pending fixups, run the autosquash's prepare yourself (adding
 `--push` when pushed) and put the line it prints on the clipboard; wrapup's edits wait
-for `/land` beside the rest:
+for `/land` beside the rest. `--ledger` makes the line also remove the session's
+recorded worktrees (probes included) without replaying any plan left in that folder:
 
 ```bash
-python ~/.claude/skills/land/handover.py --prepare --autosquash <merge-point>
+python ~/.claude/skills/land/handover.py --prepare --autosquash <merge-point> --ledger <scratchpad>/plan-out
+```
+
+With no pending fixups either, there is no handover; when the session made worktrees,
+hand over just their removals:
+
+```bash
+python ~/.claude/skills/land/handover.py --removals --ledger <scratchpad>/plan-out
 ```
 
 Write the rehearsal's and the prepare command's `<merge-point>` with the real sha: the
@@ -412,7 +438,19 @@ dropped or folded draft moves to `.claude/skills/disposed/`, never deleted) — 
 measured numbers from running it, and record the ruling in the handoff; a saved draft is
 never left undecided. Parked drafts get the same question once they age: add the five
 oldest files that `find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and
-`touch` each one deferred so it returns 14 days later.
+`touch` each one deferred so it returns 14 days later. Deferral is bounded, so no draft
+lingers:
+
+- Each draft carries a header line
+  `Deferred: N/2, last YYYY-MM-DD, trigger: <event>, uses since: K`, updated at every
+  ruling; wrapup reads it rather than reconstructing history from the handoff.
+- A deferral names an event trigger (the next repo arch audit, the next per-item perf
+  pass), never only a date. When that event has happened since the last deferral and
+  the draft went unused (`uses since: 0`), it is dropped.
+- A draft is deferred at most twice; at its third review only promote or drop are
+  offered.
+- A draft that fails to run on the current tree is dropped, unless a one-line fix
+  revives it.
 Judgment work (design, review, triage) is never a candidate. When step 5 put a line on
 the clipboard, the manifest's last line is that handover: the user runs it (shown for
 reference) only now, after wrapup has finished. `/land` deliberately leaves the

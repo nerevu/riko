@@ -25,11 +25,11 @@ from weakref import KeyedRef
 
 from attrs import define, field
 
-from riko.bado._util import maybe_aclosing, maybe_closing
-from riko.bado.itertools import aauto_close, alist, amap, as_async
+from riko.bado._aiterutils import aauto_close, as_async, maybe_aclosing
+from riko.bado.itertools import alist, amap
 from riko.base._canonical import IdentityAccumulator, IdentityDomain
 from riko.base._config import FOREVER_ITEM
-from riko.base._iterutils import auto_close
+from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING, MissingType, is_missing_type
 from riko.types._enums import IdentityMode
 from riko.types._feed import (
@@ -310,7 +310,7 @@ class NodeProvenance[T](ABC):
 
     Examples:
         >>> from riko import IdentityMode
-        >>> from riko.parsing._dotdict import DotDict
+        >>> from riko.base._dotdict import DotDict
         >>> from riko.types._feed import _ItemEnvelope
         >>>
         >>> envelope = _ItemEnvelope(DotDict({"x": 1}), generation=("fetch", 0))

@@ -10,7 +10,7 @@ New
 - ``riko``:
 
   - errors: ``RemovedOptionError``, ``InvalidPipelineError``, ``EmptyPipelineError``,
-    and ``UnsupportedTargetError``
+    ``UnsupportedTargetError``, and ``CancelledCallError``
   - ``async_chain``, ``alist``, ``materialize``, and ``as_async(cooperative=…)``
   - ``list_module_metadata``, ``get_temp_path``, ``async_get_temp_path``, and
     ``Formats.JSONL``
@@ -26,6 +26,8 @@ New
     ``pipeline | name``, or ``pipeline.map(fn, identity=…)`` (``riko.IdentityMode``)
   - configure it with ``with_context``, ``with_resource``, ``with_input_schemas``, and
     ``with_execution``
+  - cap its runs' ``split`` branches with ``with_execution(overrides={"branch_buffer": …})``,
+    or check them with ``with_execution(strict=True)``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
   - merge it with other pipelines with ``pipeline.union(*others)``
@@ -88,11 +90,12 @@ Changes
   - an unopenable fetch ``url``, e.g., a missing file or a 4xx/5xx response
   - repeated JSON keys (``build-workflow``, ``compile-workflow``)
   - a ``PipeDef`` or ``PipeDag`` with unknown keys, or a ``PipeDef`` with configuration
-    on the ``_OUTPUT`` module or configuration keys that differ only in case
+    on ``_OUTPUT``, non-string configuration keys, or keys that differ only in case
   - a non-source workflow module's ``pipe()`` called without items
   - two plugins declaring the same ``riko.modules`` entry point
   - a writer or converter option with ``export(items, "list")`` or ``"tuple"``
-  - ``write`` with an unknown ``fmt``, or an extensionless ``dest`` without ``fmt``
+  - ``write`` with an unknown ``fmt``, or a ``dest`` extension that names no format
+    when ``fmt`` is omitted
   - an unknown ``@processor``/``@operator``/``@splitter`` option at decoration time
   - a workflow that reads a non-existing output port
 
@@ -112,6 +115,7 @@ Changes
   - ``ModuleRegistry.registered_names()`` → the ``registered_names`` property
   - ``ModuleRegistry.resolve(name, interface)`` → ``require(name, is_async=False)``
   - ``ModuleRegistry.definition`` → ``load_definition``
+  - ``ModuleRegistry.register(definition)`` → ``register(entry)``
   - ``ModuleDefinition.get_pipe(interface)`` → ``get_pipe(is_async=False)``
   - The ``processor``/``operator``/``splitter`` decorators' ``parse`` method →
     ``normalize_input`` (``operator.aparse`` → ``anormalize_input``)
@@ -139,20 +143,22 @@ Changes
 
 - I/O and async:
 
+  - ``riko.async_map_stream`` is an async context manager, and keeps source order by
+    default. Use ``ordered=False`` for completion order.
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
   - ``riko.async_map``'s ``limit`` is keyword-only
-  - ``async_map``'s ``limit`` option and ``async_url_open``'s ``timeout`` option now
-    take ``inf``, not ``0``, for no limit/timeout.
-  - ``async_map_stream``'s ``limit`` and ``buffer`` must be integers: a boolean,
-    fractional, or infinite value raises ``TypeError``.
+  - ``async_map``'s ``limit`` and ``async_url_open``'s ``timeout`` now take ``inf``, not
+    ``0``, for no limit/timeout
+  - ``async_map_stream``'s ``limit`` and ``buffer`` take an integer or ``inf``
 
 - Modules:
 
   - ``sort`` orders strings numerically when every value is a number or numeric string.
   - ``split`` streams instead of materializing its source.
-  - A ``split`` branch may read up to ``RIKO_BRANCH_BUFFER`` items behind its siblings,
-    and a run that falls further behind fails.
+  - ``uniq``'s ``limit`` takes ``inf`` to remember every value. ``0`` or a bool raises.
+  - A ``split`` branch may fall up to ``RIKO_BRANCH_BUFFER`` items behind its siblings.
+    A run where a sibling falls further behind fails with a ``PipelineError``.
   - ``hash`` now gives the same value in every process, whatever ``PYTHONHASHSEED`` is.
   - ``fetchtext`` drops byte order markers (BOM). Unset ``strip_bom`` to keep them.
   - ``rename`` with an empty ``newval`` renames the field instead of deleting it.
@@ -290,6 +296,7 @@ Fixes
   - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
   - ``rssitembuilder`` now supplies a default date instead of ``None`` when an item's
     ``pubDate`` reads a missing field.
+  - ``export`` now accurately returns the number of bytes written to a file.
 
 Dev
 ~~~

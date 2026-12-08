@@ -94,6 +94,10 @@ def records2json(items: Items, *, newline: bool = False, **kwargs: object) -> St
     Returns:
         A buffer holding the serialized items.
 
+    Raises:
+        ValueError: If ``newline`` is set with an ``indent``, which would spread a
+            record over several lines.
+
     Examples:
         >>> from datetime import date
         >>>
@@ -105,6 +109,9 @@ def records2json(items: Items, *, newline: bool = False, **kwargs: object) -> St
         '[{"on": "2026-10-15"}]'
 
     """
+    if newline and kwargs.get("indent") is not None:
+        raise ValueError("JSON lines cannot be indented")
+
     options = {"sort_keys": True, "ensure_ascii": False, **kwargs}
     dump = _SortedSetEncoder(**options).encode
 

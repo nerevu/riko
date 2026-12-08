@@ -17,20 +17,12 @@ Examples:
 from __future__ import annotations
 
 import warnings
-from collections import deque
-from copy import deepcopy
-from enum import StrEnum
 from inspect import isawaitable
-from itertools import chain, count, dropwhile, takewhile
-from math import ceil, inf
-from threading import Condition, Lock, get_ident
+from itertools import chain, dropwhile, takewhile
 from types import GeneratorType
-from typing import TYPE_CHECKING, Literal, Self, overload
+from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
 
-import attrs
-
-from ._config import Limit, require_limit
-from ._exceptions import InvalidPipelineError, PipelineError, PipelineStateError
+from ._exceptions import InvalidPipelineError, PipelineError
 from ._guards import (
     ASYNC_CLEANUP_MSG,
     ASYNC_CLOSE_MSG,
@@ -54,17 +46,11 @@ if TYPE_CHECKING:
     )
     from logging import Logger
 
+    from riko.types._io import Closable
+    from riko.types._streams import AnyIterable
     from riko.types._wrappers import Func
 
 logger: Logger = get_logger(__name__)
-
-BRANCH_LAG_MSG = (
-    "a branch fell more than {} items behind its siblings; raise RIKO_BRANCH_BUFFER "
-    "or read the branches together"
-)
-READ_INTERRUPTED_MSG = (
-    "the upstream read was cancelled or interrupted by another consumer"
-)
 
 
 def gen_instances[T](
@@ -582,8 +568,22 @@ def log_failure(error: BaseException | None, failure: BaseException, msg: str) -
         logger.warning(" ".join(error.__notes__), exc_info=failure)
 
 
+@overload
 def raise_failures(
-    msg: str, *failures: Exception, primary: BaseException | None = None
+    msg: str, *failures: Exception, primary: BaseException, reraise: Literal[True]
+) -> NoReturn: ...
+@overload
+def raise_failures(
+    msg: str,
+    *failures: Exception,
+    primary: BaseException | None = None,
+    reraise: Literal[False] = ...,
+) -> None: ...
+def raise_failures(
+    msg: str,
+    *failures: Exception,
+    primary: BaseException | None = None,
+    reraise: bool = False,
 ) -> None:
     """
     Notes and logs failures on the primary error when there is one, else raises them.
@@ -597,8 +597,10 @@ def raise_failures(
 
     Keyword Args:
         primary: The main error, if any.
+        reraise: Whether to raise ``primary`` after noting failures (default: False).
 
     Raises:
+        BaseException: ``primary``, when ``reraise`` is True.
         Exception: Failure, when there is only one and no ``primary``.
         ExceptionGroup: All failures, when there are multiple and no ``primary``.
 
@@ -622,6 +624,9 @@ def raise_failures(
         raise failures[0]
     elif failures:
         raise ExceptionGroup(f"multiple errors {msg}", failures)
+
+    if reraise and primary is not None:
+        raise primary
 
 
 def has_open_resource(values: Iterable[object], *ignored: type) -> bool:
@@ -680,8 +685,9 @@ class auto_close[T]:  # noqa: N801
     Passes ``source`` through so it closes ``closables`` when iteration ends.
 
     Closes each closable on exhaustion, an early close, or an exception. Also closes
-    ``source`` if it is closable. A ``close`` before the first read releases
-    everything. A value with no close (including ``None``) is skipped.
+    ``source`` if it is closable. A ``close`` before the first read releases everything.
+    A value with no close (including ``None``) is skipped. A closed wrapper is
+    exhausted, as a closed generator is.
 
     Use ``maybe_closing`` instead when the handle is consumed inside one ``with`` block.
     This wrapper is for a handle whose consumption is deferred.
@@ -776,6 +782,9 @@ class auto_close[T]:  # noqa: N801
         return self
 
     def __next__(self) -> T:
+        if not self._open:
+            raise StopIteration
+
         self._started = True
 
         try:
@@ -841,406 +850,57 @@ class auto_close[T]:  # noqa: N801
         raise_failures("closing the stream", *failures)
 
 
-@attrs.frozen(kw_only=True)
-class TeeRead[T]:
+class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
     """
-    What one upstream read of a tee publishes to its branches.
+    Closes ``value`` on exit when it has a ``close`` method.
 
-    Examples:
-        >>> from collections import deque
-        >>>
-        >>> buffers = {0: deque(), 1: deque()}
-        >>> read = TeeRead.from_item([1], 0, 1, isolate=True)
-        >>> read.deliver(buffers)
-        >>> buffers
-        {0: deque([[1]]), 1: deque([[1]])}
-        >>> buffers[0][0] is buffers[1][0]
-        False
-
-    """
-
-    values: Mapping[int, T] = attrs.field(factory=dict)
-    error: Exception | None = None
-    discard: bool = False
-    done: bool = False
-
-    @classmethod
-    def from_lag(cls, max_lag: Limit) -> Self:
-        """
-        Builds the read that fails every branch once one falls too far behind.
-
-        Args:
-            max_lag: The most items a branch may have queued.
-
-        Returns:
-            A read that discards every buffer and carries the overflow error.
-
-        """
-        error = PipelineError(BRANCH_LAG_MSG.format(ceil(max_lag)))
-        return cls(error=error, discard=True)
-
-    @classmethod
-    def from_interrupt(cls, exc: BaseException) -> Self:
-        """
-        Builds the read that fails the other branches after an interrupted read.
-
-        Args:
-            exc: What interrupted the read.
-
-        Returns:
-            A read whose error is caused by ``exc``.
-
-        """
-        error = PipelineError(READ_INTERRUPTED_MSG)
-        error.__cause__ = exc
-        return cls(error=error)
-
-    @classmethod
-    def from_item(cls, item: T, key: int, *others: int, isolate: bool) -> Self:
-        """
-        Builds the read that queues one upstream item for the reader and its siblings.
-
-        Args:
-            item: The item read.
-            key: The branch that read it.
-            others: The live sibling branches.
-
-        Keyword Args:
-            isolate: Gives every sibling a deep copy of ``item``.
-
-        Returns:
-            A read that queues the item, or one that discards every buffer and carries
-            the error when a copy fails.
-
-        """
-        if isolate:
-            try:
-                read = cls(values={key: item, **dict(fan_out(deepcopy, item, *others))})
-            except PipelineError as copy_error:
-                read = cls(error=copy_error, discard=True)
-        else:
-            read = cls(values=dict.fromkeys((key, *others), item))
-
-        return read
-
-    def deliver(self, buffers: Mapping[int, deque[T]]) -> None:
-        """
-        Delivers the read's values to the open branch buffers.
-
-        Discarding clears every buffer first.
-
-        Args:
-            buffers: Each live branch's queued items.
-
-        """
-        if self.discard:
-            for buffer in buffers.values():
-                buffer.clear()
-
-        for k, value in self.values.items():
-            if (buffer := buffers.get(k)) is not None:
-                buffer.append(value)
-
-
-class _TeeState(StrEnum):
-    """The lifecycle state of a tee."""
-
-    IDLE = "idle"
-    READING = "reading"
-    DONE = "done"
-    CLOSED = "closed"
-
-
-def require_idle(state: _TeeState) -> None:
-    """
-    Requires an idle tee (has not started reading and hasn't closed).
+    Unlike :func:`contextlib.closing`, a value with no closer (such as a plain iterator)
+    passes through untouched. Callers needn't check first. Entering returns ``value``.
+    When the block raises and closing fails too, the block's error propagates with the
+    close failure noted on it.
 
     Args:
-        state: The tee's state.
+        value: The value to close on exit.
 
     Raises:
-        PipelineStateError: If the tee is not idle.
+        InvalidPipelineError: If ``value`` can only close asynchronously, or its
+            ``close`` returns an awaitable.
 
     Examples:
-        >>> require_idle(_TeeState.IDLE)
-
-    """
-    if state is not _TeeState.IDLE:
-        raise PipelineStateError(state.value, "branch", subject="tee")
-
-
-def is_lagging[T](buffers: Mapping[int, deque[T]], key: int, max_lag: Limit) -> bool:
-    """
-    Checks whether any of ``key``'s siblings has ``max_lag`` items queued.
-
-    Args:
-        buffers: Each live branch's queued items.
-        key: The branch about to read upstream.
-        max_lag: The most items a branch may have queued.
-
-    Returns:
-        Whether reading another item would overflow a sibling.
-
-    Examples:
-        >>> from collections import deque
+        >>> def gen():
+        ...     yield 1
+        ...     yield 2
         >>>
-        >>> is_lagging({0: deque(), 1: deque([1, 2])}, 0, 2)
-        True
-
-    """
-    return any(len(buffers[k]) >= max_lag for k in buffers if k != key)
-
-
-class TeeBranch[T]:
-    """
-    One ``Tee`` branch: an iterator that releases its buffer when closed.
-
-    Created by ``Tee.branch``. Exhausting or closing the branch drops its buffer. Once
-    every branch has done so, the tee closes its source. Closing a branch while its
-    consumer waits on another thread's read ends that wait at once.
-    """
-
-    __slots__ = ("_key", "_tee")
-
-    def __init__(self, tee: Tee[T], key: int) -> None:
-        self._tee = tee
-        self._key = key
-
-    def __iter__(self) -> Self:
-        return self
-
-    def __next__(self) -> T:
-        try:
-            item = self._tee._pull(self._key)  # pyright: ignore[reportPrivateUsage]
-        except StopIteration:
-            self._tee._drop(self._key)  # pyright: ignore[reportPrivateUsage]
-            raise
-
-        return item
-
-    def close(self) -> None:
-        """Drops the branch and its buffer (closing again does nothing)."""
-        self._tee._drop(self._key)  # pyright: ignore[reportPrivateUsage]
-
-
-class Tee[T]:
-    """
-    Shares one iterator among branches pulled in any order.
-
-    Each upstream item is pulled once, by whichever branch first asks for it. It is
-    queued for every other open branch. Nothing is ever dropped. A lagging branch
-    buffers, and if it falls more than ``max_lag`` items behind, fails the tee instead.
-    Create every branch before reading any. Branches may be read from different threads,
-    one consumer per branch.
-
-    The source closes as soon as it is exhausted or fails, and buffered items still
-    drain. An upstream error reaches every branch once it has drained what it queued.
-    Every later read raises it again.
-
-    An overflow or a failed copy discards every buffer and fails every branch at once.
-    Closing the last branch while another thread is reading upstream returns at once.
-    That reader closes the source when its read returns.
-
-    Args:
-        source: The items to share.
-
-    Keyword Args:
-        isolate: Gives every branch but the first reader a deep copy.
-        max_lag: The most items a branch may have queued (default: no bound).
-
-    Raises:
-        PipelineError: If
-
-            - A branch would queue more than ``max_lag`` items
-            - An item cannot be copied
-            - Another consumer's upstream read was cancelled or interrupted.
-
-        PipelineStateError: If a branch is created after the first read or after
-            close, or the source reads a branch that has nothing queued.
-
-        TypeError: If ``max_lag`` is neither an integer nor ``math.inf``.
-        ValueError: If ``max_lag`` is 0 or negative.
-
-    Examples:
-        >>> tee = Tee([{"n": 1}, {"n": 2}], isolate=True)
-        >>> first, second = tee.branch(), tee.branch()
-        >>> next(first)
-        {'n': 1}
-        >>> list(second)
-        [{'n': 1}, {'n': 2}]
-        >>> list(first)
-        [{'n': 2}]
+        >>> def main():
+        ...     with maybe_closing(gen()) as stream:
+        ...         for item in stream:
+        ...             break
+        ...
+        ...     print(item, stream.gi_running, stream.gi_frame)
+        >>>
+        >>> main()
+        1 False None
 
     """
 
-    __slots__ = (
-        "_advancer",
-        "_buffers",
-        "_error",
-        "_isolate",
-        "_keys",
-        "_lock",
-        "_max_lag",
-        "_ready",
-        "_source",
-        "_state",
-    )
+    __slots__ = ("value",)
 
-    def __init__(
-        self, source: Iterable[T], *, isolate: bool = False, max_lag: Limit = inf
-    ) -> None:
-        self._max_lag = require_limit(max_lag, "max_lag")
-        self._source: auto_close[T] = auto_close(source)
-        self._isolate = isolate
-        self._buffers: dict[int, deque[T]] = {}
-        self._keys = count()
-        self._lock = Lock()
-        self._ready = Condition(self._lock)
-        self._advancer: int | None = None
-        self._state = _TeeState.IDLE
-        self._error: Exception | None = None
+    def __init__(self, value: T) -> None:
+        self.value = value
 
-    def _require_buffer(self, key: int) -> deque[T]:
-        if (buffer := self._buffers.get(key)) is None:
-            raise StopIteration
+        if get_sync_closer(value) is None and get_async_closer(value) is not None:
+            raise InvalidPipelineError(ASYNC_CLOSE_MSG)
 
-        if not buffer:
-            if self._error is not None:
-                raise self._error
+    def __enter__(self) -> T:
+        return self.value
 
-            if self._state is _TeeState.DONE:
-                raise StopIteration
-
-            if self._advancer == get_ident():
-                raise PipelineStateError("advancing", "read", subject="tee")
-
-        return buffer
-
-    def _publish(self, read: TeeRead[T]) -> None:
-        with self._lock:
-            read.deliver(self._buffers)
-
-            if read.error is not None:
-                self._error = read.error
-
-            if read.done and self._state is _TeeState.READING:
-                self._state = _TeeState.DONE
-
-            self._advancer = None
-            self._ready.notify_all()
-
-    def _close_source(self, error: BaseException | None = None) -> None:
-        try:
-            self._source.close()
-        except BaseException as failure:
-            log_failure(error, failure, "closing the source")
-
-            if not isinstance(failure, Exception):
-                raise
-
-    def _read(self, key: int, *, full: bool) -> TeeRead[T]:
-        """Reads the next item for branch ``key``, or fails a lagging branch."""
-        if full:
-            read = TeeRead[T].from_lag(self._max_lag)
-        else:
-            try:
-                item = next(self._source)
-            except StopIteration:
-                read = TeeRead[T](done=True)
-            except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
-                read = TeeRead[T](error=read_error)
-            else:
-                # Reads keys atomically so closed branches get no copy.
-                others = tuple(k for k in tuple(self._buffers) if k != key)
-                read = TeeRead.from_item(item, key, *others, isolate=self._isolate)
-
-        return read
-
-    def _advance(self, key: int, *, full: bool) -> None:
-        read = TeeRead[T]()
-        interrupted: BaseException | None = None
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
+        closer, result = get_sync_closer(self.value), None
 
         try:
-            read = self._read(key, full=full)
-        except BaseException as exc:  # noqa: BLE001 (re-raised below)
-            interrupted = exc
-            read = TeeRead[T].from_interrupt(exc)
-        finally:
-            self._publish(read)
+            result = None if closer is None else closer()
+        except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
+            raise_failures("closing the stream", failure, primary=error)
 
-        if read.error is not None:
-            self._close_source(read.error if interrupted is None else interrupted)
-
-        # A close requested during the read was left to this reader
-        if self._state is _TeeState.CLOSED:
-            self._close_source()
-
-        if interrupted is not None:
-            raise interrupted
-        elif read.error is not None:
-            raise read.error
-
-    def _pull(self, key: int) -> T:
-        with self._lock:
-            while not (buffer := self._require_buffer(key)):
-                if self._advancer is None:
-                    self._advancer = get_ident()
-                    self._state = _TeeState.READING
-                    full = is_lagging(self._buffers, key, self._max_lag)
-                    self._lock.release()
-
-                    try:
-                        self._advance(key, full=full)
-                    finally:
-                        self._lock.acquire()
-                else:
-                    self._ready.wait()
-
-            item = buffer.popleft()
-
-        return item
-
-    def _drop(self, key: int) -> None:
-        with self._lock:
-            dropped = self._buffers.pop(key, None) is not None
-            last = dropped and not self._buffers
-            self._ready.notify_all()
-
-        if last:
-            self.close()
-
-    def branch(self) -> TeeBranch[T]:
-        """
-        Builds a new branch that yields every item the tee reads.
-
-        Returns:
-            The branch.
-
-        Raises:
-            PipelineStateError: If the tee has started reading or has closed.
-
-        """
-        require_idle(self._state)
-        key = next(self._keys)
-        self._buffers[key] = deque()
-        return TeeBranch(self, key)
-
-    def close(self) -> None:
-        """
-        Closes the source and ends every branch.
-
-        While another thread is reading upstream, returns at once and leaves the
-        close to that reader.
-
-        Raises:
-            Exception: Whatever closing the source raises.
-
-        """
-        with self._lock:
-            self._buffers.clear()
-            deferred = self._advancer is not None
-            self._state = _TeeState.CLOSED
-            self._ready.notify_all()
-
-        if not deferred:
-            self._source.close()
+        if result is not None:
+            require_value(result, ASYNC_CLEANUP_MSG)

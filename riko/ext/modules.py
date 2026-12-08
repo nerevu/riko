@@ -25,7 +25,7 @@ Examples:
 from inspect import unwrap
 from types import SimpleNamespace
 
-from riko.bado.itertools import aauto_close
+from riko.bado._aiterutils import aauto_close
 from riko.base._guards import is_subclass
 from riko.base._iterutils import auto_close
 from riko.base._typing import resolve_type_hints

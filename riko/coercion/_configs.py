@@ -15,6 +15,7 @@ from ._dynamic_conf import DynamicConf
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from riko.base._config import Limit
     from riko.types._enums import CastType, FmtLike, LocationType, UserAgentLike
     from riko.types._io import PathLike
     from riko.types.modules import (
@@ -279,7 +280,7 @@ class UdfObjconf(DynamicConf):
 
 class UniqObjconf(DynamicConf):
     uniq_key: str
-    limit: int
+    limit: Limit
 
 
 class UrlBuilderObjconf(DynamicConf):

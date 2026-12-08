@@ -24,7 +24,6 @@ from riko.base._paths import (
     PACKAGE_DIR,
     PYPROJECT,
     ROOT_DIR,
-    SEQUENCE_PATH,
     TESTS_DIR,
     TRACKER_PATH,
 )
@@ -86,13 +85,18 @@ _API_SURFACE_GROUPS = frozenset(
 )
 
 _GIT: str | None = which("git")
-_EXIT_SLUGS = ["add", "migrate", "delete"]
 
 _STATUS_BANNER = re.compile(
     r"^\s*>?\s*\*\*status\b\s*(?::|\*\*)", re.IGNORECASE | re.MULTILINE
 )
 
 _SECTION_ROW = re.compile(r"^\|\s*(\d+)\s*\|", re.MULTILINE)
+_UNSCHEDULED = re.compile(r"(?<!`)\b(?:unscheduled|unsequenced)\b(?!`)", re.IGNORECASE)
+_LEAD_IN_ID = re.compile(r"\*\*(?P<id>[A-Za-z0-9.-]+): ")
+_FENCED_BLOCK = re.compile(
+    r"^ {0,3}(?P<run>(?P<ch>[`~])(?P=ch){2,}).*?(?:^ {0,3}(?P=run)(?P=ch)*[ \t]*$|\Z)",
+    re.MULTILINE | re.DOTALL,
+)
 _GAMEPLAN_LINK = re.compile(r"gameplans/([A-Za-z0-9._-]+\.md)")
 
 _NON_AUTHORITATIVE_HEADER = re.compile(
@@ -103,13 +107,6 @@ _NON_AUTHORITATIVE_HEADER = re.compile(
 
 _NON_AUTHORITATIVE_TABLE_LINK = re.compile(r"\]\((?:archive|research)/")
 
-_R_PHASE = re.compile(
-    r"^### (?P<phase>R\d+[A-Z]?):.*?(?=^### R\d+[A-Z]?:|^## |\Z)",
-    re.MULTILINE | re.DOTALL,
-)
-_PHASE_LEAD_IN = re.compile(
-    r"^\*\*(?P<phase>R\d+[A-Z]?)\.(?P<slug>[\w-]+):", re.MULTILINE
-)
 _BLOCK_START = re.compile(r"\s*(?:[-*+]|\d+[.)]|\||(?P<heading>#{1,6}))\s")
 
 _VERSION = re.compile(r"v?(\d+)\.(\d+)\.(\d+)")
@@ -151,7 +148,7 @@ _DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
 _CURRENT_STATE_DOCS = (*_CITING_DOCS, ROOT_DIR / "README.rst")
 _TODO = re.compile(r"^\s*TODO\b")
 _EARLIER_LABEL = re.compile(r"^Earlier notes call it (?P<label>[^.]+)\.$", re.MULTILINE)
-_OLD_LABEL = r"[A-Z]{1,3}\d+(?:\.\d+)?"
+_OLD_LABEL = r"[A-Z]{1,3}-?\d+[a-z]?(?:\.\d+)?"
 _OLD_LABEL_RUN = rf"{_OLD_LABEL}(?:\s*(?:,|/|–|-|and)\s*{_OLD_LABEL})*"
 
 _TARGET = re.compile(
@@ -295,27 +292,6 @@ def _authority_namespace_offenders() -> list[str]:
             offenders.append(path.name)
 
     return offenders
-
-
-def _phase_closure_offenders() -> list[str]:
-    """
-    Finds R-phases whose last lead-ins are not their ordered ADD/MIGRATE/DELETE exit.
-
-    A sequence with no phase heading is itself an offender, so a heading-format change
-    cannot leave the check passing while it inspects nothing.
-    """
-    offenders: list[str] = []
-    matches = list(_R_PHASE.finditer(read_doc(SEQUENCE_PATH)))
-
-    for match in matches:
-        phase = match.group("phase")
-        leads = _PHASE_LEAD_IN.finditer(match.group(0))
-        slugs = [lead.group("slug") for lead in leads if lead.group("phase") == phase]
-
-        if slugs[-3:] != _EXIT_SLUGS:
-            offenders.append(phase)
-
-    return offenders if matches else ["no phase heading found"]
 
 
 def gen_paragraphs(lines: Sequence[str]) -> Iterator[tuple[int, Sequence[str]]]:
@@ -762,6 +738,8 @@ def gen_label_stragglers(
         [(1, 'C2')]
         >>> list(gen_label_stragglers("Per extensibility §E3.1", "extensibility", "E3"))
         [(1, 'E3.1')]
+        >>> list(gen_label_stragglers("Per feeds M3a and HG-2", "feeds", "M3a", "HG-2"))
+        [(1, 'M3a'), (1, 'HG-2')]
 
     """
     known = frozenset(labels)
@@ -946,6 +924,33 @@ def _gen_label_straggler_offenders(data: PlanningData | PlanningError) -> Iterat
                 yield f"{get_posix_root(path)}:{lineno}: {plan} {label}"
 
 
+def _gen_unscheduled_offenders(data: PlanningData | PlanningError) -> Iterator[str]:
+    """
+    Finds gameplan prose that marks work unscheduled instead of deferring a slice.
+
+    Only a deferred slice's lead-in paragraph may call its work unscheduled; any other
+    planned work becomes a slice, scheduled behind its blockers or deferred. A word in a
+    code span or fenced code block names the marker rather than using it.
+    """
+    slices = {} if isinstance(data, PlanningError) else data.slices
+    deferred = frozenset(ref for ref, item in slices.items() if item.deferred)
+
+    for path in _gameplan_paths():
+        text = _FENCED_BLOCK.sub(lambda m: "\n" * m[0].count("\n"), read_doc(path))
+        lines = text.splitlines()
+
+        for start, block in gen_paragraphs(lines):
+            found = _UNSCHEDULED.search(" ".join(block))
+            lead_in = _LEAD_IN_ID.match(block[0])
+            refs = ()
+
+            if lead_in is not None:
+                refs = (lead_in["id"], f"{path.stem}.{lead_in['id']}")
+
+            if found is not None and deferred.isdisjoint(refs):
+                yield f"{get_posix_root(path)}:{start + 1}: {found[0]}"
+
+
 def _gen_planning_problems(data: PlanningData | PlanningError) -> Iterator[str]:
     """Finds planning-data problems, or the one error that stops it loading."""
     if isinstance(data, PlanningError):
@@ -1006,9 +1011,6 @@ def lint_docs() -> int:
         f"{GAMEPLANS_DIR}: status banners belong only in PHASE_CHECKLISTS.md": (
             _status_banner_offenders
         ),
-        f"{SEQUENCE_PATH}: R-phase exits must contain ADD/MIGRATE/DELETE": (
-            _phase_closure_offenders
-        ),
         f"{INTERNAL_DOCS_DIR}: completion claimed above packaged version": partial(
             _version_claim_offenders, _packaged_version()
         ),
@@ -1016,6 +1018,9 @@ def lint_docs() -> int:
         "verb tables drift": _gen_verb_table_offenders,
         "planning data problems": partial(_gen_planning_problems, planning),
         "planning blocks drift": partial(_gen_planning_block_offenders, planning),
+        "work marked unscheduled outside a deferred slice": partial(
+            _gen_unscheduled_offenders, planning
+        ),
         "migrated plans' old slice labels still cited": partial(
             _gen_label_straggler_offenders, planning
         ),

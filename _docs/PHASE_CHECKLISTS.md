@@ -1,8 +1,9 @@
 # riko Phase Checklists & Tracker
 
-The **authoritative P-track**: the live phase tracker plus per-phase detail for done
-phases. Companion: [MILESTONES.md](MILESTONES.md) retains P-track history, file maps,
-and exit-test references. Forward implementation dependency order lives in
+The **authoritative tracker** for both tracks; the P-track rows are dated history, with
+per-phase detail for done phases. Companion: [MILESTONES.md](MILESTONES.md) retains
+P-track history, file maps, and exit-test references. Forward implementation dependency
+order lives in
 [gameplans/implementation-sequence.md](gameplans/implementation-sequence.md), while
 target semantics live in their owning gameplans. This file consolidates the former
 `P1/P2/P5/P6/P7/P10_CHECKLIST.md` and the former `REFINEMENT_PLAN.md` tracker/guiding
@@ -10,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **4906 passed / 117 xfailed**. The user commits.
+Suite: **5149 passed / 127 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -36,14 +37,11 @@ separate from the forward architecture dependency graph in
 | [P5 · One-shot lifecycle](#p5-one-shot-lifecycle) | Complete | 2026-07-21 |  |
 | [P6 · ExecutionMode](#p6-executionmode) | Complete | 2026-07-21 |  |
 | [P7 · Sync/async parity + true async streaming](#p7-syncasync-parity--true-async-streaming) | Complete | 2026-08-04 |  |
-| [P8 · Module registry + resolution seam](#p8-module-registry--resolution-seam) | Complete | 2026-08-13 | P14 |
-| [P9A · enum + taxonomy discoverability](#p9a-enum--taxonomy-discoverability) | Complete | 2026-08-16 | P9 |
+| [P8 · Module registry + resolution seam](#p8-module-registry--resolution-seam) | Complete | 2026-08-13 |  |
+| [P9A · enum + taxonomy discoverability](#p9a-enum--taxonomy-discoverability) | Complete | 2026-08-16 |  |
 | [P10 · Bounded parallelism + backpressure](#p10-bounded-parallelism--backpressure) | Complete | 2026-08-04 | R4B (bounded and executor mechanics) |
-| [P13 · Public, typing, and internal test split](gameplans/testing.md#p13-public-typing-and-internal-test-split) | In progress |  | M5 (the typing test tier) |
-| [P11 · Publish and subscribe protocols](gameplans/fanout-topology.md#p11-publish-and-subscribe-protocols) | Planned |  | P14 |
-| [P9 · Fluent discoverability](gameplans/module-enums.md#p9-fluent-discoverability) | Planned |  | R12 |
-| [P12 · Stable errors and events](gameplans/events.md#p12-stable-errors-and-events) | In progress |  | P14, extensibility |
-| [P14 · Extensions outside core](gameplans/extensibility.md#p14-extensions-outside-core) | Planned |  | R12 (an external extension proves the surface) |
+| [P12 · Stable errors and events](gameplans/events.md#p12-stable-errors-and-events) | Complete | 2026-10-05 |  |
+| [P13 · Public, typing, and internal test split](gameplans/testing.md#p13-public-typing-and-internal-test-split) | Complete | 2026-10-13 |  |
 <!-- /planning-track-p -->
 
 **Accepted/deferred (documented, not bugs):** sync/async
@@ -59,9 +57,10 @@ does not grow execution knobs.
 Guiding & resolved decisions are at the bottom.
 
 > **Pre-1.0 release gate.** The cross-cutting DX/API-shape polish that *sequences* items
-> across P9/P11/P12/P13 (pub/sub 1.0 contract, config-validation strictness,
-> **clean-break** Pipeline/Execution split, `Collection`→`items | pipeline`,
-> execution-setting cleanup, wheel/PyPI release fidelity) plus its
+> across discoverability, pub/sub, errors and events, and test layering (pub/sub 1.0
+> contract, config-validation strictness, **clean-break** Pipeline/Execution split,
+> `Collection`→`items | pipeline`, execution-setting cleanup, wheel/PyPI release
+> fidelity) plus its
 > Must-land/Preferred/Can-wait triage lives in
 > [gameplans/release-readiness.md](gameplans/release-readiness.md). Target semantics
 > live in their owning gameplans; forward dependency order and exit sequencing live in
@@ -101,25 +100,26 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R4B · Executions and lifetime](gameplans/implementation-sequence.md#r4b-executions-and-lifetime) | Complete | 2026-10-05 | R4C |
 | [R4C · Callable nodes](gameplans/implementation-sequence.md#r4c-callable-nodes) | Complete | 2026-11-03 | R4D, M1 (callable nodes) |
 | [R4D · Workflow input schemas](gameplans/implementation-sequence.md#r4d-workflow-input-schemas) | Complete | 2026-11-10 | R5A, M1 (workflow input schemas) |
-| [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | R7 (the final provenance envelope), M1 (the per-item envelope), R5C, feed-native-streaming |
-| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | M1 (local pub/sub, split, and fan-in), before R4L (no execution code), agents, connectors, extensibility, before planning-data, twisted-protocol-servers |
-| [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), M2, extensibility |
-| [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | In progress |  | R4E (literal data access first), M2, before R10, before planning-data |
-| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | M2 (deletes `Sinks` before the announcement), P9, R6 (effects before durability), artifact-conversion, connectors |
-| [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency) |
-| [R5B · Cache replay](gameplans/implementation-sequence.md#r5b-cache-replay) | Planned |  | M5 (the finalized CacheNode contract) |
-| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, M4 (semantic identity and central idempotency), R11 (durable state for provider writes), agents, connectors, extensibility, mcp |
-| [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | R10, agents |
+| [R5A · Per-item results and provenance](gameplans/implementation-sequence.md#r5a-per-item-results-and-provenance) | Complete | 2026-11-14 | M1 (the per-item envelope), R5C, R7 (the final provenance envelope), feed-native-streaming |
+| [R4L · DotDict literal access](gameplans/implementation-sequence.md#r4l-dotdict-literal-access) | Complete | 2026-12-04 | R4E (literal data access first), announcement-post, M2, before planning-data, before R10 |
+| [R4E · Module configuration contracts](gameplans/implementation-sequence.md#r4e-module-configuration-contracts) | Planned |  | before R5C (rescheduled ahead of M2), announcement-post, M2, extensibility |
+| [R5C · Write and action effects](gameplans/implementation-sequence.md#r5c-write-and-action-effects) | Planned |  | announcement-post, M2 (deletes `Sinks` before the announcement), artifact-conversion, module-enums, R6 (effects before durability), connectors, extensibility |
+| [R11 · Resource seams and lifecycle](gameplans/implementation-sequence.md#r11-resource-seams-and-lifecycle) | Planned |  | operations-as-code, agent-scenarios, connectors, mcp, azure-automation, provider-integrations, rest-incremental, twisted-protocol-servers, M5 (the finished resource lifecycle) |
+| [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | before R4L (no execution code), M1 (concurrent fan-in), before planning-data, agents, connectors, extensibility, feed-monitoring, twisted-protocol-servers, M5 (the slices after the parity merge) |
+| [R2B · Semantic identity and version contract](gameplans/implementation-sequence.md#r2b-semantic-identity-and-version-contract) | Planned |  | R5B (cache keys use effective fingerprints), R6 (semantic identity and central idempotency), M5 (explicit versions) |
+| [R5B · Cache replay](gameplans/implementation-sequence.md#r5b-cache-replay) | Planned |  | extensibility, M5 (the finalized CacheNode contract) |
+| [R6 · Checkpoints and durable state](gameplans/implementation-sequence.md#r6-checkpoints-and-durable-state) | Planned |  | R9, agents, connectors, extensibility, mcp, M4 (semantic identity and central idempotency), feed-monitoring, provider-integrations, rest-incremental |
+| [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | agents, R10 |
 | [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10, enrichment-modules |
-| [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), R11 (only after the core contracts are stable) |
-| [R11 · Adapters and providers](gameplans/implementation-sequence.md#r11-adapters-and-providers) | Planned |  | M3 (the read-only connector slices), M4 (Airtable and provider CRUD), agent-scenarios, connectors, mcp, R11A (the service seams it consumes), R12, twisted-protocol-servers |
-| [R11A · Operations as Code scaffolding](gameplans/implementation-sequence.md#r11a-operations-as-code-scaffolding) | Planned |  | M6 (its two exit fixtures), before R12, cli, operations-as-code |
-| [R12 · External proof and release gate](gameplans/implementation-sequence.md#r12-external-proof-and-release-gate) | Planned |  | M5 (the external proof and release gate) |
-| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), before R4L (merged after the parity merge), M2, before planning-data |
-| [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | Planned |  | M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), before R11 (resource seams may land right after M2) |
-| [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
-| [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
+| [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), M5 (the finished Feed-native migration) |
+| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), announcement-post, M2, before R7, before planning-data |
+| [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | In progress |  | M7 (a published release to pin), before R11 (resource seams may land right after M2), M3, M8 (a published release), before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase) |
+| [M7 · HigherGov production release](gameplans/implementation-sequence.md#m7-highergov-production-release) | Planned |  | M9 (HigherGov already runs in production) |
+| [M9 · HigherGov streaming release](gameplans/implementation-sequence.md#m9-highergov-streaming-release) | Planned |  |  |
 | [M6 · riko-ops preview](gameplans/implementation-sequence.md#m6-riko-ops-preview) (proposed) | Planned |  |  |
+| [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
+| [M8 · HigherGov MCP source release](gameplans/implementation-sequence.md#m8-highergov-mcp-source-release) | Planned |  |  |
+| [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
 | [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | Planned |  |  |
 <!-- /planning-track-r -->
 
@@ -450,14 +450,14 @@ ctor/`|`/`.pipe()`); `list_modules` filtering in `tests/public/test_modules.py`;
 surface-export presence (`Modules`/`Sources`/`Transforms`/`Sinks`/`describe_module`) in
 `tests/internal/test_codegen.py::TestImportSurface`. (The separate
 `test_fluent_discovery.py` was dropped as redundant — its coverage lives in those
-homes.) **Carryover:** the non-P9A P9 work — installed-env aggregate
-`riko.generated.Modules` + `.pyi` stubs.
+homes.) **Carryover:** the installed-environment aggregate `riko.generated.Modules` and
+`.pyi` stubs, now `module-enums.fluent-discoverability`.
 
 ## P10: Bounded parallelism + backpressure
 
 Bounded parallel mapping with bounded in-flight memory:
-unordered `async_map_stream` + ordered `async_map_ordered_stream`
-(`riko/bado/itertools.py`, in-flight memory within `limit + buffer`); a sync executor
+`async_map_stream`, ordered by default or unordered with `ordered=False`
+(`riko/bado/_concurrent.py`, in-flight memory within `limit + buffer`); a sync executor
 abstraction (now `riko/execution/_pools.py`: `_PoolLifetime`, with `get_worker_cnt` in
 `riko/base/_config.py`; the `Executor` enum is in `riko/types/_enums.py`); and a
 shared-budget foundation (anyio `Semaphore` threaded through `async_map*` as opt-in
@@ -502,9 +502,7 @@ Sync and async pub/sub are two hubs under `riko/runtime/_pubsub/` (state via
 
 The compatibility MVP keeps this AnyIO zero-buffer/rendezvous backend and string-target
 surface while making async `send`/`receive` Feed-native and incremental. Subscriber
-`func` remains a transformation in both modes during that MVP. `asyncio.create_task()`
-is acceptable for compatibility subscriber concurrency when tasks are tracked and
-cleaned up.
+`func` remains a transformation in both modes during that MVP.
 
 Do **not** move live hub/channel state onto `Context.resources`; `Context` owns
 immutable Resource definitions. Final F5/R7 moves live subscription/channel/task

@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import aclosing, suppress
+from contextlib import suppress
 from functools import partial
-from itertools import islice
-from threading import Event as ThreadEvent
 from time import perf_counter
 from typing import TYPE_CHECKING, Self, cast
 
@@ -15,7 +13,7 @@ import pytest
 from riko.bado._backend import CancelScope, async_sleep, fail_after
 from riko.bado._util import maybe_async, syncify
 from riko.bado.itertools import aauto_close, as_async
-from riko.base._exceptions import InvalidPipelineError, UnsupportedModuleError
+from riko.base._exceptions import InvalidPipelineError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
@@ -26,7 +24,6 @@ from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
 from riko.modules._decorators import splitter
 from riko.modules.split import async_pipe as async_split
-from riko.runtime._pipeline import Pipeline
 from riko.types._workflow import Endpoint
 from tests import X_ROWS, async_test, skipif_sync
 from tests._execution import (
@@ -42,40 +39,34 @@ from tests._execution import (
     SPLIT_NODE,
     SRC_ECHO_DEFINITION,
     SRC_NODE,
-    AsyncCloseAsyncIterator,
     ClosingAsyncIterator,
     RecordingBranch,
-    agen_source,
     arelay_pipe,
     arun_items,
     build_async_definition,
+    build_definition_plan,
     build_dispatcher,
     build_doubler_plan,
-    build_module_plan,
     build_sync_definition,
     build_workflow,
-    gen_closing_seed,
     mark_async_loopable,
     mark_loopable,
-    registered_modules,
     run_items,
     tag_source,
 )
-from tests._streams import AcloseOnlyClosable, BrokenClosable, Closable
+from tests._streams import (
+    AcloseOnlyClosable,
+    BrokenClosable,
+    Closable,
+    ClosingIterator,
+    TwoItems,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from riko.definitions._module_definition import ModuleDefinition
-    from riko.types._streams import (
-        AsyncCascade,
-        AsyncItemGenerator,
-        AsyncStream,
-        Cascade,
-        InputLike,
-        Item,
-        Stream,
-    )
+    from riko.types._streams import AsyncCascade, AsyncStream, Cascade, Item, Stream
     from riko.types._wrappers import Func, SyncModuleWrapper
 
 
@@ -84,14 +75,6 @@ def _unbound_relay_workflow() -> Workflow:
     b = ModuleNode(id="b", name="relay", resources={"slot": "primary"})
     edge = StreamEdge(Endpoint("a", "out"), Endpoint("b", "in"))
     return build_workflow([SRC_NODE, b], edges=(edge,), resources=("primary",))
-
-
-async def _agen_closing_seed(closed: list[str]) -> AsyncItemGenerator:
-    try:
-        yield {"x": 1}
-        yield {"x": 2}
-    finally:
-        closed.append("closed")
 
 
 async def _agen_endless(closed: list[str]):
@@ -109,30 +92,6 @@ async def _agen_endless_slow_close(closed: list[str]):
     finally:
         await async_sleep(0.5)
         closed.append("closed")
-
-
-class _TwoItems:
-    """A two-item iterator."""
-
-    def __init__(self, closed: list[str]) -> None:
-        self.closed, self.index = closed, 0
-
-    def __iter__(self) -> Self:
-        return self
-
-    def __next__(self) -> Item:
-        if self.index == 2:
-            raise StopIteration
-
-        self.index += 1
-        return {"x": self.index}
-
-
-class ClosingIterator(_TwoItems):
-    """A two-item iterator with ``close`` that is not a generator."""
-
-    def close(self) -> None:
-        self.closed.append("closed")
 
 
 class _FailingCascade:
@@ -187,41 +146,7 @@ def _bare_split_plan(
     return ExecutionPlan.from_workflow(flow, dispatcher)
 
 
-class _CursorHandle:
-    """A sync iterable, without a close of its own, over a fresh closable cursor."""
-
-    def __init__(self, closed: list[str]) -> None:
-        self.closed = closed
-
-    def __iter__(self) -> Stream:
-        return ClosingIterator(self.closed)
-
-
-class _ClosingCursorHandle(_CursorHandle):
-    """A closable sync iterable over a fresh closable cursor."""
-
-    def close(self) -> None:
-        self.closed.append("handle")
-
-
-class _AsyncCursorHandle:
-    """An async iterable, without a close of its own, over a fresh closable cursor."""
-
-    def __init__(self, closed: list[str]) -> None:
-        self.closed = closed
-
-    def __aiter__(self) -> AsyncStream:
-        return ClosingAsyncIterator(self.closed)
-
-
-class _ClosingAsyncCursorHandle(_AsyncCursorHandle):
-    """An ``aclose``-able async iterable over a fresh closable async cursor."""
-
-    async def aclose(self) -> None:
-        self.closed.append("handle")
-
-
-class _SlowAcloseIterator(_TwoItems):
+class _SlowAcloseIterator(TwoItems):
     """A two-item iterator whose only close, ``aclose``, outlasts shutdown."""
 
     async def aclose(self) -> None:
@@ -245,59 +170,7 @@ class _FailingAsyncIterator:
         self.closed.append("closed")
 
 
-# A sync root reads the seed on a worker thread, and the caller may close the output
-# stream, or drain it, before the execution exits.
-SEED_READERS = [
-    pytest.param(False, False, id="sync-root"),
-    pytest.param(True, False, id="sync-root-closed-early"),
-    pytest.param(False, True, id="sync-root-drained"),
-]
-
-
-class ClosingAsyncHandle:
-    """An ``aclose``-able handle that hands out a fresh two-item async iterator."""
-
-    def __init__(self, closed: list[str]) -> None:
-        self.closed = closed
-
-    def __aiter__(self) -> AsyncStream:
-        return agen_source()
-
-    async def aclose(self) -> None:
-        self.closed.append("closed")
-
-
-_BOTH = ["closed", "handle"]
-_CLOSED = ["closed"]
 _SKIP = skipif_sync
-CLOSING_SEEDS = [
-    pytest.param(gen_closing_seed, _CLOSED, id="generator"),
-    pytest.param(_CursorHandle, _CLOSED, id="cursor-handle"),
-    pytest.param(_ClosingCursorHandle, _BOTH, id="closing-cursor-handle"),
-    pytest.param(_agen_closing_seed, _CLOSED, id="async-generator", marks=_SKIP),
-    pytest.param(ClosingAsyncIterator, _CLOSED, id="async-iterator", marks=_SKIP),
-    pytest.param(_AsyncCursorHandle, _CLOSED, id="async-cursor-handle", marks=_SKIP),
-    pytest.param(ClosingAsyncHandle, _CLOSED, id="async-handle", marks=_SKIP),
-    pytest.param(
-        _ClosingAsyncCursorHandle, _BOTH, id="closing-async-cursor-handle", marks=_SKIP
-    ),
-    pytest.param(
-        AsyncCloseAsyncIterator, _CLOSED, id="async-close-iterator", marks=_SKIP
-    ),
-]
-
-# A generator closes itself when drained, and the asyncio runner finalizes an async
-# generator a sync run abandons, so those rows cannot show that riko closed the seed.
-_SELF_CLOSING_SEEDS = frozenset({"generator", "async-generator"})
-RUN_CLOSING_SEEDS = [seed for seed in CLOSING_SEEDS if seed.id != "async-generator"]
-ARUN_SEED_CASES = [
-    pytest.param(
-        *reader.values, *seed.values, id=f"{reader.id}-{seed.id}", marks=seed.marks
-    )
-    for reader in SEED_READERS
-    for seed in CLOSING_SEEDS
-    if not (reader.values[1] and seed.id in _SELF_CLOSING_SEEDS)
-]
 
 
 def _gen_counting(closed: list[bool]) -> Stream:
@@ -328,14 +201,14 @@ class _CountingIterator:
         self.closed.append(True)
 
 
-class AsyncCloseIterator(_TwoItems):
+class AsyncCloseIterator(TwoItems):
     """A two-item iterator whose only close is an ``async def close``."""
 
     async def close(self) -> None:
         self.closed.append("closed")
 
 
-class AcloseOnlyIterator(_TwoItems):
+class AcloseOnlyIterator(TwoItems):
     """A two-item iterator whose only close is ``aclose``."""
 
     async def aclose(self) -> None:
@@ -346,14 +219,14 @@ async def _record_close(closed: list[str]) -> None:
     closed.append("closed")
 
 
-class AwaitableCloseIterator(_TwoItems):
+class AwaitableCloseIterator(TwoItems):
     """A two-item iterator whose sync ``close`` returns an awaitable."""
 
     def close(self) -> Awaitable[None]:
         return _record_close(self.closed)
 
 
-class FailingCloseIterator(_TwoItems):
+class FailingCloseIterator(TwoItems):
     """A two-item iterator whose ``close`` records itself then fails."""
 
     def close(self) -> None:
@@ -361,7 +234,7 @@ class FailingCloseIterator(_TwoItems):
         raise RuntimeError("close failed")
 
 
-class FailingAcloseIterator(_TwoItems):
+class FailingAcloseIterator(TwoItems):
     """A two-item iterator whose only close, ``aclose``, records itself then fails."""
 
     async def aclose(self) -> None:
@@ -389,8 +262,7 @@ def _seeded(make, closed: list[str]):
 
 def _returned(make, closed: list[str]):
     returned = tag_source(lambda _=None, **__: make(closed))
-    dispatcher = build_dispatcher(build_sync_definition(returned))
-    return build_module_plan(dispatcher), None
+    return build_definition_plan(build_sync_definition(returned)), None
 
 
 def _streamed(make, closed: list[str]):
@@ -410,15 +282,11 @@ ASYNC_ONLY_CLOSES = [
     pytest.param(_streamed, AsyncCloseIterator, id="node-stream-async-close"),
     pytest.param(_streamed, AcloseOnlyIterator, id="node-stream-aclose"),
 ]
-
-
 # Values the run's own close reaches (a seed closes with the execution instead).
 RUN_CLOSED_VALUES = [
     pytest.param(_returned, id="return"),
     pytest.param(_streamed, id="node-stream"),
 ]
-
-
 # A run whose output stream the caller never closes, unread or read once.
 ABANDONED_RUNS = [
     pytest.param(_returned, 0, id="return-unread"),
@@ -462,8 +330,7 @@ def _endless_input(closed: list[str]):
 
 def _closing_return(closed: list[str]):
     returned = tag_source(lambda _=None, **__: ClosingIterator(closed))
-    dispatcher = build_dispatcher(build_sync_definition(returned))
-    plan = build_module_plan(dispatcher)
+    plan = build_definition_plan(build_sync_definition(returned))
     return plan, [{"x": 1}, {"x": 2}]
 
 
@@ -720,6 +587,39 @@ FAILED_SPLITS = [
 ]
 
 
+class _CloseFailingCascade(_AcloseScriptedCascade):
+    """A scripted cascade whose close, sync or async, records itself and then fails."""
+
+    def close(self) -> None:
+        self.closes.append("cascade")
+        raise OSError("cascade close failed")
+
+    async def aclose(self) -> None:
+        self.close()
+
+
+def _cascade_branches(closes: list[str]) -> list[object]:
+    return [Closable(name, closes) for name in ("first", "second", "third")]
+
+
+def _sync_close_failing_plan(closes: list[str]) -> ExecutionPlan:
+    branches = _cascade_branches(closes)
+    cascade = partial(_CloseFailingCascade, closes=closes)
+    return _sync_scripted_plan(branches, cascade=cascade)
+
+
+def _async_close_failing_plan(closes: list[str]) -> ExecutionPlan:
+    branches = _cascade_branches(closes)
+    cascade = cast("AsyncCascade", _CloseFailingCascade(branches, closes))
+    return _async_cascade_plan([], make=lambda _: cascade)
+
+
+# A splitter, sync-only or async-only, whose cascade fails to close once every branch is
+# taken, with its run's seed.
+CASCADE_CLOSE_FAILURES = [
+    pytest.param(_sync_close_failing_plan, None, id="sync-only"),
+    pytest.param(_async_close_failing_plan, X_ROWS, id="async-only", marks=_SKIP),
+]
 # The branches a sync-only splitter hands out, the error a run raises, and the closes.
 UNREAD_BRANCH_CLOSES = [
     pytest.param(
@@ -747,8 +647,6 @@ SYNC_RUN_SPLIT_CLOSES = [
     ),
     *UNREAD_BRANCH_CLOSES,
 ]
-
-
 # Plans whose run closes an async value it reads through the portal.
 RUN_OWNED_ASYNC_VALUES = [
     pytest.param(_async_relay_input_plan, id="async-only-relay-input"),
@@ -772,11 +670,7 @@ def _gen_rows(rows, **_):
 
 
 _GEN_PROBE = build_sync_definition(_gen_rows, name="probe")
-
-
 _ASYNC_PROBE = build_async_definition(arelay_pipe, name="probe")
-
-
 # A node that reads a source over its whole input, once per item, or async-only.
 SOURCE_READERS = [
     pytest.param(_GEN_PROBE, id="whole-stream"),
@@ -785,112 +679,7 @@ SOURCE_READERS = [
 ]
 
 
-class _AbortError(Exception):
-    """Raised inside a run's block to leave it by an exception."""
-
-
-def _closing_source(closed: list[str]):
-    @tag_source
-    def closesrc(_items=None, **_):
-        return ClosingIterator(closed)
-
-    return build_sync_definition(closesrc, name="closesrc")
-
-
-# A pipeline run's seed (or source) and what is closed when the run ends unread and
-# read: the seed's own close, then the iterator the run took from it.
-_SEED_KINDS = [
-    pytest.param(ClosingIterator, _CLOSED, _CLOSED, id="cursor"),
-    pytest.param(_ClosingCursorHandle, ["handle"], _BOTH, id="closing-cursor-handle"),
-    pytest.param(_CursorHandle, [], _CLOSED, id="cursor-handle"),
-    pytest.param(_TwoItems, [], [], id="plain"),
-    pytest.param(None, [], _CLOSED, id="source"),
-]
-_ASYNC_ONLY_SEED_KINDS = [
-    pytest.param(
-        ClosingAsyncIterator, _CLOSED, _CLOSED, id="async-cursor", marks=skipif_sync
-    ),
-    pytest.param(
-        _ClosingAsyncCursorHandle,
-        ["handle"],
-        _BOTH,
-        id="closing-async-cursor-handle",
-        marks=skipif_sync,
-    ),
-    pytest.param(
-        _AsyncCursorHandle, [], _CLOSED, id="async-cursor-handle", marks=skipif_sync
-    ),
-    pytest.param(
-        AsyncCloseAsyncIterator,
-        _CLOSED,
-        _CLOSED,
-        id="async-close-cursor",
-        marks=skipif_sync,
-    ),
-]
-_ASYNC_SEED_KINDS = [*_SEED_KINDS, *_ASYNC_ONLY_SEED_KINDS]
-# The seeds a run that cannot be planned still closes: those with a close of their own
-_CLOSING_SEED_KINDS = [param for param in _SEED_KINDS if param.values[1]]
-_ASYNC_CLOSING_SEED_KINDS = [param for param in _ASYNC_SEED_KINDS if param.values[1]]
-_ASYNC_ONLY_SEEDS = {param.values[0] for param in _ASYNC_ONLY_SEED_KINDS}
-# How the run is started: a context manager, a direct call, a composed pipeline, or a
-# bare iteration (unseeded only). Every started stream is closed when the block ends.
-# Entering ``open`` starts the run, so its execution takes the seed before any read.
-_RUN_ENTRIES = ["open", "call", "composed", "iter"]
-_RUN_COUNTS = {"composed": 2}
-_PULLS = [
-    pytest.param(0, id="unread"),
-    pytest.param(1, id="read-once"),
-    pytest.param(None, id="drained"),
-]
-
-
-def _require_entry(entry: str, make: object, pulls: int | None = None) -> None:
-    if (entry == "iter" and make is not None) or (entry == "composed" and make is None):
-        pytest.skip("a bare iteration is unseeded and a composed run is seeded")
-
-    if pulls == 0 and entry != "open" and make in _ASYNC_ONLY_SEEDS:
-        pytest.skip("closing an unread async-only seed from a sync run is a tripwire")
-
-
-def _is_started(entry: str, pulls: int | None) -> bool:
-    return pulls != 0 or entry == "open"
-
-
-async def _apull(stream: AsyncStream, pulls: int | None) -> list[Item]:
-    if pulls is None:
-        items = [item async for item in stream]
-    else:
-        items = [await anext(stream) for _ in range(pulls)]
-
-    return items
-
-
-def _start_run(entry: str, pipeline: Pipeline[Item], seed: InputLike | None):
-    match entry:
-        case "call":
-            stream = pipeline(seed)
-        case "composed":
-            stream = seed | pipeline | Pipeline()
-        case _:
-            stream = pipeline()
-
-    return stream
-
-
 class TestPlanClose:
-    @pytest.mark.parametrize(("make_seed", "expected"), RUN_CLOSING_SEEDS)
-    def test_run_closes_a_seed_once_on_exit(self, make_seed, expected) -> None:
-        closed: list[str] = []
-        plan = build_doubler_plan("double")
-
-        with SyncExecution() as execution:
-            stream = execution.run(plan, seed=make_seed(closed))
-            assert next(stream) == {"x": 2}
-            assert closed == []
-
-        assert closed == expected
-
     @pytest.mark.parametrize("tag", SOURCE_TAGS)
     @pytest.mark.parametrize("build", COUNTING_SOURCES)
     def test_run_closes_a_sync_source_once_on_early_exit(self, build, tag) -> None:
@@ -916,8 +705,7 @@ class TestPlanClose:
         def src(_items=None, **_):
             return ClosingAsyncIterator(closed)
 
-        dispatcher = build_dispatcher(build_async_definition(src, name="asrc"))
-        plan = build_module_plan(dispatcher, "asrc")
+        plan = build_definition_plan(build_async_definition(src, name="asrc"))
 
         with SyncExecution() as execution:
             stream = execution.run(plan)
@@ -952,8 +740,7 @@ class TestPlanClose:
         closed: list[str] = []
         src = mark_async_loopable(lambda _items=None, **_: _agen_endless(closed))
         pipe = tag_source(src)
-        dispatcher = build_dispatcher(build_async_definition(pipe))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(pipe))
 
         with SyncExecution() as execution:
             stream = run_items(execution, plan)
@@ -965,8 +752,7 @@ class TestPlanClose:
     def test_run_closes_an_unfinished_async_only_stream_on_the_portal(self) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: _agen_endless(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             stream = run_items(execution, plan)
@@ -978,8 +764,7 @@ class TestPlanClose:
     def test_run_closes_an_async_only_value_whose_first_read_fails(self) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: _FailingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             with pytest.raises(RuntimeError, match="read failed"):
@@ -993,8 +778,7 @@ class TestPlanClose:
     ) -> None:
         closed: list[str] = []
         src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
             assert next(execution.build_envelope_stream(plan)).value == {"x": 1}
@@ -1006,8 +790,7 @@ class TestPlanClose:
         # Not an async generator, so only an explicit aclose can end it.
         closed: list[str] = []
         pipe = mark_async_loopable(lambda _item, **_: ClosingAsyncIterator(closed))
-        dispatcher = build_dispatcher(build_async_definition(pipe, name="m"))
-        plan = build_module_plan(dispatcher, "m")
+        plan = build_definition_plan(build_async_definition(pipe, name="m"))
 
         with SyncExecution() as execution:
             assert list(execution.run(plan, seed={"x": 0})) == [{"x": 1}, {"x": 2}]
@@ -1020,7 +803,7 @@ class TestPlanClose:
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
         with (
-            pytest.raises(InvalidPipelineError, match="not provided"),
+            pytest.raises(InvalidPipelineError, match="doesn't provide"),
             SyncExecution() as execution,
         ):
             execution.run(plan)
@@ -1034,7 +817,7 @@ class TestPlanClose:
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
         with (
-            pytest.raises(InvalidPipelineError, match="not provided") as info,
+            pytest.raises(InvalidPipelineError, match="doesn't provide") as info,
             SyncExecution() as execution,
         ):
             execution.run(plan)
@@ -1083,6 +866,18 @@ class TestPlanClose:
             execution.run(plan, seed=seed)
 
         assert closes == expected
+
+    @pytest.mark.parametrize(("build", "seed"), CASCADE_CLOSE_FAILURES)
+    def test_run_closes_each_taken_branch_when_the_cascade_close_fails(
+        self, build, seed
+    ) -> None:
+        closes: list[str] = []
+        plan = build(closes)
+
+        with SyncExecution() as execution, pytest.raises(OSError, match="cascade"):
+            execution.run(plan, seed=seed)
+
+        assert closes == ["cascade", "first", "second", "third"]
 
     @pytest.mark.parametrize(
         ("script", "error", "match", "expected"), SYNC_RUN_SPLIT_CLOSES
@@ -1153,8 +948,7 @@ class TestPlanClose:
         closed: list[str] = []
         make = partial(AwaitableCloseIterator, closed)
         src = _tag_loopable_source(lambda _items=None, **_: make())
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
 
         with (
             SyncExecution() as execution,
@@ -1174,109 +968,8 @@ class TestPlanClose:
         ):
             execution.run(plan, seed=seed)
 
-    @pytest.mark.parametrize("entry", _RUN_ENTRIES)
-    @pytest.mark.parametrize("pulls", _PULLS)
-    @pytest.mark.parametrize("fails", [False, True], ids=["exit", "raise"])
-    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_SEED_KINDS)
-    def test_pipeline_run_closes_its_seed_once_however_it_ends(
-        self, monkeypatch, make, unread, read, pulls, fails, entry
-    ) -> None:
-        _require_entry(entry, make, pulls)
-        closed: list[str] = []
-        unwind = SyncExecution._unwind
-        exits: list[bool] = []
-
-        def count(self, *args):
-            exits.append(True)
-            return unwind(self, *args)
-
-        monkeypatch.setattr(SyncExecution, "_unwind", count)
-        seed = None if make is None else make(closed)
-        items: list[Item] = []
-
-        with registered_modules(_closing_source(closed)), suppress(_AbortError):
-            pipeline = Pipeline.from_module("closesrc") if make is None else Pipeline()
-
-            if entry == "open":
-                with pipeline.open(seed) as stream:
-                    items += list(stream) if pulls is None else islice(stream, pulls)
-
-                    if fails:
-                        raise _AbortError
-            else:
-                stream = _start_run(entry, pipeline, seed)
-
-                try:
-                    items += list(stream) if pulls is None else islice(stream, pulls)
-
-                    if fails:
-                        raise _AbortError
-                finally:
-                    stream.close()
-
-        assert len(items) == (2 if pulls is None else pulls)
-        assert getattr(seed, "index", len(items)) == len(items)
-        started = _is_started(entry, pulls)
-        assert closed == (read if started else unread)
-        assert len(exits) == (_RUN_COUNTS.get(entry, 1) if started else 0)
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=InvalidPipelineError,
-        reason=(
-            "closing an unread async-only seed from a sync run is not yet implemented"
-        ),
-    )
-    def test_closing_an_unread_run_closes_its_async_only_seed(self) -> None:
-        closed: list[str] = []
-        Pipeline()(AsyncCloseAsyncIterator(closed)).close()
-        assert closed == _CLOSED
-
-    @pytest.mark.parametrize("entry", ["open", "call"])
-    @pytest.mark.parametrize(("make", "unread", "read"), _CLOSING_SEED_KINDS)
-    def test_a_run_that_cannot_be_planned_closes_its_seed_unread(
-        self, make, unread, read, entry
-    ) -> None:
-        closed: list[str] = []
-        seed = make(closed)
-        pipeline = Pipeline.from_module("nosuchmodule_xyz")
-
-        if entry == "open":
-            start = pipeline.open(seed).__enter__
-        else:
-            start = partial(next, pipeline(seed))
-
-        with pytest.raises(UnsupportedModuleError):
-            start()
-
-        assert closed == unread
-        assert getattr(seed, "index", 0) == 0
-
 
 class TestAsyncPlanClose:
-    @pytest.mark.parametrize(
-        ("early", "drain", "make_seed", "expected"), ARUN_SEED_CASES
-    )
-    @async_test
-    async def test_arun_closes_a_seed_once_on_exit(
-        self, make_seed, expected, early, drain
-    ) -> None:
-        closed: list[str] = []
-        plan = build_doubler_plan("double")
-
-        async with AsyncExecution() as execution:
-            run = await execution.arun(plan, seed=make_seed(closed))
-            stream = cast("AsyncItemGenerator", run)
-            assert await anext(stream) == {"x": 2}
-            assert closed == []
-
-            if early:
-                await stream.aclose()
-            elif drain:
-                assert [item async for item in stream]
-
-        assert closed == expected
-
     @pytest.mark.parametrize(("build", "make"), ASYNC_ONLY_CLOSES)
     @async_test
     async def test_arun_closes_a_value_whose_only_close_is_async(self, build, make):
@@ -1316,8 +1009,7 @@ class TestAsyncPlanClose:
             syncify(maybe_async, scope.cancel)
             return ClosingIterator(closed)
 
-        dispatcher = build_dispatcher(build_sync_definition(tag_source(src)))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(tag_source(src)))
 
         async with AsyncExecution() as execution:
             with scope:
@@ -1337,7 +1029,7 @@ class TestAsyncPlanClose:
 
         async def run_failing() -> None:
             async with AsyncExecution(settings=settings) as execution:
-                with pytest.raises(InvalidPipelineError, match="not provided"):
+                with pytest.raises(InvalidPipelineError, match="doesn't provide"):
                     await execution.arun(plan)
 
         with pytest.raises(TimeoutError):
@@ -1383,6 +1075,20 @@ class TestAsyncPlanClose:
                 await execution.arun(plan, seed=seed)
 
         assert closes == expected
+
+    @pytest.mark.parametrize(("build", "seed"), CASCADE_CLOSE_FAILURES)
+    @async_test
+    async def test_arun_closes_each_taken_branch_when_the_cascade_close_fails(
+        self, build, seed
+    ) -> None:
+        closes: list[str] = []
+        plan = build(closes)
+
+        async with AsyncExecution() as execution:
+            with pytest.raises(OSError, match="cascade"):
+                await execution.arun(plan, seed=seed)
+
+        assert closes == ["cascade", "first", "second", "third"]
 
     @async_test
     async def test_arun_awaits_a_sync_splitter_branch_whose_only_close_is_async(
@@ -1484,8 +1190,7 @@ class TestAsyncPlanClose:
     ):
         closed = []
         src = tag(lambda _items=None, **_: build(closed))
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
         seen = []
 
         with fail_after(1):
@@ -1510,7 +1215,7 @@ class TestAsyncPlanClose:
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
-        with pytest.raises(InvalidPipelineError, match="not provided"):
+        with pytest.raises(InvalidPipelineError, match="doesn't provide"):
             async with AsyncExecution() as execution:
                 await execution.arun(plan)
 
@@ -1523,7 +1228,7 @@ class TestAsyncPlanClose:
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
-        with pytest.raises(InvalidPipelineError, match="not provided") as info:
+        with pytest.raises(InvalidPipelineError, match="doesn't provide") as info:
             async with AsyncExecution() as execution:
                 await execution.arun(plan)
 
@@ -1701,8 +1406,7 @@ class TestAsyncPlanClose:
                 pulled.append(index)
                 yield {"x": index}
 
-        dispatcher = build_dispatcher(build_sync_definition(src))
-        plan = build_module_plan(dispatcher)
+        plan = build_definition_plan(build_sync_definition(src))
 
         with fail_after(1):
             async with AsyncExecution() as execution:
@@ -1738,102 +1442,3 @@ class TestAsyncPlanClose:
                 assert await anext(stream) == {"t": "a"}
 
         assert perf_counter() - start < 0.25
-
-    @pytest.mark.timeout(3)
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="a shutdown bound on a blocking sync seed close is not yet implemented",
-    )
-    @async_test
-    async def test_arun_bounds_a_blocking_sync_seed_close(self) -> None:
-        release = ThreadEvent()
-
-        class BlockingSeed:
-            def __iter__(self) -> Stream:
-                return iter([{"x": 1}])
-
-            def close(self) -> None:
-                release.wait(0.5)
-
-        settings = ExecutionSettings(shutdown_timeout=0.05)
-        start = perf_counter()
-
-        with suppress(TimeoutError):
-            async with AsyncExecution(settings=settings) as execution:
-                run = await execution.arun(
-                    build_doubler_plan("double"), seed=BlockingSeed()
-                )
-
-                async with aclosing(cast("AsyncItemGenerator", run)) as items:
-                    assert await anext(items) == {"x": 2}
-
-        assert perf_counter() - start < 0.25
-
-    @pytest.mark.parametrize("entry", _RUN_ENTRIES)
-    @pytest.mark.parametrize("pulls", _PULLS)
-    @pytest.mark.parametrize("fails", [False, True], ids=["exit", "raise"])
-    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_SEED_KINDS)
-    @async_test
-    async def test_pipeline_run_closes_its_seed_once_however_it_ends(
-        self, monkeypatch, make, unread, read, pulls, fails, entry
-    ) -> None:
-        _require_entry(entry, make)
-        closed: list[str] = []
-        unwind = AsyncExecution._aunwind
-        exits: list[bool] = []
-
-        async def count(self, *args):
-            exits.append(True)
-            return await unwind(self, *args)
-
-        monkeypatch.setattr(AsyncExecution, "_aunwind", count)
-        seed = None if make is None else make(closed)
-        items: list[Item] = []
-
-        with registered_modules(_closing_source(closed)), suppress(_AbortError):
-            pipeline = Pipeline.from_module("closesrc") if make is None else Pipeline()
-
-            if entry == "open":
-                async with pipeline.open(seed) as stream:
-                    items += await _apull(stream, pulls)
-
-                    if fails:
-                        raise _AbortError
-            else:
-                stream = _start_run(entry, pipeline, seed)
-
-                try:
-                    items += await _apull(stream, pulls)
-
-                    if fails:
-                        raise _AbortError
-                finally:
-                    await stream.aclose()
-
-        assert len(items) == (2 if pulls is None else pulls)
-        assert getattr(seed, "index", len(items)) == len(items)
-        started = _is_started(entry, pulls)
-        assert closed == (read if started else unread)
-        assert len(exits) == (_RUN_COUNTS.get(entry, 1) if started else 0)
-
-    @pytest.mark.parametrize("entry", ["open", "call"])
-    @pytest.mark.parametrize(("make", "unread", "read"), _ASYNC_CLOSING_SEED_KINDS)
-    @async_test
-    async def test_a_run_that_cannot_be_planned_closes_its_seed_unread(
-        self, make, unread, read, entry
-    ) -> None:
-        closed: list[str] = []
-        seed = make(closed)
-        pipeline = Pipeline.from_module("nosuchmodule_xyz")
-
-        if entry == "open":
-            start = pipeline.open(seed).__aenter__
-        else:
-            start = partial(anext, aiter(pipeline(seed)))
-
-        with pytest.raises(UnsupportedModuleError):
-            await start()
-
-        assert closed == unread
-        assert getattr(seed, "index", 0) == 0

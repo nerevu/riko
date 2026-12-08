@@ -126,7 +126,7 @@ Open decision (triaged 2026-10-06): `ModuleDefinition(sync_pipe=…/async_pipe=�
 plain undecorated callables (documented, and run by both executions), but its slots and
 `ResolvedModule`'s are typed `SyncModuleWrapper`/`AsyncModuleWrapper`, whose declared
 members (`name`, `type`, `subtype`, `subtypes`, `pollable`, `loopable`, `is_async`) a
-plain callable lacks. Readers cope with `getattr` defaults, and `gen_registry_catalog`
+plain callable lacks. Readers cope with `getattr` defaults, and `get_module_metadata`
 skips such definitions by catching `AttributeError`. The module contract decides one of:
 normalize plain callables at the definition boundary (stamping declared metadata),
 reject them, or type the slots honestly. Do not stamp metadata or widen the slot types
@@ -181,22 +181,15 @@ An installed Python plugin has host-process privileges; package installation is 
 decision.
 
 The evidence for all of this is one real external package, not another hundred internal
-tests. Keep the `implementation-sequence.md` R12 proof as a hard pre-1.0 release
-criterion: entry-point registration, a declared `Resource` dependency, a sync-only or
-async-only implementation adapted in the opposite execution mode, an external
-`Publisher`/`Subscription` or `StateStore`, generated discoverability that includes the
-extension, and no core edit.
+tests. Keep the external-package proof as a hard pre-1.0 release criterion (Core 1.0
+waits on `external-packages`): entry-point registration, a declared `Resource`
+dependency, a sync-only or async-only implementation adapted in the opposite execution
+mode, an external `Publisher`/`Subscription` or `StateStore`, generated discoverability
+that includes the extension, and no core edit.
 
 Note the division of labor with R4B: R4B proves the **runtime architecture** can hold
-real external resources early. R12 proves the **external package API**.
-
-### P14: Extensions outside core
-
-Ship provider integrations as separate packages, `riko-microsoft` and
-`riko-ai`, that plug into riko through its entry-point seam without landing in core.
-The [Autopilot provisioning](autopilot-provisioning.md) scenario is the first
-`riko-microsoft` proof; `riko-ai`'s inference contract is owned by
-[ai-inference.md](ai-inference.md).
+real external resources early. The external-package proof covers the **external package
+API**.
 
 ## 3. Canonical Workflow v2 specification
 
@@ -885,12 +878,19 @@ below specialize that foundation rather than form a competing core sequence.
 | Slice | Lands with | Status |
 | --- | --- | --- |
 | [module-contract · Module contract](#slices) |  | Planned |
+| [module-definitions · Context-local module definitions](#slices) |  | Deferred |
 | [plugin-ecosystem · Plugin ecosystem](#slices) |  | Planned |
 | [workflow-v2 · Canonical Workflow v2](#slices) | extensibility.module-contract | Planned |
+| [node-lifecycle-events · Execution and node lifecycle payloads](#slices) |  | Planned |
 | [observability · Observability integrations](#slices) |  | Planned |
 | [integrations · Integrations and connectors](#slices) |  | Planned |
 | [execution-drivers · Experimental execution drivers](#slices) |  | Planned |
 | [visual-tooling · Visual tooling](#slices) |  | Planned |
+| [external-packages · Extensions outside core](#slices) |  | Planned |
+| [preview · Preview to a node](#slices) |  | Planned |
+| [dry-run · Dry run](#slices) |  | Planned |
+| [one-store-kind · One workflow-store kind](#slices) |  | Deferred |
+| [thread-safe-registration · Thread-safe registration](#slices) |  | Planned |
 <!-- /planning-slices -->
 
 **module-contract: Module contract.** One self-describing module definition for
@@ -900,6 +900,13 @@ with configuration JSON Schema, declared ports, and catalog export. Decorator me
 arrive with typed module configuration.
 
 Earlier notes call it E1.
+
+**module-definitions: Context-local module definitions.** Context-local module
+definitions, `with_module()`, and child-Context shadowing are unscheduled. The target
+semantics stay in [execution-semantics.md](execution-semantics.md) §Context and
+resources and [module-registry.md](module-registry.md). Revive it when one process must
+run two implementations of one module name at once, such as concurrent tenants or tests
+that cannot use the global `register()`/`reset()` tier.
 
 **plugin-ecosystem: Plugin ecosystem.** Conflict policy, provenance, isolated load
 failures, compatibility checks, and allow/deny policy on top of the shipped entry-point
@@ -913,6 +920,12 @@ target contract metadata: undeclared-port and fan-in checks, registered conf, pa
 and target configuration checks, and format inference from a locator.
 
 Earlier notes call it E3.
+
+**node-lifecycle-events: Execution and node lifecycle payloads.** Execution start and
+finish, node start and finish, and per-node input/output counts and active/wait time,
+as aggregate per-node counters plus lifecycle events on the one `EventSink`, with the
+no-op default so they cost nothing unobserved; [events.md](events.md) §7 lists the
+taxonomy. Observability waits on it, since node-level traces are what it exports.
 
 **observability: Observability integrations.** Ecosystem consumers of the execution
 event transport, such as optional OpenTelemetry, with bounded, redacted payload logging.
@@ -934,6 +947,50 @@ Earlier notes call it E6.
 only.
 
 Earlier notes call it E7.
+
+**external-packages: Extensions outside core.** Provider integrations ship as separate
+packages, `riko-microsoft` and `riko-ai`, that plug into riko through its entry-point
+seam without landing in core. The [Autopilot provisioning](autopilot-provisioning.md)
+scenario is the first `riko-microsoft` proof; `riko-ai`'s inference contract is owned by
+[ai-inference.md](ai-inference.md). Before Core 1.0 freezes the extension surface, at
+least one plugin outside Core proves it with no core edit: entry-point module
+registration, a declared `Resource` dependency, a sync-only or async-only
+implementation adapted in the opposite execution mode, an external
+`Publisher`/`Subscription` or `StateStore`, and generated discoverability
+(`module-enums.fluent-discoverability`) that includes the extension and contains no
+removed `Sinks`/legacy-module surface. Operations as Code may add a second ecosystem
+proof but does not replace this one: Core 1.0 stays extensible without `riko-ops`.
+
+Earlier notes call it P14.
+
+**preview: Preview to a node.** Run a workflow up to a selected node and read a bounded
+sample there without running downstream nodes, truncating the graph to the node and its
+ancestors before planning, and refusing or stubbing upstream write and action nodes.
+[execution-semantics.md](execution-semantics.md) owns the semantics; it waits
+on R5C's `WriteNode`/`ActionNode` and module-contract's side-effect classification.
+
+**dry-run: Dry run.** An `ExecutionSettings` knob that plans and walks a workflow
+without performing its writes or actions, never a `Context` mode;
+[execution-semantics.md](execution-semantics.md) owns the semantics. It waits on the
+same R5C nodes and side-effect classification as preview.
+
+**one-store-kind: One workflow-store kind.** An adapter `ModuleStore` wraps a
+`DocumentStore`, so `WorkflowResolver` keeps one store slot instead of
+`module_store`/`document_store`, as [module-registry.md](module-registry.md) §Open ideas
+describes.
+Deferred: nothing needs it. Revive it when a third workflow-store kind arrives or the
+resolver's two slots and their module-first precedence get in the way.
+
+**thread-safe-registration: Thread-safe registration.** Make registering safe while
+other threads resolve or run workflows. Today `ModuleRegistry` register/replace and the
+resolver's resolved-workflow cache race an in-flight build: the cache checks the
+registry generation only on read (`_resolve_cached_flow` in
+`riko/runtime/_workflow_resolver.py`) and stores a freshly built wrapper unguarded. A
+build that started before a module registration can therefore publish its old wrapper
+under the new generation, and a later unseeded run of that workflow reports a missing
+seed. Until then, `register_module`, `register_target`, and `register_workflow_store`
+document registration as not thread-safe, like `temporary_registrations`. No tripwire: a
+threaded race is not a deterministic probe.
 
 ---
 

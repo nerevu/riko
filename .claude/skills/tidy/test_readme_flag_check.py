@@ -3,7 +3,7 @@ Smoke-tests readme_flag_check.py on a throwaway readme and repo.
 
 Run after editing the tidy scripts:
 
-    uv run --active pytest .claude/skills/tidy/test_readme_flag_check.py
+    uv run --active --no-sync pytest .claude/skills/tidy/test_readme_flag_check.py
 """
 
 from __future__ import annotations

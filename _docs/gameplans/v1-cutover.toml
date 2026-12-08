@@ -1,3 +1,5 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
@@ -31,8 +33,12 @@ landed = 2026-10-03
 blocked_by = ["v1-cutover.v1-classes"]
 
 [[slices]]
+id = "final-removals"
+blocked_by = ["v1-cutover.v1-compiler"]
+
+[[slices]]
 id = "sink-names"
-lands_with = ["R5C.delete"]
+lands_with = ["R5C"]
 flips = [
   "tests/internal/test_codegen.py::TestModuleCategory::test_no_module_is_a_sink",
 ]

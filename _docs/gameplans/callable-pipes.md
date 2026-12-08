@@ -40,15 +40,16 @@ function together with options raises `TypeError`;
 Do not add a parallel `PipeTraits`, `TraitOverrides`, `@riko.pipe`, signature-injection,
 or callable-context framework.
 
-**Decorated functions on `|` (unscheduled; triage 2026-10-25, re-homed out of R4C
-2026-11-03).** `pipeline | fn` raises `TypeError` for a plain function: map, flat-map,
-and whole-stream readings all fit it, so `.map(fn)` stays the only spelling. A function
-decorated with `@processor`/`@operator` declares its shape, so the target is to accept
-it on the right of `|` as an unregistered module. That needs a node that holds a
-decorated module without a registered name (today a `ModuleNode` needs `name` and a
-`CallableNode` always maps), with durable identity through `version=` and a
-process-executor story; design it with that node, not as a `|` special case. No R-phase
-owns that node yet; it needs R2B's `version=` first. Strict xfail
+**Decorated functions on `|` (R2B.decorated-or; triage 2026-10-25, re-homed out of R4C
+2026-11-03, scheduled in R2B 2026-12-05).** `pipeline | fn` raises `TypeError` for a
+plain function: map, flat-map, and whole-stream readings all fit it, so `.map(fn)` stays
+the only spelling. A function decorated with `@processor`/`@operator` declares its
+shape, so the target is to accept it on the right of `|` as an unregistered module. That
+needs a node that holds a decorated module without a registered name (today a
+`ModuleNode` needs `name` and a `CallableNode` always maps), with durable identity
+through `version=` and a process-executor story; design it with that node, not as a `|`
+special case. R2B.decorated-or owns that node, after R2B.versions gives it `version=`.
+Strict xfail
 `tests/public/test_pipeline.py::TestPipelineChaining::test_or_composes_a_decorated_processor`
 marks it (2026-10-27). The typed `__or__` overloads on `PipelineDefinition` and
 `Pipeline` accept only a pipeline or a module name, so landing it also adds a

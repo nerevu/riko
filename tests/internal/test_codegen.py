@@ -71,6 +71,7 @@ from riko.cli._gen_user_agents import (
     load_user_agents,
 )
 from riko.cli._gen_verbs import TableFormat, generate_verb_tables
+from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._workflow_definition import Workflow
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
@@ -81,7 +82,9 @@ from riko.ext.codegen import (
 )
 from riko.modules._metadata import describe_module, gen_module_catalog, list_modules
 from riko.runtime._compile import compile_workflow
+from riko.runtime._module_registry import register_module
 from riko.runtime._pipeline import Pipeline
+from riko.runtime._registrations import temporary_registrations
 from riko.runtime._resolver import dispatcher
 from riko.types._enums import UserAgent
 from riko.types._wrappers import WrapperMeta, require_wrapper_meta
@@ -93,6 +96,7 @@ from riko.types.modules import (
     SortRawRule,
 )
 from tests import TESTS_DIR, async_test, is_installed
+from tests._execution import build_pipe_wrapper
 from tests._workflows import (
     EXAMPLES_DIR,
     TEST_CONTEXT,
@@ -499,6 +503,17 @@ class TestGenerateModuleNames:
     def test_generated_names_match(self):
         entries = gen_catalog_entries()
         assert MODULE_NAMES_PATH.read_text() == generate_module_names(*entries)
+
+    def test_an_overridden_built_in_keeps_its_generated_names(self):
+        names = generate_module_names(*gen_catalog_entries())
+        ids = generate_module_ids()
+        definition = ModuleDefinition(name="count", sync_pipe=build_pipe_wrapper())
+
+        with temporary_registrations():
+            register_module(definition, replace=True)
+            assert generate_module_names(*gen_catalog_entries()) == names
+            assert generate_module_ids() == ids
+            assert "count" not in list_modules()
 
 
 class TestGenerateModuleIds:

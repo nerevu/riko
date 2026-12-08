@@ -13,17 +13,18 @@ from __future__ import annotations
 from collections import Counter
 from functools import cached_property, partial
 from inspect import Parameter, signature
-from itertools import chain, islice
+from itertools import chain, islice, repeat
 from operator import attrgetter
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from attrs import asdict, define, evolve, field, fields_dict
 
+from riko.bado._aiterutils import aauto_close, as_async
 from riko.bado._util import async_partial
-from riko.bado.itertools import aauto_close, as_async
 from riko.base._config import DEFAULT_OUTPUT
+from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import casefold_keys, map_values, resolve_default
+from riko.base._funcutils import map_values, resolve_default
 from riko.base._guards import is_async_callable, require_value
 from riko.base._iterutils import auto_close, gen_nested_mappings, gen_non_null
 from riko.base._require_guards import (
@@ -88,6 +89,7 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from riko.base._tee import TeeLimits
     from riko.definitions._context import Context
     from riko.definitions._nodes import ConfInput, RunnableNode
     from riko.types._frozendict import FrozenJSON, FrozenWorkflowEdges
@@ -203,6 +205,7 @@ class ExecutionExtras[V]:
         others: The streams wired to the node's positional input ports.
         resources: The Context resources bound to the node.
         embed: The loop node's callable selected for the loop pipe's mode.
+        tee_limits: The run's branch buffer and ``strict`` setting (for splitters).
 
     Examples:
         >>> extras = ExecutionExtras(others=[[1]])
@@ -214,17 +217,23 @@ class ExecutionExtras[V]:
     others: Sequence[V] | None = field(converter=_convert_others)
     resources: ResourceView | None = None
     embed: ModuleWrapper | None = None
+    tee_limits: TeeLimits | None = None
 
     @staticmethod
-    def _get_delivered(node: RunnableNode, *ports: ParsedPort) -> dict[str, bool]:
+    def _get_delivered(
+        node: RunnableNode, *ports: ParsedPort, takes_tee_limits: bool
+    ) -> dict[str, bool]:
         return {
             "others": any(map(attrgetter("is_positional"), ports)),
             "resources": bool(node.resources),
             "embed": isinstance(node, ModuleNode) and node.embed is not None,
+            "tee_limits": takes_tee_limits,
         }
 
     @classmethod
-    def get_names(cls, node: RunnableNode, *ports: ParsedPort) -> tuple[str, ...]:
+    def get_names(
+        cls, node: RunnableNode, *ports: ParsedPort, takes_tee_limits: bool = False
+    ) -> tuple[str, ...]:
         """
         Gets the names of the fields an execution delivers to ``node``, in field order.
 
@@ -232,16 +241,22 @@ class ExecutionExtras[V]:
             node: The node the execution calls.
             ports: The node's input ports.
 
+        Keyword Args:
+            takes_tee_limits: Whether the node's module is a splitter decorated with
+                ``takes_tee_limits=True``.
+
         Returns:
             The delivered field names.
 
         """
         names = fields_dict(cls)
-        delivered = cls._get_delivered(node, *ports)
+        delivered = cls._get_delivered(node, *ports, takes_tee_limits=takes_tee_limits)
         return tuple(filter(delivered.get, names))
 
     @property
-    def kwargs(self) -> dict[str, Sequence[V] | ResourceView | ModuleWrapper]:
+    def kwargs(
+        self,
+    ) -> dict[str, Sequence[V] | ResourceView | ModuleWrapper | TeeLimits]:
         """The fields that are set, keyed by name."""
         return asdict(self, recurse=False, filter=lambda _, value: value is not None)
 
@@ -277,8 +292,8 @@ class ExecutionExtras[V]:
             inputs: The node's ``named`` and ``others`` streams, as the call reads them.
 
         Returns:
-            Each ``named`` stream by port name. Plus ``others``, ``resources``, and
-            ``embed`` when they are set.
+            Each ``named`` stream by port name. Plus ``others``, ``resources``,
+            ``embed``, and ``tee_limits`` when they are set.
 
         Examples:
             >>> extras = ExecutionExtras(others=[[1], [2]])
@@ -287,8 +302,7 @@ class ExecutionExtras[V]:
             {'other': 2, 'others': (1, 1)}
 
         """
-        others, resources = inputs.others, self.resources
-        mapped = ExecutionExtras(others=others, resources=resources, embed=self.embed)
+        mapped = evolve(self, others=inputs.others)
         return {**inputs.named, **mapped.kwargs}
 
 
@@ -299,11 +313,14 @@ def _get_keyword_names(*funcs: Func[object]) -> frozenset[str]:
     return frozenset(p.name for p in params if p.kind in _KEYWORD_KINDS)
 
 
-_RESERVED_INPUTS = frozenset(
-    {"item", *fields_dict(ExecutionExtras), *_CALL_OPTION_NAMES}
+_SPLITTER_EXTRAS = frozenset({"tee_limits"})
+_RESERVED_INPUTS = (
+    frozenset({"item", *fields_dict(ExecutionExtras), *_CALL_OPTION_NAMES})
+    - _SPLITTER_EXTRAS
 ) | _get_keyword_names(NodeCall.__call__, build_call)
 
 _PROCESSOR_RESERVED_INPUTS = _RESERVED_INPUTS | {"count"}
+_SPLITTER_RESERVED_INPUTS = _RESERVED_INPUTS | _SPLITTER_EXTRAS
 _rmodule_conf_converter = conf_converter(what="ModuleNode 'conf'")
 
 
@@ -492,6 +509,13 @@ class ResolvedModule:
         return is_splitter(self._metadata_pipe)
 
     @property
+    def takes_tee_limits(self) -> bool:
+        """Whether the module is a splitter whose pipes take the run's split limits."""
+        pipes = gen_non_null((self.sync_pipe, self.async_pipe))
+        has_flags = all(map(_has_flag, pipes, repeat("takes_tee_limits")))
+        return self.is_splitter and has_flags
+
+    @property
     def is_source(self) -> bool:
         """
         Whether the module creates items on its own and needs no input stream.
@@ -504,7 +528,7 @@ class ResolvedModule:
 def _gen_references(value: FrozenJSON | FrozenConf) -> Iterator[tuple[str, str]]:
     """Generates ``subkey``/``terminal`` case-insensitive matched references."""
     for mapping in gen_nested_mappings(value):
-        folded = casefold_keys(mapping)
+        folded = DotDict(mapping)
         pairs = ((key, folded.get(key)) for key in _REFERENCE_KEYS)
         yield from (
             (key, ref) for key, ref in pairs if isinstance(ref, str) and ref != ""
@@ -770,7 +794,9 @@ class _PreparedBase:
     def extras(self) -> ExtraNames:
         """The names of the extra inputs delivered with each item, in call order."""
         named = gen_non_null(port.name for port in self.input_ports)
-        delivered = ExecutionExtras.get_names(self.node, *self.input_ports)
+        delivered = ExecutionExtras.get_names(
+            self.node, *self.input_ports, takes_tee_limits=self.module.takes_tee_limits
+        )
         return (*named, *delivered)
 
     @cached_property
@@ -1576,8 +1602,14 @@ class ExecutionPlan:
     def _is_reserved_input(self, port_key: PortKey) -> bool:
         node_id, port = port_key
         module = self.modules.get(node_id)
-        is_processor = module is not None and module.is_processor
-        reserved = _PROCESSOR_RESERVED_INPUTS if is_processor else _RESERVED_INPUTS
+
+        if module is not None and module.is_processor:
+            reserved = _PROCESSOR_RESERVED_INPUTS
+        elif module is not None and module.is_splitter:
+            reserved = _SPLITTER_RESERVED_INPUTS
+        else:
+            reserved = _RESERVED_INPUTS
+
         positional = frozenset() if module is None else module._positional_names  # pyright: ignore[reportPrivateUsage]
         return parse_port(port).name in reserved | positional
 

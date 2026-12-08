@@ -1,6 +1,7 @@
 # Performance measurement gameplan
 
-> **Scope:** An unsequenced refinement — not yet a P-track phase. Owns how riko
+> **Scope:** A refinement with no slice until planning-data.runtime-tomls gives it one.
+> Owns how riko
 > *measures* performance: the `benchmark` console script's harness and output grammar,
 > the historical-commit regression runner (`benchmark-commits`), and the profiler
 > methodology. It changes no runtime contract; optimizing a measured code path stays
@@ -14,7 +15,7 @@
 >
 > **Ownership boundary.** [execution-semantics.md](execution-semantics.md) owns runtime
 > semantics. [bado-anyio-alignment.md](bado-anyio-alignment.md) owns the
-> helper-replacement decision rule and the `_pool_stream` memory-stream instrumentation
+> helper-replacement decision rule and the `_start_pool` memory-stream instrumentation
 > that specializes this plan to its audit. [testing.md](testing.md) owns
 > `test_benchmark`'s test-side knobs (`RIKO_BENCHMARK_DELAY`, `RIKO_BENCHMARK_WORKERS`).
 > [cli.md](cli.md) owns the Click command contract any new command uses.
@@ -340,7 +341,8 @@ Acceptance:
 
 ## 7. Relationship to the P-track
 
-* **Unsequenced** — no phase owns this; its natural slot is before the pre-1.0
+* **No owner yet** — planning-data.runtime-tomls turns its steps into slices; their
+  natural slot is before the pre-1.0
   optimization freeze in [release-readiness.md](release-readiness.md) and alongside
   [bado-anyio-alignment.md](bado-anyio-alignment.md), whose helper audit depends on step
   1.

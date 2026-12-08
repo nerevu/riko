@@ -3,7 +3,8 @@ Smoke-tests repoint_hashes.py on a throwaway repo whose history was rewritten.
 
 Run after editing repoint_hashes.py:
 
-    uv run --active pytest .claude/skills/wrapup/test_repoint_hashes.py --no-cov
+    uv run --active --no-sync pytest .claude/skills/wrapup/test_repoint_hashes.py \\
+        --no-cov
 """
 
 from __future__ import annotations

@@ -2,7 +2,8 @@
 Prints every doctest example (source -> want) of the doctest containing each line.
 
 Usage:
-    uv run --active python .claude/skills/audit-tests/dump_doctests.py PATH:LINE ...
+    uv run --active --no-sync python .claude/skills/audit-tests/dump_doctests.py \\
+        PATH:LINE ...
 
 Purpose: settle /audit-tests doctest-args, doctest-raises, and doctest-balance leads
 in one call instead of opening each docstring.
