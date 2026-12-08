@@ -2779,7 +2779,7 @@ subscription with no publishers yields an empty stream at once, and a subscripti
 completes when its last publisher does.
 
 **R7.drop-policy: Drop only on bounded subscriptions.** Drop-oldest exists only on
-`Pipeline.subscribe(buffer_size > 0, overflow="drop")`; `buffer_size=0` with
+`Pipeline.subscribe(buffer > 0, overflow="drop")`; `buffer=0` with
 `overflow="drop"` is a validation error, and split/fan-out never drop.
 
 **R7.branch-buffer: Lossless branch lag buffer.** Split/fan-out branches hold a

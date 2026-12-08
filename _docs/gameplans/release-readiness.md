@@ -85,7 +85,7 @@ Release-readiness gates these outcomes:
 - eager local subscription declarations, with no `next(receiver)` priming;
 - no `PENDING` records on the data stream — waiting is a `Subscription` concern, not an
   `Item` variant;
-- bounded buffers with `buffer_size=0` / rendezvous as the default;
+- bounded buffers with `buffer=0` / rendezvous as the default;
 - lossless/blocking behavior by default, with explicit opt-in drop semantics only where
   the subscription contract permits it;
 - pub/sub runtime state owned by each private execution, never by process globals or
@@ -97,8 +97,9 @@ Release-readiness gates these outcomes:
 - local `publish(subscription_pipeline)` attaches the complete side branch to the owning
   execution, so cleanup does not depend on the user draining ignored branch output.
 
-**Vocabulary:** `others`→`targets`, `max_len`→`buffer_size`,
-`max_wait`→`timeout`/`idle_timeout`. `func` is retained intentionally: it runs at
+**Vocabulary:** `others`→`targets`, `max_len`→`buffer` (a `Limit` bound that
+`math.inf` lifts). `max_wait` has no settled replacement: R7.pubsub either keeps bounded
+waiting on the subscription or retires it. `func` is retained intentionally: it runs at
 subscription delivery/materialization time, which is semantically different from
 ordinary downstream UDF evaluation timing. This is a clean break for the final public
 Pipeline API; legacy low-level names are migration inputs only until R7 removes them.
