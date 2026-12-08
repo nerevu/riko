@@ -469,7 +469,9 @@ CLASS_HISTORY = {
             "(10-04 text source splitting; no decode call); beee7028 (10-28 decoded "
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
             "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
-            "locale encoding; no decode call)"
+            "locale encoding; no decode call); <[FIX] Fix export framing and byte "
+            "counts> (12-08 export byte count of multibyte text and a short last "
+            "chunk; a meza miscount, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -637,7 +639,10 @@ CLASS_HISTORY = {
     "serializer-framing": BugClass(
         (
             "4e4a8f1c (09-09 double headers); b347201e (11-14 JSONL newline); a6a9fd07 "
-            "(11-27 export appended a second JSON document)"
+            "(11-27 export appended a second JSON document); <[FIX] Fix export framing "
+            "and byte counts> (12-08 export append joined a record onto an "
+            "unterminated last line); <[FIX] Fix export framing and byte counts> "
+            "(12-08 indented JSONL spread a record over several lines)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "

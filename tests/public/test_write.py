@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 import tempfile
-from io import BytesIO
+from io import BytesIO, StringIO
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -380,6 +380,27 @@ WHOLE_DOCUMENT_APPENDS = [
 ]
 
 
+class _UnseekableText(StringIO):
+    """Stands in for a text stream that cannot seek, such as a pipe."""
+
+    def seekable(self) -> bool:
+        return False
+
+
+# Formats appended onto a file whose last line has no line ending, and their options.
+UNTERMINATED_APPENDS = [
+    pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
+    pytest.param("jsonl", {}, b'{"x": 0}', b'{"x": 0}\n{"x": 1}\n', id="jsonl"),
+]
+
+
+# Writes whose written byte count differs from their character or chunk count.
+BYTE_COUNTS = [
+    pytest.param([{"x": 1}], {"chunksize": 8}, id="short-last-chunk"),
+    pytest.param([{"x": "\u00e9"}], {}, id="multibyte"),
+]
+
+
 class TestExportFormats:
     """``export`` serializes each format and routes its writer and converter options."""
 
@@ -420,6 +441,42 @@ class TestExportFormats:
         export([{"x": 0}], "jsonl", str(path), mode="ab")
         export([{"x": 1}], "jsonl", str(path), mode="ab")
         assert path.read_bytes() == b'{"x": 0}\n{"x": 1}\n'
+
+    @pytest.mark.parametrize(
+        ("typ", "kwargs", "existing", "expected"), UNTERMINATED_APPENDS
+    )
+    def test_append_ends_an_unterminated_last_line_first(
+        self, tmp_path, typ, kwargs, existing, expected
+    ):
+        path = tmp_path / f"out.{typ}"
+        path.write_bytes(existing)
+        export([{"x": 1}], typ, str(path), mode="ab", **kwargs)
+        assert path.read_bytes() == expected
+
+    def test_indented_jsonl_raises_before_writing(self, tmp_path):
+        path = tmp_path / "out.jsonl"
+
+        with pytest.raises(ValueError, match="cannot be indented"):
+            export([{"x": 1}], "jsonl", str(path), indent=2)
+
+        assert not path.exists()
+
+    @pytest.mark.parametrize(("items", "kwargs"), BYTE_COUNTS)
+    def test_returns_the_bytes_written(self, tmp_path, items, kwargs):
+        path = tmp_path / "out.json"
+        assert export(items, "json", str(path), **kwargs) == path.stat().st_size
+
+    def test_an_unseekable_file_returns_the_writers_count(self):
+        f = _UnseekableText()
+        assert export([{"x": 1}], "json", f) == len(f.getvalue())
+
+    def test_returns_the_bytes_written_to_an_open_file(self, tmp_path):
+        path = tmp_path / "out.json"
+
+        with path.open("w", encoding="utf-8") as f:
+            count = export([{"x": "\u00e9"}], "json", f)
+
+        assert count == path.stat().st_size
 
     @pytest.mark.parametrize(("typ", "mode"), WHOLE_DOCUMENT_APPENDS)
     def test_whole_document_append_raises(self, tmp_path, typ, mode):

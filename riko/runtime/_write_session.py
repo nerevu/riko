@@ -28,6 +28,7 @@ from riko.definitions._write import (
 )
 from riko.io._reencode import BytesReencoder, IterStringIO, Reencoder
 from riko.io._serialization import serialize_items
+from riko.io._sync import ends_with_newline
 from riko.types._enums import FmtLike, Formats, StrLike
 
 if TYPE_CHECKING:
@@ -190,17 +191,6 @@ class _SyncFileWriteSession(_FileWriteSession):
         super().__init__(prepared)
         self._handle: BinaryIO | None = None
 
-    def ends_with_newline(self) -> bool:
-        """Whether ``path``'s final byte is a newline, checked in binary."""
-        try:
-            with self.path.open("rb") as f:
-                f.seek(-1, 2)
-                result = f.read(1) == b"\n"
-        except OSError:
-            result = False
-
-        return result
-
     @property
     def initial_file_size(self) -> int:
         """The size of ``path`` in bytes before this session writes, or 0 if absent."""
@@ -216,7 +206,7 @@ class _SyncFileWriteSession(_FileWriteSession):
     def needs_newline(self) -> bool:
         if self._needs_newline is None:
             if self.append_mode and self.initial_file_size:
-                self._needs_newline = not self.ends_with_newline()
+                self._needs_newline = not ends_with_newline(self.path)
             else:
                 self._needs_newline = False
         elif self._needs_newline and self._written:
@@ -394,7 +384,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
         self._ahandle: AsyncFile[bytes] | None = None
 
     async def aends_with_newline(self) -> bool:
-        """Whether ``path``'s final byte is a newline, checked in binary."""
+        """Whether ``path``'s final byte is a newline."""
         try:
             async with await async_open(self.path, "rb") as f:
                 await f.seek(-1, 2)

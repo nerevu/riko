@@ -140,6 +140,18 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/78>
 
+### 9. `write` miscounts the bytes it wrote
+
+- **Defect:** `meza.io.write` adds `chunksize or len(text)` per chunk, so it counts
+  characters rather than bytes and a full chunk for a short last one.
+- **Workaround:** `_write_destination` (`riko/runtime/_export.py`) returns a path's size
+  change, or a file's position change, instead of meza's count.
+- **Canary:**
+  `tests/internal/test_upstream.py::TestMeza::test_write_returns_the_bytes_written`.
+- **Delete on fix:** the size and position bookkeeping in `_write_destination`; keep the
+  newline it adds before appending.
+- **Upstream branch/PR:** none yet.
+
 ## mezmorize
 
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko

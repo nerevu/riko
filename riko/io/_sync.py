@@ -603,6 +603,29 @@ def get_temp_file() -> IO[bytes]:
     return NamedTemporaryFile(delete=True, delete_on_close=False)
 
 
+def ends_with_newline(path: Path) -> bool:
+    """
+    Whether ``path``'s final byte is a newline.
+
+    A missing or empty file has no final newline.
+
+    Examples:
+        >>> with get_temp_path("items.jsonl") as temp_path:
+        ...     _ = temp_path.write_bytes(b'{"x": 0}')
+        ...     ends_with_newline(temp_path)
+        False
+
+    """
+    try:
+        with path.open("rb") as f:
+            f.seek(-1, 2)
+            result = f.read(1) == b"\n"
+    except OSError:
+        result = False
+
+    return result
+
+
 @contextmanager
 def get_temp_path(filename: str = "tmp", *, delete: bool = True) -> Generator[Path]:
     """

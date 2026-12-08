@@ -2654,7 +2654,9 @@ header's column order. Tripwire:
 `export`'s destination path (`f`, `riko/runtime/_export.py`) folds into the write
 session here (or is dropped), so writing to a destination has one authority; until then
 `export` refuses an append `mode` for a whole-document format, mirroring `FileTarget`'s
-rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`).
+rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`), and ends
+an unterminated last line before appending to a path through the write session's
+`ends_with_newline` probe (`riko/io/_sync.py`), which this phase folds as well.
 
 **R5C.add: Common effect runtime.** `WriteNode`/`ActionNode` execute through the common
 effect runtime and report `WriteResult`/`ActionResult` through `EventSink`.
