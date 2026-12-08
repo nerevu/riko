@@ -1,7 +1,16 @@
+area = "feed-native"
+
 # slices
 
 [[slices]]
 id = "source-normalization"
+
+[[slices]]
+id = "timeout"
+blocked_by = ["R5A"]
+
+[[slices]]
+id = "streaming-fetch"
 
 [[slices]]
 id = "lazy-operators"
@@ -9,10 +18,6 @@ blocked_by = ["R5A"]
 
 [[slices]]
 id = "bounded-reducers"
-blocked_by = ["R5A"]
-
-[[slices]]
-id = "timeout"
 blocked_by = ["R5A"]
 
 [[slices]]
@@ -26,9 +31,6 @@ lands_with = ["R7.fan-in"]
 [[slices]]
 id = "streaming-write"
 lands_with = ["R5C"]
-
-[[slices]]
-id = "streaming-fetch"
 
 [[slices]]
 id = "legacy-seams"

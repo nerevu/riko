@@ -25,20 +25,20 @@ id = "drift-sentinel"
 blocked_by = ["highergov-feed.source-schema-adapters"]
 
 [[slices]]
-id = "execution-hardening"
-blocked_by = ["highergov-feed.integration"]
-
-[[slices]]
-id = "row-stream-csv"
-blocked_by = ["highergov-feed.integration", "highergov-feed.schema-drift-core"]
-
-[[slices]]
 id = "feed-native-integration"
 blocked_by = [
   "highergov-feed.integration",
   "feed-native-streaming.source-normalization",
   "feed-native-streaming.timeout",
 ]
+
+[[slices]]
+id = "execution-hardening"
+blocked_by = ["highergov-feed.integration"]
+
+[[slices]]
+id = "row-stream-csv"
+blocked_by = ["highergov-feed.integration", "highergov-feed.schema-drift-core"]
 
 [[slices]]
 id = "shared-projections"

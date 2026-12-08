@@ -159,9 +159,9 @@ checkpoint layer.
 | [source-schema-adapters · Source-specific schema adapters](#revised-roadmap) |  | Planned |
 | [integration · HigherGov integration](#revised-roadmap) |  | Planned |
 | [drift-sentinel · Drift sentinel](#revised-roadmap) |  | Planned |
+| [feed-native-integration · Feed-native streaming integration](#revised-roadmap) |  | Planned |
 | [execution-hardening · Execution hardening driven by production](#revised-roadmap) |  | Planned |
 | [row-stream-csv · Optional row-stream CSV migration](#revised-roadmap) |  | Planned |
-| [feed-native-integration · Feed-native streaming integration](#revised-roadmap) |  | Planned |
 | [shared-projections · State, batch, and RDP projections](#revised-roadmap) |  | Planned |
 <!-- /planning-slices -->
 
@@ -215,7 +215,8 @@ Earlier notes call it HG-7.
 
 **feed-native-integration: Feed-native streaming integration.** HigherGov's async I/O
 paths use Feed-native sources and parsers through the common `Pipeline` execution
-bridge.
+bridge. The
+[M9 release gate](implementation-sequence.md#m9-highergov-streaming-release) ships it.
 
 Earlier notes call it HG-8.
 

@@ -259,6 +259,13 @@ blocked_by = [
 [milestones.M8]
 blocked_by = ["M2", "mcp.streamable-http", "mcp.mcp-discovery"]
 
+[milestones.M9]
+blocked_by = [
+  "M7",
+  "highergov-feed.feed-native-integration",
+  "feed-native-streaming.streaming-fetch",
+]
+
 # lanes
 
 [lanes.docstring-ratchet]

@@ -414,8 +414,8 @@ publish/subscribe, batching, and loops.
 
 **config: Module configuration.** Literal `DotDict` access and strict conf contracts.
 
-**feed-native: Feed-native streaming.** The per-item envelope and the final
-legacy-seam cleanup.
+**feed-native: Feed-native migration.** The per-item envelope, per-module streaming
+work, and the final legacy-seam cleanup.
 
 **state: Cache, effects & state.** Replay, write/action effects, durable state, and
 idempotency.
@@ -2254,10 +2254,11 @@ The migrated callables run through `Pipeline.map`/`flat_map` with no direct exec
 code, removed required fields fail before transformation, golden fixtures match the
 pre-riko output, and one drift report covers every source at its earliest boundary.
 
-**Not in M7:** the HigherGov `execution-hardening`, `row-stream-csv`,
-`feed-native-integration`, and `shared-projections` slices, which production findings
-or measurements trigger; and the Airtable-to-Pipedrive workflow migration itself, which
-the HigherGov repository owns (only its schema adapter is in the gate).
+**Not in M7:** `feed-native-integration`, which M9 gates; the HigherGov
+`execution-hardening`, `row-stream-csv`, and `shared-projections` slices, which
+production findings or measurements trigger; and the Airtable-to-Pipedrive workflow
+migration itself, which the HigherGov repository owns (only its schema adapter is in the
+gate).
 
 ### M8: HigherGov MCP source release
 
@@ -2290,6 +2291,37 @@ items within an explicit record bound, since every tool call spends HigherGov's 
 stay research areas in [highergov-feed.md](highergov-feed.md#additional-research-areas);
 and the two adopted HigherGov uses that need no riko MCP client (exploring before
 fixing contracts, cheaper document summaries).
+
+### M9: HigherGov streaming release
+
+Ship the release that moves HigherGov's async I/O onto Feed-native sources and parsers,
+with every fetch read as its parser consumes it.
+
+A milestone, not an R-phase, per [highergov-feed.md](highergov-feed.md) and
+[feed-native-streaming.md](feed-native-streaming.md). Scheduled 2026-12-08 after M7
+(user); M8 does not wait on it, and it does not wait on M8.
+
+**M7: HigherGov already runs in production.** Streaming replaces a working
+`Pipeline` integration rather than standing in for one.
+
+**highergov-feed.feed-native-integration: HigherGov's async paths stream.** Its
+sources and parsers run Feed-native through the common `Pipeline` execution bridge,
+which brings `feed-native-streaming.source-normalization` and
+`feed-native-streaming.timeout` with it.
+
+**feed-native-streaming.streaming-fetch: bounded-memory fetches.** Without it a
+Feed-native parser still reads a fully buffered body, so a large or slow HigherGov
+fetch holds the whole response in memory.
+
+Gate: M7, `highergov-feed.feed-native-integration`, and
+`feed-native-streaming.streaming-fetch`. Acceptance: HigherGov's migrated async fetches
+run on Feed-native sources and parsers with no whole-source materialization, a fetch
+holds bounded memory whatever the body size, and a source blocked past its deadline
+times out.
+
+**Not in M9:** the other Feed-native operator rewrites (`lazy-operators`,
+`bounded-reducers`) and the remaining HigherGov slices (`execution-hardening`,
+`row-stream-csv`, `shared-projections`), which wait for a consumer.
 
 ### R5A: Per-item results and provenance
 
