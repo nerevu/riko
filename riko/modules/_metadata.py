@@ -89,8 +89,10 @@ def _metadata_from_targets(
     return metadata
 
 
-def _load_registry_metadata(name: str) -> ModuleMetadata | None:
-    if definition := module_registry.load_definition(name):
+def _load_registry_metadata(
+    name: str, definition: ModuleDefinition | None
+) -> ModuleMetadata | None:
+    if definition is not None:
         pipes = filter(is_callable, map(definition.get_pipe, (True, False)))
     else:
         pipes = ()
@@ -133,10 +135,10 @@ def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
         builtin = definition is None
         module = import_or_else(f"{_PACKAGE}.{canonical}") if builtin else None
     else:
-        builtin, module = False, None
+        builtin, module, definition = False, None, None
 
     if not builtin:
-        metadata = _load_registry_metadata(canonical)
+        metadata = _load_registry_metadata(canonical, definition)
     elif module is None:
         metadata = None
     else:
@@ -172,7 +174,9 @@ def gen_registry_catalog() -> Iterator[ModuleMetadata]:
 
     """
     for name in module_registry.discovered_names:
-        if metadata := _load_registry_metadata(name):
+        definition = module_registry.load_definition(name)
+
+        if metadata := _load_registry_metadata(name, definition):
             yield metadata
 
 
@@ -363,9 +367,10 @@ def describe_module(
         definition: ModuleDefinition | None = ModuleDefinition.from_pipe(name)
     elif canonical := normalize_module_name(name):  # module name
         definition = module_registry.load_definition(canonical)
-        module = import_or_else(f"{_PACKAGE}.{canonical}")
 
-        if definition is None and module is not None:
+        if definition is None and (
+            (module := import_or_else(f"{_PACKAGE}.{canonical}")) is not None
+        ):
             definition = ModuleDefinition.from_module(module, name=canonical)
 
         if (
