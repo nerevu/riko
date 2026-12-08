@@ -252,7 +252,7 @@ blocked_by = [
   "R2B",
   "R5B",
   "R7",
-  "testing.typing",
+  "testing.typing-coverage",
   "v1-cutover.final-removals",
   "extensibility.external-packages",
   "extensibility.plugin-ecosystem",

@@ -120,7 +120,7 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
 | [M8 · HigherGov MCP source release](gameplans/implementation-sequence.md#m8-highergov-mcp-source-release) | Planned |  |  |
 | [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
-| [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | In progress |  |  |
+| [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | Planned |  |  |
 <!-- /planning-track-r -->
 
 ## P1: API boundaries

@@ -648,7 +648,8 @@ public/internal/functional layout (§ 3), `manage lint --tests`, and the uncover
 ratchet (`manage test --ratchet`) shipped under the ownership rule of § 1; its exit test
 is `public/test_modules.py` (extended public/EXT `__all__`; no accidental internal
 exports; see [MILESTONES.md](../MILESTONES.md)). The type-check tier the phase also
-named shipped as the `typing` slice ([§ Slices](#slices)).
+named shipped as the `typing` slice; its public-surface coverage is the open
+`typing-coverage` slice ([§ Slices](#slices)).
 
 ## 7. Operations as Code and cross-package test ownership
 
@@ -742,6 +743,7 @@ copy).
 | --- | --- | --- |
 | [typing · Type-check test split](#slices) |  | Complete |
 | [split-destinations · Splits and merges find an existing home](#slices) |  | Complete |
+| [typing-coverage · Public-surface type-check cases](#slices) |  | Planned |
 | [public-surface-imports · Public tests import only supported names](#slices) |  | Planned |
 | [import-lint-cases · Same-layer import contract cases](#slices) |  | Planned |
 | [lifetime-proofs · Execution lifetime proofs](#slices) |  | Planned |
@@ -770,20 +772,6 @@ has assignment cases only, and an undeclared attribute is not a case.
 
 Earlier notes call it P13.typing.
 
-**public-surface-imports: Public tests import only supported names.** `manage lint
---tests` checks every `public/` import against `riko/base/_api_surface.py` instead of
-banning only underscore-prefixed names, including the public-case files in
-`tests/typing/`, since pyright's private-usage rule does not flag imports from private
-modules; the non-surface names § 3 lists move or get an allowlist first.
-
-**import-lint-cases: Same-layer import contract cases.**
-`tests/internal/test_cli.py::TestImportArchitectureLint` covers the cases § 3's
-import-linter coverage gap lists as not yet covered.
-
-**lifetime-proofs: Execution lifetime proofs.** The functional external-resource
-lifecycle matrix of § 5b (sync and async resources under sync and async execution)
-and its two internal drift guards.
-
 **split-destinations: Splits and merges find an existing home.** Repeated splits no
 longer leave several small files that share a concept. `riko/cli/_lint_tests.py` ranks a
 file's same-tier siblings by how many riko `(module, name)` import pairs they share
@@ -801,3 +789,22 @@ destination files per class as `before -> after` sizes, marked `(past 2000)` whe
 `--plan-concept REGEX FILE` plans a concept split: the tests whose names match, the
 helpers only they use (with line counts), the shared helpers, and the same destination
 rows. Raised 2026-12-08.
+
+**typing-coverage: Public-surface type-check cases.** Type-check cases on the supported
+surface for each stable and extension entry point, so completion criterion 18 rests on
+the public API's types and not only on the frozen-field and decorator cases that exist
+today.
+
+**public-surface-imports: Public tests import only supported names.** `manage lint
+--tests` checks every `public/` import against `riko/base/_api_surface.py` instead of
+banning only underscore-prefixed names, including the public-case files in
+`tests/typing/`, since pyright's private-usage rule does not flag imports from private
+modules; the non-surface names § 3 lists move or get an allowlist first.
+
+**import-lint-cases: Same-layer import contract cases.**
+`tests/internal/test_cli.py::TestImportArchitectureLint` covers the cases § 3's
+import-linter coverage gap lists as not yet covered.
+
+**lifetime-proofs: Execution lifetime proofs.** The functional external-resource
+lifecycle matrix of § 5b (sync and async resources under sync and async execution)
+and its two internal drift guards.

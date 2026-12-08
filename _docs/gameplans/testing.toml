@@ -11,6 +11,9 @@ id = "split-destinations"
 landed = 2026-12-08
 
 [[slices]]
+id = "typing-coverage"
+
+[[slices]]
 id = "public-surface-imports"
 
 [[slices]]
