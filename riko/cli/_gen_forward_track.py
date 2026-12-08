@@ -482,11 +482,11 @@ def _build_areas(
     plans = {n.id for n in nodes if isinstance(n, PlanFile)}
     open_legs = {
         n.id: {
-            data.get_leg(item.ref)
+            data.get_gate(item.ref)
             for item in n.slices
             if not item.deferred and data.get_status(item.ref) != "complete"
         }
-        or {data.get_leg(n.id)}
+        or {data.get_gate(n.id)}
         for n in nodes
         if n.id not in plans
     }
@@ -803,7 +803,7 @@ def build_forward_track(
         n for n in nodes if n.kind == "milestone" and _MILESTONE.fullmatch(n.id)
     ]
     accepted = [n for n in milestones if not n.proposed]
-    finals = [n for n in accepted if data.get_leg(n.id) is None]
+    finals = [n for n in accepted if data.get_gate(n.id) is None]
     shown = {n.id for n in [*phases, *milestones]}
     candidates = (
         ref
@@ -817,7 +817,11 @@ def build_forward_track(
         raise ValueError("no ready slice belongs to a main-track planning phase")
 
     owner = data.slices[focus].container
-    legs = (data.get_leg(focus), data.get_leg(owner), finals[-1].id if finals else None)
+    legs = (
+        data.get_gate(focus),
+        data.get_gate(owner),
+        finals[-1].id if finals else None,
+    )
     open_decisions = (
         ref
         for ref, item in data.decisions.items()

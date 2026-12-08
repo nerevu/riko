@@ -186,7 +186,7 @@ class _Homes(NamedTuple):
     problems: tuple[str, ...]
 
 
-def _natural_key(ref: str) -> tuple[str | int, ...]:
+def get_natural_key(ref: str) -> tuple[str | int, ...]:
     """Gets a sort key that orders digit runs by value, so ``X4A < X4B < X10``."""
     parts = _DIGITS.split(ref)
     return tuple(int(part) if index % 2 else part for index, part in enumerate(parts))
@@ -1073,32 +1073,57 @@ class PlanningData:
         inherited = () if owner is None or item.lands_with else owner.blocked_by
         return (*item.blocked_by, *inherited)
 
-    @cached_property
-    def _graph(self) -> nx.DiGraph[str]:
+    def _build_graph(self, *edges: Edge, chained: bool) -> nx.DiGraph[str]:
+        """
+        Builds the ref graph of slice membership, riders, and ``edges``.
+
+        A chained graph also runs each container's self-landing slices in order and
+        points a container's edges at its first one. Otherwise a container's edges
+        reach each of its self-landing slices, as its blockers do, and a rider also
+        leads to its hosts, since it ships with them.
+        """
         graph: nx.DiGraph[str] = nx.DiGraph()
         graph.add_nodes_from(chain(self.containers, self.slices))
+        landers = {
+            owner.id: [item.ref for item in owner.slices if item.is_chained]
+            for owner in self._owners
+        }
 
         for owner in self._owners:
             refs = [item.ref for item in owner.slices if item.ref != owner.id]
-            landers = [item.ref for item in owner.slices if item.is_chained]
             graph.add_edges_from((ref, owner.id) for ref in refs)
-            graph.add_edges_from(pairwise(landers))
+
+            if chained:
+                graph.add_edges_from(pairwise(landers[owner.id]))
 
         for item in self.slices.values():
-            hosts = (host for host in item.lands_with if host in graph)
+            hosts = [host for host in item.lands_with if host in graph]
             graph.add_edges_from((host, item.ref) for host in hosts)
 
-        for edge in self.edges:
+            if not chained:
+                graph.add_edges_from((item.ref, host) for host in hosts)
+
+        for edge in edges:
+            down = edge.downstream
+            first = [self._entries.get(down, down)]
+            targets = first if chained else landers.get(down) or [down]
             if edge.upstream in graph:
-                target = self._entries.get(edge.downstream, edge.downstream)
-                graph.add_edge(edge.upstream, target)
+                graph.add_edges_from((edge.upstream, target) for target in targets)
 
         return graph
 
     @cached_property
+    def _graph(self) -> nx.DiGraph[str]:
+        return self._build_graph(*self.edges, chained=True)
+
+    @cached_property
+    def _gate_graph(self) -> nx.DiGraph[str]:
+        return self._build_graph(*self.blocking_edges, chained=False)
+
+    @cached_property
     def _groups(self) -> list[list[str]]:
         components = nx.strongly_connected_components(self._graph)
-        return [sorted(group, key=_natural_key) for group in components]
+        return [sorted(group, key=get_natural_key) for group in components]
 
     @cached_property
     def order(self) -> tuple[str, ...]:
@@ -1112,7 +1137,7 @@ class PlanningData:
         groups = self._groups
         condensed = nx.condensation(self._graph, scc=[set(group) for group in groups])
         indexes = nx.lexicographical_topological_sort(
-            condensed, key=lambda index: _natural_key(groups[index][0])
+            condensed, key=lambda index: get_natural_key(groups[index][0])
         )
         return tuple(chain.from_iterable(groups[index] for index in indexes))
 
@@ -1196,11 +1221,11 @@ class PlanningData:
         Each open plan slice an accepted milestone waits on, mapped to that milestone.
 
         A plan slice is a top-level slice of a plan file. It counts while it is
-        self-landing and neither complete nor deferred, and its milestone is its leg.
+        self-landing and neither complete nor deferred, and its milestone is its gate.
         """
         plans = gen_instances(self._owners, PlanFile)
         legs = {
-            item.ref: self.get_leg(item.ref)
+            item.ref: self.get_gate(item.ref)
             for plan in plans
             for item in plan.slices
             if not item.lands_with and self._progress[item.ref].status not in _DONE
@@ -1254,9 +1279,9 @@ class PlanningData:
         item = self.slices.get(ref)
         return self._get_unmet(*(() if item is None else self._get_blockers(item)))
 
-    def get_leg(self, ref: str) -> str | None:
-        """Gets the earliest accepted milestone that transitively depends on a ref."""
-        later = nx.descendants(self._graph, ref) if ref in self._graph else set()
+    def _get_milestone(self, graph: nx.DiGraph[str], ref: str) -> str | None:
+        """Gets the earliest accepted milestone ``graph`` leads to from a ref."""
+        later = nx.descendants(graph, ref) if ref in graph else set()
         legs = (
             other
             for other in later
@@ -1265,6 +1290,35 @@ class PlanningData:
             and not node.proposed
         )
         return min(legs, key=self._positions.__getitem__, default=None)
+
+    def get_leg(self, ref: str) -> str | None:
+        """
+        Gets the earliest accepted milestone that transitively depends on a ref.
+
+        Chosen orders count, so a ref ranks with the milestone work it is scheduled
+        among; the milestone whose release needs the ref is ``get_gate``.
+        """
+        return self._get_milestone(self._graph, ref)
+
+    def get_gate(self, ref: str) -> str | None:
+        """
+        Gets the earliest accepted milestone whose release needs a ref.
+
+        Only prerequisites count: ``blocked_by`` edges, a container waiting on its
+        slices, and a host carrying its riders. A chosen order, including the order of a
+        container's slices, never pulls a ref into a release.
+
+        Examples:
+            >>> slices = [{"id": "a"}, {"id": "b"}]
+            >>> milestone = {"doc": "plan.md", "blocked_by": ["feed.b"]}
+            >>> plan = {"milestones": {"MX": milestone}}
+            >>> feed = {"area": "core", "slices": slices}
+            >>> data = PlanningData.from_documents({"plan": plan, "feed": feed}, {})
+            >>> data.get_leg("feed.a"), data.get_gate("feed.a"), data.get_gate("feed.b")
+            ('MX', None, 'MX')
+
+        """
+        return self._get_milestone(self._gate_graph, ref)
 
     def _gen_homes(self) -> Iterator[tuple[_HomeKind, str, Section]]:  # noqa: C901
         """Generates each parsed section's role, or a problem naming it."""

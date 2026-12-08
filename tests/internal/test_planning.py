@@ -698,6 +698,30 @@ EXIT_CLOSURES = [
 ]
 
 
+MILESTONE_GATES = [
+    pytest.param(
+        {"X1": {"scheduled_after": ["X2"]}, "X2": {}},
+        {"MA": {"blocked_by": ["X1"]}},
+        "X2",
+        None,
+        id="chosen-order-stays-out",
+    ),
+    pytest.param(
+        {"X0": {}, "X1": {"blocked_by": ["X0"], "slices": [{"id": "a"}, {"id": "b"}]}},
+        {"MA": {"blocked_by": ["X1.b"]}},
+        "X0",
+        "MA",
+        id="container-blocker-reaches-each-slice",
+    ),
+    pytest.param(
+        {"X1": {}, "X2": {"lands_with": ["X1"]}},
+        {"MA": {"blocked_by": ["X1"]}},
+        "X2",
+        "MA",
+        id="host-carries-its-rider",
+    ),
+]
+
 MISSING_HOMES = [
     pytest.param(
         {"X1": {"doc": "plan.md"}}, "planning phase X1 has no Markdown home", id="phase"
@@ -753,6 +777,10 @@ class TestPlanningData:
         self, phases, milestones, refs
     ):
         assert _plan(phases, milestones=milestones).next_slices == refs
+
+    @pytest.mark.parametrize(("phases", "milestones", "ref", "gate"), MILESTONE_GATES)
+    def test_gate_follows_prerequisites_only(self, phases, milestones, ref, gate):
+        assert _plan(phases, milestones=milestones).get_gate(ref) == gate
 
     def test_unlocks_carry_the_short_reason_and_detail(self):
         plan = {"phases": {"X1": {"doc": "plan.md", "blocked_by": ["X2"]}, "X2": {}}}
