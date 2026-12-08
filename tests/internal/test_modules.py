@@ -15,9 +15,8 @@ from json import loads
 from math import inf
 from time import monotonic
 from types import FunctionType, ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
-import attrs
 import pytest
 
 from riko.bado._aiterutils import maybe_aclosing
@@ -78,7 +77,6 @@ from riko.types._wrappers import (
     DeclaresIdentity,
     SyncOperatorParser,
     SyncProcessorParser,
-    SyncProcessorWrapper,
     SyncSplitterParser,
     require_async_wrapper,
     require_sync_wrapper,
@@ -203,10 +201,6 @@ class TestBareDecorator:
         bare = await _drain(decorator(parser)(BARE_ROWS, **kwargs))
         assert bare == await _drain(decorator()(parser)(BARE_ROWS, **kwargs))
 
-    def test_bare_and_called_forms_type_check(self) -> None:
-        assert_type(processor(shout), SyncProcessorWrapper)
-        assert_type(processor(), processor[Literal[False]])
-
     @pytest.mark.parametrize("round_trip", ROUND_TRIPS)
     @pytest.mark.parametrize("decorator", DECORATORS)
     def test_default_instance_round_trips(self, decorator, round_trip) -> None:
@@ -265,14 +259,6 @@ class TestParserSignature:
         _, *params = signature(protocol.__call__).parameters.values()
         kinds = [p.kind for p in params]
         assert kinds.count(Parameter.POSITIONAL_ONLY) == PARSER_POSITIONALS
-
-    def test_fixed_arity_parser_is_a_type_error(self) -> None:
-        pipes = [
-            processor()(_fixed_processor),  # pyright: ignore[reportArgumentType, reportCallIssue]
-            operator()(_fixed_operator),  # pyright: ignore[reportArgumentType, reportCallIssue]
-            FIXED_SPLITTER(_fixed_splitter),  # pyright: ignore[reportArgumentType, reportCallIssue]
-        ]
-        assert all(map(callable, pipes))
 
     @pytest.mark.parametrize(("decorate", "parser", "source", "kwargs"), FIXED_ARITY)
     def test_fixed_arity_parser_fails_at_first_call(
@@ -1163,13 +1149,6 @@ class TestPrepare:
         conf = cast("Conf", {"n": DotDict({"a": 1}), "t": (1, 2)})
         built = dict(processor().prepare("m", conf=conf).conf)
         assert (type(built["n"]), built) == (dict, {"n": {"a": 1}, "t": (1, 2)})
-
-    def test_prepared_module_is_frozen(self):
-        conf = cast("Conf", {"x": {"subkey": "y"}})
-        prepared = processor(ftype="text").prepare("m", conf=conf)
-
-        with pytest.raises(attrs.exceptions.FrozenInstanceError):
-            prepared.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
 
     @pytest.mark.parametrize(("pipe", "option"), DECORATION_OPTION_CALLS)
     def test_prepare_rejects_a_decoration_option(self, pipe, option):

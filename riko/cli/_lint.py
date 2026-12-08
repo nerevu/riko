@@ -46,6 +46,7 @@ from ._lint_tests import (
     gen_sized_files,
     get_backstop,
 )
+from ._lint_typing import gen_baseline_issues, gen_typing_issues
 from ._ratchet import load_line_counts, ratchet_ceiling, ratchet_longest, report_warning
 
 try:
@@ -224,7 +225,9 @@ def _lint_tests() -> int:
 
     issues = [
         *gen_global_bound_issues(text, PYPROJECT),
+        *gen_baseline_issues(_BASELINE.read_text(encoding="utf-8"), _BASELINE),
         *gen_layout_issues(TESTS_DIR, backstop),
+        *gen_typing_issues(TESTS_DIR),
         *gen_inline_tables(TESTS_DIR),
         *gen_rows_without_id(TESTS_DIR),
     ]

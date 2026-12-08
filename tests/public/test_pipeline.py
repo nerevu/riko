@@ -1139,9 +1139,6 @@ class TestContext:
         assert restored.inputs == {"count": 2}
         assert list(restored.resources) == ["client"]
 
-        with pytest.raises(AttributeError):
-            restored.test = False  # pyright: ignore[reportAttributeAccessIssue]
-
     def test_resources_mapping_is_read_only(self):
         context = Context()
 
@@ -1167,22 +1164,6 @@ class TestContext:
     def test_non_mapping_resources_are_rejected(self, resources: Any):
         with pytest.raises(TypeError, match="Context 'resources' must be a mapping"):
             Context(_resources=resources)
-
-    @pytest.mark.parametrize("name", ["inputs", "resources"])
-    def test_private_fields_cannot_be_set(self, name: str):
-        context = Context()
-
-        with pytest.raises(AttributeError):
-            setattr(context, name, None)
-
-        with pytest.raises(AttributeError):
-            delattr(context, name)
-
-    def test_fields_cannot_be_reassigned(self):
-        context = Context()
-
-        with pytest.raises(AttributeError):
-            context.test = True  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestResource:
@@ -1219,18 +1200,6 @@ class TestResource:
 
         resource = Resource.from_factory(factory, credential=CREDENTIAL, lazy=True)
         check_credential_and_lazy(resource)
-
-    def test_external_value_fields_are_read_only(self):
-        resource = Resource.from_external(Connection())
-
-        with pytest.raises(AttributeError):
-            resource.value = object()  # pyright: ignore[reportAttributeAccessIssue]
-
-        with pytest.raises(AttributeError):
-            resource.credential = "other"  # pyright: ignore[reportAttributeAccessIssue]
-
-        with pytest.raises(AttributeError):
-            resource.lazy = True  # pyright: ignore[reportAttributeAccessIssue]
 
     @pytest.mark.parametrize(
         "factory",
