@@ -78,6 +78,37 @@ async def _afail() -> object:
 
 _AFAILING_VALUE = Resource.from_factory(_afail, cleanup=False)
 
+
+async def async_scoped_gen_factory(credential: str | None = None):
+    connection = AsyncConnection()
+
+    with CancelScope():
+        try:
+            yield connection
+        finally:
+            await connection.aclose()
+
+
+async def async_grouped_gen_factory(credential: str | None = None):
+    connection = AsyncConnection()
+
+    async with create_task_group():
+        try:
+            yield connection
+        finally:
+            await connection.aclose()
+
+
+async def _async_open_failing_factory():
+    raise RuntimeError("open failed")
+    yield
+
+
+async def _async_close_failing_factory():
+    yield AsyncConnection()
+    raise RuntimeError("cleanup failed")
+
+
 LIFECYCLE_FACTORIES = [
     sync_gen_factory,
     async_gen_factory,
@@ -331,7 +362,7 @@ _BRIDGED_LIFECYCLE_FACTORIES = [
     pytest.param(
         f, id=f.__name__, marks=skipif_sync if f.__name__.startswith("async") else ()
     )
-    for f in LIFECYCLE_FACTORIES
+    for f in [*LIFECYCLE_FACTORIES, async_scoped_gen_factory, async_grouped_gen_factory]
 ]
 
 
@@ -592,6 +623,24 @@ class TestResourceAcquisition:
     def test_sync_acquire_lone_cleanup_error_raises_bare(self) -> None:
         execution = SyncExecution()
         execution.acquire(Resource(_BadClient()))
+
+        with pytest.raises(RuntimeError, match="cleanup failed"):
+            execution.close()
+
+    @skipif_sync
+    def test_sync_bridged_lifecycle_open_error_raises(self) -> None:
+        resource = Resource.from_lifecycle(_async_open_failing_factory)
+
+        with (
+            pytest.raises(RuntimeError, match="open failed"),
+            SyncExecution() as execution,
+        ):
+            execution.acquire(resource)
+
+    @skipif_sync
+    def test_sync_bridged_lifecycle_cleanup_error_raises_bare(self) -> None:
+        execution = SyncExecution()
+        execution.acquire(Resource.from_lifecycle(_async_close_failing_factory))
 
         with pytest.raises(RuntimeError, match="cleanup failed"):
             execution.close()

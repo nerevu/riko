@@ -21,7 +21,12 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 from attrs import define, field
 
 from riko.bado._aiterutils import aauto_close
-from riko.bado._backend import fail_after, move_on_after, start_blocking_portal
+from riko.bado._backend import (
+    CancelScope,
+    current_time,
+    fail_after,
+    start_blocking_portal,
+)
 from riko.bado._util import as_awaitable, maybe_async, run_bridged
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import (
@@ -243,16 +248,28 @@ class _PortalLifecycle[T]:
     Enters an async lifecycle's context manager for a sync execution.
 
     The portal runs its entry and exit in one task. The exit is bounded by the shutdown
-    timeout, whose expiry is recorded. The async execution has no twin. It bounds its
-    whole unwind once instead.
+    timeout, whose expiry is recorded. The bound goes on a cancel scope entered before
+    the context manager. A manager that holds a cancel scope or task group open exits
+    inside the scope it entered. The async execution has no twin. It bounds its whole
+    unwind once instead.
     """
 
     _cm: AbstractAsyncContextManager[T]
     _timeout: float
     _errors: list[Exception]
+    _scope: CancelScope | None = field(default=None, init=False)
 
     async def __aenter__(self) -> T:
-        return await self._cm.__aenter__()
+        self._scope = scope = CancelScope()
+        scope.__enter__()
+
+        try:
+            value = await self._cm.__aenter__()
+        except BaseException as error:
+            scope.__exit__(type(error), error, error.__traceback__)
+            raise
+
+        return value
 
     async def __aexit__(
         self,
@@ -261,9 +278,16 @@ class _PortalLifecycle[T]:
         traceback: TracebackType | None,
     ) -> bool:
         suppressed = False
+        scope = require_non_null(self._scope, "the lifecycle was never entered")
+        scope.deadline = current_time() + self._timeout
 
-        with move_on_after(self._timeout) as scope:
+        try:
             suppressed = bool(await self._cm.__aexit__(exc_type, exc, traceback))
+        except BaseException as error:
+            if not scope.__exit__(type(error), error, error.__traceback__):
+                raise
+        else:
+            scope.__exit__(None, None, None)
 
         if scope.cancelled_caught:
             msg = f"closing the lifecycle took longer than {self._timeout} seconds"
