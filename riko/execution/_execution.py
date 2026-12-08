@@ -9,20 +9,24 @@ scope a run's acquired resources and adapted work.
 
 from __future__ import annotations
 
-from contextlib import AsyncExitStack, ExitStack, contextmanager
+from contextlib import AsyncExitStack, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from functools import partial
-from typing import TYPE_CHECKING, Any, ClassVar, Never, Self, overload
+from inspect import iscoroutine
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Never, Self, overload
 
 from attrs import Factory, define, field
 
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import CapacityLimiter, Event, lowlevel
 from riko.bado._util import async_runner, asyncify
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._funcutils import map_values, resolve_default
+from riko.base._iterutils import maybe_closing
 from riko.definitions._context import Context
 from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
+from riko.types._streams import is_item_or_iterable
 from riko.types._workflow import parse_port
 
 from ._adapt import select_embed
@@ -33,7 +37,7 @@ from ._resource_view import ResourceView
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Mapping
-    from contextlib import AbstractContextManager
+    from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
 
     from anyio import CapacityLimiter as Limiter
@@ -59,6 +63,44 @@ _budgets: RunVar[_ThreadBudget] | None = (
     None if lowlevel is None else lowlevel.RunVar("node_threads")
 )
 _on_node_thread: ContextVar[bool] = ContextVar("on_node_thread", default=False)
+
+
+@overload
+def closing_unread_seed(
+    seed: object, *, is_async: Literal[False] = ...
+) -> AbstractContextManager[object]: ...
+@overload
+def closing_unread_seed(
+    seed: object, *, is_async: Literal[True]
+) -> AbstractAsyncContextManager[object]: ...
+def closing_unread_seed(
+    seed: object, *, is_async: bool = False
+) -> AbstractContextManager[object] | AbstractAsyncContextManager[object]:
+    """
+    Closes a seed no run has read when the block it guards exits.
+
+    A native coroutine closes without running, and an item or item stream closes when
+    it has a close. Any other value passes through untouched.
+
+    Keyword Args:
+        is_async: Whether the block is async: ``async with`` guards it and the seed's
+            ``aclose`` is preferred. Otherwise ``with`` guards it (default: False).
+
+    Raises:
+        InvalidPipelineError: If ``is_async`` is false and ``seed`` can only close
+            asynchronously.
+
+    """
+    closer: AbstractContextManager[object] | AbstractAsyncContextManager[object]
+
+    if not (iscoroutine(seed) or is_item_or_iterable(seed)):
+        closer = nullcontext()
+    elif is_async:
+        closer = maybe_aclosing(seed)
+    else:
+        closer = maybe_closing(seed)
+
+    return closer
 
 
 class _NullEventSink:

@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from contextlib import AsyncExitStack, aclosing, asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
@@ -58,12 +58,7 @@ from riko.types._resource import (
     ValueFactoryPlan,
     ValuePlan,
 )
-from riko.types._streams import (
-    is_item_or_iterable,
-    require_any_stream,
-    require_async_stream,
-    require_stream,
-)
+from riko.types._streams import require_any_stream, require_async_stream, require_stream
 from riko.types._workflow import OUT
 from riko.types._wrappers import RunsItems
 
@@ -78,6 +73,7 @@ from ._execution import (
     _Acquired,  # pyright: ignore[reportPrivateUsage]
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
     _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
+    closing_unread_seed,
 )
 from ._prepared import NO_PIPE_MSG, ExecutionExtras, PreparedNode, PreparedSplitter
 from ._provenance import (
@@ -231,7 +227,7 @@ async def _aclosing_unopened_seed(seed: object) -> AsyncGenerator[None]:
     try:
         yield
     except BaseException:
-        async with maybe_aclosing(seed) if is_item_or_iterable(seed) else nullcontext():
+        async with closing_unread_seed(seed, is_async=True):
             raise
 
 

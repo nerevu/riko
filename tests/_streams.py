@@ -11,6 +11,8 @@ from riko.bado._backend import async_sleep
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Iterator
 
+    from riko.types._streams import Item
+
 
 async def gen_items[T](items: Iterable[T], delay: float = 0.0) -> AsyncGenerator[T]:
     """Yields each of ``items`` and sleeps ``delay`` seconds before each."""
@@ -130,3 +132,27 @@ class AsyncPullLog[T](_PullLog[T]):
 
     async def aclose(self) -> None:
         self._closes += 1
+
+
+class TwoItems:
+    """A two-item iterator."""
+
+    def __init__(self, closed: list[str]) -> None:
+        self.closed, self.index = closed, 0
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> Item:
+        if self.index == 2:
+            raise StopIteration
+
+        self.index += 1
+        return {"x": self.index}
+
+
+class ClosingIterator(TwoItems):
+    """A two-item iterator with ``close`` that is not a generator."""
+
+    def close(self) -> None:
+        self.closed.append("closed")

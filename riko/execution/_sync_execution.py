@@ -11,7 +11,7 @@ from __future__ import annotations
 import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager
 from functools import partial
 from inspect import isawaitable
 from itertools import islice
@@ -61,11 +61,7 @@ from riko.types._resource import (
     ValueFactoryPlan,
     ValuePlan,
 )
-from riko.types._streams import (
-    is_item_or_iterable,
-    require_async_stream,
-    require_stream,
-)
+from riko.types._streams import require_async_stream, require_stream
 from riko.types._workflow import OUT
 
 from ._adapt import Bridge, to_async, to_sync
@@ -79,6 +75,7 @@ from ._execution import (
     _Acquired,  # pyright: ignore[reportPrivateUsage]
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
     _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
+    closing_unread_seed,
 )
 from ._pools import _PoolLifetime, flat_map  # pyright: ignore[reportPrivateUsage]
 from ._prepared import (
@@ -239,7 +236,7 @@ def _closing_unopened_seed(seed: object) -> Generator[None]:
     try:
         yield
     except BaseException:
-        with maybe_closing(seed) if is_item_or_iterable(seed) else nullcontext():
+        with closing_unread_seed(seed):
             raise
 
 

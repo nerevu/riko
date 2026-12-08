@@ -354,7 +354,10 @@ CLASS_HISTORY = {
             "on a failed cascade> (12-07 cascade close rollback; a try inside the "
             "cascade's with, not line-scannable); <[FIX] Fail on a source's own "
             "cancellation> (12-08 distinct iterable owner never closed; not "
-            "line-scannable)"
+            "line-scannable); <[FIX] Close an unread run's coroutine seed> (12-08 "
+            "unread coroutine seed left unstarted; not line-scannable); <[FIX] Exhaust "
+            "a closed auto_close wrapper> (12-08 closed auto_close wrappers kept "
+            "pulling their source; a close-once guard, not a close call)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

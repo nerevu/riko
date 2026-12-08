@@ -309,10 +309,12 @@ or close while another read is in progress (2026-12-03). A run enters the
 `_open_run`/`_aopen_run` context managers through an `ExitStack`/`AsyncExitStack`; they
 close the seed when planning fails, an execution closes a seed it has not opened yet
 when the run fails to start after planning, and a run closed before its first read
-closes its seed too. `open()` starts the run on entering the block and passes the
-block's error to the stack, so a failed cleanup is noted on that error. Pinned by
-`TestPipelineStream` in `tests/public/test_pipeline_stream.py` and the close matrix in
-`tests/internal/test_plan_closes.py`.
+closes its seed too; on each of these paths a native coroutine seed closes unrun
+(`closing_unread_seed` in `riko/execution/_execution.py`). `open()` starts the run on
+entering the block and passes the block's error to the stack, so a failed cleanup is
+noted on that error. Pinned by `TestPipelineStream` in
+`tests/public/test_pipeline_stream.py` and the close matrices in
+`tests/internal/test_plan_closes.py` and `tests/internal/test_seed_closes.py`.
 
 ### Feed reuse
 

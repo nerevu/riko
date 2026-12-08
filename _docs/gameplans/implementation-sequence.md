@@ -3374,7 +3374,7 @@ execution, so a seed whose only close is async has no portal to close on and is 
 open. The same holds for a sync run that cannot be planned. Close it through a portal
 the stream starts for that one close, or start the run on the close itself, reusing the
 existing close-once helpers. Tripwire:
-`TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed`.
+`TestSeedClose::test_closing_an_unread_run_closes_its_async_only_seed`.
 
 **R7.add: Execution-owned publish and subscribe.** Publish/subscribe/split use
 execution-owned topology, buffering, task ownership, and lifetime.
@@ -3887,7 +3887,7 @@ rules the resource seams leave open:
 - the same thread rule keeps a sync-closable seed's `close()` on the event loop, so
   `shutdown_timeout` bounds a blocking seed close only once the entry-thread exit lands
   (tripwire
-  `tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_blocking_sync_seed_close`);
+  `tests/internal/test_seed_closes.py::TestAsyncSeedClose::test_arun_bounds_a_blocking_sync_seed_close`);
 - lazy resources acquire on first use rather than at run start, and declared
   resource-to-resource dependencies acquire dependency-first and clean up
   dependent-first (moved from R4B; tripwire

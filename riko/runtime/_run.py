@@ -17,12 +17,12 @@ from riko.execution._async_execution import (
     AsyncExecution,
     _aclosing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
 )
+from riko.execution._execution import closing_unread_seed
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import (
     SyncExecution,
     _closing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
 )
-from riko.types._streams import is_item_or_iterable
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
@@ -389,8 +389,8 @@ class _PipelineStream[T]:
         finally:
             self._state = _RunState.CLOSED
 
-        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
-            with maybe_closing(seed):
+        if state is _RunState.PENDING:
+            with closing_unread_seed(self.seed):
                 pass
 
     def close(self) -> None:
@@ -482,8 +482,8 @@ class _PipelineStream[T]:
         finally:
             self._state = _RunState.CLOSED
 
-        if state is _RunState.PENDING and is_item_or_iterable(seed := self.seed):
-            async with maybe_aclosing(seed):
+        if state is _RunState.PENDING:
+            async with closing_unread_seed(self.seed, is_async=True):
                 pass
 
     async def aclose(self) -> None:

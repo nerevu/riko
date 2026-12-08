@@ -52,6 +52,7 @@ Index (file, then the subjects it owns, in file order):
                               WorkflowResolver, PackageStore, DirectoryStore,
                               CompositeStore, ResolvedWorkflow, TargetRegistry
     test_resources.py         ResourceAcquisition, ResourceView
+    test_seed_closes.py       SeedClose
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
                               AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults,
                               AsyncRunner

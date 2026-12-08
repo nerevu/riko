@@ -240,7 +240,7 @@ marks it. The same thread rule keeps a sync-closable seed's `close()` on the eve
 (it is the caller's object, registered inline), so `shutdown_timeout` cannot bound a
 seed close that blocks; R11.lifecycle owns that bound with the entry-thread exit (triage
 2026-11-03; tripwire
-`tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_blocking_sync_seed_close`).
+`tests/internal/test_seed_closes.py::TestAsyncSeedClose::test_arun_bounds_a_blocking_sync_seed_close`).
 
 The reverse direction under `SyncExecution` is asymmetric. Async value *production* — an
 async factory that yields a resolved value — is bridged through the execution portal and
@@ -287,7 +287,7 @@ sync-iterable seed whose only close is `aclose()` was silently never closed (ver
 2026-10-31) and is now rejected; a seed whose `__iter__`/`__aiter__` hands out a
 separate closable iterator had only the seed closed (verified 2026-11-13), so both seed
 openers now own that iterator beside the seed (`CLOSING_SEEDS` rows `cursor-handle` /
-`async-cursor-handle` in `tests/internal/test_plan_closes.py`). Stage 2 decisions
+`async-cursor-handle` in `tests/internal/test_seed_closes.py`). Stage 2 decisions
 (2026-10-31): under async execution a sync close keeps its per-kind threading (resource
 close/cleanup on a worker; seeds close inline; a sync node's returned stream keeps its
 worker); under sync execution `shutdown_timeout` bounds every portal close made while
@@ -341,7 +341,7 @@ Seeds close when the run is done reading them (the roots adapter over the seed o
 with execution exit as the safety net; `queue_close`/`async_queue_close` keep that
 exit-time close on the same close-once wrapper, plus the seed itself when the iterator
 it hands out is a different object (`CLOSING_SEEDS` rows
-`cursor-handle`/`async-cursor-handle` in `tests/internal/test_plan_closes.py`). A
+`cursor-handle`/`async-cursor-handle` in `tests/internal/test_seed_closes.py`). A
 splitter cascade closes once its streams are taken (`maybe_closing`/`maybe_aclosing`
 around the take). Each taken stream is checked once in its own color as it is taken. A
 sync run wraps the cascade and each taken stream in `auto_close`, so a cascade or branch

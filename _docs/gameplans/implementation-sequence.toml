@@ -168,7 +168,7 @@ slices = [
   { id = "output-types", scheduled_after = ["planning-data.data-tomls", "M1"] },
   { id = "seed-handoff", scheduled_after = ["R7.fan-in", "M1"] },
   { id = "async-seed-close", scheduled_after = ["R7.seed-handoff"], flips = [
-    "tests/internal/test_plan_closes.py::TestPlanClose::test_closing_an_unread_run_closes_its_async_only_seed",
+    "tests/internal/test_seed_closes.py::TestSeedClose::test_closing_an_unread_run_closes_its_async_only_seed",
   ] },
 ]
 decisions = [
