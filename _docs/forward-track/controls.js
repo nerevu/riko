@@ -240,7 +240,7 @@ document.querySelectorAll('[data-shelf]').forEach(initShelf);
 
 document.querySelectorAll('[data-open]').forEach(opener => {
   opener.addEventListener('click', event => {
-    const link = event.target.closest('a');
+    const link = event.target.closest('a, button');
     if (link !== null && link !== opener) return;
     event.preventDefault();
     document.getElementById(opener.dataset.open).showModal();
@@ -252,6 +252,13 @@ document.querySelectorAll('[data-open][role="button"]').forEach(card => {
       event.preventDefault();
       card.click();
     }
+  });
+});
+document.querySelectorAll('.gate .more').forEach(button => {
+  button.addEventListener('click', () => {
+    const expanded = button.closest('.gate').classList.toggle('expanded');
+    button.setAttribute('aria-expanded', String(expanded));
+    button.textContent = expanded ? 'Show fewer' : button.dataset.more;
   });
 });
 document.querySelectorAll('dialog').forEach(dialog => {

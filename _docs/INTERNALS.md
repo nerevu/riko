@@ -91,20 +91,27 @@ at call sites.
   and exits 1 when the view breaks the schema or its cross-reference checks. Work items
   read `<ref> · <title>` (a phase's work items are its slices and riders; a rider takes
   the ref of the slice it rides and keeps its own tag) and carry the optional `planUrl`
-  and `location` (`implementation-sequence.md › R7 › R7.fan-in`). A phase's exit
-  criteria are not work items: they are its "Closes when" list, read from its last three
-  lead-ins and met when the phase lands. Scheduled work is whatever an accepted
-  milestone waits on, so open phases and plans with gated slices
-  (`PlanningData.gated_slices`) become `areas`: one card per phase, and one
-  `kind: "plan"` card per gated plan placed by the plan TOML's top-level `area` (a gated
-  plan without one is a planning problem). A card lists its open milestones and the
-  other-area cards it really `needs`, placed by `_place` on a grid of real in-area
-  `edges`; `areaEdges` are the cross-area dependencies, transitively reduced. Each
-  milestone carries its gate `lane` (0 for the longest chain of gates, then one lane per
-  gate that branches fork from) and the gate it comes `after`; only a gate that follows
-  the one above it gets a connector. `plans` is the shelf of work no milestone waits on:
-  each plan file with slices that neither land with a phase nor are gated, its title
-  from the Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
+  and `location` (`implementation-sequence.md › R7 › R7.fan-in`); they list ready items
+  first, then planned and deferred, then complete, and a rider counts as next up with
+  its host. A phase's exit criteria are not work items: they are its "Closes when" list,
+  read from its last three lead-ins and met when the phase lands. Scheduled work is
+  whatever an accepted milestone needs: `PlanningData.get_gate` follows only
+  prerequisites (`blocked_by`, a container waiting on its slices, a rider shipping with
+  its host), while `get_leg` also follows chosen orders and only ranks the ready queue.
+  Open phases and plans with gated slices (`PlanningData.gated_slices`) become `areas`:
+  one card per phase, and one `kind: "plan"` card per gated plan placed by the plan
+  TOML's top-level `area` (a gated plan without one is a planning problem), whose `work`
+  is every slice of its plan no phase carries, tagged with its gate or `No release yet`.
+  A card lists its open milestones and the other-area cards it really `needs`. An area's
+  cards run next up first; each connected group is placed by `_place` on a grid of real
+  in-area `edges`, and the groups pack into bands five columns wide in the `wide` area
+  and two in any other; `areaEdges` are the cross-area dependencies, transitively
+  reduced. Each milestone lists its `prerequisites` ready, then pending, then landed,
+  and carries its gate `lane` (0 for the longest chain of gates, then one lane per gate
+  that branches fork from) and the gate it comes `after`; only a gate that follows the
+  one above it gets a connector. `plans` is the shelf of plans with no card: each plan
+  file without a gated slice whose slices do not all land with a phase, its title from
+  the Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
   `complete`, `deferred`), `needs` (its unfinished blockers, a slice of its own plan by
   label), and row and column from `_place_shelf`, which centers each parent over the
   children only it leads to. The page opens each plan on its first slices and reveals
@@ -112,13 +119,14 @@ at call sites.
   through a hidden slice. `manage codegen --progress` (left out of `--all`) renders the
   validated view through `_docs/forward-track/index.html.j2` (its `style.css` and
   `controls.js` inlined, and no document wrapper since the artifact host adds one) to
-  `output/forward-track.html`, which is never committed: overview tiles, Next up,
-  Phases, History, Scheduled work (area boxes on a grid of equal columns, the n-th area
-  of each column sharing a row, a `wide` bottom area on its own full-width row, cards on
-  a CSS grid, elbow connectors drawn by the script, dashed cards for plans) beside
-  Release gates (one lane box per gate lane), then the full-width plans shelf (one
-  disclosure row per plan), and a dialog per phase. It refuses (exit 1, no file) when
-  the view fails its checks. Claude republishes the page to the progress-view artifact
+  `output/forward-track.html`, which is never committed: overview tiles, Next up, Phases
+  (by number), History, Scheduled work (area boxes on a grid of equal columns, the n-th
+  area of each column sharing a row, a `wide` bottom area on its own full-width row,
+  cards on a CSS grid, elbow connectors drawn by the script, dashed cards for plans)
+  beside Release gates (one lane box per gate lane, each gate showing three rows before
+  a "Show N more" toggle), then the full-width plans shelf (one disclosure row per
+  plan), and a dialog per phase and per plan card. It refuses (exit 1, no file) when the
+  view fails its checks. Claude republishes the page to the progress-view artifact
   (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the
   verb, API-surface, and planning generators: it builds the block patterns

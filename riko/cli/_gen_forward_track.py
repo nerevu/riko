@@ -41,7 +41,7 @@ from riko.base._paths import (
 from riko.base._require_guards import require_instance
 
 from ._gen_planning import Snapshot, build_plan_url, load_snapshot, read_git
-from ._planning import Node, PlanFile, Section, load_planning
+from ._planning import Node, PlanFile, Section, get_natural_key, load_planning
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
@@ -59,6 +59,10 @@ _MILESTONE = re.compile(r"M[0-9]+")
 _UNSAFE = re.compile(r"[^a-z0-9_-]+")
 _PLAIN_RELEASE = re.compile(r"Version \S+ Release")
 _TAG_FORMAT = "%(refname:short)|%(creatordate:short)|%(contents:subject)"
+_NARROW_COLUMNS = 2
+_WIDE_COLUMNS = 5
+_STATUS_ORDER = ("next_up", "pending", "landed")
+_WORK_ORDER = ("in_progress", "next_up", "planned", "deferred", "complete")
 _WORK_STATUSES: dict[str, _WorkStatus] = {
     "complete": "complete",
     "in_progress": "in_progress",
@@ -226,31 +230,40 @@ def _get_home(snapshot: Snapshot, section: Section) -> dict[str, str]:
     }
 
 
-def _gen_work_items(
+def _build_work_items(
     data: PlanningData, snapshot: Snapshot, focus: str, *entries: _Entry
-) -> Iterator[dict[str, object]]:
+) -> list[dict[str, object]]:
     """
-    Generates a planning phase's work items from its work entries.
+    Builds a planning phase's work items from its work entries, ready ones first.
 
     Each item takes its status from the planning data, the focus slice and the next
-    slices count as next up, and an item with a Markdown home also links to its
-    paragraph and names where it sits.
+    slices count as next up, as does a slice that lands with one of them, and an item
+    with a Markdown home also links to its paragraph and names where it sits. Items in
+    progress or next up come first, then planned and deferred ones, then complete ones,
+    each group in entry order.
     """
     upcoming = frozenset((*data.next_slices, focus))
+    items: list[dict[str, object]] = []
 
     for ref, key, label, tag in entries:
         found = _WORK_STATUSES.get(data.get_status(ref), "planned")
         section = data.sections.get(ref)
         home = {} if section is None else _get_home(snapshot, section)
+        found_slice = data.slices.get(ref)
+        hosts = () if found_slice is None else found_slice.lands_with
+        is_next = ref in upcoming or not upcoming.isdisjoint(hosts)
+        items.append(
+            {
+                "id": _normalize_id(key),
+                **({} if tag is None else {"tag": tag}),
+                "title": label,
+                "status": "next_up" if is_next else found,
+                "body": _get_detail(data, ref),
+                **home,
+            }
+        )
 
-        yield {
-            "id": _normalize_id(key),
-            **({} if tag is None else {"tag": tag}),
-            "title": label,
-            "status": "next_up" if ref in upcoming else found,
-            "body": _get_detail(data, ref),
-            **home,
-        }
+    return sorted(items, key=lambda item: _WORK_ORDER.index(item["status"]))
 
 
 def _build_dependency(
@@ -405,42 +418,29 @@ def _place(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Placement
     }
 
 
-def _get_wide_areas(boxes: Mapping[str, _Placement]) -> frozenset[str]:
-    """
-    Gets the areas that sit below every area in the other columns.
-
-    Nothing shares their rows, so each can take the full width.
-
-    Examples:
-        >>> boxes = {
-        ...     "core": _Placement(0, 0, (0, 0), False),
-        ...     "side": _Placement(0, 1, (1, 1), False),
-        ...     "tail": _Placement(1, 0, (0, 0), False),
-        ... }
-        >>> sorted(_get_wide_areas(boxes))
-        ['tail']
-
-    """
-    return frozenset(
-        key
-        for key, box in boxes.items()
-        if all(b.row < box.row for b in boxes.values() if b.column != box.column)
-    )
-
-
 def _build_areas(
-    data: PlanningData, snapshot: Snapshot, *nodes: Node | PlanFile, **statuses: str
+    data: PlanningData,
+    snapshot: Snapshot,
+    focus: str,
+    *nodes: Node | PlanFile,
+    **statuses: str,
 ) -> tuple[nx.DiGraph[str], dict[str, dict[str, object]]]:
     """
-    Builds the graph of areas, then each area's cards.
+    Builds the graph of areas, then each area's place and cards.
 
     A card is an open planning phase, or a plan with slices a milestone waits on,
-    drawn from those slices alone. A card notes the open cards in other areas it really
-    depends on, and an area lists the real dependencies between its own cards; a
-    landed upstream, a done upstream slice, a settled decision, a chosen order, and an
-    edge within one card are left out.
+    drawn from those slices alone. A plan card lists every slice no planning phase
+    carries as its work, each tagged with the milestone waiting on it, if any. A card
+    notes the open cards in other areas it really depends on, and an area lists the
+    real dependencies between its own cards; a landed upstream, a done upstream slice, a
+    settled decision, a chosen order, and an edge within one card are left out.
     The area graph keeps each real dependency between areas that a longer chain of
-    areas does not already imply, and none inside a cycle of areas.
+    areas does not already imply, and none inside a cycle of areas. An area below every
+    area in the other columns takes the full width, since nothing shares its rows. An
+    area's cards run next up first, then pending, each in work order. Each connected
+    group of cards is placed on its own and the groups are packed left to right into
+    bands, five columns wide in a full-width area and two in any other; a group that
+    would pass that starts a new band below the tallest group of the one before.
     """
     owners = {n.id: n.id if n.area is None else n.area for n in nodes}
     areas = list(dict.fromkeys(owners.values()))
@@ -473,12 +473,47 @@ def _build_areas(
     drawn.add_edges_from(
         (u, v) for u, v in crossing.edges if reduced.has_edge(members[u], members[v])
     )
-    groups = {area: [ref for ref in owners if owners[ref] == area] for area in areas}
-    cells = {
-        ref: placement
-        for refs in groups.values()
-        for ref, placement in _place(links.subgraph(refs), refs).items()
+    boxes = _place(drawn, areas)
+    wide = {
+        key
+        for key, box in boxes.items()
+        if all(b.row < box.row for b in boxes.values() if b.column != box.column)
     }
+    ranked = sorted(owners, key=lambda ref: _STATUS_ORDER.index(statuses[ref]))
+    groups = {area: [ref for ref in ranked if owners[ref] == area] for area in areas}
+    cells: dict[str, _Placement] = {}
+
+    for area, refs in groups.items():
+        columns = _WIDE_COLUMNS if area in wide else _NARROW_COLUMNS
+        graph = links.subgraph(refs)
+        undirected = graph.to_undirected(as_view=True)
+        components = dict.fromkeys(
+            frozenset(nx.node_connected_component(undirected, ref)) for ref in refs
+        )
+        left = top = height = 0
+
+        for component in components:
+            order = [ref for ref in refs if ref in component]
+            placed = _place(graph.subgraph(component), order)
+            width = max(p.span[1] for p in placed.values()) + 1
+
+            if left and left + width > columns:
+                left, top, height = 0, top + height, 0
+
+            cells.update(
+                (
+                    ref,
+                    p._replace(
+                        row=p.row + top,
+                        column=p.column + left,
+                        span=(p.span[0] + left, p.span[1] + left),
+                    ),
+                )
+                for ref, p in placed.items()
+            )
+            left += width
+            height = max(height, *(p.row + 1 for p in placed.values()))
+
     plans = {n.id for n in nodes if isinstance(n, PlanFile)}
     open_legs = {
         n.id: {
@@ -504,8 +539,25 @@ def _build_areas(
     titles = {ref: _get_title(data, ref) for ref in owners} | {
         ref: _get_plan_title(data, ref) for ref in plans
     }
+    plan_work = {
+        n.id: [
+            (
+                item.ref,
+                item.ref,
+                f"{item.ref} · {_get_title(data, item.ref)}",
+                data.gated_slices.get(item.ref, "No release yet"),
+            )
+            for item in n.slices
+            if not item.lands_with
+        ]
+        for n in gen_instances(nodes, PlanFile)
+    }
     plan_links = {
-        ref: {"kind": "plan", "planUrl": _get_plan_doc_url(snapshot, ref)}
+        ref: {
+            "kind": "plan",
+            "planUrl": _get_plan_doc_url(snapshot, ref),
+            "work": _build_work_items(data, snapshot, focus, *plan_work[ref]),
+        }
         for ref in plans
     }
     cards = {
@@ -535,6 +587,9 @@ def _build_areas(
             "title": _get_title(data, area),
             "cards": [cards[ref] for ref in refs],
             "edges": _build_edges(links.subgraph(refs).edges),
+            "row": boxes[area].row,
+            "column": boxes[area].column,
+            "wide": area in wide,
         }
         for area, refs in groups.items()
     }
@@ -607,25 +662,21 @@ def _gen_shelf_plans(
     data: PlanningData, snapshot: Snapshot
 ) -> Iterator[dict[str, object]]:
     """
-    Generates the plans shelf: each plan file with slices no card shows.
+    Generates the plans shelf: each plan file with no card and slices no phase carries.
 
-    A slice that lands with a planning phase already shows in that phase's work, and
-    one a milestone waits on shows on its plan's card, so a plan whose slices all do is
-    left off. Each slice notes its status, the open
-    decisions and unfinished work it still waits on (a slice of its own plan by label),
-    and its cell in a grid laid out from the plan's own ``blocked_by`` edges.
+    A slice that lands with a planning phase already shows in that phase's work, and a
+    plan with a slice a milestone waits on shows all its other slices on its card, so
+    such a plan and a plan whose slices all ride phases are left off. Each slice notes
+    its status, the open decisions and unfinished work it still waits on (a slice of its
+    own plan by label), and its cell in a grid laid out from the plan's own
+    ``blocked_by`` edges.
     """
     plans = gen_instances(data.containers.values(), PlanFile)
     shelved = [
         (plan, refs)
         for plan in sorted(plans, key=lambda item: item.id)
-        if (
-            refs := [
-                item.ref
-                for item in plan.slices
-                if not item.lands_with and item.ref not in data.gated_slices
-            ]
-        )
+        if (refs := [item.ref for item in plan.slices if not item.lands_with])
+        and not any(item.ref in data.gated_slices for item in plan.slices)
     ]
 
     for plan, refs in shelved:
@@ -855,9 +906,9 @@ def build_forward_track(
     )
     events = [event for _, event in ranked]
     not_landed = (n for n in phases if statuses[n.id] != "landed")
-    drawn, areas = _build_areas(data, snapshot, *not_landed, *gated_plans, **statuses)
-    boxes = _place(drawn, list(areas))
-    wide = _get_wide_areas(boxes)
+    drawn, areas = _build_areas(
+        data, snapshot, focus, *not_landed, *gated_plans, **statuses
+    )
     entries = {n.id: list(_gen_work_entries(data, n)) for n in phases}
     gate_lanes = _build_gate_lanes(data, *accepted)
     gate_order = list(gate_lanes)
@@ -899,7 +950,7 @@ def build_forward_track(
                 "status": statuses[n.id],
                 "planUrl": _get_plan_url(data, snapshot, n),
                 "dependency": _build_dependency(data, n, shown),
-                "work": list(_gen_work_items(data, snapshot, focus, *entries[n.id])),
+                "work": _build_work_items(data, snapshot, focus, *entries[n.id]),
                 "exits": [
                     {
                         "id": _normalize_id(section.id.partition(".")[2]),
@@ -911,14 +962,17 @@ def build_forward_track(
                     for section in data.get_exits(n.id)
                 ],
             }
-            for n in phases
+            for n in sorted(phases, key=lambda n: get_natural_key(n.id))
         ],
         "milestones": [
             {
                 "id": n.id,
                 "title": _get_title(data, n.id),
                 "summary": _get_detail(data, n.id),
-                "prerequisites": list(_gen_prerequisites(data, n, focus, **statuses)),
+                "prerequisites": sorted(
+                    _gen_prerequisites(data, n, focus, **statuses),
+                    key=lambda row: _STATUS_ORDER.index(row["status"]),
+                ),
                 "planUrl": _get_plan_url(data, snapshot, n),
                 **gate_lanes[n.id],
                 **({} if n.landed is None else {"date": n.landed.isoformat()}),
@@ -934,15 +988,7 @@ def build_forward_track(
             }
             for _, when, badge, title, url in events
         ],
-        "areas": [
-            {
-                **area,
-                "row": boxes[key].row,
-                "column": boxes[key].column,
-                "wide": key in wide,
-            }
-            for key, area in areas.items()
-        ],
+        "areas": list(areas.values()),
         "areaEdges": _build_edges(drawn.edges),
         "plans": list(_gen_shelf_plans(data, snapshot)),
     }

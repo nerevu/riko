@@ -153,6 +153,7 @@
         "ref": {"type": "string", "pattern": "^(R[0-9]+[A-Z]*|[a-z][a-z0-9-]*)$", "description": "A planning phase id, or a plan id for a plan card."},
         "kind": {"enum": ["phase", "plan"], "description": "A plan card holds the plan's slices a milestone waits on."},
         "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://", "description": "A plan card's plan document."},
+        "work": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "minItems": 1, "description": "Every slice of a plan card's plan that no planning phase carries, each tagged with the milestone waiting on it or No release yet."},
         "title": {"type": "string", "minLength": 1},
         "status": {"enum": ["next_up", "pending"]},
         "milestones": {"type": "array", "items": {"type": "string", "pattern": "^M[0-9]+$"}},
