@@ -754,8 +754,11 @@ Decimal zero with `Decimal(0)`), and
 infinities/NaN carry stable tags. Cyclic structures raise `CyclicIdentityError`;
 unsupported values raise `IdentityEncodingError` (both under the new `IdentityError`
 branch of the `RikoError` tree). `canonical_key(value)` never raises: it returns the
-canonical bytes, or the value's `id()` when the value cannot be encoded. Definition
-fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
+canonical bytes; a value holding a lone surrogate keys on the same canonical text
+encoded with `surrogatepass` (never valid UTF-8, so it cannot equal real canonical
+bytes), and only an unsupported or cyclic value keys on its `id()`. Aware datetimes past
+UTC's year range encode with an expanded ISO year (`0000`, `10000`).
+Definition fields that hold user values (node `conf`/`embed`/`kwargs`/`params`/`policy`,
 `Workflow.input_schemas`) compare through it with attrs `eq=canonical_key`, so `1` and
 `True` stay unequal (2026-12-03).
 

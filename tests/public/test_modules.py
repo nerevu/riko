@@ -646,9 +646,15 @@ class TestUniq:
             list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
 
     def test_values_of_different_types_stay_distinct(self):
-        items = [{"k": k} for k in [0, False, "", 1, True, 1.0]]
-        stream = uniq_pipe(items, conf={"uniq_key": "k"})
-        assert get_values(stream, "k") == [0, False, "", 1, True, 1.0]
+        values = [0, False, "", 1, True, 1.0]
+        stream = uniq_pipe([{"k": k} for k in values], conf={"uniq_key": "k"})
+        kept = get_values(stream, "k")
+        assert [(type(v), v) for v in kept] == [(type(v), v) for v in values]
+
+    def test_equal_lone_surrogate_strings_are_repeats(self):
+        items = [{"k": b"x\xff".decode("utf-8", "surrogateescape")} for _ in "ab"]
+        assert items[0]["k"] is not items[1]["k"]
+        assert len(list(uniq_pipe(items, conf={"uniq_key": "k"}))) == 1
 
     @pytest.mark.xfail(
         strict=True,

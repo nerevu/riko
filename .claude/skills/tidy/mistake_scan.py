@@ -726,7 +726,9 @@ CLASS_HISTORY = {
             "DirectoryStore); <[FIX] Keep process workers' callables apart> (12-07 "
             "worker call cache merged equal callable instances on two nodes); <[FIX] "
             "Keep callable versions 1 and True apart> (12-07 callable version 1 and "
-            "True)"
+            "True); <[FIX] Match equal lone-surrogate values in uniq> (12-08 uniq kept "
+            "equal lone-surrogate strings apart; an identity fallback for unencodable "
+            "text, the reverse of a conflation)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "

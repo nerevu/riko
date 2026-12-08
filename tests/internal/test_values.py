@@ -49,6 +49,7 @@ from riko.base._canonical import (
     IdentityDomain,
     canonical_bytes,
     canonical_json,
+    canonical_key,
     canonicalize,
     digest,
     repr_cache,
@@ -145,6 +146,10 @@ _INVALID: list[tuple[Func[object], object]] = [
 
 _UNSORTABLE = object()
 _LIMIT_ENV = "RIKO_CONCURRENCY_LIMIT"
+_MIN_EAST = datetime.min.replace(tzinfo=timezone(timedelta(hours=1)))
+_MAX_WEST = datetime.max.replace(tzinfo=timezone(timedelta(hours=-1)))
+_FIRST_HOUR_EAST = datetime(1, 1, 1, 1, tzinfo=timezone(timedelta(hours=2)))
+_LONE_SURROGATE = b"x\xff"
 NOON_UTC = datetime(2020, 6, 15, 12, tzinfo=UTC)
 NOON_TT = time.struct_time((2020, 6, 15, 12, 0, 0, 0, 0, -1))
 NOON_EST = datetime(2020, 6, 15, 7, tzinfo=timezone(timedelta(hours=-5)))
@@ -253,6 +258,30 @@ EQUIVALENT_PAIRS = [
     pytest.param(REPEATABLE_VALUE, REPEATABLE_VALUE, id="repeatable"),
 ]
 
+# Equal values whose keys must match: distinct objects holding a lone surrogate.
+CANONICAL_KEY_MATCHES = [
+    pytest.param(
+        _LONE_SURROGATE.decode("utf-8", "surrogateescape"),
+        _LONE_SURROGATE.decode("utf-8", "surrogateescape"),
+        id="lone-surrogate-str",
+    ),
+    pytest.param(
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        id="lone-surrogate-tuple",
+    ),
+]
+
+
+# Values Python calls equal whose keys must differ, lone surrogates included.
+CANONICAL_KEY_MISMATCHES = [
+    pytest.param(
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), 1),
+        (_LONE_SURROGATE.decode("utf-8", "surrogateescape"), True),
+        id="lone-surrogate-tuple-int-vs-bool",
+    )
+]
+
 
 class TestCanonicalBytes:
     @pytest.mark.parametrize(
@@ -268,6 +297,16 @@ class TestCanonicalBytes:
     @pytest.mark.parametrize(("left", "right"), EQUIVALENT_PAIRS)
     def test_equivalent_values_encode_identically(self, left, right):
         assert canonical_bytes(left) == canonical_bytes(right)
+
+    @pytest.mark.parametrize(("left", "right"), CANONICAL_KEY_MATCHES)
+    def test_canonical_keys_match_equal_values(self, left, right):
+        assert left is not right
+        assert canonical_key(left) == canonical_key(right)
+
+    @pytest.mark.parametrize(("left", "right"), CANONICAL_KEY_MISMATCHES)
+    def test_canonical_keys_keep_conflated_values_apart(self, left, right):
+        assert left == right
+        assert canonical_key(left) != canonical_key(right)
 
     def test_distinct_nan_keys_sort_by_full_pair(self):
         first, second = float("nan"), float("nan")
