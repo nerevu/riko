@@ -173,6 +173,8 @@ GOLDEN_BYTES = {
     "path": (PurePosixPath("a/b"), b'["path","posix","a/b"]'),
     "date": (date(2020, 6, 15), b'["date","2020-06-15"]'),
     "datetime": (NOON_UTC, b'["dt","2020-06-15T12:00:00+00:00"]'),
+    "datetime-min-east": (_MIN_EAST, b'["dt","0000-12-31T23:00:00+00:00"]'),
+    "datetime-max-west": (_MAX_WEST, b'["dt","10000-01-01T00:59:59.999999+00:00"]'),
     "inf": (float("inf"), b'["float","inf"]'),
     "neg-inf": (float("-inf"), b'["float","-inf"]'),
     "nan": (float("nan"), b'["float","nan"]'),
@@ -250,6 +252,7 @@ EQUIVALENT_PAIRS = [
     pytest.param(Decimal("-0.00"), Decimal(0), id="decimal-negative-zero-exponent"),
     pytest.param(datetime(2020, 6, 15, 12), NOON_UTC, id="naive-datetime-utc"),
     pytest.param(NOON_EST, NOON_UTC, id="aware-datetime-utc"),
+    pytest.param(_MIN_EAST, _FIRST_HOUR_EAST, id="out-of-range-utc-instant"),
     pytest.param(
         {(1, (2, 3)): "x", (1, 2, 3): "y"},
         {(1, 2, 3): "y", (1, (2, 3)): "x"},

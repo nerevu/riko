@@ -623,7 +623,9 @@ CLASS_HISTORY = {
     "timezones": BugClass(
         (
             "098f7aa8 (09-01 offset-aware utime); 3642b77f (09-03 tzinfo "
-            "abbreviations); 7476dd9c (09-13 aware struct_times)"
+            "abbreviations); 7476dd9c (09-13 aware struct_times); <[FIX] Encode "
+            "datetimes past UTC's year range> (12-08 canonical encoding overflowed on "
+            "aware datetimes past UTC's year range)"
         ),
         (
             "run each date conversion under two `TZ` values, across a DST change, and "

@@ -94,7 +94,17 @@ def _canon_decimal(value: Decimal) -> str:
 
 def _canon_datetime(value: datetime) -> str:
     aware = value if resolve_tzinfo(value) is not None else value.replace(tzinfo=UTC)
-    return aware.astimezone(UTC).isoformat()
+
+    try:
+        result = aware.astimezone(UTC).isoformat()
+    except OverflowError:
+        # UTC conversion can go below year one or above year 9999. The Gregorian
+        # calendar repeats every 400 years, so leap days still line up.
+        shift = 400 if aware.year < 5000 else -400
+        shifted = aware.replace(year=aware.year + shift).astimezone(UTC)
+        result = f"{shifted.year - shift:04d}{shifted.isoformat()[4:]}"
+
+    return result
 
 
 def _canon_struct_time(value: struct_time) -> str:
