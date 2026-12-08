@@ -886,7 +886,7 @@ Async orchestration is execution-owned.
 Async subscriptions default to rendezvous behavior:
 
 ```python
-buffer_size = 0
+buffer = 0
 overflow = "block"
 ```
 
@@ -2053,7 +2053,7 @@ A Feed/stream's finiteness is independent of its iteration mechanism.
 The current sync backend may continue to use generator coroutines + bounded/deque
 buffering internally until R7 replaces the hub. The current async backend may continue
 to use AnyIO memory object streams, including zero-buffer rendezvous behavior; the
-public `buffer_size = 0` default matches that primitive deliberately, so backpressure is
+public `buffer = 0` default matches that primitive deliberately, so backpressure is
 structural rather than a configured number. Those mechanisms are implementation details
 behind the public `Publisher` / `Subscription` / `Channel` protocols.
 
