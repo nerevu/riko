@@ -146,8 +146,9 @@ Legitimate `None` results are preserved.
 ## 7. Timeout
 
 A lifetime (`total`) timeout applies to both sync and async (`TimeoutIterator`). The
-sync wrapper guards a blocked upstream read so it cannot overrun the deadline; async
-`timeout=0` means "no timeout" (matching sync).
+sync wrapper checks the deadline between items, so a source blocked on its next item
+holds the sync run until it produces; async `timeout=0` means "no timeout" (matching
+sync).
 
 ## 8. Union and merge
 

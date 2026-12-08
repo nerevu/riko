@@ -339,10 +339,10 @@ Earlier notes call it S2.
 **timeout: Lazy timeout that cancels a blocked next item.** Async `timeout` becomes
 Feed-native: it yields each item as it arrives instead of collecting every item until
 the deadline (`AsyncTimeoutIterator.__await__` drains through `materialize` today), so
-it holds no collected items. Both runs also stop a source that is blocked waiting to
-produce its next item once the deadline passes; today the deadline is checked only
-between items, so a source that never produces again never times out. The async run
-cancels the pending read; the sync run can stop only between items, so its docstring
+it holds no collected items. The async run also stops a source that is blocked waiting
+to produce its next item once the deadline passes, by cancelling the pending read;
+today the deadline is checked only between items, so a source that never produces
+again never times out. The sync run can stop only between items, so its docstring
 keeps saying so.
 
 Earlier notes call it S3.
