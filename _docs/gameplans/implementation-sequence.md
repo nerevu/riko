@@ -4149,17 +4149,42 @@ performance; the last two list numbered steps rather than labelled slices. It ad
 edge from `microsoft-administration.certificate-lifecycle` to orchestration's scheduling
 slice. Work these plans leave without an owner (bado-anyio-alignment and performance as
 a whole, orchestration's run manifest) becomes slices under § Slicing and deferral:
-scheduled behind its blockers, or deferred with a revival condition.
+scheduled behind its blockers, or deferred with a revival condition. Performance's
+adapter and identity-encoder benchmarks are the ones release-readiness §9 prefers before
+optimization choices freeze, so the batch decides whether M5 waits on that slice. Three
+contract plans in this theme have no TOML because R-phases build them:
+execution-semantics, events, and callable-pipes. They were matched to their R-phases by
+reference only (2026-12-08), so the batch checks each open section has an owning slice
+and records any part without one the same way.
 
 **planning-data.data-tomls: Data and conversion plans.** TOML sources for
 artifact-conversion, tabular-interop, entity-resolution, enrichment-modules, and
-reference-data.
+reference-data. It runs the same section-by-section ownership check on the two contract
+plans in this theme that R-phases build: cache (R5B) and effects (R5C).
 
 **planning-data.release-tomls: Release and site plans.** TOML sources for
 monthly-dashboard, riko-site, v1-cutover, correctness-audit, and dotdict-parsing, plus a
 decision on whether the ordered labels in extensibility, commercialization, and
 module-documentation count as slices. It also decides which plan owns the general retry
 policy (`RetryPolicy`, an open gap in execution-semantics.md that no slice covers).
+M5's acceptance names the release-readiness gates, but no slice schedules their open
+work (checked 2026-12-08), so the batch gives release-readiness a TOML whose slices M5
+waits on: actionable optional-dependency messages (§6); the wheel smoke gate's missing
+`twine check` and CLI `--help` steps; the dev-tooling move to `tools/` that retires the
+`manage` entry point; a CI format job that fails on changes instead of applying fixes;
+and the latest-compatible dependency lane (the floors lane already runs) (§7); generated
+API reference documentation, which no plan owns (§8); and examples that teach only
+supported imports (§8): eight top-level `examples/*.py` and three `pyworkflows` probes
+import conf types from `riko.types.modules`, which the documented typing surface does
+not list, and COOKBOOK and `examples/register_alias.py` import pipes from
+`riko.modules`. It names a Core owner for `ResourceError`, which R1 leaves to "most
+likely" the provider sessions (§5). It also places module-registry's remaining deltas:
+the CI install of `examples/riko-example-ext/` (a release-readiness slice, or part of
+`extensibility.external-packages`) and the deferred registry discovery views; its
+`pipe_` prefix collision stays with correctness-audit's defect register. As the last
+batch, it closes the migration list: dependency-layers, ownership, and upstream-fixes
+stay prose with no TOML, because they hold policy or a canary ledger rather than
+scheduled work, and any other gameplan still without a TOML gets one or joins that list.
 
 Six of these plans got their TOML ahead of their batch (2026-12-02) so each GitHub issue
 they own has a slice: provider-integrations (with the `azure-automation` edge above),
