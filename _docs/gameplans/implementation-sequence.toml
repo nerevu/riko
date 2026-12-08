@@ -245,6 +245,20 @@ blocked_by = ["M4", "R12", "R2B", "R5B", "R7", "testing.typing"]
 blocked_by = ["R11A"]
 proposed = true
 
+[milestones.M7]
+blocked_by = [
+  "M2",
+  "highergov-feed.acceptance-fixtures",
+  "highergov-feed.callable-nodes",
+  "highergov-feed.schema-drift-core",
+  "highergov-feed.source-schema-adapters",
+  "highergov-feed.integration",
+  "highergov-feed.drift-sentinel",
+]
+
+[milestones.M8]
+blocked_by = ["M2", "mcp.streamable-http", "mcp.mcp-discovery"]
+
 # lanes
 
 [lanes.docstring-ratchet]

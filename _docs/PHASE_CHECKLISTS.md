@@ -115,9 +115,11 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R7 · Publish, subscribe, and split](gameplans/implementation-sequence.md#r7-publish-subscribe-and-split) | In progress |  | before R4L (no execution code), M1 (concurrent fan-in), agents, connectors, extensibility, before planning-data, feed-monitoring, M5 (the slices after the parity merge), twisted-protocol-servers |
 | [R12 · External proof and release gate](gameplans/implementation-sequence.md#r12-external-proof-and-release-gate) | Planned |  | M5 (the external proof and release gate) |
 | [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), M2, before R7, before planning-data |
-| [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | In progress |  | M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), before R11 (resource seams may land right after M2) |
+| [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | In progress |  | M7 (a published release to pin), M3, before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), M8 (a published release), before R11 (resource seams may land right after M2) |
+| [M7 · HigherGov production release](gameplans/implementation-sequence.md#m7-highergov-production-release) | Planned |  |  |
 | [M3 · Monthly-invoicing release](gameplans/implementation-sequence.md#m3-monthly-invoicing-release) | Planned |  | before R2B (not needed for read-only counts), M4 |
 | [M4 · Monthly-reports release](gameplans/implementation-sequence.md#m4-monthly-reports-release) | Planned |  | before R8 (full batching follows the Monthly-reports release), M5 (ships after the monthly-reports release) |
+| [M8 · HigherGov MCP source release](gameplans/implementation-sequence.md#m8-highergov-mcp-source-release) | Planned |  |  |
 | [M6 · riko-ops preview](gameplans/implementation-sequence.md#m6-riko-ops-preview) (proposed) | Planned |  |  |
 | [M5 · Core 1.0](gameplans/implementation-sequence.md#m5-core-10) | Planned |  |  |
 <!-- /planning-track-r -->

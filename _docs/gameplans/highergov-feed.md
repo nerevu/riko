@@ -16,7 +16,7 @@ stack. The path combines:
 2. mode-neutral callable `Pipeline` nodes for bounded concurrent I/O;
 3. existing pandas transformations where vectorization is still the right tool;
 4. Feed-native async sources/results where incremental I/O matters;
-5. explicit SQL/Airtable durable boundaries.
+5. explicit SQL/Airtable/Pipedrive durable boundaries.
 
 HigherGov is an application consumer of the core execution/state/batch contracts. It
 must not freeze transitional `SyncPipe` / `AsyncPipe` behavior into the target
@@ -166,8 +166,9 @@ checkpoint layer.
 <!-- /planning-slices -->
 
 **acceptance-fixtures: Golden outputs and ingestion contracts.** Representative
-fixtures for each HigherGov CSV type, API result, scrape source, and Airtable table,
-plus before-and-after outputs for the functions moving to `Pipeline` execution.
+fixtures for each HigherGov CSV type, API result, scrape source, Airtable table, and
+Pipedrive field-definition and record response, plus before-and-after outputs for the
+functions moving to `Pipeline` execution.
 
 Earlier notes call it HG-0.
 
@@ -184,8 +185,8 @@ structured `SchemaDriftReport`.
 Earlier notes call it HG-2.
 
 **source-schema-adapters: Source-specific schema adapters.** Schema checks at the
-HigherGov CSV header, the API preflight, normalized scrape output, and the Airtable
-Metadata API.
+HigherGov CSV header, the API preflight, normalized scrape output, the Airtable
+Metadata API, and Pipedrive field definitions.
 
 Earlier notes call it HG-3.
 
@@ -227,7 +228,8 @@ Earlier notes call it HG-9.
 ### Golden outputs and ingestion contracts
 
 Capture representative fixtures for each HigherGov CSV type, opportunity API results,
-scrape output by source type, and Airtable Opportunities/Documents/NIGP metadata.
+scrape output by source type, Airtable Opportunities/Documents/NIGP metadata, and
+Pipedrive lead/deal/person/organization field definitions with representative records.
 
 Record expected fields, required fields, types, nullability, stable external IDs where
 available, and representative payloads. Also capture before/after output fixtures for
@@ -333,6 +335,13 @@ computed-field configuration, and linked-table information. Reindex record DataF
 against metadata fields so an entirely empty column still exists. Treat `.errorType` as
 computed-field health failure where applicable.
 
+**Pipedrive** — read `/api/v2/{deal,person,organization}Fields` (leads share deal
+fields) before reading or writing records. Key the contract on `field_code`, which never
+changes, so renames are authoritative and type changes cannot occur. Compare enum/set
+option labels and IDs as well as fields; a custom field missing from a record response
+is drift, a present `null` is an empty value. The application may also create missing
+fields from the contract (see [Pipedrive boundary](#pipedrive-boundary)).
+
 ### HigherGov integration
 
 1. **Content fetching** — stateless, I/O-bound, easy to compare.
@@ -351,6 +360,7 @@ Add `validate_ingestion_sources()` at the earliest inspectable boundary:
 | Source | Earliest validation point |
 |---|---|
 | Airtable | pipeline start via Metadata API |
+| Pipedrive | pipeline start via field definitions |
 | HigherGov API | before bulk API calls |
 | HigherGov CSV | immediately after each CSV download |
 | Scrape output | first normalized result and subsequent result validation |
@@ -365,7 +375,9 @@ runtime:
 - bounded in-flight work and reorder buffers;
 - early-close/cancellation cleanup;
 - retry/disposition policy;
-- shared concurrency budgets;
+- shared concurrency budgets, including provider budgets counted in cost units rather
+  than requests (Pipedrive charges each call a documented token cost against a
+  company-wide daily budget, plus a per-token burst limit);
 - metrics/events;
 - process-safe configuration where process execution is actually required.
 
@@ -409,11 +421,13 @@ Do not reintroduce RDP-owned generic checkpoint/state semantics.
 
 ## HigherGov-first definition of done
 
-The first production Riko milestone is complete when:
+This is the acceptance for the
+[M7 release gate](implementation-sequence.md#m7-highergov-production-release),
+scheduled after M2. The first production Riko milestone is complete when:
 
 1. `Pipeline.map()` / `flat_map()` cover the selected HigherGov callables.
 2. HigherGov has no direct executor orchestration in the migrated functions.
-3. CSV, API, scrape, and Airtable boundaries have explicit schema contracts.
+3. CSV, API, scrape, Airtable, and Pipedrive boundaries have explicit schema contracts.
 4. Removed required fields fail before transformation.
 5. Added fields produce structured warnings.
 6. Airtable empty fields and removed fields are distinguishable through metadata.
@@ -564,6 +578,12 @@ batches are ordinary values and backend negotiation follows `execution-semantics
 
 Do not define an Airtable-specific batch pipeline hierarchy.
 
+Pipedrive has no batch or upsert writes: a source pages with a cursor
+(`updated_since`, up to 500 per page), and writes are a bounded `map` of per-record
+create/update calls keyed through an application id-mapping table. The bound is the
+provider budget above, not a batch size. Do not define a Pipedrive-specific batch
+hierarchy either.
+
 ### 6. Selenium scraping
 
 Represent each scrape chunk as one input item and execute the blocking callable with
@@ -588,6 +608,9 @@ when the source exposes enough metadata to do so.
 
 **Airtable source** — Metadata API -> validate field IDs/types -> normalize empty fields
 -> emit.
+
+**Pipedrive source** — field definitions -> validate field codes/types/options -> page
+records by cursor -> emit.
 
 **API source** — validate input boundary -> call API -> validate returned payload ->
 emit.
@@ -628,6 +651,36 @@ checkpoint/orchestration requirements justify it.
 
 ---
 
+## Pipedrive boundary
+
+HigherGov is moving its human workflow from Airtable to Pipedrive; the application
+repository owns that plan (`docs/PIPEDRIVE_MIGRATION.md` in nerevu/highergov). What
+changes at this plan's boundaries:
+
+- **Three boundaries, not one.** Bulk opportunity and document data moves to
+  PostgreSQL, the durable application boundary. Pipedrive holds the human workflow:
+  opportunities as leads, partner engagements as deals. Airtable becomes a read-only
+  mirror for readers without a Pipedrive seat; the pipeline overwrites it from
+  PostgreSQL, except three human-edited document fields it reads back.
+- **Schema adapter:** Pipedrive field definitions join the Airtable Metadata API (see
+  Source-specific schema adapters). The application also provisions its fields from the
+  contract, so the contract is both the check and the source.
+- **Drift sentinel:** Pipedrive is checked at pipeline start, like Airtable.
+- **Writes:** per-record create/update through a PostgreSQL id-mapping table, bounded
+  by Pipedrive's daily token budget and burst limit (see Execution hardening).
+- **Read-back:** `updated_since` cursor polling into PostgreSQL; enrichment selects
+  biddable records from that copy instead of Airtable views.
+- **Ownership:** the pipeline writes only fields it owns. Its only workflow-state
+  changes are reversible expiry rules (untriaged leads past their bid date; deals past
+  their expected close date before a proposal is submitted). Those rules are
+  application logic, not riko features.
+
+No riko slice changes: these are application adapters over the generic schema and
+execution contracts. The provider-budget item in execution hardening is the one
+riko-side input.
+
+---
+
 ## HigherGov MCP
 
 HigherGov ships a remote, read-only MCP server (`https://www.highergov.com/mcp/`,
@@ -647,13 +700,15 @@ Constraints on any use:
   `integration` tunes API volume, and cap and cache any MCP lookups.
 - **No fixed shape.** MCP results can feed advisory enrichment, never schema-checked
   boundaries.
-- **Read-only.** No documented tool writes; Airtable stays the write boundary.
+- **Read-only.** No documented tool writes; Pipedrive and Airtable stay the write
+  boundaries.
 - **Repeatability.** Agent-driven lookups vary run to run; record the tool calls and
   keep derived scores advisory, like fuzzy rename candidates.
 
 Adopted uses: exploring before fixing contracts (Golden outputs and ingestion
 contracts), cheaper document summaries (§4 HigherGov document fetching), and, on the
-riko side, a remote test target plus an MCP-tool source in [mcp.md](mcp.md).
+riko side, a remote test target plus an MCP-tool source in [mcp.md](mcp.md), delivered
+by the [M8 release gate](implementation-sequence.md#m8-highergov-mcp-source-release).
 
 ### Additional research areas
 
@@ -781,6 +836,7 @@ In HigherGov, add:
 ```text
 data_enrichment_pipeline/schema/contracts.py
 data_enrichment_pipeline/schema/airtable.py
+data_enrichment_pipeline/schema/pipedrive.py
 data_enrichment_pipeline/schema/dataframe.py
 data_enrichment_pipeline/schema/preflight.py
 ```
@@ -789,8 +845,9 @@ These files:
 
 - convert DataFrame dtypes to generic schema observations;
 - inspect CSV headers;
-- query Airtable Metadata;
+- query Airtable Metadata and Pipedrive field definitions;
 - report `.errorType` computed-field failures;
 - call generic Riko schema functions.
 
-This satisfies nerevu/highergov#176 without making pandas or Airtable part of Riko core.
+This satisfies nerevu/highergov#176 without making pandas, Airtable, or Pipedrive part
+of Riko core.

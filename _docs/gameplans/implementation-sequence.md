@@ -212,8 +212,10 @@ flowchart TD
     n_P13["P13 · Public, typing, and internal test split"]
     n_M1["M1 · v1-parity merge"]
     n_M2["M2 · Announcement release"]
+    n_M7["M7 · HigherGov production release"]
     n_M3["M3 · Monthly-invoicing release"]
     n_M4["M4 · Monthly-reports release"]
+    n_M8["M8 · HigherGov MCP source release"]
     n_M6["M6 · riko-ops preview"]
     n_M5["M5 · Core 1.0"]
     n_P10 --> n_R4B
@@ -242,9 +244,11 @@ flowchart TD
     n_R4E --> n_M2
     n_R5C --> n_M2
     n_R5C --> n_R6
+    n_M2 --> n_M7
     n_M2 --> n_M3
     n_M2 -.-> n_R8
     n_M2 -.-> n_R10
+    n_M2 --> n_M8
     n_M2 -.-> n_R11
     n_M3 -.-> n_R2B
     n_M3 --> n_M4
@@ -303,6 +307,7 @@ flowchart TD
     class n_R4E planned
     class n_R5C planned
     class n_M2 in_progress
+    class n_M7 planned
     class n_M3 planned
     class n_R2B planned
     class n_R5B planned
@@ -311,6 +316,7 @@ flowchart TD
     class n_M4 planned
     class n_R8 planned
     class n_R10 in_progress
+    class n_M8 planned
     class n_R11A planned
     class n_M6 planned
     class n_R11 planned
@@ -2219,6 +2225,71 @@ accepted plan.
 implementation-readiness fixtures: a SuperOps-like script imported and deployed with
 target drift detected, and an Autopilot operation planned, approved, applied, and
 verified.
+
+### M7: HigherGov production release
+
+Ship the first release HigherGov runs in production: its bounded I/O on `Pipeline`
+and every ingestion boundary checked against a schema contract.
+
+A milestone, not an R-phase, per [highergov-feed.md](highergov-feed.md). Scheduled
+2026-12-07 after M2 (user); M3 and M4 do not wait on it.
+
+**M2: a published release to pin.** HigherGov installs riko from a release, and M2
+is the first 0.x publish.
+
+**highergov-feed.callable-nodes: `flat_map` beside `map`.** Document fetching expands
+one opportunity into many documents, which `Pipeline.map` alone cannot express.
+
+**highergov-feed.schema-drift-core: the generic schema contract.** `inspect_schema`,
+`diff_schema`, `validate_schema`, and `SchemaDriftReport` are the riko half of every
+boundary check.
+
+**highergov-feed.source-schema-adapters: every boundary checked.** CSV, HigherGov API,
+scrape output, Airtable, and Pipedrive each have an adapter over the generic contract.
+
+Gate: M2, and the highergov-feed `acceptance-fixtures`, `callable-nodes`,
+`schema-drift-core`, `source-schema-adapters`, `integration`, and `drift-sentinel`
+slices. Acceptance: the plan's HigherGov-first definition of done holds in production.
+The migrated callables run through `Pipeline.map`/`flat_map` with no direct executor
+code, removed required fields fail before transformation, golden fixtures match the
+pre-riko output, and one drift report covers every source at its earliest boundary.
+
+**Not in M7:** the HigherGov `execution-hardening`, `row-stream-csv`,
+`feed-native-integration`, and `shared-projections` slices, which production findings
+or measurements trigger; and the Airtable-to-Pipedrive workflow migration itself, which
+the HigherGov repository owns (only its schema adapter is in the gate).
+
+### M8: HigherGov MCP source release
+
+Ship the first release that reads HigherGov's remote MCP server through riko's MCP
+client, with `mcptool` as a pipeline source.
+
+A milestone, not an R-phase, per [mcp.md](mcp.md) and
+[highergov-feed.md](highergov-feed.md#highergov-mcp). Scheduled 2026-12-07 after M2
+(user); M7 does not wait on it, and it does not wait on M7.
+
+**M2: a published release.** The client and the source ship in a 0.x release.
+
+**mcp.streamable-http: HigherGov's server is remote.** HigherGov serves MCP over
+Streamable HTTP with its API key as a bearer header; that server is this slice's
+acceptance target.
+
+**mcp.mcp-discovery: `mcptool` as a source.** It delivers `mcptool`, which runs as a
+bounded source with no input stream (mcp.md § 10).
+
+Gate: M2, `mcp.streamable-http`, and `mcp.mcp-discovery` (which bring
+`mcp.client-spikes`, `mcp.capability-catalog`, and `mcp.execution-resources` with them).
+Acceptance: the client spike uses HigherGov's server as its real remote target
+(connect, bearer-header auth, `tools/list`, clean shutdown, no tool calls), and a
+bounded `mcptool` source run calls `search_opportunities` and yields its records as
+items within an explicit record bound, since every tool call spends HigherGov's metered
+10,000-records/month allowance.
+
+**Not in M8:** credential-provider resolution of the key
+(`mcp.authenticated-integrations`); HigherGov application uses of MCP results, which
+stay research areas in [highergov-feed.md](highergov-feed.md#additional-research-areas);
+and the two adopted HigherGov uses that need no riko MCP client (exploring before
+fixing contracts, cheaper document summaries).
 
 ### R5A: Per-item results and provenance
 
