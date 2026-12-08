@@ -1262,7 +1262,7 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   (`asyncify.using(abandon_on_cancel=True)` in `riko/bado/_util.py`): the unwind records
   the `TimeoutError` and returns, the call finishes on its thread, and an error it
   raises afterwards is logged as a warning. A sync-closable seed closes inline on the
-  event loop and is not bounded (strict xfail, owned by R11).
+  event loop and is not bounded (strict xfail, owned by R11.lifecycle).
 - Shutdown order is explicit (stop accepting work → shielded unwind), not generic
   exit-stack LIFO. The primary execution error is threaded into the exit stack's
   `__exit__` / `__aexit__`, so a resource context manager observes, replaces, or
@@ -1350,8 +1350,8 @@ semantics are proven directly: ambient cancellation of the shutdown task still u
 resources, a resource context manager receives and can suppress the primary error, a
 lone cleanup failure raises bare, concurrent first-use is single-flight, and a sync
 factory's async cleanup is rejected before any value is produced, and a bridged async
-cleanup that outlives the shutdown timeout is reported at exit. Deferred to R11
-(provider sessions): true lazy-open-on-first-use — `lazy=` is recorded but every bound
+cleanup that outlives the shutdown timeout is reported at exit. Deferred to
+R11.lifecycle: true lazy-open-on-first-use — `lazy=` is recorded but every bound
 resource is acquired, used or not — and resource-to-resource dependency ordering.
 
 **EventSink transport.** Each execution holds an `EventSink` with a no-op default
@@ -1904,7 +1904,7 @@ Owner:
 > `build_write` exist, but no production code drives a session: `Pipeline.write(dest)`
 > only declares a validated `WriteNode`, and `WriteNode` execution (R5C) will be the
 > sessions' first caller, run under the `SyncExecution`/`AsyncExecution` exit stacks.
-> R11 adds provider-native targets/sessions →
+> Provider integrations add provider-native targets/sessions →
 > [execution-semantics.md](gameplans/execution-semantics.md),
 > [effects.md](gameplans/effects.md),
 > [implementation-sequence.md](gameplans/implementation-sequence.md). The shipped

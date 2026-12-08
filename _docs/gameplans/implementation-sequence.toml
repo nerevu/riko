@@ -203,26 +203,11 @@ slices = [
 ]
 
 [phases.R11]
-area = "ecosystem"
+area = "execution"
 slices = [
   { id = "resource-seams", scheduled_after = ["M2"] },
-  { id = "read-only", blocked_by = ["R11.resource-seams"] },
-  { id = "remaining", blocked_by = ["R6", "connectors.connector-contracts"] },
-  { id = "adapters", blocked_by = ["R10", "cli.core-commands"] },
+  { id = "lifecycle" },
 ]
-
-[phases.R11A]
-area = "ecosystem"
-blocked_by = [
-  "R11.resource-seams",
-  "mcp.plan-validation",
-  "microsoft-administration.change-plan",
-]
-
-[phases.R12]
-area = "ecosystem"
-blocked_by = ["R11", "module-enums.fluent-discoverability", "extensibility.external-packages", "extensibility.plugin-ecosystem"]
-scheduled_after = ["R11A"]
 
 # milestones
 
@@ -233,16 +218,57 @@ blocked_by = ["R4C", "R4D", "R5A", "R7.fan-in", "R7.pubsub"]
 blocked_by = ["M1", "R4L", "R4E", "R5C", "announcement-post"]
 
 [milestones.M3]
-blocked_by = ["M2", "R11.read-only"]
+blocked_by = [
+  "M2",
+  "rest-incremental.source-plan",
+  "rest-incremental.rest-module",
+  "rest-incremental.record-selection",
+  "rest-incremental.pagination",
+  "rest-incremental.credential-references",
+  "provider-integrations.provider-specs",
+  "provider-integrations.auth-lifecycle",
+  "azure-automation.microsoft-context",
+  "azure-automation.credential-providers",
+  "azure-automation.graph-adapter",
+]
 
 [milestones.M4]
-blocked_by = ["M3", "R6", "R11.remaining", "R10.parser-protocol"]
+blocked_by = [
+  "M3",
+  "R6",
+  "connectors.airtable-adapter",
+  "provider-integrations.resource-operations",
+  "provider-integrations.batch-writes",
+  "R10.parser-protocol",
+]
 
 [milestones.M5]
-blocked_by = ["M4", "R12", "R2B", "R5B", "R7", "testing.typing"]
+blocked_by = [
+  "M4",
+  "R10",
+  "R11",
+  "R2B",
+  "R5B",
+  "R7",
+  "testing.typing",
+  "v1-cutover.final-removals",
+  "extensibility.external-packages",
+  "extensibility.plugin-ecosystem",
+  "module-enums.fluent-discoverability",
+  "cli.core-commands",
+]
 
 [milestones.M6]
-blocked_by = ["R11A"]
+blocked_by = [
+  "operations-as-code.ownership-boundary",
+  "operations-as-code.repository-loader",
+  "operations-as-code.operation-plan",
+  "operations-as-code.apply-verify",
+  "operations-as-code.deployment-targets",
+  "operations-as-code.automation-drift",
+  "operations-as-code.import-provenance",
+  "operations-as-code.operation-packs",
+]
 proposed = true
 
 [milestones.M7]
@@ -297,6 +323,7 @@ slices = [
 
 [lanes.announcement-post]
 owner = "user"
+blocked_by = ["M1", "R4L", "R4E", "R5C"]
 
 [lanes.planning-data]
 owner = "user"

@@ -1,16 +1,18 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
 id = "provider-specs"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "auth-lifecycle"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "resource-operations"
-lands_with = ["R11.remaining"]
+blocked_by = ["R6"]
 
 [[slices]]
 id = "response-caching"
@@ -18,7 +20,7 @@ blocked_by = ["provider-integrations.provider-specs"]
 
 [[slices]]
 id = "batch-writes"
-lands_with = ["R11.remaining"]
+blocked_by = ["R6"]
 
 [[slices]]
 id = "identity-mapping"

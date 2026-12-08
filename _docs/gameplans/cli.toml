@@ -66,4 +66,9 @@ blocked_by = ["cli.output-contract", "cli.core-commands"]
 
 [[slices]]
 id = "operations-commands"
-blocked_by = ["cli.click-registry", "cli.output-contract", "R11A"]
+blocked_by = [
+  "cli.click-registry",
+  "cli.output-contract",
+  "operations-as-code.operation-plan",
+  "operations-as-code.apply-verify",
+]

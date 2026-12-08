@@ -233,12 +233,12 @@ potentially blocking sync acquisition or cleanup
 
 Worker adaptation must enter and exit a sync lifecycle resource on the same thread, so
 thread-affine clients such as `sqlite3` connections work under async execution. Today
-entry and exit may land on different worker threads; R11 (provider sessions) owns the
-fix, and a strict xfail,
+entry and exit may land on different worker threads; R11.lifecycle owns the fix, and a
+strict xfail,
 `tests/internal/test_resources.py::TestAsyncResourceAcquisition::test_async_sync_lifecycle_resource_exits_on_its_entry_thread`,
 marks it. The same thread rule keeps a sync-closable seed's `close()` on the event loop
 (it is the caller's object, registered inline), so `shutdown_timeout` cannot bound a
-seed close that blocks; R11 owns that bound with the entry-thread exit (triage
+seed close that blocks; R11.lifecycle owns that bound with the entry-thread exit (triage
 2026-11-03; tripwire
 `tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_blocking_sync_seed_close`).
 

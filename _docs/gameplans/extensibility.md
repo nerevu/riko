@@ -181,14 +181,15 @@ An installed Python plugin has host-process privileges; package installation is 
 decision.
 
 The evidence for all of this is one real external package, not another hundred internal
-tests. Keep the `implementation-sequence.md` R12 proof as a hard pre-1.0 release
-criterion: entry-point registration, a declared `Resource` dependency, a sync-only or
-async-only implementation adapted in the opposite execution mode, an external
-`Publisher`/`Subscription` or `StateStore`, generated discoverability that includes the
-extension, and no core edit.
+tests. Keep the external-package proof as a hard pre-1.0 release criterion (Core 1.0
+waits on `external-packages`): entry-point registration, a declared `Resource`
+dependency, a sync-only or async-only implementation adapted in the opposite execution
+mode, an external `Publisher`/`Subscription` or `StateStore`, generated discoverability
+that includes the extension, and no core edit.
 
 Note the division of labor with R4B: R4B proves the **runtime architecture** can hold
-real external resources early. R12 proves the **external package API**.
+real external resources early. The external-package proof covers the **external package
+API**.
 
 ## 3. Canonical Workflow v2 specification
 
@@ -950,7 +951,14 @@ Earlier notes call it E7.
 packages, `riko-microsoft` and `riko-ai`, that plug into riko through its entry-point
 seam without landing in core. The [Autopilot provisioning](autopilot-provisioning.md)
 scenario is the first `riko-microsoft` proof; `riko-ai`'s inference contract is owned by
-[ai-inference.md](ai-inference.md).
+[ai-inference.md](ai-inference.md). Before Core 1.0 freezes the extension surface, at
+least one plugin outside Core proves it with no core edit: entry-point module
+registration, a declared `Resource` dependency, a sync-only or async-only
+implementation adapted in the opposite execution mode, an external
+`Publisher`/`Subscription` or `StateStore`, and generated discoverability
+(`module-enums.fluent-discoverability`) that includes the extension and contains no
+removed `Sinks`/legacy-module surface. Operations as Code may add a second ecosystem
+proof but does not replace this one: Core 1.0 stays extensible without `riko-ops`.
 
 Earlier notes call it P14.
 

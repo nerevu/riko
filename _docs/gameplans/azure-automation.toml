@@ -1,8 +1,10 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
 id = "microsoft-context"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "powershell-runner"
@@ -10,11 +12,11 @@ blocked_by = ["azure-automation.microsoft-context"]
 
 [[slices]]
 id = "credential-providers"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "graph-adapter"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "arm-adapter"

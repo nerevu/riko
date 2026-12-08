@@ -2,47 +2,41 @@
 
 [[slices]]
 id = "ownership-boundary"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "repository-loader"
-lands_with = ["R11A"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "operation-plan"
-lands_with = ["R11A"]
+blocked_by = ["mcp.plan-validation", "microsoft-administration.change-plan"]
 
 [[slices]]
 id = "apply-verify"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "overlays"
-blocked_by = ["R11A", "operations-as-code.repository-loader"]
+blocked_by = ["operations-as-code.repository-loader"]
 
 [[slices]]
 id = "deployment-targets"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "automation-drift"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "import-provenance"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "rmm-importer"
-blocked_by = ["R11A", "operations-as-code.import-provenance"]
+blocked_by = ["operations-as-code.import-provenance"]
 
 [[slices]]
 id = "cross-rmm-migration"
-blocked_by = ["R11A", "operations-as-code.rmm-importer"]
+blocked_by = ["operations-as-code.rmm-importer"]
 
 [[slices]]
 id = "operation-packs"
-lands_with = ["R11A"]
 
 [[slices]]
 id = "cli-adapters"

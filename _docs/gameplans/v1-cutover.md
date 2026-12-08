@@ -320,6 +320,7 @@ the same step (triage 2026-10-28).
 | [cli-consumers · Console scripts on Workflow v2](#slices) |  | Complete |
 | [v1-classes · v1 pipe and collection classes removed](#slices) |  | Complete |
 | [v1-compiler · v1 compiler core removed](#slices) |  | Complete |
+| [final-removals · Superseded 0.x APIs and v1 loading removed](#slices) |  | Planned |
 | [sink-names · Sink names and the Sinks bucket removed](#slices) | R5C | Planned |
 <!-- /planning-slices -->
 
@@ -362,6 +363,10 @@ templates, and its tests were deleted; code generation continues on the v2 gener
 and `migrate_v1_to_v2` keeps the serialized `PipeDef` types it reads.
 
 Earlier notes call it Step 5.
+
+**final-removals: Superseded 0.x APIs and v1 loading removed.** The remaining
+superseded 0.x APIs and categories, and normal Workflow v1 runtime loading, are gone
+before Core 1.0. Only the offline, pure v1→v2 migration utility remains.
 
 **sink-names: Sink names and the Sinks bucket removed.** `SINK_NAMES` and the `Sinks`
 discovery bucket leave with the v1 `write` module once `WriteNode` executes, so this

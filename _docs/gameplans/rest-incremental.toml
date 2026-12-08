@@ -1,24 +1,26 @@
+area = "ecosystem"
+
 # slices
 
 [[slices]]
 id = "source-plan"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "rest-module"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "record-selection"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "pagination"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "credential-references"
-lands_with = ["R11.read-only"]
+blocked_by = ["R11.resource-seams"]
 
 [[slices]]
 id = "incremental-cursors"

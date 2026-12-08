@@ -176,11 +176,12 @@ flowchart TD
     end
     subgraph a_execution["Execution runtime"]
         n_R4B["R4B · Executions and lifetime"]
+        n_R11["R11 · Resource seams and lifecycle"]
+        n_R7["R7 · Publish, subscribe, and split"]
         n_R9["R9 · Resumable loops"]
         n_R8["R8 · Batch execution"]
-        n_R7["R7 · Publish, subscribe, and split"]
     end
-    subgraph a_feed_native["Feed-native streaming"]
+    subgraph a_feed_native["Feed-native migration"]
         n_R5A["R5A · Per-item results and provenance"]
         n_R10["R10 · Feed-native cleanup and parity proof"]
     end
@@ -192,11 +193,6 @@ flowchart TD
         n_R5C["R5C · Write and action effects"]
         n_R5B["R5B · Cache replay"]
         n_R6["R6 · Checkpoints and durable state"]
-    end
-    subgraph a_ecosystem["Adapters, ecosystem & release"]
-        n_R11A["R11A · Operations as Code scaffolding"]
-        n_R11["R11 · Adapters and providers"]
-        n_R12["R12 · External proof and release gate"]
     end
     n_P1["P1 · API boundaries"]
     n_P2["P2 · Objconf → DynamicConf (`ParsedConf` collapsed away)"]
@@ -213,10 +209,11 @@ flowchart TD
     n_M1["M1 · v1-parity merge"]
     n_M2["M2 · Announcement release"]
     n_M7["M7 · HigherGov production release"]
-    n_M3["M3 · Monthly-invoicing release"]
-    n_M4["M4 · Monthly-reports release"]
-    n_M8["M8 · HigherGov MCP source release"]
+    n_M9["M9 · HigherGov streaming release"]
     n_M6["M6 · riko-ops preview"]
+    n_M3["M3 · Monthly-invoicing release"]
+    n_M8["M8 · HigherGov MCP source release"]
+    n_M4["M4 · Monthly-reports release"]
     n_M5["M5 · Core 1.0"]
     n_P10 --> n_R4B
     n_R0 --> n_R1
@@ -245,11 +242,16 @@ flowchart TD
     n_R5C --> n_M2
     n_R5C --> n_R6
     n_M2 --> n_M7
+    n_M2 -.-> n_R11
     n_M2 --> n_M3
+    n_M2 --> n_M8
     n_M2 -.-> n_R8
     n_M2 -.-> n_R10
-    n_M2 --> n_M8
-    n_M2 -.-> n_R11
+    n_M7 --> n_M9
+    n_R11 --> n_M5
+    n_R7 -.-> n_R4L
+    n_R7 --> n_M1
+    n_R7 --> n_M5
     n_M3 -.-> n_R2B
     n_M3 --> n_M4
     n_R2B --> n_R5B
@@ -258,23 +260,12 @@ flowchart TD
     n_R5B --> n_M5
     n_R6 --> n_R9
     n_R6 --> n_M4
-    n_R6 --> n_R11
     n_R9 --> n_R10
     n_M4 -.-> n_R8
     n_M4 --> n_M5
     n_R8 --> n_R10
     n_R10 --> n_M4
-    n_R10 --> n_R11
-    n_R11A --> n_M6
-    n_R11A -.-> n_R12
-    n_R11 --> n_M3
-    n_R11 --> n_M4
-    n_R11 --> n_R11A
-    n_R11 --> n_R12
-    n_R7 -.-> n_R4L
-    n_R7 --> n_M1
-    n_R7 --> n_M5
-    n_R12 --> n_M5
+    n_R10 --> n_M5
     classDef planned fill:#ffffff,stroke:#8c959f
     classDef in_design fill:#fff8c5,stroke:#9a6700
     classDef in_progress fill:#ddf4ff,stroke:#0969da
@@ -308,20 +299,19 @@ flowchart TD
     class n_R5C planned
     class n_M2 in_progress
     class n_M7 planned
+    class n_M9 planned
+    class n_R11 planned
+    class n_M6 planned
+    class n_R7 in_progress
     class n_M3 planned
     class n_R2B planned
     class n_R5B planned
     class n_R6 planned
     class n_R9 planned
+    class n_M8 planned
     class n_M4 planned
     class n_R8 planned
     class n_R10 in_progress
-    class n_M8 planned
-    class n_R11A planned
-    class n_M6 planned
-    class n_R11 planned
-    class n_R7 in_progress
-    class n_R12 planned
     class n_M5 planned
     class n_M6 proposed
 ```
@@ -346,10 +336,11 @@ earlier revisions left unnumbered.
 
 **Recorded ordering decision (user, 2026-11-22).** R5C moves before M2 (it deletes the
 STABLE `Sinks`/`riko.modules.write`); R5B leaves the M4 path and follows R2B in parallel
-with M4's R11 slices (R2B feeds both R5B and R6 directly); R4L is built in parallel with
-R7.fan-in and R7.pubsub and merges right after M1; M3 pulls a resource-seam slice and
-the read-only R11 slices forward; M4 pulls the remaining R11 slices forward; R8 is
-decoupled from R6's position (a negotiation spike after M2, the full phase after M4).
+with M4's connector and provider slices (R2B feeds both R5B and R6 directly); R4L is
+built in parallel with R7.fan-in and R7.pubsub and merges right after M1; M3 pulls the
+resource-seam slice and the read-only connector slices forward; M4 pulls the Airtable
+and provider CRUD slices forward; R8 is decoupled from R6's position (a negotiation
+spike after M2, the full phase after M4).
 
 The graph is intentionally not identical to P8–P14 numbering. The reconciled
 architecture introduced foundational identity/resource/state work that cuts across those
@@ -395,6 +386,24 @@ open plan with its revival condition. `manage lint --docs` reports a complete ph
 plan, or lane that still holds one. Planned work never waits in prose: only a deferred
 slice's lead-in may call its work `unscheduled` or `unsequenced`, which
 `manage lint --docs` also checks.
+
+### Phases, plans, and milestones
+
+Each planning record answers one question. A plan owns what its work is and how it
+behaves. An R-phase changes Core: it adds a canonical contract, migrates its consumers,
+and deletes what it supersedes, so it closes against the phase closure rule. A milestone
+owns what ships and names the phases and slices its release needs.
+
+Work gets an R-phase only when it replaces a Core contract that other code must migrate
+off. Adapters, providers, CLI commands, product integrations, and external proofs build
+on Core contracts without changing them: their slices stay in their own plans, and a
+milestone waits on those slices directly. A plan slice rides an R-phase (`lands_with`)
+only when that phase's own change carries it.
+
+A release holds only what it needs. A milestone's scope is what it reaches through
+prerequisites: `blocked_by` edges, a container waiting on its slices, and a host
+carrying its riders. A chosen order, including the order of a container's slices, ranks
+work and never pulls a slice into a release.
 
 ## Areas
 
@@ -497,7 +506,7 @@ consumer rather than as unused types:
 - `ConfigurationError` and `ModuleDefinitionError`/`ModuleRegistrationError` → R4E
   module contracts (resolution failures already raise `UnsupportedModuleError`);
 - `ResourceError` → added when a resource failure contract is defined, most likely with
-  R11 provider sessions.
+  the provider sessions [provider-integrations.md](provider-integrations.md) owns.
 
 **R1.add: Stable error families exist.** The stable Riko-owned error families exist; the
 families listed above as deferred land with their consuming phases.
@@ -858,9 +867,9 @@ must survive structural revisions.
 `label` is optional human text.
 
 R4A also locks `Backends` as endpoint/provider identities and `Formats` as serialization
-formats. Concrete provider/storage implementations remain R11 adapters. A `Workflow` can
-therefore validate `Target`/`Format` structure without importing every optional client
-library.
+formats. Concrete provider/storage implementations remain connector and provider
+adapters. A `Workflow` can therefore validate `Target`/`Format` structure without
+importing every optional client library.
 
 Structural validation answers "is this a valid Workflow v2?" Runtime preparation later
 answers "can this graph execute with the installed/available contracts and resources?" A
@@ -1084,21 +1093,22 @@ produce; optional OpenTelemetry and other consumers remain ecosystem/observabili
 
 #### R4B external-resource proof
 
-Do not wait until R12 to discover that the execution lifecycle cannot hold a real
-client. R4B exit tests prove a real sync lifecycle under **both** sync and async
-execution, a real async lifecycle under native async execution, and the fourth quadrant:
-async-native cleanup under sync execution. Amended 2026-10-31: that quadrant bridges the
-cleanup of a value riko produced on the sync portal (an async factory's cleanup, an
-`@asynccontextmanager` lifecycle) through the portal, bounded by the shutdown timeout,
-and rejects a caller-made value whose only close is async with an `InvalidPipelineError`
-before acquisition. (Until then every async-native cleanup on `SyncExecution` was
-rejected before acquisition.)
+Do not wait until the Core 1.0 external-package proof to discover that the execution
+lifecycle cannot hold a real client. R4B exit tests prove a real sync lifecycle under
+**both** sync and async execution, a real async lifecycle under native async execution,
+and the fourth quadrant: async-native cleanup under sync execution. Amended 2026-10-31:
+that quadrant bridges the cleanup of a value riko produced on the sync portal (an async
+factory's cleanup, an `@asynccontextmanager` lifecycle) through the portal, bounded by
+the shutdown timeout, and rejects a caller-made value whose only close is async with an
+`InvalidPipelineError` before acquisition. (Until then every async-native cleanup on
+`SyncExecution` was rejected before acquisition.)
 
 Covered cases: eager open, mid-execution failure rollback, failure-induced task
 cancellation, ambient-cancellation-safe cleanup, exception-aware `__exit__`/`__aexit__`
 cleanup, and lone-versus-grouped cleanup-error reporting. Lazy open and early consumer
-abandonment are deferred past this foundation commit. R12 proves the
-**external package API**; R4B proves the **runtime architecture**.
+abandonment are deferred past this foundation commit. The
+external-package proof covers the **external package API**; R4B proves the **runtime
+architecture**.
 
 #### R4B resource-model cleanup
 
@@ -2109,8 +2119,8 @@ A milestone, not an R-phase. Scoped 2026-10-04 as a read-only subset of the dash
 ([monthly-dashboard.md](monthly-dashboard.md) §11.1), so it lands before the effect
 and durability phases.
 
-**R11.read-only: the read-only connector slices.** The read-only R11 slices, pulled
-ahead of R6, supply the connectors the invoicing counts read (the core gate below).
+The read-only connector slices in the core gate below supply the connectors the
+invoicing counts read; each builds on `R11.resource-seams`, and none waits on R6.
 
 Lazy acquire-on-first-use and resource dependency ordering stay in R11 (user,
 2026-11-22). `riko-msp` targets the extension protocol frozen in R4E (subpipe tag,
@@ -2119,7 +2129,7 @@ generated-module imports) and the parser-protocol design frozen before M4 (see R
 Tenant model (user, 2026-11-22): one run per client, with `tenant_id` and `period` as
 workflow inputs; the owner is [monthly-dashboard.md](monthly-dashboard.md) §11.1.
 
-Core gate (the `R11.read-only` slices, pulled ahead of R6):
+Core gate (pulled ahead of R6):
 
 - the shared connector credential-reference contract;
 - [rest-incremental.md](rest-incremental.md) `source-plan`, `rest-module`,
@@ -2157,10 +2167,16 @@ A milestone, not an R-phase, per [monthly-dashboard.md](monthly-dashboard.md). S
 **R6: semantic identity and central idempotency.** R2B and R6 together make a
 converged rerun create no duplicate Airtable history/current-state records.
 
-**R11.remaining: Airtable and provider CRUD.** Beyond the read-only slices M3 needs:
-the [connectors.md](connectors.md) `airtable-adapter` keyed record-store adapter and
-[provider-integrations.md](provider-integrations.md) `resource-operations` and
-`batch-writes` (CRUD/search, batch + idempotency policy).
+**connectors.airtable-adapter: the Airtable record store.** The scenario writes its
+history and current-state records through the [connectors.md](connectors.md) keyed
+record-store adapter.
+
+**provider-integrations.resource-operations: provider CRUD and search.** Beyond the
+read-only slices M3 needs, the scenario searches and updates provider records
+([provider-integrations.md](provider-integrations.md)).
+
+**provider-integrations.batch-writes: batch writes and idempotency policy.** Provider
+writes batch under one idempotency policy, so a rerun duplicates nothing.
 
 **R10.parser-protocol: the frozen parser protocol.** `riko-msp` targets the extension
 protocol frozen in R4E and the `riko.ext` parser-protocol design frozen before M4.
@@ -2170,7 +2186,7 @@ wait for replay. Core gate:
 
 - **R5C** — `Pipeline.write()`/`WriteNode` with typed `append`/`merge` modes, keys, and
   `WriteResult` (the scenario's Airtable writes);
-- the R6, R11, and parser-protocol prerequisites above;
+- the R6, Airtable, provider CRUD, and parser-protocol prerequisites above;
 - R7's concurrent fan-in pulling (arrives with M1) for reading several providers at
   once, and R4C's `map` (M1) for the device normalizers.
 
@@ -2184,10 +2200,11 @@ for the same period creates no duplicate records.
 **Not in M4:** destructive plan/apply/verify (MD11, with microsoft-administration's
 `change-plan`, `reconcilers`, and `approval-integration` and
 `provider-integrations.operation-waiting`) — the dashboard only detects and hands off
-destructive candidates; the MD12 HTTP run surface and the R11 orchestration adapter;
-R5B; R8–R10 (except the parser-protocol design freeze, see R10); R11A; the CLI; and the
-1.0 gates of R12. Where `riko-msp` registers externally it doubles as a partial R12
-external-extension proof, but R12 itself is not required.
+destructive candidates; the MD12 HTTP run surface and the orchestration adapter;
+R5B; R8–R10 (except the parser-protocol design freeze, see R10); R11's lifecycle slice;
+the Operations as Code scaffolding; the CLI; and the Core 1.0 gates. Where `riko-msp`
+registers externally it doubles as a partial external-extension proof, but
+`extensibility.external-packages` itself is not required.
 
 ### M5: Core 1.0
 
@@ -2196,8 +2213,26 @@ Release Core 1.0 once the completion criteria in §7 hold.
 **M4: ships after the monthly-reports release.** Core 1.0 is the last release in the
 sequence; its work already waits on most of M4's.
 
-**R12: the external proof and release gate.** Core 1.0 waits for the external proof and
-release gate.
+**R10: the finished Feed-native migration.** Core 1.0 ships with the legacy
+materialization seam reduced to genuinely eager operators, which R10's cleanup closes
+after R8 and R9.
+
+**R11: the finished resource lifecycle.** Lazy, ordered, thread-safe acquisition is
+part of the Core 1.0 resource contract, though M3 and M4 need only the resource seams.
+
+**v1-cutover.final-removals: no superseded APIs.** Core 1.0 ships without the remaining
+superseded 0.x APIs and categories or normal Workflow v1 runtime loading.
+
+**extensibility.external-packages: an external extension proves the surface.** The
+extension surface is frozen only once a plugin outside Core uses it without a core
+edit.
+
+**extensibility.plugin-ecosystem: the plugin policy it freezes.** The plugin conflict,
+provenance, and compatibility policy must exist before the extension surface freezes.
+
+**module-enums.fluent-discoverability: discovery covers extensions.** Generated
+discoverability includes the external extension and no removed `Sinks`/legacy-module
+surface.
 
 **R2B: explicit versions.** Completion criterion 6 (§7): durable semantics rest on an
 explicit `version=`. R5B and R6 wait only on R2B's fingerprints, so the versions slice
@@ -2216,12 +2251,20 @@ Per-module-type wrapper outputs serve criterion 18.
 [Completion criterion 18](#7-completion-criteria) (§ 7): the public API's types are
 proven by the `tests/typing/{valid,invalid}/` type-check tier.
 
+**cli.core-commands: the unified CLI.** The Click-native CLI adapter ships the unified
+`riko` command set that release-readiness §9 requires for 1.0.
+
+Acceptance: the [release-readiness](release-readiness.md) wheel, typing, docs,
+optional-dependency, public-surface, and Workflow v1-cutoff gates pass.
+
 ### M6: riko-ops preview
 
 Preview the external `riko-ops` package; this milestone is proposed, not an
 accepted plan.
 
-**R11A: its two exit fixtures.** The preview is gated on R11A's two
+Gate: the Operations as Code scaffolding slices of
+[operations-as-code.md](operations-as-code.md) (`ownership-boundary` through
+`operation-packs`, without the overlay and importer work), closed by its two
 implementation-readiness fixtures: a SuperOps-like script imported and deployed with
 target drift detected, and an Autopilot operation planned, approved, applied, and
 verified.
@@ -3780,28 +3823,20 @@ and modules use that path.
 and obsolete async-wrapper/shim shapes are gone; only intentionally eager operators
 still materialize.
 
-### R11: Adapters and providers
+### R11: Resource seams and lifecycle
 
-Build the concrete adapters, CLI, orchestration, and provider integrations on
-the stabilized Core contracts.
+Build the resource seams R3 left unbuilt and finish the resource lifecycle that
+adapters and providers rely on.
 
-Scope: CLI, orchestration, providers, and MCP.
+Scope: credential references, the execution-bound resource view, and lazy, ordered,
+thread-safe resource acquisition. The adapters, providers, CLI, orchestration, and MCP
+integrations that build on these seams belong to their own plans
+([connectors.md](connectors.md), [provider-integrations.md](provider-integrations.md),
+[cli.md](cli.md), [orchestration.md](orchestration.md), [mcp.md](mcp.md)), and the
+releases that ship them wait on those slices directly.
 
-**M2: resource seams may land right after M2.** The resource-seam core slice is the
-first R11 work, ahead of the core contracts the rest of the phase waits for.
-
-**R6: durable state for provider writes.** Provider side effects consume the centrally
-derived idempotency keys, and REST/monitoring persist source state through R6.
-
-**R10: only after the core contracts are stable.** The CLI, orchestration, and MCP
-adapters wait until the Feed-native cleanup has settled the core contracts above.
-
-**connectors.connector-contracts: the Target adapter protocol.** The Airtable keyed
-record-store adapter is a Target adapter, so the protocol and its conformance fixtures
-must exist first.
-
-**cli.core-commands: the unified CLI.** The Click-native CLI adapter ships the unified
-`riko` command set that release-readiness §9 requires for 1.0.
+**M2: resource seams may land right after M2.** The resource-seam slice is the first
+R11 work: the read-only connector slices M3 needs build on it.
 
 **R11.resource-seams: Credential and resource-view seams.** The core slice builds the
 two resource seams R3 left unbuilt (user, 2026-11-22).
@@ -3812,8 +3847,10 @@ Its two seams:
   as not yet honored): a run resolves the credential reference and passes it to the
   resource's factory; flips the strict xfail
   `tests/internal/test_resources.py::TestResourceAcquisition::test_sync_acquire_passes_a_credential_reference_to_its_factory`;
-- export `ResourceView` (`riko/execution/_resource_view.py`) on `riko.ext` so
-  `riko-msp` factories can annotate `resources`.
+- export `ResourceView` on `riko.ext` so `riko-msp` factories can annotate
+  `resources`. It lives in `riko/execution/_resource_view.py` today; factory definitions
+  sit in `definitions`, which cannot import `execution`, so it moves to a layer
+  `definitions` can reach as it is exported, fixing the supported import path once.
 
 It also renames the public surfaces where "resources" means something other than a
 definition (user, 2026-12-04), so the supported spelling is fixed once with the
@@ -3832,188 +3869,37 @@ keeps the name. The renames:
   The execution already calls them acquired values internally
   (`_BaseExecution._build_extras(..., acquired, ...)`).
 
-**R11.read-only: Read-only connector slices.** The slices M3 needs: the shared
-credential-reference contract, rest-incremental's `source-plan`, `rest-module`,
-`record-selection`, `pagination`, and `credential-references`, provider-integrations'
-`provider-specs` and `auth-lifecycle`, and azure-automation's `microsoft-context`,
-`credential-providers`, and `graph-adapter`. Those slices depend on the two resource
-seams R3 left unbuilt, which the resource-seams slice builds.
+**R11.lifecycle: Lazy, ordered, thread-safe resource acquisition.** The acquisition
+rules the resource seams leave open:
 
-**R11.remaining: Airtable and provider CRUD.** The remaining provider work beyond the
-read-only slices: the connectors and provider integrations M4 lists.
-
-**R11.adapters: CLI, orchestration, and MCP adapters.** The Click-native CLI,
-orchestration, and MCP adapters consume the stabilized Core contracts.
-
-The rest of the phase, with lazy acquire and resource dependency ordering kept here:
-
-- concrete Target adapters and Format integrations implement the R4A/R5C contracts;
-- CLI plugins expose native Click command/group objects;
-- CLI assembles immutable `Context`, never a public execution object;
-- orchestration uses `PipelineRunRequest(pipeline=PipelineRef(...))`;
-- REST/monitoring persist source state through R6 rather than
-  SourceCheckpoint/CheckpointStore;
-- provider/MCP sessions are declared `Resource`s resolved once per execution;
 - a sync lifecycle resource under async execution is entered and exited on the same
   thread, so thread-affine clients (e.g. `sqlite3` connections) work (strict-xfail
   tripwire
   `tests/internal/test_resources.py::TestAsyncResourceAcquisition::test_async_sync_lifecycle_resource_exits_on_its_entry_thread`);
+- the same thread rule keeps a sync-closable seed's `close()` on the event loop, so
+  `shutdown_timeout` bounds a blocking seed close only once the entry-thread exit lands
+  (tripwire
+  `tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_blocking_sync_seed_close`);
 - lazy resources acquire on first use rather than at run start, and declared
   resource-to-resource dependencies acquire dependency-first and clean up
   dependent-first (moved from R4B; tripwire
   `tests/internal/test_plan_runs.py::TestPlanRun::test_run_defers_an_unused_lazy_resource`);
-  sync first use from several threads is single-flight too: today two threads that
+- sync first use from several threads is single-flight too: today two threads that
   acquire one resource at once each run its factory (strict-xfail tripwire
-  `tests/internal/test_resources.py::TestResourceAcquisition::test_sync_acquire_is_single_flight_across_threads`);
-- factories declared `(ctx, resources)` receive a `ResourceView`
-  (`execution-semantics.md` §Execution-bound resource view). `ResourceView` lives in
-  `riko/execution/_resource_view.py` today; factory definitions sit in `definitions`,
-  which cannot import `execution`, so move it to a layer `definitions` can reach and, at
-  the same time, export it on `riko.ext` so module authors can annotate their
-  `resources` argument (deliberately deferred from the 2026-10-08 audit so the supported
-  import path is fixed once);
-- provider side effects consume centrally derived idempotency keys;
-- provider resources/actions project into the shared `CapabilityCatalog` rather than a
-  second provider catalog;
-- provider integrations establish the `OperationHandle` waiter contract before
-  Operations as Code needs long-running provider steps;
-- RDP projects R5A/R6 identity/state rather than owning parallel checkpoint semantics.
+  `tests/internal/test_resources.py::TestResourceAcquisition::test_sync_acquire_is_single_flight_across_threads`).
 
-Naming (2026-10-10 naming triage): `run-pipe`'s internals wait for the CLI tree decision
-— `runner` (`riko/cli/runpipe.py`, overlaps `aemit_result`), `resolve_example` (exits on
-no match and executes the pipe script it finds: a `load`), and
-`get_example_dirs` (depends on the working directory). Rename them with the command.
+**R11.add: Credential and lifecycle seams.** A run honors `Resource.credential`,
+`ResourceView` is exported on `riko.ext` from a layer `definitions` can reach, and lazy
+resources acquire on first use, dependency-first, once per execution, on their entry
+thread.
 
-Audit note (2026-10-10 structural audit, CLI parity): `run-pipe`, `build-workflow`, and
-`compile-workflow` disagree on missing-file handling (`compile-workflow` prints only a
-logger WARNING then exits 1) and flag shapes (`-p/--path` plus a positional id vs a
-positional path; `-v` only on compile, `-f` only on build), and none has `epilog`
-examples although the README carries the pipeline recipe; example lookup leaks the
-checkout path and never searches `examples/pyworkflows/`. Settle these with the
-Click-native CLI tree (`run-pipe` already catches `RikoError`).
+**R11.migrate: Factories and callers use the new names.** Factories declared
+`(ctx, resources)` receive a `ResourceView`, and the public surfaces where "resources"
+meant a binding, a set of declared names, or acquired values use their new names.
 
-**R11.add: Adapters on stable contracts.** Concrete adapters, Click-native CLI seams,
-orchestration adapters, provider sessions, and MCP/provider capability integration
-consume the stabilized Core contracts.
-
-**R11.migrate: Providers use shared contracts.** Provider state/effects/idempotency,
-long-running operation waiting, and RDP projections use R3/R5C/R6/shared capability
-contracts.
-
-**R11.delete: No local duplicate ownership.** Provider/RDP/orchestration-local
-duplicates of state, capability catalogs, idempotency, provider waiting, or
-operation-planning ownership are absent.
-
-### R11A: Operations as Code scaffolding
-
-Introduce the minimum external/package scaffolding needed to prove the
-Operations as Code architecture without changing Core runtime contracts.
-
-**R11.resource-seams: the service seams it consumes.** This slice starts only after the
-R11 service seams exist; the rest of R11 (its adapters behind R10) does not hold it.
-
-**mcp.plan-validation: the capability plans it aggregates.** `OperationPlan` aggregation
-and validation run over MCP's validated capability plans rather than a second catalog.
-
-**microsoft-administration.change-plan: the Microsoft plan it nests.** The Autopilot
-fixture nests a Microsoft `ChangePlan` inside `OperationPlan`, so that plan must exist
-first.
-
-It consumes, rather than redefines, the contracts in `operations-as-code.md`,
-`provider-integrations.md`, `mcp.md`, `orchestration.md`, `extensibility.md`, and
-`cli.md`.
-
-Recommended PR order:
-
-```text
-R11A.1  riko-ops package skeleton + repository loader/OperationSpec serialization boundary
-R11A.2  validate + OperationPlan aggregation over shared CapabilityCatalog/domain plans
-R11A.3  provider operation-asset discovery/acquisition hook + preserved-source fixture
-R11A.4  provider target compatibility-facts + export/deploy/inspect hook
-R11A.5  apply + verify service using existing Pipeline/capability/provider contracts
-R11A.6  source/deployment identity + automation-drift service
-R11A.7  common import provenance/lossiness + CompatibilityReport
-R11A.8  orchestration adapter for one-run and split plan/apply/verify flows
-R11A.9  external operation-pack registration proof
-R11A.10 cross-package scenario fixtures
-```
-
-Implementation guardrails:
-
-- `nerevu/riko` receives no Operations as Code runtime classes merely for convenience;
-- repository/config loaders store credential references, never resolved secrets;
-- capability discovery/policy/approval comes from MCP;
-- provider-specific import/export/deploy/inspect code lives with provider integrations;
-- orchestration carries exact plan identity across durable boundaries and never silently
-  re-plans;
-- R11A ships no CLI: the `riko operation` commands land after it with `cli.md`'s
-  `operations-commands` slice, as thin adapters over these services;
-- operation-pack discovery lands through extensibility after one external-pack proof;
-- common migration/compatibility logic does not embed any one RMM's API model.
-
-Two implementation-readiness fixtures close the slice:
-
-1. **SuperOps-like script → Git-backed OperationSpec → GitHub-Actions-like target**:
-   preserve the source artifact, normalize known semantics, report at least one
-   lossy/unsupported target fact, deploy a derived artifact through a fake provider
-   target, and detect target drift.
-2. **Autopilot operation**: aggregate a Microsoft `ChangePlan` into `OperationPlan`,
-   bind human approval to the nested plan identity, apply, receive `OperationHandle`,
-   exercise bounded waiting (including a durable orchestration handoff), and verify
-   authoritative final state.
-
-Use fakes/golden fixtures first. Live provider implementations are later
-external-package work and do not block proving ownership boundaries.
-
-**R11A.add: Operations as Code scaffolding.** The external `riko-ops` scaffolding and
-both implementation-readiness fixtures compose the intended Operations as Code
-architecture.
-
-**R11A.migrate: Flows use shared contracts.** Validate/plan/apply/verify flows consume
-the shared capability, provider, orchestration, Microsoft-plan, and Pipeline contracts.
-
-**R11A.delete: Nothing new in Core.** None in Core; the slice is invalid if it
-introduces a second capability catalog, state store, scheduler, provider waiter,
-Microsoft plan, or runtime execution model.
-
-### R12: External proof and release gate
-
-Prove the architecture with an external plugin and pass the release-readiness
-gates.
-
-**extensibility.external-packages: an external extension proves the surface.** The
-extension surface is frozen only once a plugin outside Core uses it without a core
-edit.
-
-**extensibility.plugin-ecosystem: the plugin policy it freezes.** The plugin conflict,
-provenance, and compatibility policy must exist before the extension surface freezes.
-
-Prove the architecture with at least one external plugin before freezing 1.0:
-
-- entry-point module registration through retained P8 seam;
-- declared Resource dependency;
-- sync-only or async-only implementation adapted in the opposite execution mode;
-- external Publisher/Subscription or StateStore implementation;
-- generated discoverability (`module-enums.fluent-discoverability`) includes the
-  extension and contains no removed `Sinks`/legacy-module surface;
-- no core edit required.
-
-Operations as Code scaffolding may provide an additional ecosystem proof, but it does
-not replace the Core external-extension proof above; Core 1.0 must remain independently
-extensible without requiring `riko-ops`.
-
-Then run the release-readiness wheel, typing, docs, optional-dependency, public-surface,
-and Workflow v1-cutoff gates.
-
-**R12.add: External plugin and release gates.** An external plugin proves the frozen
-resource/state/pubsub/target/action seams, and the 1.0 release-readiness gates pass.
-
-**R12.migrate: Docs describe the final architecture.** Generated discovery, release
-docs, wheels, and public-surface checks describe only the final architecture.
-
-**R12.delete: Superseded APIs gone.** Remaining superseded 0.x APIs/categories and
-normal Workflow v1 runtime loading are gone. Only the explicitly allowed offline pure
-v1→v2 migration utility may remain.
+**R11.delete: No eager or duplicate acquisition.** Run-start acquisition of an unused
+lazy resource, a second factory run for one resource, and the old `resources` spellings
+are gone.
 
 ## 4a. Contracts that are not frozen yet
 
@@ -4066,9 +3952,9 @@ After R0/R1:
 
 After R4B/R5A:
 
-- R5B cache replay needs only R2B and runs after it, in parallel with M4's R11 slices;
-  R5C effects land before M2; R6 state follows R2B on the M4 path. None of the three
-  waits on another, and R7 fanout proceeds independently of all of them;
+- R5B cache replay needs only R2B and runs after it, in parallel with M4's connector and
+  provider slices; R5C effects land before M2; R6 state follows R2B on the M4 path. None
+  of the three waits on another, and R7 fanout proceeds independently of all of them;
 - ordinary Feed-native transforms may migrate as soon as their only missing prerequisite
   is R5A;
 - observability consumers may be developed against the R4B `EventSink` contract while
@@ -4076,7 +3962,7 @@ After R4B/R5A:
 
 Housekeeping lanes run beside the graph (§5 "Housekeeping lanes").
 
-After R11 service seams stabilize, provider import/export scaffolding, operation
+After the R11 resource seams stabilize, provider import/export scaffolding, operation
 repository/model work, and CLI command-provider stubs may proceed in parallel only where
 their interfaces are already owned. The first cross-provider compatibility and
 orchestration scenarios wait for those seams.
@@ -4097,8 +3983,8 @@ slice-shaped item rides a slice in the order; only tooling chores stay on
 <!-- planning-lanes: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Lane | Owner | Trigger | Lands with | Status |
 | --- | --- | --- | --- | --- |
-| [announcement-post · M2 announcement post](#housekeeping-lanes) | user |  |  | Planned |
 | [inline-tables · Inline parametrize-table ceiling](#housekeeping-lanes) | user | next /land after the ceiling-holder tables are folded |  | Complete |
+| [announcement-post · M2 announcement post](#housekeeping-lanes) | user |  |  | Planned |
 | [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R4E | In progress |
 | [planning-data · Generated planning data](#housekeeping-lanes) | user |  |  | In progress |
 | [policy-ignore-audit · ruff policy-ignore audit](#housekeeping-lanes) |  |  | R10.parity-batch | Planned |
@@ -4166,7 +4052,8 @@ and the riko script names in `TIMING_RULES` match only riko's gate commands, so
 from the project's `.claude/land/land.toml` instead (approved 2026-12-01).
 
 **announcement-post: M2 announcement post.** The written post that announces the first
-public 0.x release; every claim in it must be true on the released wheel.
+public 0.x release; every claim in it must be true on the released wheel, so it waits on
+M1, R4L, R4E, and R5C, whose features it announces.
 
 **planning-data: Generated planning data.** Phase status, order, landing dates, slices,
 and tripwire ownership get one source of truth in TOML, and every view of them is
@@ -4339,11 +4226,12 @@ migration batches.
 
 **planning-data.slicing-and-deferral: Slicing and deferral rules.** Phases are sliced
 when they reach the next-slice table, and deferral means no known trigger (§ Slicing and
-deferral). R2B gained its slices and took R4C's decorated-or, R5B, R6, and R11A wait on
-the one slice they need, and planning validation reports a complete container that
-still holds a deferred slice. The extensibility plan took the preview, dry-run,
-node-lifecycle-events, and one-store-kind slices from prose-only `unscheduled` notes,
-and the docs lint now rejects such notes outside a deferred slice's lead-in.
+deferral). R2B gained its slices and took R4C's decorated-or, R5B, R6, and the
+Operations as Code scaffolding wait on the one slice they need, and planning validation
+reports a complete container that still holds a deferred slice. The extensibility plan
+took the preview, dry-run, node-lifecycle-events, and one-store-kind slices from
+prose-only `unscheduled` notes, and the docs lint now rejects such notes outside a
+deferred slice's lead-in.
 
 ## 6. Next implementation slice
 
@@ -4356,14 +4244,14 @@ The next coding work, in order (status: the R-track table in
 | [R7.fan-in · Task group and concurrent fan-in](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
 | [planning-data.runtime-tomls · Runtime plans](#housekeeping-lanes) | [planning-data · Generated planning data](#housekeeping-lanes) | Planned |  |
 | [R7.pubsub · Object-first publish/subscribe](#r7-publish-subscribe-and-split) | [R7 · Publish, subscribe, and split](#r7-publish-subscribe-and-split) | Planned |  |
-| [announcement-post · M2 announcement post](#housekeeping-lanes) | [announcement-post · M2 announcement post](#housekeeping-lanes) | Planned |  |
 | [R5C · Write and action effects](#r5c-write-and-action-effects) | [R5C · Write and action effects](#r5c-write-and-action-effects) | Planned |  |
+| [highergov-feed.acceptance-fixtures · Golden outputs and ingestion contracts](highergov-feed.md#revised-roadmap) | highergov-feed | Planned |  |
 <!-- /planning-next -->
 
 It is not an Operations as Code, state-store, cache, or pub/sub PR.
 
-The housekeeping lanes in §5 run beside the graph. R11A is **not** permission to jump
-around those prerequisites; it is the first Operations as Code slice once the owning
+The housekeeping lanes in §5 run beside the graph. The Operations as Code scaffolding is
+**not** permission to jump around those prerequisites; it starts once the owning
 lower-level seams exist.
 
 ## 7. Completion criteria

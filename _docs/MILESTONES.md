@@ -160,7 +160,7 @@ extension/resource/state/target/ action contracts are stable.
 The authoritative graph is
 [gameplans/implementation-sequence.md](gameplans/implementation-sequence.md).
 
-The R0–R12 stages and their edges live there; this doc keeps only the reconciliation
+The R0–R11 stages and their edges live there; this doc keeps only the reconciliation
 caveats that frame how the P-track relates to that graph.
 
 Feed-native module conversion occurs incrementally as its owning runtime capability
@@ -276,7 +276,7 @@ Do not copy owner-level contract tests here.
 ## P-track milestone 2 exit
 
 P-track milestone 2 is complete when retained P8/P9/P10 foundations and the reconciled
-R0–R12 implementation sequence satisfy their owner-level exit criteria, the P-track
+R0–R11 implementation sequence satisfy their owner-level exit criteria, the P-track
 milestone 1 suite remains unregressed, Pyright is clean on the public surface,
 `Workflow` v2/private execution are established, and at least one external extension
 proves registration + resources + sync/async adaptation + pub/sub or StateStore

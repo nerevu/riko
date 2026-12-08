@@ -25,7 +25,7 @@ reconciliation run. CSV becomes a compatibility format, not the integration mech
 > **Dependencies:** this is an external `nerevu/riko-msp` package built on the shipped
 > P8 entry-point seam and the reconciled Pipeline/Context/resource/provider contracts.
 > Forward dependency order is owned by
-> [implementation-sequence.md](implementation-sequence.md), especially R11/R12. No
+> [implementation-sequence.md](implementation-sequence.md), especially M3 and M4. No
 > vendor-specific dependencies land in `nerevu/riko`.
 >
 > **Provenance.** Folded in from the untracked `_docs/reporting.md` memo that first
@@ -450,8 +450,9 @@ MD11 destructive ChangePlan/action handoff
 MD12 MonthlyDashboard service/API + package registration
 ```
 
-MD0–MD2 consume Core/R11 contracts. Forward cross-cutting order remains authoritative in
-`implementation-sequence.md`; this list is scenario specialization order only.
+MD0–MD2 consume Core contracts and R11's resource seams. Forward cross-cutting order
+remains authoritative in `implementation-sequence.md`; this list is scenario
+specialization order only.
 
 The **M4 monthly-reports release** in
 [implementation-sequence.md](implementation-sequence.md) gates MD0–MD10 plus the Python
@@ -460,13 +461,13 @@ The **M4 monthly-reports release** in
 | Phase | Core prerequisite |
 |---|---|
 | MD0 | shipped entry-point seam |
-| MD1 | R3 resources (shipped) + R11 connector credential-reference contract |
+| MD1 | R3 resources (shipped) + `R11.resource-seams` credential references |
 | MD2 | R5C `WriteNode`/`WriteResult` + R6 idempotency + `connectors.airtable-adapter` |
-| MD3 | R11: `azure-automation.microsoft-context`/`credential-providers`/`graph-adapter` (Graph REST) |
-| MD4–MD7 | R11: `rest-incremental.source-plan`/`rest-module`/`record-selection`/`pagination`/`credential-references` + `provider-integrations.provider-specs`/`auth-lifecycle`/`resource-operations`/`batch-writes` |
+| MD3 | `azure-automation.microsoft-context`/`credential-providers`/`graph-adapter` (Graph REST) |
+| MD4–MD7 | `rest-incremental.source-plan`/`rest-module`/`record-selection`/`pagination`/`credential-references` + `provider-integrations.provider-specs`/`auth-lifecycle`/`resource-operations`/`batch-writes` |
 | MD8–MD10 | R4C `map` (M1); domain code in `riko-msp` |
 | MD11 | `microsoft-administration.change-plan`/`reconcilers`/`approval-integration` + `provider-integrations.operation-waiting` — **after M4** |
-| MD12 | Python service in M4; HTTP surface + R11 orchestration adapter **after M4** |
+| MD12 | Python service in M4; HTTP surface + orchestration adapter **after M4** |
 
 For M4 the MVP's destructive plan/apply is deferred: the dashboard detects and hands off
 destructive candidates but performs no destructive provider change.
@@ -494,8 +495,8 @@ rerun simply recomputes the counts; there is nothing to de-duplicate.
 
 Tenant model (user, 2026-11-22): one run per client, with `tenant_id` and `period` as
 workflow inputs (`Context(inputs=...)` and `{"input": name}` references, shipped in
-R4D). The outer loop over clients lives in `riko-msp` until R11 orchestration lands; a
-per-item loop form is the later shape once R9's per-parent inputs exist.
+R4D). The outer loop over clients lives in `riko-msp` until the orchestration adapter
+lands; a per-item loop form is the later shape once R9's per-parent inputs exist.
 
 ## 12. Definition of done
 
