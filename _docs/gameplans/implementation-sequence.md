@@ -2746,11 +2746,19 @@ lands as sub-slices, each leaving the suite green (user):
 - **C4, concurrent fan-in:** puller tasks per fan-in input; `get_thread_demand` gains
   the fan-in width. Flips the three `TestAsyncPipelineFanInParallel` ids. An async
   resource that holds a cancel scope or task group across its `yield` fails at the
-  async unwind today: the unwind's shield scope sits above the resource's own scope,
-  so the exit stack leaves the scopes out of order and raises `RuntimeError`. Hosting
-  resources in the execution-owned task fixes it and flips
+  async unwind today with `RuntimeError`: the unwind's cleanup scope is entered after
+  the resource's own scope, so the exit stack leaves the scopes out of order. The fix
+  is one execution driver task: (1) the driver enters and exits every resource in the
+  same task; (2) it enters the cleanup scope before any resource scope and arms that
+  scope's deadline only at shutdown; (3) it stops and joins the pipeline workers
+  before it releases any resource; (4) `aclose()` signals the driver and awaits its
+  result. Landing it flips the async `task_group` and scoped resource rows:
   `TestAsyncResourceAcquisition::test_lifecycle_factory_opens_and_closes`'s
-  `[async_scoped_gen_factory]` and `[async_grouped_gen_factory]` rows.
+  `[async_scoped_gen_factory]` and `[async_grouped_gen_factory]`, the same class's
+  `test_closing_early_passes_the_close_past_a_grouping_resource`'s
+  `[asyncio-task_group-acquired]` and `[asyncio-task_group-entered]`, and
+  `TestWithResource::test_async_early_close_cancels_the_resource_task`'s
+  `[asyncio-waits]` and `[asyncio-fails]`.
 - **C5, close ownership:** the execution owns the skipped worker closes, the
   `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go
   and the five close-and-note sites fold into one sync and one async helper. Flips the
@@ -2784,11 +2792,12 @@ Facts the design rests on (verified 2026-12-04):
 
 Decided:
 
-- Hosting covers only leaf work (branch pullers, pool workers, owed closes); the
-  consumer's task still pulls the plan, so laziness and order are unchanged. As built
-  (C3b, user, 2026-12-07), each unordered map starts its own root task on its first
-  read. These per-stream roots are transitional: C4 consolidates them into one driver
-  per execution, which may host the pullers too.
+- Hosting covers leaf work (branch pullers, pool workers, owed closes) and, from C4,
+  the execution's resources; the consumer's task still pulls the plan, so laziness and
+  order are unchanged. As built (C3b, user, 2026-12-07), each unordered map starts its
+  own root task on its first read. These per-stream roots are transitional: C4
+  consolidates them into one driver per execution, which enters and exits the
+  resources in its own task and may host the pullers too.
 - The root is a native task from `start_root_task` in `riko/bado/_backend.py`
   (an alias of `asyncio.create_task`); backend neutrality is not a goal
   (user). `trio.lowlevel.spawn_system_task` applies only if trio joins the test matrix.
@@ -2798,7 +2807,8 @@ Decided:
   no task registry.
 - An abandoned run is stopped by the existing `_aopen_run` async-generator finalizer
   plus loop teardown, with no new stop mechanism. Close cancels the stream's own scope
-  and waits for the host, from any task, and may repeat. `aclose()` and leaving
+  and waits for the host, from any task, and may repeat; from C4, `aclose()` signals
+  the execution driver and awaits its result. `aclose()` and leaving
   `Pipeline.open()` are where callers can wait for cleanup; an iterator kept after a
   bare `break` stays resumable.
 - A pool failure is held on the stream, not sent in-band: once the host records it,
