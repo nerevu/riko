@@ -346,18 +346,16 @@ CLASS_HISTORY = {
             "never started, not line-scannable); 7f93251e (12-03 seed close on "
             "planning failure; raise before the owning with, not line-scannable); "
             "7f93251e (12-03 close failure noted on the with-block error; "
-            "exception-chaining choice, no static shape); <[FIX] Close a seed when a "
-            "run fails to start> (12-07 seed left open when a run failed to start "
-            "after planning); <[FIX] Exit bridged resources inside their scope> (12-07 "
-            "resource scope shutdown; sync portal half only, a cancel scope pushed "
-            "inside a resource's own, not line-scannable); <[FIX] Close taken branches "
-            "on a failed cascade> (12-07 cascade close rollback; a try inside the "
-            "cascade's with, not line-scannable); <[FIX] Fail on a source's own "
-            "cancellation> (12-08 distinct iterable owner never closed; not "
-            "line-scannable); <[FIX] Close an unread run's coroutine seed> (12-08 "
-            "unread coroutine seed left unstarted; not line-scannable); <[FIX] Exhaust "
-            "a closed auto_close wrapper> (12-08 closed auto_close wrappers kept "
-            "pulling their source; a close-once guard, not a close call)"
+            "exception-chaining choice, no static shape); db9fd944 (12-07 seed left "
+            "open when a run failed to start after planning; a close-on-raise around "
+            "the setup, not line-scannable); 54c9f42c (12-07 resource scope shutdown; "
+            "sync portal half only, a cancel scope pushed inside a resource's own, not "
+            "line-scannable); d5d49ca5 (12-07 cascade close rollback; a try inside the "
+            "cascade's with, not line-scannable); 65aa2848 (12-08 distinct iterable "
+            "owner never closed; not line-scannable); 674d08b9 (12-08 unread coroutine "
+            "seed left unstarted; not line-scannable); 0cb2e31e (12-08 closed "
+            "auto_close wrappers kept pulling their source; a close-once guard, not a "
+            "close call)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -422,9 +420,8 @@ CLASS_HISTORY = {
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
             "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
-            "input name and input_key clash); <[FIX] Refuse one entry point from two "
-            "plugins> (12-07 one entry point declared by two distributions; not "
-            "line-scannable)"
+            "input name and input_key clash); df27b572 (12-07 one entry point declared "
+            "by two distributions; not line-scannable)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -448,13 +445,11 @@ CLASS_HISTORY = {
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
             "count); a7a331f4 (12-01 non-str output and input names); 046a3598 (12-03 "
             "NameEntry custom category bare KeyError); 45c0c07a (12-03 PackageStore "
-            "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
-            "definition conf keys> (12-04 v1 conf non-str keys); <[FIX] Reject lone "
-            "surrogates in documents> (12-07 lone surrogate accepted in a workflow "
-            "document); <[FIX] Reject non-Unicode strings in serialize> (12-07 "
-            "workflow serialize raised a bare UnicodeEncodeError on a lone surrogate); "
-            "<[FIX] Reject a conf that contains itself> (12-07 self-referencing node "
-            "conf hit RecursionError while freezing)"
+            "dotted name raised ModuleNotFoundError); 987a8d3e (12-04 v1 conf non-str "
+            "keys); 3a97ac8d (12-07 lone surrogate accepted in a workflow document); "
+            "7946227b (12-07 workflow serialize raised a bare UnicodeEncodeError on a "
+            "lone surrogate); f08bf10d (12-07 self-referencing node conf hit "
+            "RecursionError while freezing)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -472,9 +467,8 @@ CLASS_HISTORY = {
             "(10-04 text source splitting; no decode call); beee7028 (10-28 decoded "
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
             "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
-            "locale encoding; no decode call); <[FIX] Fix export framing and byte "
-            "counts> (12-08 export byte count of multibyte text and a short last "
-            "chunk; a meza miscount, no decode call)"
+            "locale encoding; no decode call); 141cd665 (12-08 export byte count of "
+            "multibyte text and a short last chunk; a meza miscount, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -549,14 +543,13 @@ CLASS_HISTORY = {
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
             "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
-            "3bc20f65 (12-03 pool feeder stops on a dead worker); <[FIX] Raise when a "
-            "mapped call is cancelled> (12-07 cancelled map call); <[FIX] Unwrap an "
-            "early close a task group wraps> (12-07 grouped early close; each resource "
+            "3bc20f65 (12-03 pool feeder stops on a dead worker); 33696e2a (12-07 "
+            "cancelled map call); d9f8a725 (12-07 grouped early close; each resource "
             "exit strips the injected GeneratorExit by identity via "
             "_require_only_close, so earlier resources get the original close: "
             "ordinary with-completion passes None, but riko injects GeneratorExit to "
-            "close early; not line-scannable); <[FIX] Fail on a source's own "
-            "cancellation> (12-08 source cancellation read as end of stream)"
+            "close early; not line-scannable); 65aa2848 (12-08 source cancellation "
+            "read as end of stream)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -623,9 +616,8 @@ CLASS_HISTORY = {
     "timezones": BugClass(
         (
             "098f7aa8 (09-01 offset-aware utime); 3642b77f (09-03 tzinfo "
-            "abbreviations); 7476dd9c (09-13 aware struct_times); <[FIX] Encode "
-            "datetimes past UTC's year range> (12-08 canonical encoding overflowed on "
-            "aware datetimes past UTC's year range)"
+            "abbreviations); 7476dd9c (09-13 aware struct_times); 436ca231 (12-08 "
+            "canonical encoding overflowed on aware datetimes past UTC's year range)"
         ),
         (
             "run each date conversion under two `TZ` values, across a DST change, and "
@@ -644,10 +636,9 @@ CLASS_HISTORY = {
     "serializer-framing": BugClass(
         (
             "4e4a8f1c (09-09 double headers); b347201e (11-14 JSONL newline); a6a9fd07 "
-            "(11-27 export appended a second JSON document); <[FIX] Fix export framing "
-            "and byte counts> (12-08 export append joined a record onto an "
-            "unterminated last line); <[FIX] Fix export framing and byte counts> "
-            "(12-08 indented JSONL spread a record over several lines)"
+            "(11-27 export appended a second JSON document); 141cd665 (12-08 export "
+            "append joined a record onto an unterminated last line); 141cd665 (12-08 "
+            "indented JSONL spread a record over several lines)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "
@@ -725,12 +716,10 @@ CLASS_HISTORY = {
             "577386fa (12-03 uniq keys by canonical identity); 45c0c07a (12-03 "
             "stored-workflow ids pythonised before lookup; café and cafè collided, a "
             "hyphenated document missed; unmapped ids need a single-file-name guard in "
-            "DirectoryStore); <[FIX] Keep process workers' callables apart> (12-07 "
-            "worker call cache merged equal callable instances on two nodes); <[FIX] "
-            "Keep callable versions 1 and True apart> (12-07 callable version 1 and "
-            "True); <[FIX] Match equal lone-surrogate values in uniq> (12-08 uniq kept "
-            "equal lone-surrogate strings apart; an identity fallback for unencodable "
-            "text, the reverse of a conflation)"
+            "DirectoryStore); edb4260a (12-07 worker call cache merged equal callable "
+            "instances on two nodes); 4b4390be (12-07 callable version 1 and True); "
+            "fb085b9c (12-08 uniq kept equal lone-surrogate strings apart; an identity "
+            "fallback for unencodable text, the reverse of a conflation)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "
@@ -750,11 +739,10 @@ CLASS_HISTORY = {
             "through partial); 0e6e4c09 (12-01 moduleless pipe name); cad2949d (12-03 "
             "write unknown extension wrote JSON / invalid fmt skipped); 1108e14f "
             "(12-03 lint --bindings flagged container annotations); b45e594a (12-03 "
-            "parse_rss long url string parsed as feed text); <[FIX] Retag warm "
-            "workflows after module swaps> (12-07 warm stored-workflow tag kept a "
-            "replaced module's subtype); <[FIX] Keep generated built-in ids "
-            "registry-blind> (12-08 module override changed generated built-in ids, "
-            "catalog applied the registry overlay twice)"
+            "parse_rss long url string parsed as feed text); 10b21aea (12-07 warm "
+            "stored-workflow tag kept a replaced module's subtype); f16caa6d (12-08 "
+            "module override changed generated built-in ids, catalog applied the "
+            "registry overlay twice)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "
