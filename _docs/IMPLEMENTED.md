@@ -517,10 +517,13 @@ Module discovery is the derived catalog. `list_modules()` / `list_module_metadat
 both take the same filters) discover built-in pipes via `pkgutil` and read
 `ModuleMetadata` off the decorator-set wrapper attributes (`type`, `subtype`, `subtypes`
 as a `frozenset`, `pollable`); subtype is derived (see `get_module_subtypes` in
-`riko/modules/_derive.py`). The catalog is derived, not declared. Since P8 it
-**overlays** registry (runtime-registered + entry-point) modules via
-`gen_registry_catalog`, so extension modules are discoverable too. Unqualified names are
-reserved for built-ins; dotted namespaces for extensions.
+`riko/modules/_derive.py`). The catalog is derived, not declared. Since P8
+`list_module_metadata` lists the union of built-in and registry (runtime-registered +
+entry-point) names, reading each through `get_module_metadata` once, so extension
+modules are discoverable too and a registered override shadows its built-in. The
+generated module names and ids read the built-ins alone (`gen_module_catalog`), so an
+override never changes them. Unqualified names are reserved for built-ins; dotted
+namespaces for extensions.
 
 **Typed discovery.** `list_modules(*, type, subtype, category)` and
 `describe_module(name) -> ModuleDefinition | None` (both in `riko/modules/_metadata.py`,

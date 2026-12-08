@@ -752,7 +752,9 @@ CLASS_HISTORY = {
             "(12-03 lint --bindings flagged container annotations); b45e594a (12-03 "
             "parse_rss long url string parsed as feed text); <[FIX] Retag warm "
             "workflows after module swaps> (12-07 warm stored-workflow tag kept a "
-            "replaced module's subtype)"
+            "replaced module's subtype); <[FIX] Keep generated built-in ids "
+            "registry-blind> (12-08 module override changed generated built-in ids, "
+            "catalog applied the registry overlay twice)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

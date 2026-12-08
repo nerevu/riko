@@ -22,6 +22,7 @@ from pkgutil import iter_modules as iter_package_modules
 from typing import TYPE_CHECKING, overload
 
 from riko.base._guards import is_callable
+from riko.base._iterutils import gen_non_null
 from riko.base._typing import import_or_else
 from riko.definitions._module_definition import ModuleDefinition, normalize_module_name
 from riko.runtime._module_registry import module_registry
@@ -90,12 +91,9 @@ def _metadata_from_targets(
 
 
 def _load_registry_metadata(
-    name: str, definition: ModuleDefinition | None
+    name: str, definition: ModuleDefinition
 ) -> ModuleMetadata | None:
-    if definition is not None:
-        pipes = filter(is_callable, map(definition.get_pipe, (True, False)))
-    else:
-        pipes = ()
+    pipes = filter(is_callable, map(definition.get_pipe, (True, False)))
 
     try:
         targets = tuple(map(require_wrapper_meta, pipes, repeat(f"{name} pipe")))
@@ -105,6 +103,21 @@ def _load_registry_metadata(
         targets = ()
 
     return _metadata_from_targets(name, targets, label=name, strict_naming=False)
+
+
+def _load_builtin_metadata(name: str) -> ModuleMetadata | None:
+    """Loads a built-in module's metadata."""
+    if (module := import_or_else(f"{_PACKAGE}.{name}")) is None:
+        metadata = None
+    else:
+        attrs = ("pipe", "async_pipe")
+        pipes = filter(is_callable, map(getattr, repeat(module), attrs, repeat(None)))
+        label = module.__name__
+        targets = map(require_wrapper_meta, pipes, repeat(f"{label} pipe"))
+        args = (name, tuple(targets))
+        metadata = _metadata_from_targets(*args, label=label, strict_naming=True)
+
+    return metadata
 
 
 def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
@@ -121,8 +134,8 @@ def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
         declares no metadata.
 
     Raises:
-        TypeError: When the module's pipe lacks module metadata, or its sync and
-            async pipes disagree about their metadata.
+        TypeError: When the module's pipe lacks module metadata, or its sync and async
+            pipes disagree about their metadata.
 
     Examples:
         >>> get_module_metadata("count").type
@@ -130,53 +143,38 @@ def get_module_metadata(name: ModuleNameLike) -> ModuleMetadata | None:
         >>> get_module_metadata("does-not-exist")
 
     """
-    if canonical := normalize_module_name(name):
-        definition = module_registry.load_definition(canonical)
-        builtin = definition is None
-        module = import_or_else(f"{_PACKAGE}.{canonical}") if builtin else None
-    else:
-        builtin, module, definition = False, None, None
+    canonical = normalize_module_name(name)
 
-    if not builtin:
-        metadata = _load_registry_metadata(canonical, definition)
-    elif module is None:
-        metadata = None
+    if (definition := module_registry.load_definition(canonical)) is None:
+        metadata = _load_builtin_metadata(canonical)
     else:
-        names = ("pipe", "async_pipe")
-        pipes = filter(is_callable, (getattr(module, name, None) for name in names))
-        label = module.__name__
-        targets = map(require_wrapper_meta, pipes, repeat(f"{label} pipe"))
-        args = (canonical, tuple(targets))
-        metadata = _metadata_from_targets(*args, label=label, strict_naming=True)
+        metadata = _load_registry_metadata(canonical, definition)
 
     return metadata
 
 
-def gen_module_catalog() -> Iterator[ModuleMetadata]:
+def _gen_builtin_names() -> Iterator[str]:
     package = import_module(_PACKAGE)
 
     for info in iter_package_modules(package.__path__):
-        skip = info.ispkg or info.name.startswith("_")
-
-        if not skip and (metadata := get_module_metadata(info.name)):
-            yield metadata
+        if not (info.ispkg or info.name.startswith("_")):
+            yield info.name
 
 
-def gen_registry_catalog() -> Iterator[ModuleMetadata]:
+def gen_module_catalog() -> Iterator[ModuleMetadata]:
     """
-    Builds metadata for registered and entry-point modules.
+    Builds the built-in modules' metadata.
 
-    Listing the catalog is an explicit show-everything operation. Skips definitions
-    whose callables lack module metadata, such as bare lambdas.
+    A registered module that shadows a built-in never changes the names generated from
+    this catalog.
 
     Raises:
-        TypeError: If a definition's sync and async pipe metadata disagree.
+        TypeError: If a built-in's pipe lacks module metadata, or its sync and async
+            pipes disagree about their metadata.
 
     """
-    for name in module_registry.discovered_names:
-        definition = module_registry.load_definition(name)
-
-        if metadata := _load_registry_metadata(name, definition):
+    for name in _gen_builtin_names():
+        if (metadata := _load_builtin_metadata(name)) is not None:
             yield metadata
 
 
@@ -245,12 +243,11 @@ def list_module_metadata(
             and _matches_subtype(module, subtype=subtype, primary=primary)
         )
 
-    # built-ins first, then registry (runtime + entry-point) modules shadow them
-    catalog = {metadata.name: metadata for metadata in gen_module_catalog()}
-    catalog.update((metadata.name, metadata) for metadata in gen_registry_catalog())
+    names = {*_gen_builtin_names(), *module_registry.discovered_names}
+    catalog = gen_non_null(map(get_module_metadata, names))
 
     # dynamic filter module import shadows the builtin filter
-    filtered = builtins.filter(match, catalog.values())
+    filtered = builtins.filter(match, catalog)
     return sorted(filtered, key=lambda module: module.name)
 
 

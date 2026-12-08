@@ -126,7 +126,7 @@ Open decision (triaged 2026-10-06): `ModuleDefinition(sync_pipe=â€¦/async_pipe=â
 plain undecorated callables (documented, and run by both executions), but its slots and
 `ResolvedModule`'s are typed `SyncModuleWrapper`/`AsyncModuleWrapper`, whose declared
 members (`name`, `type`, `subtype`, `subtypes`, `pollable`, `loopable`, `is_async`) a
-plain callable lacks. Readers cope with `getattr` defaults, and `gen_registry_catalog`
+plain callable lacks. Readers cope with `getattr` defaults, and `get_module_metadata`
 skips such definitions by catching `AttributeError`. The module contract decides one of:
 normalize plain callables at the definition boundary (stamping declared metadata),
 reject them, or type the slots honestly. Do not stamp metadata or widen the slot types
