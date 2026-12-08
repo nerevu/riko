@@ -153,7 +153,7 @@ from pathlib import Path
 from typing_extensions import TypeIs
 
 from riko.base._config import LINE_LENGTH
-from riko.cli._lint_tests import BOUND_CALLS
+from riko.cli._lint_tests import BOUND_CALLS, gen_riko_imports
 
 _ACTIVE = (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.comprehension)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
@@ -1377,14 +1377,6 @@ def _is_public_module(module: str) -> bool:
     return module in PUBLIC_MODULES or (is_pipe and not parts[2].startswith("_"))
 
 
-def gen_riko_imports(file: TestFile):
-    for stmt in ast.walk(file.tree):
-        module = (stmt.module or "") if isinstance(stmt, ast.ImportFrom) else ""
-        if module.startswith("riko"):
-            for alias in stmt.names:
-                yield module, alias.asname or alias.name, alias.name
-
-
 def get_helper_uses(file: TestFile, private: dict[str, str]) -> dict[str, set[str]]:
     uses = {}
 
@@ -1416,7 +1408,7 @@ def gen_unsupported(files: list[TestFile], *names: str):
     supported = frozenset(names)
 
     for file in files:
-        imports = list(gen_riko_imports(file))
+        imports = list(gen_riko_imports(file.tree))
         private = {
             bound: name
             for module, bound, name in imports

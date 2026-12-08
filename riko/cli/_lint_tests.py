@@ -8,8 +8,11 @@ Each test tier folder (``public``, ``internal``, ``functional``) ends its
 check fails when an index is stale, a test sits outside a ``Test<Subject>`` class, a
 subject is owned by two files in one tier, a file or folder is misplaced, or a
 public test imports a private name. File sizes outside the split/merge bounds are
-reported as advice rather than failures; a file named in ``SIZE_EXEMPT`` keeps its
-size on purpose (the dependency canaries are cited by path and stay one file).
+reported as advice rather than failures: a long file is told to move its largest
+concept into the tier file that already owns it, and a short one is pointed at the
+smallest tier sibling sharing the most ``riko`` imports with it that it fits beside. A
+file named in ``SIZE_EXEMPT`` keeps its size on purpose (the dependency canaries are
+cited by path and stay one file).
 
 Every bound in a test file or a ``tests/_*.py`` helper (a ``timeout`` marker, a
 ``fail_after``/``move_on_after`` bound, or a ``wait``/``join``/``result``/
@@ -58,9 +61,10 @@ from ._gen_tier_index import TIERS, gen_subjects, generate_tier_index
 from ._import_graph import FUNCTION_NODES, FunctionNode, load_ast
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator
+    from collections.abc import Collection, Iterable, Iterator, Sequence
     from pathlib import Path
 
+_LISTED_NAMES: Final = 3
 FIXTURE_DIRS = frozenset({"workflows", "pyworkflows", "dags", "typing"})
 SPLIT_LINES = 2000
 MERGE_LINES = 300
@@ -638,9 +642,131 @@ def _gen_doc_read_issues(path: Path, tree: ast.Module) -> Iterator[LayoutIssue]:
                 yield LayoutIssue(path, node.lineno, msg)
 
 
+def gen_riko_imports(tree: ast.Module) -> Iterator[tuple[str, str, str]]:
+    """
+    Generates each riko import of a module as ``(module, bound name, name)``.
+
+    Args:
+        tree: The parsed module.
+
+    Yields:
+        One tuple per name a ``from riko... import`` statement imports, in source order.
+
+    """
+    for node in gen_instances(ast.walk(tree), ast.ImportFrom):
+        module = node.module
+
+        if module is not None and module.startswith("riko"):
+            for alias in node.names:
+                yield module, alias.asname or alias.name, alias.name
+
+
+class TierFile(NamedTuple):
+    """
+    One tier test file as size advice and split plans compare it.
+
+    Attributes:
+        path: The test file.
+        lines: How many lines the file holds.
+        tree: The file's syntax tree.
+        imports: Each ``(module, imported name)`` pair the file imports from ``riko``.
+
+    """
+
+    path: Path
+    lines: int
+    tree: ast.Module
+    imports: frozenset[tuple[str, str]]
+
+    @classmethod
+    def from_path(cls, path: Path) -> TierFile:
+        """Builds the record of the test file at ``path``."""
+        text = path.read_text(encoding="utf-8")
+        tree = ast.parse(text)
+        imports = frozenset(
+            (module, name) for module, _, name in gen_riko_imports(tree)
+        )
+        return cls(path, len(text.splitlines()), tree, imports)
+
+
+def load_tier_files(tier: Path) -> list[TierFile]:
+    """
+    Loads a tier folder's ``test_*.py`` files, in name order.
+
+    Args:
+        tier: The tier folder (``tests/internal``).
+
+    Returns:
+        One record per test file, except those named in ``SIZE_EXEMPT``.
+
+    """
+    paths = sorted(tier.glob("test_*.py"))
+    return [TierFile.from_path(path) for path in paths if path.name not in SIZE_EXEMPT]
+
+
+def gen_siblings(
+    imports: Collection[tuple[str, str]], *files: TierFile
+) -> Iterator[tuple[TierFile, tuple[str, ...]]]:
+    """
+    Generates the files that share riko imports with ``imports``, most shared first.
+
+    Ties go to the shorter file, then to the file name. A file sharing nothing is
+    skipped.
+
+    Args:
+        imports: The ``(module, imported name)`` pairs to compare against.
+        files: The candidate sibling files.
+
+    Yields:
+        Each sharing file with the names it shares, sorted.
+
+    Examples:
+        >>> import ast
+        >>> from pathlib import Path
+        >>>
+        >>> def tier_file(name, lines, *names):
+        ...     pairs = frozenset(("riko.x", n) for n in names)
+        ...     return TierFile(Path(name), lines, ast.Module([], []), pairs)
+        >>>
+        >>> files = (tier_file("a.py", 50, "f"), tier_file("b.py", 900, "f", "g"))
+        >>> imports = {("riko.x", "f"), ("riko.x", "g")}
+        >>> [(file.path.name, names) for file, names in gen_siblings(imports, *files)]
+        [('b.py', ('f', 'g')), ('a.py', ('f',))]
+
+    """
+    wanted = frozenset(imports)
+    shared = ((file, wanted & file.imports) for file in files)
+    found = [(file, pairs) for file, pairs in shared if pairs]
+    found.sort(key=lambda pair: (-len(pair[1]), pair[0].lines, pair[0].path.name))
+
+    for file, pairs in found:
+        yield file, tuple(sorted({name for _, name in pairs}))
+
+
+def _build_merge_advice(file: TierFile, siblings: Sequence[TierFile]) -> str:
+    """Builds the advice for a short file, naming the sibling it fits beside."""
+    found = gen_siblings(file.imports, *siblings)
+    fits = ((s, names) for s, names in found if file.lines + s.lines <= SPLIT_LINES)
+    match = next(fits, None)
+
+    if match is None:
+        message = f"{file.lines} lines; consider merging it into a neighboring file"
+    else:
+        sibling, names = match
+        listed = ", ".join(names[:_LISTED_NAMES])
+        together = file.lines + sibling.lines
+        message = (
+            f"{file.lines} lines; consider merging it into {sibling.path.name} "
+            f"({together} lines together; both import {listed})"
+        )
+
+    return message
+
+
 def _gen_file_issues(
-    path: Path, tree: ast.Module, lines: int, public: bool, backstop: Seconds
+    file: TierFile, public: bool, backstop: Seconds, siblings: Sequence[TierFile]
 ) -> Iterator[LayoutIssue]:
+    path, lines, tree = file.path, file.lines, file.tree
     yield from _gen_bound_issues(path, tree, backstop)
     yield from _gen_subprocess_issues(path, tree)
     yield from _gen_xfail_issues(path, tree)
@@ -663,13 +789,13 @@ def _gen_file_issues(
     elif lines > SPLIT_LINES:
         message = (
             f"{lines} lines. Move its largest concept (the subject rows that share it) "
-            "into a file named for that concept, then check both files for overlaps, "
-            "misfits, and move candidates."
+            "into the tier file that already owns that concept, or else into a new "
+            "file named for it, then check both files for overlaps, misfits, and move "
+            "candidates."
         )
         yield LayoutIssue(path, 1, message, fatal=False)
     elif lines < MERGE_LINES:
-        message = f"{lines} lines; consider merging it into a neighboring file"
-        yield LayoutIssue(path, 1, message, fatal=False)
+        yield LayoutIssue(path, 1, _build_merge_advice(file, siblings), fatal=False)
 
 
 def _gen_helper_issues(path: Path, backstop: Seconds) -> Iterator[LayoutIssue]:
@@ -683,6 +809,7 @@ def _gen_helper_issues(path: Path, backstop: Seconds) -> Iterator[LayoutIssue]:
 def _gen_tier_issues(tier: Path, backstop: Seconds) -> Iterator[LayoutIssue]:
     init = tier / "__init__.py"
     owners: dict[str, str] = {}
+    loaded = {file.path: file for file in load_tier_files(tier)}
 
     if generate_tier_index(tier) != init.read_text(encoding="utf-8"):
         message = "the index is stale; run `manage codegen --tests`"
@@ -698,19 +825,18 @@ def _gen_tier_issues(tier: Path, backstop: Seconds) -> Iterator[LayoutIssue]:
             message = "name the file for its subject, not its history"
             yield LayoutIssue(path, 1, message)
         else:
-            text = path.read_text(encoding="utf-8")
-            tree = ast.parse(text)
+            file = loaded[path] if path in loaded else TierFile.from_path(path)
+            siblings = [sibling for sibling in loaded.values() if sibling is not file]
 
-            for subject, node in gen_subjects(tree):
+            for subject, node in gen_subjects(file.tree):
                 owner = owners.setdefault(subject, path.name)
 
                 if owner != path.name:
                     message = f"{subject} is owned by both {owner} and {path.name}"
                     yield LayoutIssue(path, node.lineno, message)
 
-            lines = len(text.splitlines())
             public = tier.name == "public"
-            yield from _gen_file_issues(path, tree, lines, public, backstop)
+            yield from _gen_file_issues(file, public, backstop, siblings)
 
 
 def gen_layout_issues(tests_dir: Path, backstop: Seconds) -> Iterator[LayoutIssue]:

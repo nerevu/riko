@@ -3,6 +3,10 @@ area = "foundations"
 # slices
 
 [[slices]]
+id = "split-destinations"
+landed = 2026-12-08
+
+[[slices]]
 id = "typing"
 
 [[slices]]
@@ -13,6 +17,3 @@ id = "import-lint-cases"
 
 [[slices]]
 id = "lifetime-proofs"
-
-[[slices]]
-id = "split-destinations"
