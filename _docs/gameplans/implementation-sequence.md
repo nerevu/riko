@@ -1731,7 +1731,9 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
   interfaces (a pair of optional wrappers), which removes `is_capable` (a restated
   `require_interfaces`) and the double lookup. Decide
   `ModuleDefinition.get_pipe(is_async)` in the same change, so the flag goes from both
-  or neither;
+  or neither. A module-store entry with both interfaces is traversed (store plus
+  dependency checks) once per color, and again by `validate`/`is_capable` during each
+  plan build; the single call removes those repeats too;
 - `ResolvedModule._metadata_pipe` (`riko/execution/_prepared.py`) reads the async
   pipe's metadata when a module has both; its validator `_is_consistent` makes every
   attribute it reads agree across the twins (triaged 2026-11-21 from a repository
