@@ -311,7 +311,7 @@ close the seed when planning fails, an execution closes a seed it has not opened
 when the run fails to start after planning, and a run closed before its first read
 closes its seed too. `open()` starts the run on entering the block and passes the
 block's error to the stack, so a failed cleanup is noted on that error. Pinned by
-`TestPipelineStream` in `tests/public/test_pipeline.py` and the close matrix in
+`TestPipelineStream` in `tests/public/test_pipeline_stream.py` and the close matrix in
 `tests/internal/test_plan_closes.py`.
 
 ### Feed reuse
@@ -1576,7 +1576,7 @@ run:
   prompt-release form. Under `ordered=False` each concurrent async map hosts its calls
   in a root task of its own, so a bare `break` leaves the caller's scopes intact there
   too (both rows of
-  `tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`).
+  `tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`).
 - **Fluent authoring** derives definitions immutably in the definitions layer, with no
   normalize/runtime import: the canonical constructor takes `(workflow)` — it accepts a
   `Workflow` (or defaults to the empty `Workflow`), raising `TypeError` on any other

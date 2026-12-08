@@ -3097,7 +3097,7 @@ The unordered async map path spawns tasks too: an `ordered=False` concurrent run
 through `async_flat_map`, whose task group once stayed open across each `yield` in the
 consumer's task, so a bare `break` out of `async for` cancelled the caller (triage
 2026-11-27). C3b hosts it in a root task of its own (`_HostedFlatMap`), which flipped
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`.
+`tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact[asyncio-unordered]`.
 Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 (its `[merge]` row flipped with C3a and its `[map]` row with C2, 2026-12-05; the

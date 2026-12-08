@@ -381,7 +381,7 @@ result that reaches no owner in the function that builds it. The autouse
 `no_leaked_async_generators` fixture in `conftest.py` fails a test whose riko async
 generator reaches the event loop's finalizer instead of its owner; a test or example
 marked `QUIET_LEAKS` (the example doctests, and the deliberate bare-`break` test
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`)
+`tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`)
 records its leaks without failing. Follow-up, owned by R7 fan-out: the two `_RunStream`
 twins now differ only in color, so R7 lifts their shared bookkeeping (steps, closed
 flag, `output`, close-once) into `riko/execution/_execution.py`.
@@ -1673,7 +1673,7 @@ each unordered map hosts its pool in a root task of its own (`_HostedFlatMap`,
 passes. For either path, `async with pipeline.open() as stream` (R4C, shipped
 2026-10-24) is the prompt-release spelling, and a started run collected unclosed warns
 with a `ResourceWarning`. Regression:
-`tests/public/test_pipeline.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
+`tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
 **R7 constraint:** when fan-out introduces execution-spawned tasks, their task group
 must not be entered in the consumer's task across a `yield` — host it in a dedicated
 execution task feeding a bounded channel, or scope it to `Pipeline.open()` — or this

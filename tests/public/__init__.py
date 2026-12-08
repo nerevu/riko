@@ -21,11 +21,11 @@ Index (file, then the subjects it owns, in file order):
                                   AsyncMap, PipelineFanIn, Context, Resource,
                                   PipelineEnvironmentBinding, WorkflowInputs,
                                   PipelineSubscriptions, Split,
-                                  PipelineConditionalNodes, PipelineSeeding,
-                                  PipelineStream
+                                  PipelineConditionalNodes, PipelineSeeding
     test_pipeline_execution.py    WithExecution, ExecutionSettings,
                                   AsyncBoundedParallel, AsyncPipelineFanInParallel,
                                   WithResource
+    test_pipeline_stream.py       PipelineStream
     test_workflow.py              Workflow, NodeFamily, Nodes, ResourceBinding,
                                   CallableNode, RequireRunnableOnly, Validate,
                                   CompileWorkflow, WorkflowFixtures

@@ -116,7 +116,9 @@ from riko.types._frozendict import freeze
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from riko.runtime._pipeline import Pipeline
     from riko.types._feed import _ItemEnvelope
+    from riko.types._streams import Item, Items
 
 SCRIPT_TIMEOUT = 5
 X_ROWS = freeze([{"x": 1}, {"x": 2}])
@@ -171,6 +173,19 @@ def get_values(stream: Iterable[Mapping[str, Any]], key: str) -> list[Any]:
 def get_envelope_values[T](envelopes: Iterable[_ItemEnvelope[T]]) -> list[T]:
     """Gets the value each of ``envelopes`` carries, in order."""
     return [envelope.value for envelope in envelopes]
+
+
+def tag_db(item: Item, db: int) -> dict[str, object]:
+    """Gets a copy of ``item`` tagged with the ``db`` resource value."""
+    return {**item, "db": db}
+
+
+def first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
+    """Gets the first item of a ``pipeline.open(seed)`` run, leaving it early."""
+    with pipeline.open(seed) as stream:
+        item = next(stream)
+
+    return item
 
 
 def run_python(
