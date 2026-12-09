@@ -1532,7 +1532,8 @@ FORWARD_TRACK_PAGE_MARKUP = [
     pytest.param(
         '<a href="https://example.com/org/repo/blob/abc1234/'
         f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md?plain=1#L21" '
-        'title="plan.md › R91 › R91.a">R91.a · First slice</a>',
+        'target="_blank" rel="noopener" title="plan.md › R91 › R91.a">'
+        "R91.a · First slice</a>",
         id="work-links-its-paragraph",
     ),
     pytest.param(
@@ -1580,7 +1581,8 @@ FORWARD_TRACK_PAGE_MARKUP = [
     ),
     pytest.param(
         '<a class="plan" href="https://example.com/org/repo/blob/abc1234/'
-        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md#m91-final-release">'
+        f'{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}/plan.md#m91-final-release" '
+        'target="_blank" rel="noopener">'
         "Read the plan ↗</a></dialog>",
         id="milestone-dialog-links-its-plan",
     ),
@@ -1597,7 +1599,8 @@ FORWARD_TRACK_PAGE_MARKUP = [
         id="you-are-here",
     ),
     pytest.param(
-        '<a href="https://example.com/org/repo/releases/tag/v9.0.0">Release</a>',
+        '<a href="https://example.com/org/repo/releases/tag/v9.0.0" '
+        'target="_blank" rel="noopener">Release</a>',
         id="release-links-its-page",
     ),
     pytest.param("</title><style>", id="inline-style"),
