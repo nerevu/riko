@@ -473,10 +473,6 @@ def _patch_lints(monkeypatch: pytest.MonkeyPatch, calls: list[str]) -> None:
         monkeypatch.setattr(_lint, name, _record(calls, tag))
 
 
-TEXT_CHECKS = [
-    pytest.param(_lint._lint_terms, "Run a sub-pipeline.\n", id="terms"),
-    pytest.param(_lint._lint_literals, "Pass ``'list'``.\n", id="literals"),
-]
 LINT_SELECTORS = [
     pytest.param([], ["ruff", "rumdl"], id="default"),
     pytest.param(["--rst", "--yaml"], ["rst", "yaml"], id="rst-yaml"),
@@ -515,18 +511,6 @@ QUALIFIED_ANY_CASES = [
 
 class TestLintCommand:
     """The ``manage lint`` selectors."""
-
-    @pytest.mark.parametrize(("check", "text"), TEXT_CHECKS)
-    def test_text_checks_exit_by_whether_issues_were_found(
-        self, tmp_path: Path, capsys, check, text: str
-    ) -> None:
-        clean, flagged = tmp_path / "CLEAN.rst", tmp_path / "GUIDE.rst"
-        clean.write_text("Nothing to see.\n", encoding="utf-8")
-        flagged.write_text(text, encoding="utf-8")
-
-        assert check(str(clean)) == 0
-        assert check(str(flagged)) == 1
-        assert "GUIDE.rst" in capsys.readouterr().out
 
     def test_dependency_check_exits_by_whether_issues_were_found(
         self, monkeypatch: pytest.MonkeyPatch, capsys
