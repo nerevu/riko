@@ -10,10 +10,11 @@ Usage:
 with the saved diff, the scope's base, and the touched paths (as configured by the
 tidy gate's ``leads`` in ``.claude/land/land.toml``). It runs the tidy lint selectors
 (``--manage`` plus ``lint --terms --literals --docstrings --bindings --tests
---helpers``), ``neighborhood.py --context 2``, ``mistake_scan.py``, and
-``reuse_scan.py --tests`` (as ``reuse_scan``, then again with ``--shapes`` as
-``reuse_shapes``) over that diff, plus ``heading_drift.py`` when a ``*.md`` file is
-touched, ``changelog_widows.py`` when ``docs/CHANGES.rst`` is, and
+--helpers``), ``neighborhood.py --context 2``, ``mistake_scan.py``,
+``helper_order.py``, and ``reuse_scan.py --tests`` (as ``reuse_scan``, then again
+with ``--shapes`` as ``reuse_shapes``) over that diff, plus ``heading_drift.py``
+when a ``*.md`` file is touched, ``changelog_widows.py`` when ``docs/CHANGES.rst``
+is, and
 ``overlap_scan.py --files`` over each touched ``tests/<tier>/test_*.py``. Each prints
 whole on stdout under its own ``--- <name>`` header (with its exit code when
 non-zero), in that order. It always exits 0; the scope owns the exit code.
@@ -51,6 +52,7 @@ LEAD_NAMES = (
     "lint",
     "neighborhood",
     "mistake_scan",
+    "helper_order",
     "reuse_scan",
     "reuse_shapes",
     "heading_drift",
@@ -66,6 +68,7 @@ def build_lead_prefixes(manage: list[str]) -> dict[str, list[str]]:
         "lint": manage,
         "neighborhood": python,
         "mistake_scan": ["uv", "run", "--active", "--no-sync", "python"],
+        "helper_order": python,
         "reuse_scan": python,
         "reuse_shapes": python,
         "heading_drift": python,
@@ -94,6 +97,12 @@ def build_lead_commands(
         "mistake_scan": [
             *prefixes["mistake_scan"],
             script["mistake_scan"],
+            "--diff-file",
+            str(diff_file),
+        ],
+        "helper_order": [
+            *prefixes["helper_order"],
+            script["helper_order"],
             "--diff-file",
             str(diff_file),
         ],

@@ -34,6 +34,8 @@ def test_main_prints_each_lead_for_the_touched_paths(tmp_path, capsys, monkeypat
     assert "--- neighborhood\n" in leads
     assert "--context 2" in leads.split("--- neighborhood\n")[1]
     assert "--- mistake_scan\n" in leads
+    helper_lead = leads.split("--- helper_order\n")[1].split("--- reuse_scan\n")[0]
+    assert f"helper_order.py --diff-file {diff_file}" in helper_lead
     reuse_lead = leads.split("--- reuse_scan\n")[1].split("--- reuse_shapes\n")[0]
     assert "--diff-file" in reuse_lead
     assert "--tests" in reuse_lead
