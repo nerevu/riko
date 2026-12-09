@@ -310,7 +310,7 @@ class TestModuleRegistry:
     def test_registered_module_missing_interface_raises(self, fixed_registry):
         fixed_registry.register(build_sync_definition(_MARKER, name=_MISSING_NAME))
 
-        with pytest.raises(UnsupportedModuleError):
+        with pytest.raises(UnsupportedModuleError, match="has no 'async_pipe'"):
             fixed_registry.require(_MISSING_NAME, True)
 
     def test_runtime_register_requires_name(self, fixed_registry):
