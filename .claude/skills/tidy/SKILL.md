@@ -34,7 +34,8 @@ files left out. Untracked files are inside the diff. Then, each under its own
 `--- <name>` header (with its exit code when non-zero), the outputs of the checks §1 and
 §3 open with, run side by side over that diff: `lint` (§3's lint selectors),
 `neighborhood` (the touched neighborhood below, with two lines of context around each
-reference), `mistake_scan`, `reuse_scan`, and `reuse_shapes` (§3's leads); plus
+reference), `mistake_scan`, `helper_order`, `reuse_scan`, and `reuse_shapes` (§3's
+leads); plus
 `heading_drift` when the scope touches Markdown, `changelog_widows` when it touches
 `docs/CHANGES.rst` (check 6), and `overlap_scan --files` over each touched
 `tests/<tier>/test_*.py` (check 9). Never rerun any of them by hand on the same tree.
@@ -128,6 +129,11 @@ safe gets a trailing `# mistake-ok: RMnnn` only when it would recur on every
 edit of that line; otherwise just drop it. `mistake_scan.py --classes` prints
 each class's rules or audit probe and the shapes ruled safe; /triage adds a
 fix's ref to its class when it lands (the count is derived from the refs).
+
+The `helper_order` section (also in `--leads`) lists each private helper an added line
+uses above its own definition (module function, or method of the same class), against
+the ruling that a helper sits above its callers. Move the helper up; a call cycle
+always leaves one edge, so leave that one.
 
 The `reuse_scan` section (also in `--leads`) lists code that restates an existing
 helper's body instead of calling it, in both directions: added lines checked against
