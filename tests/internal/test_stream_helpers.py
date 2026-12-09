@@ -155,14 +155,6 @@ CANCELLED_SOURCES = [
 
 
 class TestAsyncMap:
-    @pytest.mark.parametrize("gather", CANCELLED_CALLS)
-    @async_test
-    async def test_a_call_cancelled_from_within_raises_instead_of_dropping(
-        self, gather
-    ):
-        with fail_after(1), pytest.raises(CancelledCallError):
-            await gather(_cancelled_call)
-
     @pytest.mark.parametrize("build", CANCELLED_SOURCES)
     @async_test
     async def test_a_source_cancelled_from_within_raises_instead_of_ending(self, build):
@@ -178,34 +170,6 @@ class TestAsyncMap:
             await collect()
 
         assert len(results) == 1
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=CancelledError,
-        reason=(
-            "raising when a source cancels itself on the in-task batch path is not yet "
-            "implemented"
-        ),
-    )
-    @async_test
-    async def test_an_ordered_flat_map_source_cancelled_from_within_raises(self):
-        received, results = Event(), []
-
-        async def batch(item: int) -> list[int]:
-            return [item]
-
-        async def collect() -> None:
-            source = _gen_then_cancelled(received)
-            stream = async_flat_map(batch, source, limit=1)
-
-            async for result in stream:
-                results.append(result)
-                received.set()
-
-        with fail_after(1), pytest.raises(CancelledCallError):
-            await collect()
-
-        assert results == [1]
 
     @async_test
     async def test_a_missing_result_keeps_its_slot(self):
@@ -236,6 +200,14 @@ class TestAsyncMap:
         await stream.aclose()
         await stream.aclose()
         assert closes == ["source"]
+
+    @pytest.mark.parametrize("gather", CANCELLED_CALLS)
+    @async_test
+    async def test_a_call_cancelled_from_within_raises_instead_of_dropping(
+        self, gather
+    ):
+        with fail_after(1), pytest.raises(CancelledCallError):
+            await gather(_cancelled_call)
 
 
 REDUCERS = [
@@ -1257,24 +1229,6 @@ class TestAsyncMapStream:
 
         assert source.closes == 1
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "letting a stopped source finish an awaiting cleanup is not yet implemented"
-        ),
-    )
-    @pytest.mark.parametrize(("source", "build"), AWAITING_CLEANUPS)
-    @async_test
-    async def test_early_exit_lets_the_source_finish_its_cleanup(self, source, build):
-        released: list[bool] = []
-
-        with fail_after(1):
-            async with build(source(released)) as stream:
-                await anext(stream)
-
-        assert released
-
     @skipif_sync
     @pytest.mark.parametrize(
         ("build", "expected"),
@@ -1347,6 +1301,24 @@ class TestAsyncMapStream:
     def test_rejects_bad_limit_or_buffer(self, build, kwargs, error, match):
         with pytest.raises(error, match=match):
             run(_collect, build(**kwargs))
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "letting a stopped source finish an awaiting cleanup is not yet implemented"
+        ),
+    )
+    @pytest.mark.parametrize(("source", "build"), AWAITING_CLEANUPS)
+    @async_test
+    async def test_early_exit_lets_the_source_finish_its_cleanup(self, source, build):
+        released: list[bool] = []
+
+        with fail_after(1):
+            async with build(source(released)) as stream:
+                await anext(stream)
+
+        assert released
 
     @pytest.mark.xfail(
         strict=True,
@@ -1467,6 +1439,34 @@ class TestAsyncFlatMap:
             await anext(stream)
 
         await stream.aclose()
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=CancelledError,
+        reason=(
+            "raising when a source cancels itself on the in-task batch path is not yet "
+            "implemented"
+        ),
+    )
+    @async_test
+    async def test_an_ordered_flat_map_source_cancelled_from_within_raises(self):
+        received, results = Event(), []
+
+        async def batch(item: int) -> list[int]:
+            return [item]
+
+        async def collect() -> None:
+            source = _gen_then_cancelled(received)
+            stream = async_flat_map(batch, source, limit=1)
+
+            async for result in stream:
+                results.append(result)
+                received.set()
+
+        with fail_after(1), pytest.raises(CancelledCallError):
+            await collect()
+
+        assert results == [1]
 
 
 class TestAsyncMerge:

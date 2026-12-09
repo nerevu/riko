@@ -1193,6 +1193,15 @@ class TestPlanRun:
 
         assert len(branches.pulled) == pulled
 
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    def test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = run_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
     @pytest.mark.parametrize("pipe", LIST_RETURNS)
     def test_run_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
         plan = build_definition_plan(build_sync_definition(pipe))
@@ -1219,15 +1228,6 @@ class TestPlanRun:
     ) -> None:
         with pytest.raises(PipelineError, match=_OVERFLOW):
             run_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
-
-    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
-    def test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input(
-        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
-    ) -> None:
-        settings = _CAPPED_STRICT_SETTINGS
-        result = run_plan(flow, dispatcher=build(), settings=settings)
-
-        assert result == _ONE_ROW * 2
 
     @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
     def test_strict_run_rejects_a_split_branch_of_another_length(
@@ -1668,6 +1668,16 @@ class TestAsyncPlanRun:
 
         assert len(branches.pulled) == pulled
 
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    @async_test
+    async def test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = await arun_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
     @pytest.mark.parametrize("pipe", ASYNC_LIST_RETURNS)
     @async_test
     async def test_arun_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
@@ -1695,16 +1705,6 @@ class TestAsyncPlanRun:
     ) -> None:
         with pytest.raises(PipelineError, match=_OVERFLOW):
             await arun_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
-
-    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
-    @async_test
-    async def test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input(
-        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
-    ) -> None:
-        settings = _CAPPED_STRICT_SETTINGS
-        result = await arun_plan(flow, dispatcher=build(), settings=settings)
-
-        assert result == _ONE_ROW * 2
 
     @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
     @async_test

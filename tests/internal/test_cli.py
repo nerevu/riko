@@ -895,10 +895,6 @@ class TestBasenameLint:
         assert line in capsys.readouterr().out
 
 
-def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
-    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
-
-
 HELPER_CASES = [
     pytest.param({"a.py": _CHAIN + _TWO}, (), 0, id="shared-callee"),
     pytest.param({"a.py": _STEPS}, (), 1, id="same-named-methods"),
@@ -1095,6 +1091,11 @@ REQUIREMENT_CASES = [
     pytest.param(REQUESTS + _if(TC, "import dateutil"), [ONLY], id="typing-only"),
     pytest.param(REQUESTS + _if(NOT_TC, "import dateutil"), [], id="not-type-checking"),
 ]
+
+
+def _try(body: str, caught: str = "ImportError", handler: str = "pass") -> str:
+    return f"try:\n    {body}\nexcept {caught}:\n    {handler}\n"
+
 
 OPTIONAL_CASES = [
     pytest.param(LXML, [1], id="unguarded"),

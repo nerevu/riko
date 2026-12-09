@@ -640,11 +640,6 @@ class TestUniq:
         stream = uniq_pipe(items, conf=conf)
         assert get_values(stream, "k") == ["A", "B", "C"]
 
-    @pytest.mark.parametrize(("limit", "error", "match"), UNIQ_BAD_LIMITS)
-    def test_rejects_a_bad_limit(self, limit, error, match):
-        with pytest.raises(error, match=match):
-            list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
-
     def test_values_of_different_types_stay_distinct(self):
         values = [0, False, "", 1, True, 1.0]
         stream = uniq_pipe([{"k": k} for k in values], conf={"uniq_key": "k"})
@@ -655,6 +650,11 @@ class TestUniq:
         items = [{"k": b"x\xff".decode("utf-8", "surrogateescape")} for _ in "ab"]
         assert items[0]["k"] is not items[1]["k"]
         assert len(list(uniq_pipe(items, conf={"uniq_key": "k"}))) == 1
+
+    @pytest.mark.parametrize(("limit", "error", "match"), UNIQ_BAD_LIMITS)
+    def test_rejects_a_bad_limit(self, limit, error, match):
+        with pytest.raises(error, match=match):
+            list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
 
     @pytest.mark.xfail(
         strict=True,

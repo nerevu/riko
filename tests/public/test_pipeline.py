@@ -1487,11 +1487,6 @@ class TestSplit:
         merged = Pipeline.union(*build())
         assert sorted(merged.workflow.nodes) == [*ids, "union-1"]
 
-    @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
-    def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):
-        with pytest.raises(InvalidPipelineError, match=match):
-            Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
-
     def test_a_branch_buffer_override_lets_a_branch_lag_past_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ):
@@ -1510,6 +1505,11 @@ class TestSplit:
         pipeline = Pipeline(flow).with_execution(overrides={"branch_buffer": inf})
         rows = CONTENT_ROWS[:2]
         assert len(list(pipeline(rows))) == 2 * len(rows)
+
+    @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
+    def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):
+        with pytest.raises(InvalidPipelineError, match=match):
+            Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
 
 
 @PREDICATE_PENDING

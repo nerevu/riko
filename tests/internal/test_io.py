@@ -1271,17 +1271,6 @@ class TestSessionLifecycle:
         session.close()
 
 
-async def _asink(
-    items: Feed, dest: PathLike, mode: str = "replace", **kwargs
-) -> WriteResult:
-    """Delivers the whole stream to *dest* and commits it, as a terminal write does."""
-    async with afile_write_session(build_write(dest, mode, **kwargs)) as session:
-        await session.awrite(items)
-        result = await session.afinalize()
-
-    return result
-
-
 class TestWriteExecution:
     def test_writes_mid_chain(self, tmp_path):
         path = tmp_path / "out.json"
@@ -1353,6 +1342,17 @@ class TestWriteExecution:
             list(stream)
 
         assert path.read_bytes() == original
+
+
+async def _asink(
+    items: Feed, dest: PathLike, mode: str = "replace", **kwargs
+) -> WriteResult:
+    """Delivers the whole stream to *dest* and commits it, as a terminal write does."""
+    async with afile_write_session(build_write(dest, mode, **kwargs)) as session:
+        await session.awrite(items)
+        result = await session.afinalize()
+
+    return result
 
 
 @skipif_sync
