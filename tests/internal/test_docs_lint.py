@@ -289,6 +289,8 @@ IN_PATH_CITATIONS = [
     pytest.param("TestAlpha::test_one` in `public/test_beta.py", True, id="moved"),
     pytest.param("test_one` in `public/test_beta.py", True, id="bare-moved"),
     pytest.param("test_two` in `public/test_alpha.py", True, id="bare-gone"),
+    pytest.param("public/test_alpha.py::test_top", False, id="classless"),
+    pytest.param("tests/public/test_alpha.py::test_two", True, id="classless-gone"),
 ]
 
 

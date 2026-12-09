@@ -203,13 +203,13 @@ Enforcement:
   tracked `_docs/` root doc, a gameplan, `CONTRIBUTING.rst`, `CLAUDE.md`, or
   `docs/*.rst` that names no current file; a line saying the file was deleted, retired,
   removed, dropped, merged, or superseded records history and is exempt. Its
-  `path::Class[::test]` and `Class::test` citations, and bare `test_*` names (a
-  `[param-id]` suffix allowed), must also name a current test class, test, or test-file
-  basename. `.claude/skills/tidy/move_tests.py` repoints these forms when it moves or
-  renames a test (a bare name only when no other test keeps it); an in-place class
-  rename (`--rename` with `DEST` the class's own file) also rewrites whole-word prose
-  mentions, but only of a class name defined once under `tests/`, and refuses a new name
-  already defined there. Keep each citation on one line.
+  `path::Class[::test]`, class-less `path::test`, and `Class::test` citations, and bare
+  `test_*` names (a `[param-id]` suffix allowed), must also name a current test class,
+  test, or test-file basename. `.claude/skills/tidy/move_tests.py` repoints these forms
+  when it moves or renames a test (a bare name only when no other test keeps it); an
+  in-place class rename (`--rename` with `DEST` the class's own file) also rewrites
+  whole-word prose mentions, but only of a class name defined once under `tests/`, and
+  refuses a new name already defined there. Keep each citation on one line.
 - The same check fails on a backticked `riko/*.py` citation in a tracked `_docs/` root
   doc, `CLAUDE.md`, `README.rst`, or `CONTRIBUTING.rst` that names no current source
   file; gameplans, `MILESTONES.md`, and `docs/*.rst` keep historical paths and are
