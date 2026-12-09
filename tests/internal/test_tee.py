@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 from functools import partial
+from math import inf
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,6 +17,7 @@ from riko.bado._backend import (
     checkpoint,
     create_task_group,
     fail_after,
+    get_current_task,
 )
 from riko.bado.itertools import alist
 from riko.base._exceptions import PipelineError, PipelineStateError
@@ -169,6 +171,63 @@ _ALATE_BRANCHES = [
 _ADEFERRED_CLOSES = [
     pytest.param(lambda tee, _: tee.aclose(), id="tee"),
     pytest.param(lambda _, branches: aclose_each(*branches), id="last"),
+]
+
+
+async def _read_hosted_source_in_one_task() -> None:
+    tasks = []
+
+    async def seed():
+        try:
+            for n in range(3):
+                tasks.append(get_current_task().id)
+                yield n
+        finally:
+            tasks.append(get_current_task().id)
+
+    with fail_after(2):
+        async with create_task_group() as tg:
+            tee = AsyncTee(seed(), start_soon=tg.start_soon)
+            assert [item async for item in tee.branch()] == [0, 1, 2]
+            await tee.aclose()
+
+    assert len(set(tasks)) == 1
+
+
+async def _read_hosted_source_past_its_deadline() -> None:
+    async def seed():
+        with CancelScope() as scope:
+            yield 0
+            scope.deadline = -inf
+            await Event().wait()
+            yield 1
+
+    with fail_after(1):
+        async with create_task_group() as tg:
+            tee = AsyncTee(seed(), start_soon=tg.start_soon)
+            assert [item async for item in tee.branch()] == [0]
+            await tee.aclose()
+
+
+def _mark_one_task_reads(raises: type[BaseException]) -> pytest.MarkDecorator:
+    return pytest.mark.xfail(
+        strict=True,
+        raises=raises,
+        reason="reading a hosted split source from one task is not yet implemented",
+    )
+
+
+_HOSTED_SOURCE_READS = [
+    pytest.param(
+        _read_hosted_source_in_one_task,
+        id="one-task",
+        marks=_mark_one_task_reads(AssertionError),
+    ),
+    pytest.param(
+        _read_hosted_source_past_its_deadline,
+        id="deadline",
+        marks=_mark_one_task_reads(ExceptionGroup),
+    ),
 ]
 
 
@@ -1432,3 +1491,11 @@ class TestAsyncTee:
             tee.branch()
 
         await tee.aclose()
+
+    @pytest.mark.parametrize("read", _HOSTED_SOURCE_READS)
+    @async_test
+    async def test_a_hosted_split_source_reads_and_closes_in_one_task(
+        self, read: Callable[[], Awaitable[None]]
+    ):
+        """A hosted tee reads and closes its source from one task."""
+        await read()

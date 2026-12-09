@@ -2970,14 +2970,23 @@ lands as sub-slices, each leaving the suite green (user):
   `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` is
   not C4's: the ordered map still reads its source in the consumer's task, so it moved
   to R7.ordered-window with the `[map-window]` row (user, 2026-12-08).
-- **C5, close ownership:** the execution owns the skipped worker closes, the
-  `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go
-  and the five close-and-note sites fold into one sync and one async helper. Flips the
+- **C5, close ownership:** the execution owns the skipped worker closes, the `AsyncTee`
+  source close, and the deferred `Tee` close; the three unbounded shields go and the
+  five close-and-note sites fold into one sync and one async helper; `CloseOnce`
+  (`riko/bado/_concurrent.py`) folds into the async one, which keeps its retry of a
+  cancelled close and its close failure raised from `aclose` (user, 2026-12-09). The
+  async helper closes a hosted (`start_soon`) tee's source in the tee's read context, so
+  a source that set a context variable in a read can reset it on close. C5 builds the
+  hosted tee's one reader task (see the hosted `AsyncTee` read ruling) together with
+  that helper, flipping both rows of
+  `tests/internal/test_tee.py::TestAsyncTee::test_a_hosted_split_source_reads_and_closes_in_one_task`:
+  `[one-task]` (the source's reads and close share one task) and `[deadline]` (a cancel
+  scope the source opens around its reads interrupts a later read). Flips the
   split-source shutdown bound and `[asyncio-worker]` (reshaped to set an owner, since
-  that row builds no execution). `_close_failed_run`'s separate `fail_after` budget
-  also folds into the execution's one shared cleanup budget; it is not one of the
-  three unbounded shields. C5 also owns the all-branches cardinality latch (its
-  tripwire is under `strict` below).
+  that row builds no execution). `_close_failed_run`'s separate `fail_after` budget also
+  folds into the execution's one shared cleanup budget; it is not one of the three
+  unbounded shields. C5 also owns the all-branches cardinality latch (its tripwire is
+  under `strict` below).
 - **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
   borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
   mapped-node streaming in both colors.
@@ -3206,7 +3215,8 @@ Decided:
   user, 2026-12-08), which owns the `[map-window]` tripwire and the ordered-map
   cancelled-source tripwire. It also leaves the ordered source one closer, which
   drops the window host's and window generator's use of `CloseOnce`
-  (`riko/bado/_concurrent.py`); fan-in branches keep it (user, 2026-12-09).
+  (`riko/bado/_concurrent.py`); fan-in branches keep it until C5 folds it into the one
+  async close helper (user, 2026-12-09).
 
 Open, for the sub-slice that needs each (planner's recommendation first):
 
@@ -3567,7 +3577,8 @@ instead of escaping as a bare cancel; the C4 driver did not change that path, si
 ordered map still reads in the consumer's task (moved here from R7.fan-in, user,
 2026-12-08). The window also yields each result as soon as every earlier one is ready,
 which flips the `[map-window]` row, and leaves the ordered source one closer, which
-drops the window's use of `CloseOnce` (fan-in branches keep it).
+drops the window's use of `CloseOnce` (fan-in branches keep it until C5 folds it into
+the one async close helper).
 Tripwires (strict xfail):
 `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` and
 `TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`'s `[map-window]`
