@@ -894,6 +894,15 @@ HELPER_CASES = [
         id="foreign-override",
     ),
     pytest.param(
+        {
+            "a.py": _STEPS,
+            "b.py": "import a\nclass C(a.A):\n    def f(self, x):\n        x._step()\n",
+        },
+        (),
+        0,
+        id="subclass-module-attribute",
+    ),
+    pytest.param(
         {"a.py": _STEPS, "b.py": "class C:\n    def _go(self): ...\n"},
         (),
         1,

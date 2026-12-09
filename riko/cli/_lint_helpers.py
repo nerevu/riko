@@ -18,9 +18,10 @@ module.
 A helper is never called once when an unresolved ``obj.name`` or a string in its own
 module could refer to it (any same-named function counts), when it is used at module or
 class-body level, when another module imports it, or, for a method, when a subclass in
-another module defines it or uses it on ``self``/``cls``. A subclass is any class whose
-bases (``Base``, ``mod.Base``, or ``Base[T]``) reach the method's class through a chain
-of scanned classes. A same-named attribute, string, or method of an unrelated class in
+another module defines it or uses it on ``self``/``cls``, or that subclass's module uses
+an unresolved ``obj.name`` of it. A subclass is any class whose bases (``Base``,
+``mod.Base``, or ``Base[T]``) reach the method's class through a chain of scanned
+classes. A same-named attribute, string, or method of an unrelated class in
 another module does not count.
 
 ``KEPT_HELPERS`` lists the helpers that stay by ruling (one that handles errors, is
@@ -145,6 +146,7 @@ class _ScopeVisitor(ast.NodeVisitor):
         self.methods: set[str] = set()
         self.parents: dict[str, tuple[str, ...]] = {}
         self.self_uses: set[tuple[str, str]] = set()
+        self.foreign_uses: set[str] = set()
         self.scopes: list[_Scope] = []
 
     def _qualify(self, name: str) -> str:
@@ -227,6 +229,9 @@ class _ScopeVisitor(ast.NodeVisitor):
         else:
             owner = value.id
 
+        if owner is None or owner not in self.bases:
+            self.foreign_uses.add(node.attr)
+
         self._add_ref(node.attr, owner, True)
         self.generic_visit(node)
 
@@ -278,6 +283,7 @@ class _ModuleScan(NamedTuple):
     methods: frozenset[str]
     parents: Mapping[str, tuple[str, ...]]
     self_uses: frozenset[tuple[str, str]]
+    foreign_uses: frozenset[str]
 
     @classmethod
     def from_source(cls, path: Path, source: str) -> _ModuleScan:
@@ -300,13 +306,24 @@ class _ModuleScan(NamedTuple):
             frozenset(visitor.methods),
             visitor.parents,
             frozenset(visitor.self_uses),
+            frozenset(visitor.foreign_uses),
         )
 
     @property
     def members(self) -> frozenset[tuple[str, str]]:
-        """Each ``(class, name)`` a class defines as a method or uses on ``self``."""
+        """
+        Each ``(class, name)`` a class defines, uses on ``self``, or may use.
+
+        A class may use each name its module reaches through an unresolved ``obj.name``.
+        """
         defined = (key.rsplit(".", 1) for key in self.methods)
-        return frozenset((owner, name) for owner, name in defined) | self.self_uses
+        foreign = (
+            (owner, name) for owner in self.parents for name in self.foreign_uses
+        )
+        return frozenset((owner, name) for owner, name in defined) | {
+            *self.self_uses,
+            *foreign,
+        }
 
     def gen_chains(
         self,
