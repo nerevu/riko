@@ -19,7 +19,6 @@ from logging import ERROR, WARNING
 from math import inf
 from operator import add
 from pathlib import PurePosixPath, PureWindowsPath
-from time import struct_time
 from traceback import walk_tb
 from types import SimpleNamespace
 from typing import (
@@ -39,7 +38,6 @@ import pytest
 from attrs import define
 from dateutil.parser import ParserError
 from dateutil.relativedelta import relativedelta
-from feedparser import FeedParserDict
 
 from riko.base import _canonical
 from riko.base import _exceptions as errors
@@ -108,7 +106,6 @@ from riko.coercion.cast import cast_datetime, cast_value, resolve_cast_type
 from riko.definitions._nodes import ModuleNode, StreamEdge, WriteNode, require_binding
 from riko.definitions._write import WriteMode
 from riko.modules._sortutils import def_itemgetter
-from riko.rss.feeds import augment_entries, resolve_date
 from riko.types import _workflow as workflow_types
 from riko.types._enums import CastType, Executor
 from riko.types._feed import (
@@ -120,7 +117,6 @@ from riko.types._feed import (
 )
 from riko.types._frozendict import FrozenDict, freeze
 from riko.types._pipedef import Embed, PipeModule
-from riko.types._rss import ParserRSSEntry
 from riko.types._workflow import Endpoint, WorkflowEdge, WorkflowIndex
 from riko.types._workflow import PortEdge as EdgeBase
 from tests import ROUND_TRIPS
@@ -933,113 +929,6 @@ class TestDatetimeToDatedict:
     def test_date_parts_never_change_the_moment(self):
         built = datetime_to_datedict(datetime(2014, 12, 3, 9, tzinfo=UTC))
         assert cast_value(built | {"year": 1999}, CastType.DATE) == date(2014, 12, 3)
-
-
-AUGMENT_FALLBACKS = [
-    pytest.param(
-        {
-            "content": [{"value": "from content"}],
-            "link": "https://example.com/feed-item",
-            "title": "fallback title",
-        },
-        "from content",
-        id="from-content",
-    ),
-    pytest.param(
-        {"link": "https://example.com/feed-item", "title": "fallback title"},
-        "fallback title",
-        id="from-title",
-    ),
-    pytest.param({"link": "https://example.com/feed-item"}, "", id="empty"),
-]
-
-# Each row: the parser entry and the augmented entry's author mapping.
-AUGMENT_AUTHORS = [
-    pytest.param(
-        {"author": "riko", "author_detail": {"name": "riko", "href": "x.com"}},
-        {"name": "riko", "uri": "x.com"},
-        id="detail",
-    ),
-    pytest.param({"author": "riko"}, {"name": None, "uri": None}, id="no-detail"),
-]
-
-
-class TestAugmentEntries:
-    @pytest.mark.parametrize("parsed", [ParserRSSEntry, FeedParserDict])
-    @pytest.mark.parametrize(("entry", "expected"), AUGMENT_FALLBACKS)
-    def test_augment_entries_fallbacks(self, parsed, entry, expected):
-        """Feed-entry augmentation fallbacks from ``riko.rss.feeds``."""
-        item: dict[str, object] = dict(next(augment_entries([parsed(entry)])))
-        assert item.get("summary") == expected
-        assert item.get("description") == expected
-
-    @pytest.mark.parametrize(("entry", "expected"), AUGMENT_AUTHORS)
-    def test_augment_entries_nests_the_author(self, entry, expected):
-        """The author detail nests under ``author``; ``dc:creator`` keeps the name."""
-        item: dict[str, object] = dict(next(augment_entries([ParserRSSEntry(entry)])))
-        assert item["author"] == expected
-        assert item["dc:creator"] == "riko"
-        assert "author.name" not in item
-
-    def test_augment_entries_parses_date_the_parser_could_not(self):
-        """A present-but-``None`` parsed date falls back to the raw date string."""
-        raw = cast(
-            "ParserRSSEntry",
-            {
-                "link": "https://example.com/feed-item",
-                "published": "May 11, 2012 10:01:00 EST",
-                "published_parsed": None,
-                "updated": "May 12, 2012 08:30:00 EST",
-                "updated_parsed": None,
-            },
-        )
-        item: dict[str, object] = dict(next(augment_entries([raw])))
-
-        for key in ("pubDate", "published_parsed", "y:published"):
-            value = item.get(key)
-            assert isinstance(value, struct_time), key
-            assert value[:5] == (2012, 5, 11, 10, 1)
-
-        updated = item.get("updated_parsed")
-        assert isinstance(updated, struct_time)
-        assert updated[:5] == (2012, 5, 12, 8, 30)
-
-
-class TestResolveDate:
-    def test_resolve_date_skips_blank_and_unparseable_values(self, riko_warnings):
-        """A blank or unparseable candidate never raises; the next key is tried."""
-        raw = cast(
-            "ParserRSSEntry",
-            {
-                "published_parsed": None,
-                "published": "not a date",
-                "updated_parsed": None,
-                "updated": "",
-                "created": "2021-03-04",
-            },
-        )
-        keys = ("published_parsed", "published", "updated_parsed", "updated")
-
-        assert resolve_date(raw, *keys) is None
-
-        assert [r.getMessage() for r in riko_warnings.records] == [
-            "skipping unparseable published date 'not a date'"
-        ]
-        stamp = resolve_date(raw, *keys, "created")
-        assert isinstance(stamp, struct_time)
-        assert stamp[:3] == (2021, 3, 4)
-
-    @pytest.mark.filterwarnings("error::DeprecationWarning")
-    def test_resolve_date_does_not_trigger_feedparser_updated_fallback(self):
-        """Asking a feedparser entry for a missing ``updated`` key stays silent."""
-        raw = FeedParserDict({"published": "2020-01-02", "published_parsed": None})
-        entry = cast("ParserRSSEntry", raw)
-        keys = ("updated_parsed", "updated", "published_parsed", "published")
-        stamp = resolve_date(entry, *keys)
-        assert isinstance(stamp, struct_time)
-        assert stamp[:3] == (2020, 1, 2)
-        item = dict(next(augment_entries([entry])))
-        assert item["updated_parsed"] == stamp
 
 
 # Each row: the items, the position options, and the option the error names.

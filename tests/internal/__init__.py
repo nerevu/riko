@@ -6,10 +6,10 @@ Provides internal tests: mechanics, drift guards, and failure modes.
 Index (file, then the subjects it owns, in file order):
 
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
-                              LintCommand, CoverageRatchet, CeilingRatchet,
-                              ConsoleScripts, BasenameLint, HelperLint, OwnershipLint,
-                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
-                              CanonicalImportLint, RelativeImportLint,
+                              LintCommand, QualifiedAnyLint, CoverageRatchet,
+                              CeilingRatchet, ConsoleScripts, BasenameLint, HelperLint,
+                              OwnershipLint, DepsLint, UpgradeHookPins, BoundsLint,
+                              GenPypiTags, CanonicalImportLint, RelativeImportLint,
                               ImportArchitectureLint, RequireWorkflow, RunTarget,
                               ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
@@ -28,10 +28,11 @@ Index (file, then the subjects it owns, in file order):
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
                               PreparedCall, PreparedNode
-    test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss, Fetch,
-                              AsyncUrlOpen, Reencode, ExportConverters, ChunkContent,
-                              CapabilityFlags, ConverterPath, Csv, WriteJsonl,
-                              WriteFramed, SessionLifecycle, WriteExecution, WriteSink
+    test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss,
+                              AugmentEntries, ResolveDate, Fetch, AsyncUrlOpen,
+                              Reencode, ExportConverters, ChunkContent, CapabilityFlags,
+                              ConverterPath, Csv, WriteJsonl, WriteFramed,
+                              SessionLifecycle, WriteExecution, WriteSink
     test_loop.py              Loop
     test_modules.py           BareDecorator, ParserSignature, NormalizeInput, Splitter,
                               AsyncOperatorLaziness, OperatorInputClose,
@@ -63,10 +64,9 @@ Index (file, then the subjects it owns, in file order):
                               ItemEnvelope, FeedResult, ReprCache, CastDatetime,
                               CastValue, OverloadTypes, ResolveCastType, DefItemgetter,
                               Fromdict, ParseDateString, ResolveAwareDatetime,
-                              DatetimeToDatedict, AugmentEntries, ResolveDate,
-                              GenNonNull, Graph, WorkflowIndex, LoadSettings,
-                              IsinstanceStrict, GetSyncCloser, GetAsyncCloser,
-                              RequireGuards, RequireFromForm, RequireEnum,
-                              NormalizeStrs, FieldNames, TypedDictKeys, Logging,
-                              RikoError
+                              DatetimeToDatedict, GenNonNull, Graph, WorkflowIndex,
+                              LoadSettings, IsinstanceStrict, GetSyncCloser,
+                              GetAsyncCloser, RequireGuards, RequireFromForm,
+                              RequireEnum, NormalizeStrs, FieldNames, TypedDictKeys,
+                              Logging, RikoError
 """
