@@ -551,6 +551,7 @@ class AsyncSplitterWrapper(AsyncModuleWrapper):
         raise NotImplementedError
 
 
+# Python 3.13: `def is_subpipe[T: SubPipe = SubPipe](...)` replaces this TypeVar
 _SubPipeT = TypeVar("_SubPipeT", bound=SubPipe, default=SubPipe)
 
 

@@ -31,6 +31,7 @@ type AnyPool = Executor
 __all__ = ["AnyPool"]
 
 
+# Python 3.14: replace with `pool.map(func, source, buffersize=window)`
 def _map_ordered[T, R](
     pool: AnyPool, func: Callable[[T], R], source: Iterable[T], window: int
 ) -> Iterator[R]:
@@ -116,6 +117,7 @@ class _PoolLifetime:
         pool = self.pool
         isprocess = isinstance(pool, ProcessPoolExecutor)
         # `cancel_futures` drops only queued work, so busy processes are stopped below
+        # Python 3.14: `pool.terminate_workers()` replaces the `_processes` walk
         processes = pool._processes if isprocess else None
         workers = [] if processes is None else list(processes.values())
         pool.shutdown(wait=not isprocess, cancel_futures=True)
