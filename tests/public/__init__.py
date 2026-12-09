@@ -9,8 +9,8 @@ Index (file, then the subjects it owns, in file order):
                                   Fetchtable, Xpathfetchpage
     test_modules.py               Input, Filter, Datebuilder, Itembuilder,
                                   Rssitembuilder, Rename, Regex, Subelement, Tokenizer,
-                                  Hash, Uniq, Slugify, Strtransform, Join, Sort, Count,
-                                  Sum, Receive, Send, AsyncAggregate, Udf,
+                                  Hash, Uniq, Slugify, Strtransform, Join, Union, Sort,
+                                  Count, Sum, Receive, Send, AsyncAggregate, Udf,
                                   RequiredOperands, ListModules, ModuleMetadata,
                                   Processor, AsyncOperator, EnumMemberName,
                                   GenerateModuleNames

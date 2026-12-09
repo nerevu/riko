@@ -26,11 +26,14 @@ New
     ``pipeline | name``, or ``pipeline.map(fn, identity=…)`` (``riko.IdentityMode``)
   - configure it with ``with_context``, ``with_resource``, ``with_input_schemas``, and
     ``with_execution``
+  - share a value, client, or connection across its modules with ``riko.Resource``
   - cap its runs' ``split`` branches with ``with_execution(overrides={"branch_buffer": …})``,
     or check them with ``with_execution(strict=True)``
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
   - merge it with other pipelines with ``pipeline.union(*others)``
+  - async ``union`` and ``join`` runs read up to ``with_execution(concurrency=…)``
+    inputs concurrently, and keeps their output order
   - a run that needs more than ``RIKO_NODE_THREADS`` worker threads raises
     ``InvalidPipelineError`` before it reads anything
 
@@ -38,7 +41,6 @@ New
 
   - Build one from a ``PipeDag``, ``PipeDef``, or workflow document
     (``riko.WorkflowDocument``).
-  - ``riko.Resource`` injects values via ``pipeline.with_resource``/``Context``.
   - ``run-pipe`` can now run a ``WorkflowDocument``.
   - ``PipeDag`` now wires entry ports and ``modules`` entry names.
 

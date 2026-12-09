@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 from functools import partial
 from itertools import pairwise
 from threading import get_ident
@@ -153,6 +154,8 @@ _ASYNC_MODULE = ResolvedModule("m", async_pipe=_ASYNC_PIPE)
 _BOTH_MODULE = ResolvedModule("m", sync_pipe=passthrough_pipe, async_pipe=_ASYNC_PIPE)
 _MAPPED_MODULE = ResolvedModule("m", sync_pipe=_LOOPABLE_SYNC)
 _SYNC_SPLITTER = ResolvedModule("split", {"splits": 1}, sync_pipe=split_pipe)
+_SYNC_SPLITS = ResolvedModule("split", {"splits": 2}, sync_pipe=split_pipe)
+_SEQUENTIAL_UNION = ResolvedModule("union", async_pipe=_SEQUENTIAL_ASYNC)
 _REPLACE_ITEMS = [{"content": "abc"}, {"content": "aa"}]
 _STATIC_REPLACE = cast("Conf", {"rule": [{"find": "a", "replace": "Z"}]})
 
@@ -184,6 +187,26 @@ _ASYNC_CHAIN = partial(_chain_plan, _ASYNC_MODULE, _ASYNC_MODULE)
 _MIXED_CHAIN = partial(_chain_plan, *[_SYNC_MODULE, _ASYNC_MODULE] * 2)
 _SPLITTER_CHAIN = partial(_chain_plan, _SYNC_SPLITTER, _BOTH_MODULE)
 _MAPPED_CHAIN = partial(_chain_plan, _MAPPED_MODULE, _MAPPED_MODULE)
+
+
+def _union_plan(*branches: tuple[str, ResolvedModule, str]) -> ExecutionPlan:
+    """Builds a plan feeding each ``(node id, module, port)`` branch into a union."""
+    modules = {node_id: m for node_id, m, _ in branches} | {"u": _SEQUENTIAL_UNION}
+    nodes = [ModuleNode(id=k, name=m.name, conf=m.conf) for k, m in modules.items()]
+    targets = ["in", *(f"in:{i}" for i in range(1, len(branches)))]
+    pairs = zip(branches, targets, strict=True)
+    edges = [
+        StreamEdge(Endpoint(k, port), Endpoint("u", t)) for (k, _, port), t in pairs
+    ]
+    return ExecutionPlan(build_workflow(nodes, edges=edges), modules=modules)
+
+
+_SYNC_UNION = partial(
+    _union_plan, ("a", _SYNC_MODULE, "out"), ("b", _SYNC_MODULE, "out")
+)
+_SPLITS_UNION = partial(
+    _union_plan, ("s", _SYNC_SPLITS, "out"), ("s", _SYNC_SPLITS, "out:1")
+)
 
 
 def _mismatched(attr: str, sync_value: object, async_value: object) -> dict[str, Any]:
@@ -337,21 +360,30 @@ PORTAL_USES = [
 
 # How many node threads a sync or an async run may hold at once.
 THREAD_DEMANDS = [
-    pytest.param(_ASYNC_CHAIN, True, 0, id="async-only-async-run"),
-    pytest.param(_ASYNC_CHAIN, False, 2, id="async-only-sync-run"),
-    pytest.param(_MIXED_CHAIN, False, 2, id="alternating-sync-run"),
-    pytest.param(_SPLITTER_CHAIN, True, 1, id="sync-only-splitter-async-run"),
-    pytest.param(_SPLITTER_CHAIN, False, 0, id="sync-only-splitter-sync-run"),
-    pytest.param(_MAPPED_CHAIN, True, 0, id="mapped"),
+    pytest.param(_ASYNC_CHAIN, True, 1, 0, id="async-only-async-run"),
+    pytest.param(_ASYNC_CHAIN, False, 1, 2, id="async-only-sync-run"),
+    pytest.param(_MIXED_CHAIN, False, 1, 2, id="alternating-sync-run"),
+    pytest.param(_SPLITTER_CHAIN, True, 1, 1, id="sync-only-splitter-async-run"),
+    pytest.param(_SPLITTER_CHAIN, False, 1, 0, id="sync-only-splitter-sync-run"),
+    pytest.param(_MAPPED_CHAIN, True, 1, 0, id="mapped"),
+    pytest.param(_SYNC_UNION, True, 1, 1, id="union-reads-one-branch-at-a-time"),
+    pytest.param(_SYNC_UNION, True, 2, 2, id="union-reads-both-branches-at-once"),
+    pytest.param(_SYNC_UNION, True, math.inf, 2, id="union-reads-every-branch"),
+    # The splitter holds one thread, yet each of its edges into the union counts.
+    pytest.param(_SPLITS_UNION, True, 2, 2, id="splitter-branches-count-per-edge"),
 ]
 
 
 class TestExecutionPlan:
-    @pytest.mark.parametrize(("build", "is_async", "expected"), THREAD_DEMANDS)
+    @pytest.mark.parametrize(("build", "is_async", "limit", "expected"), THREAD_DEMANDS)
     def test_thread_demand_counts_adapted_nodes(
-        self, build, is_async, expected
+        self, build, is_async, limit, expected
     ) -> None:
-        assert build().get_thread_demand("default", is_async=is_async) == expected
+        plan = build()
+        assert (
+            plan.get_thread_demand("default", is_async=is_async, limit=limit)
+            == expected
+        )
 
     @pytest.mark.parametrize(("build", "output", "expected"), PORTAL_USES)
     def test_uses_portal_sees_async_only_nodes_and_embeds(

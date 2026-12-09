@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING, overload
 
 from attrs import define
 
+from riko.bado._util import asyncify
 from riko.base._funcutils import map_values
 from riko.types._frozendict import thaw
 
@@ -14,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
+
+    from anyio import CancelScope
 
     from riko.types._resource import (
         AsyncLifecyclePlan,
@@ -46,6 +50,32 @@ def _require_only_close(group: BaseExceptionGroup, exc: BaseException | None) ->
             raise rest
     else:
         raise group
+
+
+async def exit_in_scope[T](
+    scope: CancelScope,
+    cm: AbstractAsyncContextManager[T],
+    exc_type: type[BaseException] | None,
+    exc: BaseException | None,
+    traceback: TracebackType | None,
+) -> bool:
+    """
+    Exits ``cm``, then the cancel scope entered before it.
+
+    Replaces ``scope``'s cancellation with the exception ``cm`` raised on exit, e.g., a
+    deadline set on it.
+
+    Returns:
+        Whether ``cm`` suppressed ``exc``.
+
+    """
+    suppressed = False
+
+    with ExitStack() as stack:
+        stack.push(scope.__exit__)
+        suppressed = bool(await cm.__aexit__(exc_type, exc, traceback))
+
+    return suppressed
 
 
 @define(eq=False)
@@ -131,6 +161,43 @@ class AsyncPassingClose[T]:
         return suppressed
 
 
+@define(eq=False)
+class WorkerLifecycle[T]:
+    """
+    Enters a sync lifecycle's context manager for an async execution.
+
+    Runs both its blocking entry and exit on a worker thread. The sync execution enters
+    a sync lifecycle directly.
+
+    Examples:
+        >>> from contextlib import nullcontext
+        >>> from riko.bado import run
+        >>>
+        >>> async def enter():
+        ...     async with WorkerLifecycle(nullcontext("value")) as value:
+        ...         return value
+        >>>
+        >>> run(enter)
+        'value'
+
+    """
+
+    _cm: AbstractContextManager[T]
+
+    async def __aenter__(self) -> T:
+        return await asyncify(self._cm.__enter__)
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        runner = asyncify.using(abandon_on_cancel=True)
+        _exit = runner.partial(self._cm.__exit__)
+        return bool(await _exit(exc_type, exc, traceback))
+
+
 def call_factory[T](plan: ValueFactoryPlan[T]) -> T | Awaitable[T]:
     """
     Calls a value factory with fresh copies of its arguments.
@@ -187,4 +254,10 @@ def build_context_manager[T](
     return _call_thawed(plan.enter, *plan.args, **plan.kwargs)
 
 
-__all__ = ["AsyncPassingClose", "PassingClose", "build_context_manager", "call_factory"]
+__all__ = [
+    "AsyncPassingClose",
+    "PassingClose",
+    "WorkerLifecycle",
+    "build_context_manager",
+    "call_factory",
+]

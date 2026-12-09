@@ -355,7 +355,9 @@ CLASS_HISTORY = {
             "owner never closed; not line-scannable); 674d08b9 (12-08 unread coroutine "
             "seed left unstarted; not line-scannable); 0cb2e31e (12-08 closed "
             "auto_close wrappers kept pulling their source; a close-once guard, not a "
-            "close call)"
+            "close call); <[CHANGE] Run resources and fan-in in one task> (12-09 "
+            "stopping a pool stream cut its source's awaiting cleanup short; the close "
+            "ran inside the cancelled pool, not line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

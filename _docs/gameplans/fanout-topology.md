@@ -123,7 +123,10 @@ others = [B, C]
 
 Each input item retains its own provenance. `union()` does not synthesize a combined
 identity. Concurrent interleaving belongs to `merge` and its execution-semantics
-scheduling contract.
+scheduling contract. Since R7.fan-in C4, an async run with a concurrency above 1 reads
+each `union` (and `join`) input ahead in a task of its own, one item ahead and at most
+the concurrency ahead of the consumer, so the inputs' first reads overlap; the output
+order is unchanged, and sync runs still read the inputs in turn.
 
 ### 3.2 `join` is relational fan-in
 
@@ -369,35 +372,39 @@ arrive in a later slice with the execution-scoped task group.
   finish validation (the `strict` knob landed in R7.settings and its enforcement in
   R7.fan-in C2, 2026-12-05; knob in execution-semantics § 6.5). Counts are checked per
   read port of an explicit splitter, and a mismatch raises on that port only; latching
-  it as a fatal fan-out error on every branch is owed to R7.fan-in C4.
+  it as a fatal fan-out error on every branch is owed to R7.fan-in C5 (strict-xfail
+  tripwire
+  `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`).
 - Limits: low-level `Tee`/`AsyncTee` default to unlimited and never read global
   settings; managed execution passes its effective `branch_buffer` explicitly at every
   tee site (explicit splitters, implicit shared-port fan-out, and the async splitter
   input tee, plus the `split` module's own tee through the `tee_limits` keyword, which
-  only a splitter decorated with `takes_tee_limits=True` receives); direct
-  `riko.modules.split` calls keep the process default (landed in R7.fan-in C2,
-  2026-12-05). Unlimited stays `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at
-  least 1 or `inf`, `0` keeps being rejected with a warning, and there is no `None`
-  normalization.
+  only the built-in `split` (the private `takes_tee` marker) receives, beside the
+  `tee_start_soon` that hosts its reads under concurrency); direct `riko.modules.split`
+  calls keep the process default (landed in R7.fan-in C2, 2026-12-05). Unlimited stays
+  `inf`: `RIKO_BRANCH_BUFFER` accepts whole numbers of at least 1 or `inf`, `0` keeps
+  being rejected with a warning, and there is no `None` normalization.
 - Close: natural exhaustion closes the source promptly and buffered values still drain
   (a cleanup failure is reported after the drain). Closing the last branch while an
   upstream advance is in flight defers the source close to the advancer and returns
-  promptly; a blocking sync `next()` that cannot be interrupted gets deferred cleanup
-  with failures logged (no public waiting API). A closed branch ends normally (no
-  replayed cancellation). Cancelling an async consumer that is only waiting on another
-  task's read is branch-local; cancelling the consumer whose task is reading upstream
-  interrupts that read and latches a `PipelineError` caused by the cancellation, which
-  siblings raise after draining what they queued. Closing a branch early never stops
-  its siblings (they keep reading to the end); a caller wanting all-or-nothing closes
-  the whole pipeline. Branches
-  expose only `close()`/`aclose()`, with no weakref/GC cleanup. A fatal read is
-  published (siblings notified) before the source closes, so a blocking close never
-  holds drained siblings; the close-failure note therefore lands on the shared
-  exception after a sibling may already have raised it (visible on later inspection).
-  `Tee._pull` publishes in a `finally` from an empty default read (user
-  2026-11-17), so a second interrupt (Ctrl-C) landing inside its `except BaseException`
-  arm still releases `_advancer` and sibling waiters never hang; they may then end
-  without an error instead (`tests/internal/test_tee.py`
+  promptly (a hosted `AsyncTee` instead cancels that read and returns once its task has
+  closed the source); a blocking sync `next()` that cannot be interrupted gets deferred
+  cleanup with failures logged (no public waiting API). A closed branch ends normally
+  (no replayed cancellation). Cancelling an async consumer that is only waiting on
+  another task's read is branch-local; cancelling the consumer whose task is reading
+  upstream interrupts that read and latches a `PipelineError` caused by the
+  cancellation, which siblings raise after draining what they queued (a hosted
+  `AsyncTee` read is not the consumer's, so cancelling it only stops its wait). Closing
+  a branch early never stops its siblings (they keep reading to the end); a caller
+  wanting all-or-nothing closes the whole pipeline. Branches expose only
+  `close()`/`aclose()`, with no weakref/GC cleanup. A fatal read is published (siblings
+  notified) before the source closes, so a blocking close never holds drained siblings;
+  the close-failure note therefore lands on the shared exception after a sibling may
+  already have raised it (visible on later inspection). `Tee._pull` publishes in a
+  `finally` from an empty default read (user 2026-11-17), so a second interrupt (Ctrl-C)
+  landing inside its `except BaseException` arm still releases `_advancer` and sibling
+  waiters never hang; they may then end without an error instead
+  (`tests/internal/test_tee.py`
   `TestTee::test_second_interrupt_while_handling_the_first_releases_the_read`).
 - Cleanup failures beside a primary error keep the primary type, attach via
   `Exception.add_note`, and log the traceback; there is no tee-specific
@@ -419,17 +426,25 @@ arrive in a later slice with the execution-scoped task group.
   cleanup obligation (`tests/internal/test_tee.py`
   `TestAsyncTee::test_cancelling_a_waiter_leaves_the_owed_close_to_the_reader`). A
   detached read task owned by the execution (a Web-Streams-style tee, where one branch's
-  deadline cannot interrupt a shared read) is to be reconsidered once R7.fan-in's
-  execution task group lands; R7.fan-in's design also aims for no riko-owned mutex
-  (user, 2026-11-23): `Tee`'s lock is then the last one, removable once the driver task
-  confines each tee to one thread and hands items to branch workers through queues
-  (which also retires its GIL reliance). `Tee` uses one `threading.Lock` plus one
-  `Condition` over it, never held across `next(source)`; an advancing flag plus the
-  advancer's thread id serialize advancement and detect reentrancy, and every state
-  transition (item, EOF, read error, fatal, close) notifies waiters. `Tee` registers
-  branches and re-reads the live sibling set after an upstream read without the lock,
-  snapshotting dicts with one `tuple()` call and relying on GIL atomicity (CI has no
-  free-threaded leg). No new generic synchronization framework.
+  deadline cannot interrupt a shared read) landed with R7.fan-in C4 (user, 2026-12-08):
+  under concurrent fan-in a puller cancelled while advancing a tee latched an error on a
+  live sibling branch, so an async run with a concurrency above 1 gives each tee a host
+  (`AsyncTee(..., start_soon=)`, the execution driver's), which runs each upstream read
+  in a task of its own that readers await; a cancelled reader only stops waiting (proof:
+  `tests/internal/test_stream_helpers.py::TestFanIn::test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole`),
+  reads stay on demand, and a close with a hosted read in flight cancels it and waits
+  for its task to close the source (user, 2026-12-09). The no-host path (direct
+  `AsyncTee` and `split` calls, and runs without concurrency) is unchanged. R7.fan-in's
+  design also aims for no riko-owned mutex (user, 2026-11-23): `Tee`'s lock is then the
+  last one, removable once the driver task confines each tee to one thread and hands
+  items to branch workers through queues (which also retires its GIL reliance). `Tee`
+  uses one `threading.Lock` plus one `Condition` over it, never held across
+  `next(source)`; an advancing flag plus the advancer's thread id serialize advancement
+  and detect reentrancy, and every state transition (item, EOF, read error, fatal,
+  close) notifies waiters. `Tee` registers branches and re-reads the live sibling set
+  after an upstream read without the lock, snapshotting dicts with one `tuple()` call
+  and relying on GIL atomicity (CI has no free-threaded leg). No new generic
+  synchronization framework.
 - Source wrapper (decided 2026-11-16 (user), landed 2026-11-17): `Tee` wraps its source
   in `auto_close` (moved to `riko/base/_iterutils.py`, with `get_sync_closer`/
   `require_value` in `riko/base/_guards.py`), so an undrained, unclosed `Tee` closes its
@@ -450,7 +465,7 @@ arrive in a later slice with the execution-scoped task group.
   `_TeeState`. Each read of either tee publishes one `TeeRead` built by
   `from_lag`/`from_interrupt`/`from_item` and delivered by `deliver`; both tees re-read
   live siblings after the read, publish before closing, and share the plain helpers
-  `require_idle`/`is_lagging` in `riko/base/_tee.py` and `log_failure` in
+  `require_idle`/`is_lagging` in `riko/base/_tee.py` and `log_failures` in
   `riko/base/_iterutils.py` (no base class). Branches are `TeeBranch`/`AsyncTeeBranch`
   classes (a generator branch cannot drop its buffer when closed unstarted, or end a
   wait closed from another thread). The advancing branch publishes its own value into

@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
+from contextvars import ContextVar
 from functools import partial
 from threading import Barrier, Thread, get_ident
 from threading import Event as ThreadEvent
@@ -19,6 +21,7 @@ from riko.bado._backend import (
     async_sleep,
     create_task_group,
     fail_after,
+    get_task_context,
 )
 from riko.bado._util import asyncify
 from riko.base._exceptions import InvalidPipelineError
@@ -26,10 +29,14 @@ from riko.definitions._context import Context
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
 from riko.execution._async_execution import AsyncExecution
+from riko.execution._prepared import ExecutionPlan
 from riko.execution._resource_view import ResourceView
 from riko.execution._sync_execution import SyncExecution
 from riko.io import async_url_open
+from riko.runtime._pipeline import Pipeline
+from riko.runtime._resolver import dispatcher
 from tests import ROUND_TRIPS, async_test, skipif_sync
+from tests._execution import failing_owner
 from tests._loopback import loopback_url
 from tests._resources import (
     CLEANED,
@@ -49,9 +56,11 @@ from tests._resources import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Generator
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+    from contextvars import Token
 
     from riko.types._resource import LifecycleFactory, ValueFactory
+    from riko.types._streams import Item
 
 _BODY = "<rss><channel><item><title>hi</title></item></channel></rss>"
 _CONTENT_TYPE = "application/xml"
@@ -77,6 +86,7 @@ async def _afail() -> object:
 
 
 _AFAILING_VALUE = Resource.from_factory(_afail, cleanup=False)
+_SEED_VAR: ContextVar[str] = ContextVar("_SEED_VAR", default="unset")
 
 
 async def async_scoped_gen_factory(credential: str | None = None):
@@ -432,12 +442,6 @@ _BRIDGED_LIFECYCLE_FACTORIES = [
     for f in [*LIFECYCLE_FACTORIES, async_scoped_gen_factory, async_grouped_gen_factory]
 ]
 
-_SCOPED_RESOURCE_XFAIL = pytest.mark.xfail(
-    strict=True,
-    raises=RuntimeError,
-    reason="hosting async resources in an execution-owned task is not yet implemented",
-)
-
 _SYNC_GROUPED_CLOSES = [
     pytest.param(_grouping_cm, id="grouping_cm"),
     pytest.param(_agrouping_cm, id="async_grouping_cm", marks=skipif_sync),
@@ -477,15 +481,13 @@ _ASYNC_EARLIER_ENTRIES = [
 _ASYNC_GROUPED_CLOSES = [
     pytest.param(_grouping_cm, id="grouping_cm"),
     pytest.param(_agrouping_cm, id="async_grouping_cm"),
-    pytest.param(
-        async_grouped_gen_factory, id="task_group", marks=_SCOPED_RESOURCE_XFAIL
-    ),
+    pytest.param(async_grouped_gen_factory, id="task_group"),
 ]
 
 _ASYNC_LIFECYCLE_FACTORIES = [
     *LIFECYCLE_FACTORIES,
     *(
-        pytest.param(f, id=f.__name__, marks=_SCOPED_RESOURCE_XFAIL)
+        pytest.param(f, id=f.__name__)
         for f in [async_scoped_gen_factory, async_grouped_gen_factory]
     ),
 ]
@@ -528,6 +530,38 @@ ASYNC_NATIVE_CLOSES = [
 HTTP_CLIENTS = [
     pytest.param(_sync_http_client, b"<item>", id="sync-client"),
     pytest.param(_async_http_client, "<item>", id="async-client"),
+]
+
+
+@asynccontextmanager
+async def _service() -> AsyncGenerator[str]:
+    yield "svc"
+
+
+class _ContextBoundSeed:
+    """Sets a context variable when opened and resets it when closed."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        self.token: Token[str] | None = None
+
+    async def _gen(self) -> AsyncGenerator[int]:
+        for item in range(3):
+            yield item
+
+    def __aiter__(self) -> AsyncGenerator[int]:
+        self.token = _SEED_VAR.set("set")
+        return self._gen()
+
+    async def aclose(self) -> None:
+        assert self.token is not None
+        _SEED_VAR.reset(self.token)
+        self.events.append("seed")
+
+
+SEED_CONTEXT_RESOURCES = [
+    pytest.param(_service, id="lifecycle"),
+    pytest.param(Resource.from_factory(str, cleanup=False), id="factory"),
 ]
 
 
@@ -888,6 +922,26 @@ class TestResourceAcquisition:
 async_connection = pytest.fixture(async_callable_factory)
 
 
+def _close_sync(closes: list[object], value: object) -> None:
+    closes.append(value)
+
+
+async def _close_async(closes: list[object], value: object) -> None:
+    closes.append(value)
+
+
+async def _close_after_an_await(closes: list[object], value: object) -> None:
+    await async_sleep(0)
+    closes.append(value)
+
+
+CANCELLED_OPEN_CLEANUPS = [
+    pytest.param(_close_sync, id="sync"),
+    pytest.param(_close_async, id="async"),
+    pytest.param(_close_after_an_await, id="async-awaiting"),
+]
+
+
 class TestAsyncResourceAcquisition:
     @pytest.mark.parametrize("enter_earlier", _ASYNC_EARLIER_ENTRIES)
     @pytest.mark.parametrize("factory", _ASYNC_GROUPED_CLOSES)
@@ -911,6 +965,29 @@ class TestAsyncResourceAcquisition:
         async with AsyncExecution() as execution:
             await execution.aacquire(build(_awaitable_cleanup(events)))
 
+        assert events == ["cleanup"]
+
+    @async_test
+    async def test_async_value_cleanup_awaits_after_a_failing_resource(self):
+        fire, released, events = Event(), Event(), []
+
+        async def acleanup(_value: object) -> None:
+            await async_sleep(0)
+            events.append("cleanup")
+
+        async def run() -> None:
+            owner = Resource.from_lifecycle(partial(failing_owner, fire, released))
+
+            async with AsyncExecution() as execution:
+                await execution.aacquire(owner)
+                await execution.aacquire(Resource(Connection(), cleanup=acleanup))
+                fire.set()
+                await released.wait()
+
+        with fail_after(1), pytest.raises(ExceptionGroup) as info:
+            await run()
+
+        assert info.group_contains(RuntimeError, match="child failed")
         assert events == ["cleanup"]
 
     @pytest.mark.parametrize(("build", "expected"), ASYNC_NATIVE_CLOSES)
@@ -962,6 +1039,235 @@ class TestAsyncResourceAcquisition:
                 scopes[0].cancel()
 
         assert (outcomes, calls) == (["value"], [0, 1])
+
+    @async_test
+    async def test_async_waiter_enters_a_lifecycle_after_the_first_entry_is_cancelled(
+        self,
+    ) -> None:
+        started, waiting, never = Event(), Event(), Event()
+        calls: list[int] = []
+        scopes: list[CancelScope] = []
+        outcomes: list[object] = []
+
+        @asynccontextmanager
+        async def connect() -> AsyncGenerator[str]:
+            calls.append(len(calls))
+
+            if len(calls) == 1:
+                started.set()
+                await never.wait()
+
+            yield "value"
+
+        async def first() -> None:
+            with CancelScope() as scope:
+                scopes.append(scope)
+                await execution.aacquire(resource)
+
+        async def second() -> None:
+            waiting.set()
+            outcomes.append(await execution.aacquire(resource))
+
+        resource = Resource.from_lifecycle(connect)
+
+        with fail_after(1):
+            async with AsyncExecution() as execution, create_task_group() as group:
+                group.start_soon(first)
+                await started.wait()
+                group.start_soon(second)
+                await waiting.wait()
+                scopes[0].cancel()
+
+        assert (outcomes, calls) == (["value"], [0, 1])
+
+    @async_test
+    async def test_a_lifecycle_entered_for_a_cancelled_caller_is_kept(self) -> None:
+        calls: list[int] = []
+        caller = CancelScope()
+
+        @asynccontextmanager
+        async def connect() -> AsyncGenerator[str]:
+            calls.append(len(calls))
+            caller.cancel()
+            yield "value"
+
+        resource = Resource.from_lifecycle(connect)
+
+        with fail_after(1):
+            async with AsyncExecution() as execution:
+                with caller:
+                    await execution.aacquire(resource)
+
+                assert caller.cancelled_caught
+                assert await execution.aacquire(resource) == "value"
+
+        assert calls == [0]
+
+    @async_test
+    async def test_a_run_closes_its_seed_before_its_node_resource_exits(self) -> None:
+        events: list[str] = []
+
+        @asynccontextmanager
+        async def service() -> AsyncGenerator[str]:
+            try:
+                yield "svc"
+            finally:
+                events.append("resource")
+
+        async def seed() -> AsyncGenerator[int]:
+            try:
+                for item in range(3):
+                    yield item
+            finally:
+                events.append("seed")
+
+        def use(item: Item, *, svc: str) -> Item:
+            return {"n": item, "svc": svc}
+
+        resourced = Pipeline().with_resource("svc", service)
+        pipeline = resourced.map(use, resources={"svc": "svc"})
+        plan = ExecutionPlan.from_workflow(pipeline.workflow, dispatcher)
+        context, settings = pipeline.context, pipeline.settings
+
+        with fail_after(1):
+            async with AsyncExecution(context, settings=settings) as execution:
+                envelopes = await execution.abuild_envelope_stream(plan, seed=seed())
+                await anext(envelopes)
+
+        assert events == ["seed", "resource"]
+
+    @pytest.mark.parametrize("close", CANCELLED_OPEN_CLEANUPS)
+    @async_test
+    async def test_a_cancelled_open_closes_the_value_its_sync_factory_returns(
+        self, close: Callable[[list[object], object], Awaitable[None] | None]
+    ) -> None:
+        entered, release = ThreadEvent(), ThreadEvent()
+        made: list[object] = []
+        closes: list[object] = []
+
+        def factory() -> object:
+            entered.set()
+            release.wait()
+            made.append(object())
+            return made[0]
+
+        def use(item: Item, *, svc: object) -> Item:
+            return {"n": item}
+
+        resource = Resource.from_factory(factory, cleanup=partial(close, closes))
+        resourced = Pipeline().with_resource("svc", resource)
+        pipeline = resourced.map(use, resources={"svc": "svc"})
+
+        async def run() -> None:
+            async with pipeline.open([1]) as stream:
+                await anext(stream)
+
+        with fail_after(1):
+            async with create_task_group() as group:
+                group.start_soon(run)
+                await asyncify(entered.wait)
+                group.cancel_scope.cancel()
+                release.set()
+
+        assert len(closes) == 1
+        assert closes == made
+
+    @async_test
+    async def test_a_cancelled_open_releases_a_resource_entered_before_a_grouping_one(
+        self,
+    ) -> None:
+        events: list[str] = []
+        entered, release = Event(), Event()
+
+        @asynccontextmanager
+        async def first() -> AsyncGenerator[str]:
+            try:
+                yield "first"
+            finally:
+                await async_sleep(0)
+                events.append("first")
+
+        @asynccontextmanager
+        async def grouping() -> AsyncGenerator[str]:
+            async with create_task_group():
+                entered.set()
+
+                with CancelScope(shield=True):
+                    await release.wait()
+
+                try:
+                    yield "grouping"
+                finally:
+                    await async_sleep(0)
+                    events.append("grouping")
+
+        def use(item: Item, *, a: str, b: str) -> Item:
+            return {"n": item}
+
+        resourced = Pipeline().with_resource("a", first).with_resource("b", grouping)
+        pipeline = resourced.map(use, resources={"a": "a", "b": "b"})
+
+        async def run() -> None:
+            async with pipeline.open([1]) as stream:
+                await anext(stream)
+
+        with fail_after(1):
+            async with create_task_group() as group:
+                group.start_soon(run)
+                await entered.wait()
+                group.cancel_scope.cancel()
+                release.set()
+
+        assert events == ["grouping", "first"]
+
+    @pytest.mark.parametrize("resource", SEED_CONTEXT_RESOURCES)
+    @async_test
+    async def test_a_run_closes_its_seed_in_the_context_it_was_opened_in(
+        self, resource: Any
+    ) -> None:
+        events: list[str] = []
+
+        def use(item: Item, *, svc: str) -> Item:
+            return {"n": item, "svc": svc}
+
+        resourced = Pipeline().with_resource("svc", resource)
+        pipeline = resourced.map(use, resources={"svc": "svc"})
+
+        with fail_after(1):
+            async with pipeline.open(_ContextBoundSeed(events)) as stream:
+                await anext(stream)
+
+        assert (events, _SEED_VAR.get()) == (["seed"], "unset")
+
+    @async_test
+    async def test_getting_a_task_context_outside_a_task_raises(self) -> None:
+        loop = asyncio.get_running_loop()
+        raised: asyncio.Future[RuntimeError] = loop.create_future()
+
+        def callback() -> None:
+            try:
+                get_task_context()
+            except RuntimeError as error:
+                raised.set_result(error)
+
+        loop.call_soon(callback)
+        assert "No task is running" in str(await raised)
+
+    @async_test
+    async def test_closing_with_a_cancellation_never_suppresses_it(self) -> None:
+        reached: list[str] = []
+
+        with fail_after(1), CancelScope() as scope:
+            async with AsyncExecution() as execution:
+                grouped = Resource.from_lifecycle(async_grouped_gen_factory)
+                await execution.aacquire(grouped)
+                scope.cancel()
+                await Event().wait()
+
+            reached.append("after the execution")
+
+        assert scope.cancelled_caught
+        assert reached == []
 
     @pytest.mark.parametrize(("build", "error"), AFAILED_ACQUISITIONS)
     @async_test

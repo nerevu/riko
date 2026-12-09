@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Self, cast
 
 import pytest
 
-from riko.bado._backend import async_sleep, lowlevel
+from riko.bado._backend import async_sleep, fail_after, lowlevel
 from riko.bado.itertools import alist, as_async
 from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.definitions._context import Context
@@ -21,7 +21,7 @@ from riko.definitions._workflow_definition import Workflow
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
-from riko.modules._decorators import operator, splitter
+from riko.modules._decorators import operator, splitter, takes_tee
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
 from riko.modules.union import async_pipe as async_union
@@ -91,6 +91,7 @@ _DOUBLED = [{"x": 2}, {"x": 4}]
 _SOURCE_ROWS = [{"x": index} for index in range(3)]
 _ONE_ROW = _SOURCE_ROWS[:1]
 _STRICT_SETTINGS = ExecutionSettings(strict=True)
+_STRICT_FAN_IN_SETTINGS = ExecutionSettings(strict=True, concurrency=2)
 _CAPPED_SETTINGS = ExecutionSettings(overrides={"branch_buffer": 1})
 _CAPPED_STRICT_SETTINGS = ExecutionSettings(strict=True, overrides={"branch_buffer": 1})
 _OVERFLOW = r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
@@ -132,7 +133,14 @@ def _lone_branch(stream: Stream, _: object, __: object, **___: object) -> Cascad
     return iter([stream])
 
 
+@takes_tee
+@splitter(objectify=False)
+def _lone_tee_branch(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+    return iter([stream])
+
+
 _SPLIT_PROBE = build_sync_definition(_lone_branch, name="probe")
+_TEE_SPLIT_PROBE = build_sync_definition(_lone_tee_branch, name="probe")
 
 
 @tag_source
@@ -170,6 +178,13 @@ def _short_branches(stream: Stream, _: object, __: object, **___: object) -> Cas
 
 
 @splitter(objectify=False)
+def _empty_sibling_branches(
+    stream: Stream, _: object, __: object, **___: object
+) -> Cascade:
+    return iter([iter(list(stream)), iter(())])
+
+
+@splitter(objectify=False)
 def _long_branches(stream: Stream, _: object, __: object, **___: object) -> Cascade:
     items = list(stream)
     return iter([iter(items), iter([*items, *items[-1:]])])
@@ -192,6 +207,7 @@ def _forwarding_branches(
 _LAZY_SPLIT = build_sync_definition(_lazy_branches, name="split")
 _SHORT_SPLIT = build_sync_definition(_short_branches, name="split")
 _LONG_SPLIT = build_sync_definition(_long_branches, name="split")
+_EMPTY_SIBLING_SPLIT = build_sync_definition(_empty_sibling_branches, name="split")
 _FORWARDING_SPLIT = build_sync_definition(_forwarding_branches, name="split")
 _SELECTED_BRANCH_FLOW = build_workflow(
     [SRC_NODE, SPLIT_NODE],
@@ -419,9 +435,9 @@ RUN_REJECTIONS = [
     ),
     pytest.param(
         _named_port_workflow("tee_limits"),
-        (SRC_DEFINITION, _SPLIT_PROBE),
+        (SRC_DEFINITION, _TEE_SPLIT_PROBE),
         _RESERVED,
-        id="in:tee_limits-splitter",
+        id="in:tee_limits-tee-splitter",
     ),
     pytest.param(
         _named_port_workflow("source"),
@@ -1243,6 +1259,15 @@ class TestPlanRun:
         with pytest.raises(InvalidPipelineError, match=match):
             run_plan(flow, dispatcher=build_dispatcher(*definitions))
 
+    @pytest.mark.parametrize("name", ["tee_limits", "tee_start_soon"])
+    def test_plan_lets_a_splitter_without_tee_settings_read_a_tee_port(
+        self, name
+    ) -> None:
+        dispatcher = build_dispatcher(SRC_DEFINITION, _SPLIT_PROBE)
+        flow = _named_port_workflow(name)
+        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+        assert plan.validate() is None
+
     @pytest.mark.parametrize(
         ("flow", "definitions", "output", "seed", "match"), UNKNOWN_OUTPUTS
     )
@@ -1717,3 +1742,29 @@ class TestAsyncPlanRun:
             await arun_plan(
                 _SPLIT_FLOW, dispatcher=dispatcher, settings=_STRICT_SETTINGS
             )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "a strict splitter's count mismatch on one port does not yet fail its "
+            "sibling branches"
+        ),
+    )
+    @async_test
+    async def test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch(
+        self,
+    ) -> None:
+        dispatcher = _miscount_dispatcher(_EMPTY_SIBLING_SPLIT)
+        plan = ExecutionPlan.from_workflow(_SPLIT_FLOW, dispatcher=dispatcher)
+        items: list[object] = []
+
+        async def read() -> None:
+            async for item in await execution.arun(plan):
+                items.append(item)
+
+        async with AsyncExecution(settings=_STRICT_FAN_IN_SETTINGS) as execution:
+            with fail_after(1), pytest.raises(PipelineError, match="'out:1' yielded"):
+                await read()
+
+        assert len(items) < len(_SOURCE_ROWS)

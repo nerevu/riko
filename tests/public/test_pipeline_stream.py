@@ -8,7 +8,7 @@ import gc
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext, suppress
-from functools import reduce
+from functools import partial, reduce
 from math import inf
 from operator import methodcaller
 from threading import Event as ThreadEvent
@@ -24,6 +24,7 @@ from riko.bado._backend import (
     checkpoint,
     create_task_group,
     fail_after,
+    get_cancelled_exc_class,
 )
 from riko.base._exceptions import PipelineStateError
 from riko.definitions._resource_definition import Resource
@@ -36,6 +37,7 @@ from tests._execution import (
     ClosingAsyncIterator,
     build_async_definition,
     build_sync_definition,
+    failing_owner,
     gen_closing_seed,
     registered_modules,
     tag_source,
@@ -50,7 +52,6 @@ if TYPE_CHECKING:
 
 type _Read = Callable[[AsyncIterator[Item]], Awaitable[object]]
 
-_CALL_NOTE = "also failed: ValueError('call failed')"
 _STOP_CHECKPOINTS = 6
 _SIBLING = Pipeline.from_module("sibling").with_execution(concurrency=2, ordered=False)
 _CLEANUP_FAILED = pytest.raises(RuntimeError, match="cleanup failed")
@@ -127,9 +128,9 @@ def _map_unordered(*calls: _GatedCalls) -> Pipeline[object]:
     return mapped.with_execution(concurrency=2, ordered=False)
 
 
-HELD_FAILURE_RAISERS = [
-    pytest.param(anext, id="next-read"),
-    pytest.param(methodcaller("aclose"), id="close"),
+HELD_FAILURE_ENDS = [
+    pytest.param(anext, pytest.raises(ValueError, match="call failed"), id="next-read"),
+    pytest.param(methodcaller("aclose"), nullcontext(), id="close"),
 ]
 
 
@@ -194,6 +195,34 @@ FAILING_CLEANUPS = [
 FINISHES = [
     pytest.param(list, id="finished"),
     pytest.param(methodcaller("close"), id="closed"),
+]
+
+
+def _build_value_factory(log: list[str]) -> Resource[str]:
+    async def factory():
+        return "other"
+
+    async def cleanup(value):
+        await async_sleep(0)
+        log.append(f"cleaned up {value}")
+
+    return Resource.from_factory(factory, cleanup=cleanup)
+
+
+def _build_lifecycle(log: list[str]) -> Callable[[], AsyncIterator[str]]:
+    async def gen_other():
+        try:
+            yield "other"
+        finally:
+            await async_sleep(0)
+            log.append("cleaned up other")
+
+    return gen_other
+
+
+ACQUIRED_RESOURCES = [
+    pytest.param(_build_value_factory, id="value-factory"),
+    pytest.param(_build_lifecycle, id="lifecycle"),
 ]
 
 
@@ -392,28 +421,28 @@ class TestAsyncPipelineStream:
     async def test_a_resource_that_swallows_an_async_read_error_ends_the_run(self):
         assert [item async for item in SWALLOWING(SRC)] == []
 
-    @pytest.mark.parametrize("finish", HELD_FAILURE_RAISERS)
+    @pytest.mark.parametrize(("finish", "raises"), HELD_FAILURE_ENDS)
     @async_test
-    async def test_a_held_unordered_failure_raises_at_the_next_read_or_close(
-        self, read_until_failed, finish
+    async def test_a_held_unordered_failure_raises_at_the_next_read_only(
+        self, read_until_failed, finish, raises
     ):
         with fail_after(1):
             stream = _SIBLING(X_ROWS)
             await read_until_failed(stream)
 
-            with pytest.raises(ValueError, match="call failed"):
+            with raises:
                 await finish(stream)
 
             await stream.aclose()
 
     @async_test
-    async def test_a_held_unordered_failure_is_noted_on_the_async_with_block_error(
+    async def test_a_held_unordered_failure_is_not_noted_on_the_async_with_block_error(
         self, read_until_failed
     ):
         with fail_after(1), pytest.raises(ValueError, match="body") as info:
             await _afail_in_open(_SIBLING, X_ROWS, read_until_failed)
 
-        assert [note.endswith(_CALL_NOTE) for note in info.value.__notes__] == [True]
+        assert not getattr(info.value, "__notes__", [])
 
     @pytest.mark.parametrize(("pipeline", "seed"), FAILING_CLEANUPS)
     @async_test
@@ -748,6 +777,100 @@ EARLY_CLOSE_CHILDREN = [
 
 @skipif_sync
 class TestWithResource:
+    @pytest.mark.anyio
+    async def test_a_failing_resource_stops_a_running_call_first(self, caplog):
+        fire, released = Event(), Event()
+        log: list[str] = []
+        items: list[object] = []
+
+        owns_child = partial(failing_owner, fire, released, log)
+
+        async def call(item, svc):
+            log.append("started")
+            fire.set()
+
+            try:
+                await released.wait()
+            finally:
+                log.append("exited")
+
+            return {"svc": svc}
+
+        resourced = Pipeline().with_resource("svc", owns_child)
+        pipeline = resourced.map(call, resources={"svc": "svc"})
+
+        with fail_after(2), pytest.raises(ExceptionGroup) as info:
+            async with pipeline.open([{"x": 1}]) as stream:
+                items.extend([item async for item in stream])
+
+        assert info.group_contains(RuntimeError, match="child failed")
+        assert (items, log) == ([], ["started", "exited", "released"])
+        assert [r.message for r in caplog.records] == []
+
+    @pytest.mark.anyio
+    async def test_a_failing_resource_closes_a_value_factory_result_that_arrives_late(
+        self,
+    ):
+        fire, released = Event(), Event()
+        log: list[str] = []
+
+        owns_child = partial(failing_owner, fire, released, log)
+
+        async def factory():
+            fire.set()
+
+            with suppress(get_cancelled_exc_class()):
+                await released.wait()
+
+            return "late"
+
+        async def cleanup(value):
+            await async_sleep(0)
+            log.append(f"cleaned up {value}")
+
+        def use(item, *, svc, late):
+            return {"svc": svc, "late": late}
+
+        late = Resource.from_factory(factory, cleanup=cleanup)
+        resourced = Pipeline().with_resource("svc", owns_child)
+        pipeline = resourced.with_resource("late", late).map(
+            use, resources={"svc": "svc", "late": "late"}
+        )
+
+        with fail_after(1), pytest.raises(ExceptionGroup) as info:
+            async with pipeline.open([{"x": 1}]) as stream:
+                await anext(stream)
+
+        assert info.group_contains(RuntimeError, match="child failed")
+        assert log == ["cleaned up late", "released"]
+
+    @pytest.mark.parametrize("build", ACQUIRED_RESOURCES)
+    @pytest.mark.anyio
+    async def test_a_failing_resource_awaits_an_acquired_resources_cleanup(self, build):
+        fire, released = Event(), Event()
+        log: list[str] = []
+        owns_child = partial(failing_owner, fire, released, log)
+
+        def use(item, *, svc, other):
+            return {"svc": svc, "other": other}
+
+        async def read_past_the_failure(stream):
+            await anext(stream)
+            fire.set()
+            await released.wait()
+            await anext(stream)
+
+        acquired = Pipeline().with_resource("other", build(log))
+        resourced = acquired.with_resource("svc", owns_child)
+        pipeline = resourced.map(use, resources={"svc": "svc", "other": "other"})
+
+        with fail_after(1), pytest.raises(ExceptionGroup) as info:
+            async with pipeline.open([{"x": 1}]) as stream:
+                await read_past_the_failure(stream)
+
+        assert info.group_contains(RuntimeError, match="child failed")
+        assert log == ["cleaned up other", "released"]
+
     @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
     def test_early_close_cancels_the_resource_task(self, child, closing):
         log: list[str] = []
@@ -758,13 +881,6 @@ class TestWithResource:
 
         assert log == ["cancelled"]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=RuntimeError,
-        reason=(
-            "hosting async resources in an execution-owned task is not yet implemented"
-        ),
-    )
     @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
     @pytest.mark.anyio
     async def test_async_early_close_cancels_the_resource_task(self, child, closing):

@@ -25,7 +25,7 @@ import attrs
 
 from ._config import Limit, require_limit
 from ._exceptions import PipelineError, PipelineStateError
-from ._iterutils import auto_close, fan_out, log_failure
+from ._iterutils import auto_close, fan_out, log_failures, with_cause
 from ._require_guards import narrow_from_require
 
 if TYPE_CHECKING:
@@ -142,9 +142,7 @@ class TeeRead[T]:
             A read whose error is caused by ``exc``.
 
         """
-        error = PipelineError(READ_INTERRUPTED_MSG)
-        error.__cause__ = exc
-        return cls(error=error)
+        return cls(error=with_cause(PipelineError(READ_INTERRUPTED_MSG), exc))
 
     @classmethod
     def from_item(cls, item: T, key: int, *others: int, isolate: bool) -> Self:
@@ -387,7 +385,7 @@ class Tee[T]:
         try:
             self._source.close()
         except BaseException as failure:
-            log_failure(error, failure, "closing the source")
+            log_failures("closing the source", failure, primary=error)
 
             if not isinstance(failure, Exception):
                 raise

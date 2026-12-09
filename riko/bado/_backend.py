@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from contextvars import Context
 
     from riko.types._wrappers import Func
 
@@ -113,6 +114,29 @@ is_async: bool = not is_sync
 
 start_root_task = asyncio.create_task
 
+
+def get_task_context() -> Context:
+    """
+    Gets the context the current task runs in.
+
+    A context variable token can only be reset in the context that set it.
+
+    Examples:
+        >>> import asyncio
+        >>>
+        >>> async def same_context():
+        ...     return get_task_context() is get_task_context()
+        >>>
+        >>> asyncio.run(same_context())
+        True
+
+    """
+    if (task := asyncio.current_task()) is None:
+        raise RuntimeError("No task is running to get a context from")
+
+    return task.get_context()
+
+
 __all__ = [
     "AsyncClient",
     "BlockingPortal",
@@ -143,6 +167,7 @@ __all__ = [
     "gather_results",
     "get_cancelled_exc_class",
     "get_current_task",
+    "get_task_context",
     "is_async",
     "is_sync",
     "lowlevel",

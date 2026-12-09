@@ -545,27 +545,63 @@ def fan_out[T](func: Callable[[T], T], item: T, *keys: int) -> Iterator[tuple[in
             raise PipelineError(msg.format(name, key)) from error
 
 
-def log_failure(error: BaseException | None, failure: BaseException, msg: str) -> None:
+def with_cause[E: BaseException](error: E, cause: BaseException) -> E:
     """
-    Logs a failure and notes it on the error it accompanies when there is one.
+    Adds an explanation as to why ``error`` is raised.
+
+    Use this for an error built now and raised later. E.g., when storing a failure for
+    the next call. If you are raising immediately, use ``raise error from cause``
+    instead. If a failure only accompanies a primary error, use ``log_failures`` or
+    ``raise_failures``.
 
     Args:
-        error: The error initially raised, if any.
-        failure: The last error raised.
-        msg: What caused ``failure``.
+        error: The error raised in ``cause``'s place.
+        cause: The error that ``error`` translates.
+
+    Returns:
+        ``error``, with ``cause`` as its ``__cause__``.
+
+    Examples:
+        >>> error = with_cause(RuntimeError("read interrupted"), KeyError("k"))
+        >>> error.__cause__
+        KeyError('k')
+
+    """
+    error.__cause__ = cause
+    return error
+
+
+def log_failures(
+    msg: str, *failures: BaseException, primary: BaseException | None = None
+) -> None:
+    """
+    Logs ``failures`` and records each beside ``primary`` when there is one.
+
+    Use this when ``primary`` must stay primary, or you don't want to raise. E.g., you
+    want to log that after a read error, close also failed. Use ``raise_failures``
+    instead when failures should raise. Use ``with_cause`` (or ``raise ... from``) when
+    a failure explains why an error is raised.
+
+    Args:
+        msg: What caused ``failures``.
+        failures: The raised errors.
+
+    Keyword Args:
+        primary: The error that stays primary, if any.
 
     Examples:
         >>> error = ValueError("read failed")
-        >>> log_failure(error, OSError("close failed"), "closing the source")
+        >>> log_failures("closing the source", OSError("close failed"), primary=error)
         >>> error.__notes__
         ["closing the source also failed: OSError('close failed')"]
 
     """
-    if error is None:
-        logger.warning(f"{msg} failed", exc_info=failure)
-    else:
-        error.add_note(f"{msg} also failed: {failure!r}")
-        logger.warning(" ".join(error.__notes__), exc_info=failure)
+    for failure in failures:
+        if primary is None:
+            logger.warning(f"{msg} failed", exc_info=failure)
+        else:
+            primary.add_note(f"{msg} also failed: {failure!r}")
+            logger.warning(" ".join(primary.__notes__), exc_info=failure)
 
 
 @overload
@@ -586,10 +622,14 @@ def raise_failures(
     reraise: bool = False,
 ) -> None:
     """
-    Notes and logs failures on the primary error when there is one, else raises them.
+    Raises ``failures`` without ``primary``, else logs and records them beside it.
 
-    A ``GeneratorExit`` primary counts as none, since closing a generator discards it
-    and every note with it.
+    Use this when the failures must raise if ``primary`` is absent. Use ``log_failures``
+    instead when nothing should raise. Use ``with_cause`` (or ``raise ... from``) when a
+    failure explains why an error is raised.
+
+    Since closing a generator discards its exception and every note with it, a
+    ``GeneratorExit`` doesn't count as primary.
 
     Args:
         msg: What caused ``failures``.
@@ -618,8 +658,7 @@ def raise_failures(
 
     """
     if primary is not None and not isinstance(primary, GeneratorExit):
-        for failure in failures:
-            log_failure(primary, failure, msg)
+        log_failures(msg, *failures, primary=primary)
     elif len(failures) == 1:
         raise failures[0]
     elif failures:
@@ -796,7 +835,7 @@ class auto_close[T]:  # noqa: N801
             try:
                 self.close()
             except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failure(primary, failure, "closing the stream")
+                log_failures("closing the stream", failure, primary=primary)
 
             raise
 

@@ -524,7 +524,9 @@ class TestAsyncExecution:
     @async_test
     async def test_a_run_whose_last_step_is_not_a_stream_cannot_be_read(self) -> None:
         reservation = await _ThreadBudget(1).reserve(1)
-        run: _AsyncRunStream[object] = _AsyncRunStream(None, reservation)
+        run: _AsyncRunStream[object] = _AsyncRunStream(
+            None, reservation, AsyncExecution()._worker()
+        )
         run.output = object()
 
         with pytest.raises(TypeError, match="must be an async iterator"):
@@ -535,7 +537,9 @@ class TestAsyncExecution:
     @async_test
     async def test_a_port_whose_stream_has_no_close_is_rejected(self) -> None:
         reservation = await _ThreadBudget(1).reserve(1)
-        run: _AsyncRunStream[_ItemEnvelope[object]] = _AsyncRunStream(None, reservation)
+        run: _AsyncRunStream[_ItemEnvelope[object]] = _AsyncRunStream(
+            None, reservation, AsyncExecution()._worker()
+        )
         stream = _UnclosableEnvelopes()
 
         async with AsyncExecution() as execution:

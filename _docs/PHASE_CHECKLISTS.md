@@ -11,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **5142 passed / 127 xfailed**. The user commits.
+Suite: **5213 passed / 118 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —

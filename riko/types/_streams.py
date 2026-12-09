@@ -63,7 +63,14 @@ type ValueStream = StreamOf[RikoValue]
 type StreamOrValueStream = StreamOf[ItemOrValue]
 type ItemGenerator = Generator[Item, None]
 
+
 # Async
+class ClosableAsyncStream[T](AsyncIterator[T], Protocol):
+    """An async iterator that a caller can close before it is exhausted."""
+
+    def aclose(self) -> Awaitable[None]: ...
+
+
 type AsyncStreamOf[T] = AsyncIterator[T]
 type AsyncStream = AsyncStreamOf[Item]
 type AsyncCascadeOf[T] = AsyncStreamOf[AsyncStreamOf[T]]

@@ -11,6 +11,7 @@ from riko.bado._backend import async_sleep
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Iterator
 
+    from riko.base._guards import AsyncClosable
     from riko.types._streams import Item
 
 
@@ -21,6 +22,17 @@ async def gen_items[T](items: Iterable[T], delay: float = 0.0) -> AsyncGenerator
             await async_sleep(delay)
 
         yield item
+
+
+async def aclose_each(*streams: AsyncClosable) -> None:
+    """Closes each of ``streams`` in turn."""
+    for stream in streams:
+        await stream.aclose()
+
+
+def refuse_start(_func: object) -> None:
+    """Stands in for a ``start_soon`` whose host has ended."""
+    raise RuntimeError("the host has ended")
 
 
 def gen_capped_count(stop: int = 1000) -> Iterator[int]:

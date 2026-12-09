@@ -15,6 +15,11 @@ id = "streaming-fetch"
 [[slices]]
 id = "lazy-operators"
 blocked_by = ["R5A"]
+flips = [
+  "tests/internal/test_modules.py::TestAsyncOperatorLaziness::test_async_union_yields_before_draining_a_secondary_input",
+  "tests/public/test_modules.py::TestUniq::test_a_suppressed_repeat_keeps_its_key_in_the_window",
+  "tests/public/test_modules.py::TestUnion::test_an_async_union_streams_its_first_input",
+]
 
 [[slices]]
 id = "bounded-reducers"

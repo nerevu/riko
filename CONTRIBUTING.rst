@@ -350,6 +350,10 @@ doctests show real returned values.
 - Preserve sync and async output parity when a module exposes both ``pipe`` and
   ``async_pipe``.
 - Keep pipelines single-use and iterator semantics explicit.
+- Chain an error to the one it extends via ``raise NewError(...) from error``, or
+  ``with_cause`` for an error raised later. Record a failure beside a primary error with
+  ``log_failures`` or ``raise_failures``. Don't manually set ``__cause__`` or call
+  ``add_note``.
 - Add type annotations for new public and extension-facing code.
 - Let ``ruff`` format code instead of hand-tuning style around the formatter.
 - Avoid unrelated formatting, renaming, or cleanup in a focused pull request.

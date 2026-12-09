@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from inspect import isasyncgenfunction, iscoroutinefunction
 from typing import TYPE_CHECKING, Self, cast
 
+from riko.bado._backend import create_task_group
 from riko.bado.itertools import as_async
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import ModuleNode, StreamEdge
@@ -33,6 +34,7 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from riko.bado._backend import Event
     from riko.definitions._settings import ExecutionSettings
     from riko.definitions._workflow_definition import Outputs
     from riko.types._frozendict import FrozenDict
@@ -398,6 +400,32 @@ class AsyncCloseAsyncIterator:
 
     async def close(self) -> None:
         self.closed.append("closed")
+
+
+@asynccontextmanager
+async def failing_owner(
+    fire: Event, released: Event | None = None, log: list[str] | None = None
+) -> AsyncGenerator[str]:
+    """
+    Holds a task group whose child fails once ``fire`` is set.
+
+    On release it appends ``"released"`` to ``log`` and sets ``released``.
+    """
+
+    async def child():
+        await fire.wait()
+        raise RuntimeError("child failed")
+
+    try:
+        async with create_task_group() as group:
+            group.start_soon(child)
+            yield "svc"
+    finally:
+        if log is not None:
+            log.append("released")
+
+        if released is not None:
+            released.set()
 
 
 def build_async_definition(
