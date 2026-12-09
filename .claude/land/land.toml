@@ -76,6 +76,7 @@ label = "tracked internally"
 
 [rehearse]
 tests = "python -m riko.cli.manage test --ratchet --quiet"
+gate = "test"
 
 [[rehearse.build]]
 label = "ruff"
