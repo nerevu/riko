@@ -2260,6 +2260,10 @@ extension entry point.
 **cli.core-commands: the unified CLI.** The Click-native CLI adapter ships the unified
 `riko` command set that release-readiness §9 requires for 1.0.
 
+**bado-anyio-alignment.encoding-parity: one text encoding.** Sync and async fetches
+must pick the same text encoding before 1.0; it is the bado-anyio-alignment plan's one
+user-visible bug. Its `async-memoize` slice is not part of 1.0.
+
 Acceptance: the [release-readiness](release-readiness.md) wheel, typing, docs,
 optional-dependency, public-surface, and Workflow v1-cutoff gates pass.
 
