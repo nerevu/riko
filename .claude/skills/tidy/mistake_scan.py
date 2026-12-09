@@ -367,7 +367,8 @@ CLASS_HISTORY = {
         (
             "end every value a function opens or receives on each exit path, error "
             "paths included; abandon an async iterator mid-stream and check its source "
-            "closes"
+            "closes; close each fan-in branch before, during, and after its first "
+            "read, under cancellation, and check the source's cleanup completes"
         ),
         (
             "a `with`-managed value; a riko exception type as the closer's raises; "
