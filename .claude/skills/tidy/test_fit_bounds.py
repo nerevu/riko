@@ -121,3 +121,72 @@ def test_capped_bounds_and_chains(tmp_path: Path) -> None:
         ("LOOSE", "fit=10"),
         ("LOOSE", "fit=5<8<10"),
     ]
+
+
+XFAIL_MODULE = """\
+import pytest
+
+_PENDING = pytest.mark.xfail(strict=True, raises=TimeoutError, reason="pending")
+
+
+class TestP:
+    @_PENDING
+    def test_named(self):
+        with fail_after(1):
+            pass
+
+    @pytest.mark.xfail(strict=True, reason="pending")
+    def test_direct(self):
+        t.join(timeout=1)
+
+    @_PENDING
+    def test_quick(self):
+        t.join(timeout=8)
+
+    def test_plain(self):
+        t.join(timeout=1)
+"""
+HELPER_MODULE = "def join_worker(t):\n    t.join(timeout=2)\n"
+CALLER_MODULE = """\
+from tests._h import join_worker
+
+
+def _local(t):
+    t.join(timeout=1)
+
+
+def test_calls(t):
+    join_worker(t)
+    _local(t)
+"""
+
+
+def test_a_strict_xfail_that_reaches_its_bound_is_not_listed(tmp_path: Path) -> None:
+    path = tmp_path / "test_p.py"
+    path.write_text(XFAIL_MODULE)
+    durations = {
+        f"test_p.py::TestP::{name}": 1.0
+        for name in ("test_named", "test_direct", "test_quick", "test_plain")
+    }
+    lines = list(fit_bounds.gen_report([path], durations, root=tmp_path))
+    assert [(line.split()[0], line.split()[2]) for line in lines] == [
+        ("LOOSE", "TestP::test_quick"),
+        ("TIGHT", "TestP::test_plain"),
+    ]
+
+
+def test_a_helper_bound_is_charged_to_its_callers(tmp_path: Path) -> None:
+    tier = tmp_path / "tests" / "public"
+    tier.mkdir(parents=True)
+    helper, caller = tmp_path / "tests" / "_h.py", tier / "test_c.py"
+    helper.write_text(HELPER_MODULE)
+    caller.write_text(CALLER_MODULE)
+    (tmp_path / "tests" / "__init__.py").write_text("")
+    durations = {"tests/public/test_c.py::test_calls": 0.3}
+    lines = list(fit_bounds.gen_report([helper, caller], durations, root=tmp_path))
+    rows = [(line.split()[0], line.split()[2], line.split()[4]) for line in lines]
+    assert rows == [
+        ("ok", "join_worker", "worst=0.30"),
+        ("TIGHT", "_local", "worst=0.30"),
+    ]
+    assert set(fit_bounds.gen_default_paths(tmp_path / "tests")) == {helper, caller}

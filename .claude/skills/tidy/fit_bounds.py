@@ -21,7 +21,12 @@ must stay below the bound that encloses it: the innermost ``fail_after`` or
 cap, and such a line ends ``cap=TEXT``; a capped bound that sits at its cap is
 ``ok``, since only the enclosing bound can grow. A ``wait``/``join`` inside a
 function or class a test defines (a fake) is the work under test, not a bound, and
-is not listed.
+is not listed. A bound in a strict ``xfail`` test whose worst time reaches it is the
+expected failure, not a bound to fit, and is not listed either.
+
+A bound held in a module-level helper is charged to the tests that call it, directly
+or through other helpers, in its own file or (through a ``from tests._x import``)
+another scanned file: its worst time is the worst over those callers.
 
 A test that asserts an elapsed time (``perf_counter() - start < BOUND``) forms a
 chain: the elapsed bound, then the longest blocking ``sleep`` of at least 1 second
@@ -37,7 +42,8 @@ a duration, else ``ok``; an unmeasured bound prints ``worst=- fit=-``, and
 ``fit=>30`` means no ladder step is large enough. Each chain prints as ``FLAG
 path:line owner chain A < B < C worst=W fit=X<Y<Z`` with ``CHAIN`` when its links
 do not strictly increase, ``LOOSE`` when a link sits above its fit, else ``ok``.
-TEST_FILE defaults to every ``tests/**/test_*.py``. Always exits 0.
+TEST_FILE defaults to every ``tests/**/test_*.py`` plus the ``tests/_*.py`` helper
+modules. Always exits 0.
 """
 
 from __future__ import annotations
@@ -51,6 +57,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
 from riko.base._paths import ROOT_DIR, TESTS_DIR
+from riko.cli._import_graph import FUNCTION_NODES, FunctionNode
 from riko.cli._lint_tests import (
     BLOCKING_CALLS,
     BOUND_CALLS,
@@ -67,12 +74,15 @@ from riko.cli._lint_tests import gen_scopes as gen_lint_scopes
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping
 
+type _Helper = tuple[str, str]
+
 _DURATION = re.compile(r"^\s*(\d+(?:\.\d+)?)s\s+(call|setup|teardown)\s+(.+?)\s*$")
 _ELAPSED_CALLS = frozenset({"perf_counter", "monotonic", "time"})
 _FACTOR = 5
 _FLOOR = 1
 _LADDER = sorted(TIMEOUT_LADDER)
 _DEFAULT_BACKSTOP = 30
+_TIMED_OUT = 0.95
 
 
 class Link(NamedTuple):
@@ -309,17 +319,147 @@ class Scope(NamedTuple):
 
 
 def gen_scopes(
-    name: str, tree: ast.Module, durations: Mapping[str, float], backstop: float
+    name: str,
+    tree: ast.Module,
+    durations: Mapping[str, float],
+    backstop: float,
+    charged: Mapping[str, float] | None = None,
 ) -> Iterator[Scope]:
     constants = dict(gen_module_constants(tree))
+    _charged = {} if charged is None else charged
 
     for scope in gen_lint_scopes(tree, **constants):
         if scope.function is not None:
             seconds, source = scope.get_outer(backstop)
             label = "timeout" if source == "timeout marker" else "pyproject"
             outer = Link(f"{label}({seconds:g})", seconds)
-            worst = get_worst(durations, f"{name}::{scope.owner}")
+            measured = get_worst(durations, f"{name}::{scope.owner}")
+            worst = _charged.get(scope.owner) if measured is None else measured
             yield Scope(scope.owner, scope.function, outer, worst)
+
+
+def is_strict_xfail(node: ast.expr, names: frozenset[str] = frozenset()) -> bool:
+    """Tells whether a decorator is a strict ``xfail`` or a constant naming one."""
+    is_call = isinstance(node, ast.Call) and get_leaf(node.func) == "xfail"
+    keywords = node.keywords if isinstance(node, ast.Call) else []
+    strict = any(
+        k.arg == "strict"
+        and isinstance(k.value, ast.Constant)
+        and k.value.value is True
+        for k in keywords
+    )
+    named = isinstance(node, ast.Name) and node.id in names
+    return (is_call and strict) or named
+
+
+def get_strict_xfails(tree: ast.Module) -> frozenset[str]:
+    """Gets the owners a strict ``xfail`` marks: a test, or each test of a class."""
+    names = frozenset(
+        target.id
+        for node in tree.body
+        if isinstance(node, ast.Assign) and is_strict_xfail(node.value)
+        for target in node.targets
+        if isinstance(target, ast.Name)
+    )
+    owners: set[str] = set()
+
+    for node in tree.body:
+        marked = isinstance(node, (*FUNCTION_NODES, ast.ClassDef)) and any(
+            is_strict_xfail(d, names) for d in node.decorator_list
+        )
+
+        if isinstance(node, FUNCTION_NODES) and marked:
+            owners.add(node.name)
+        elif isinstance(node, ast.ClassDef):
+            owners.update(
+                f"{node.name}::{method.name}"
+                for method in node.body
+                if isinstance(method, FUNCTION_NODES)
+                and (
+                    marked
+                    or any(is_strict_xfail(d, names) for d in method.decorator_list)
+                )
+            )
+
+    return frozenset(owners)
+
+
+def is_timed_out(worst: float | None, seconds: float) -> bool:
+    """Tells whether a test's worst time reaches a bound, so the bound fired."""
+    return worst is not None and worst >= _TIMED_OUT * seconds
+
+
+def get_module(name: str) -> str:
+    """Gets the dotted import name of a scanned file (``tests._x``)."""
+    return name.removesuffix(".py").replace("/", ".")
+
+
+def get_helpers(tree: ast.Module) -> dict[str, FunctionNode]:
+    """Gets a module's top-level non-test functions by name."""
+    return {
+        node.name: node
+        for node in tree.body
+        if isinstance(node, FUNCTION_NODES) and not node.name.startswith("test")
+    }
+
+
+def get_imports(tree: ast.Module) -> dict[str, _Helper]:
+    """Gets each absolute ``from`` import as ``(module, name)`` by its local name."""
+    return {
+        alias.asname or alias.name: (node.module, alias.name)
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module and not node.level
+        for alias in node.names
+    }
+
+
+def get_reached(
+    function: ast.AST,
+    module: str,
+    helpers: Mapping[str, Mapping[str, FunctionNode]],
+    imports: Mapping[str, Mapping[str, _Helper]],
+) -> set[_Helper]:
+    """Gets each helper a function calls, directly or through other helpers."""
+    reached: set[_Helper] = set()
+    pending: list[tuple[str, ast.AST]] = [(module, function)]
+
+    while pending:
+        current, node = pending.pop()
+        names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+
+        for name in names:
+            local = (current, name) if name in helpers[current] else None
+            target = imports[current].get(name) if local is None else local
+            found = target is not None and target[1] in helpers.get(target[0], {})
+
+            if found and target is not None and target not in reached:
+                reached.add(target)
+                pending.append((target[0], helpers[target[0]][target[1]]))
+
+    return reached
+
+
+def get_charged(
+    trees: Mapping[str, ast.Module], durations: Mapping[str, float]
+) -> dict[_Helper, float]:
+    """Gets each helper's worst time: the worst over the tests that call it."""
+    helpers = {get_module(name): get_helpers(tree) for name, tree in trees.items()}
+    imports = {get_module(name): get_imports(tree) for name, tree in trees.items()}
+    charged: dict[_Helper, float] = {}
+
+    for name, tree in trees.items():
+        for scope in gen_lint_scopes(tree):
+            function = scope.function
+            is_test = function is not None and function.name.startswith("test")
+            worst = get_worst(durations, f"{name}::{scope.owner}")
+
+            if is_test and function is not None and worst is not None:
+                module = get_module(name)
+
+                for helper in get_reached(function, module, helpers, imports):
+                    charged[helper] = max(charged.get(helper, 0.0), worst)
+
+    return charged
 
 
 def gen_chain_rows(
@@ -368,9 +508,14 @@ def get_bound_row(
 
 
 def gen_file_report(
-    name: str, tree: ast.Module, durations: Mapping[str, float], backstop: float
+    name: str,
+    tree: ast.Module,
+    durations: Mapping[str, float],
+    backstop: float,
+    charged: Mapping[str, float] | None = None,
 ) -> Iterator[str]:
-    scopes = {s.owner: s for s in gen_scopes(name, tree, durations, backstop)}
+    scopes = {s.owner: s for s in gen_scopes(name, tree, durations, backstop, charged)}
+    strict = get_strict_xfails(tree)
     by_owner: defaultdict[str, list[tuple[Bound, bool]]] = defaultdict(list)
     rows: list[tuple[int, str]] = []
     chain_fits: dict[str, int | None] = {}
@@ -393,7 +538,10 @@ def gen_file_report(
             block = None if is_marker else get_block_cap(bound.lineno, blocks)
             cap = None if is_marker else block or scope.outer
             row = get_bound_row(name, scope, bound, cap, chain_fits.get(owner))
-            rows.append((bound.lineno, row))
+            fired = owner in strict and is_timed_out(scope.worst, bound.seconds)
+
+            if is_marker or not fired:
+                rows.append((bound.lineno, row))
 
     for _, row in sorted(rows, key=lambda r: r[0]):
         yield row
@@ -406,10 +554,19 @@ def gen_report(
         path.resolve().relative_to(root.resolve()).as_posix(): path for path in paths
     }
     backstop = load_backstop_seconds(root)
+    trees = {name: ast.parse(names[name].read_text()) for name in sorted(names)}
+    charged = get_charged(trees, durations)
 
-    for name in sorted(names):
-        tree = ast.parse(names[name].read_text())
-        yield from gen_file_report(name, tree, durations, backstop)
+    for name, tree in trees.items():
+        module = get_module(name)
+        owned = {h: worst for (m, h), worst in charged.items() if m == module}
+        yield from gen_file_report(name, tree, durations, backstop, owned)
+
+
+def gen_default_paths(tests_dir: Path = TESTS_DIR) -> Iterator[Path]:
+    """Generates the test files and the ``_*.py`` helper modules beside them."""
+    helpers = (p for p in tests_dir.glob("_*.py") if not p.name.startswith("__"))
+    yield from chain(tests_dir.rglob("test_*.py"), helpers)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -420,7 +577,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--files", nargs="+", type=Path)
     args = parser.parse_args(argv)
     durations = parse_durations(*(p.read_text() for p in args.durations))
-    paths = args.files or TESTS_DIR.rglob("test_*.py")
+    paths = args.files or gen_default_paths()
 
     for line in gen_report(paths, durations):
         print(line)
