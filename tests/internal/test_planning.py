@@ -1561,7 +1561,11 @@ FORWARD_TRACK_PAGE_MARKUP = [
         id="milestone-badges",
     ),
     pytest.param('<a href="#r92"><b>R92</b> Side</a>', id="gate-row-links-card"),
-    pytest.param('<section class="lane"><h3>After M90</h3>', id="branch-gate-lane"),
+    pytest.param(
+        '<section class="lane"><details class="fold" open><summary><h3>After M90</h3>'
+        '<span class="fold-badges"><span class="badge m94">M94</span>',
+        id="branch-gate-lane",
+    ),
     pytest.param(
         '</article><article class="gate" id="gate-m91"', id="sibling-branch-unchained"
     ),

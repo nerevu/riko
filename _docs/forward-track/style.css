@@ -178,8 +178,17 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 @media (prefers-reduced-motion: reduce) { .plan-name::before { transition: none; } .cell.moving, .cell.entering, .exit-copy { animation: none; } }
 .gates { display: grid; gap: 12px; }
 .gate { display: flex; flex-direction: column; gap: 10px; cursor: pointer; }
-.lane > .gate + .gate { margin-top: 12px; }
-.lane > .children + .gate { margin-top: 24px; }
+.fold > .gate + .gate { margin-top: 12px; }
+.fold > .children + .gate { margin-top: 24px; }
+.fold > summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; margin-bottom: 12px; }
+.fold:not([open]) > summary { margin-bottom: 0; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::before { content: '▾'; color: var(--muted); transition: transform .15s; }
+.fold:not([open]) > summary::before { transform: rotate(-90deg); }
+.fold > summary h3 { margin: 0; flex: 1; }
+.fold > summary:focus-visible { outline: 2px solid var(--next); outline-offset: 2px; border-radius: 9px; }
+.fold[open] .fold-badges { display: none; }
+.fold-badges { display: flex; gap: 4px; }
 .gate:hover { border-color: var(--wire); }
 .gate header { display: flex; align-items: center; gap: 8px; }
 .gate h3 { font-size: 1rem; margin: 0; flex: 1; }

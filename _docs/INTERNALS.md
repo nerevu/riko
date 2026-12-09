@@ -123,8 +123,9 @@ at call sites.
   (by number), History, Scheduled work (area boxes on a grid of equal columns, the n-th
   area of each column sharing a row, a `wide` bottom area on its own full-width row,
   cards on a CSS grid, elbow connectors drawn by the script, dashed cards for plans)
-  beside Release gates (one lane box per gate lane, each gate showing three rows before
-  a "Show N more" toggle), then the full-width plans shelf (one disclosure row per
+  beside Release gates (one lane box per gate lane, a disclosure open by default whose
+  closed heading shows its gates' badges, each gate showing three rows before a "Show N
+  more" toggle), then the full-width plans shelf (one disclosure row per
   plan), and a dialog per phase and per plan card. It refuses (exit 1, no file) when the
   view fails its checks. Claude republishes the page to the progress-view artifact
   (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
