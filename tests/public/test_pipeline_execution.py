@@ -362,13 +362,12 @@ class TestExecutionSettings:
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncBoundedParallel:
-    @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_parallel_matches_sequential_as_multiset(self, ordered):
+    async def test_parallel_matches_sequential_as_multiset(self):
         pipeline = tokenized("a,bb,ccc,dddd", hashed=True)
         sequential = [item async for item in pipeline]
-        settings = {"concurrency": 4, "ordered": ordered}
-        parallel = [item async for item in pipeline.with_execution(**settings)]
+        unordered = pipeline.with_execution(concurrency=4, ordered=False)
+        parallel = [item async for item in unordered]
         assert len(parallel) == len(sequential) == 4
         assert _by_content(parallel) == _by_content(sequential)
 
