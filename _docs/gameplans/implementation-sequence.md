@@ -2807,7 +2807,7 @@ isolate=True)`, and the `ExecutionPlan.validate()` output-port rule.
 read-error and fatal fan-out latches, prompt cleanup and close, and the
 late-branch/reentrancy rules (fanout-topology §7, §7.1). It flipped four tests in
 `tests/internal/test_tee.py`: `TestTee`/`TestAsyncTee`
-`::test_max_lag_overflow_discards_every_buffer_and_keeps_raising` and
+`::test_buffer_overflow_discards_every_buffer_and_keeps_raising` and
 `::test_closing_branches_frees_buffers_then_closes_source_once`.
 
 Commit subjects call it Slice A.

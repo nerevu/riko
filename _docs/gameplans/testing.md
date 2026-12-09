@@ -262,7 +262,14 @@ Publishing them is deferred (user ruling) to one surface pass:
 (`Workflow`/`ModuleNode` fields), `PreparedModule` (`prepare`/`setup`), the underscore
 names `_AsyncURLStream`/`NamedTextIOWrapper` (returned by `async_url_open`) and
 `_Destination` (`export`'s `f`), `DotDict` (an `Item` member), and the `*RawConf` family
-plus `OptionValues` (`riko.types.Conf`, `CallOptionsLike`).
+plus `OptionValues` (`riko.types.Conf`, `CallOptionsLike`). The 2026-12-08 test audit
+found more non-surface names in `public/`: `settings`, `DEFAULT_OUTPUT`, and
+`require_int` from `riko.base._config`, `riko.modules.split`, and the
+`riko.definitions._settings.config` patch (`test_pipeline.py`); `datetime_to_datedict`
+(`test_modules.py`); `InputRef` (`test_workflow.py`); `NodeId` and `freeze`
+(`test_workflow_documents.py`); the `riko.bado._backend` primitives in five files; and
+the `riko.ext.codegen` test classes (`test_modules.py`; codegen is not on the extension
+surface).
 
 No static check fits rows shadowed by an earlier branch in the code under test (needs a
 mutation-style check), xfail comparisons that are false on their face, xfail worst times
