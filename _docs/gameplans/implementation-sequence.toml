@@ -260,6 +260,7 @@ blocked_by = [
   "extensibility.plugin-ecosystem",
   "module-enums.fluent-discoverability",
   "cli.core-commands",
+  "bado-anyio-alignment.encoding-parity",
 ]
 
 [milestones.M6]
