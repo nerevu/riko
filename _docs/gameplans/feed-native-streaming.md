@@ -333,7 +333,11 @@ their tripwires are
 `tests/public/test_modules.py::TestUnion::test_an_async_union_streams_its_first_input`
 and
 `tests/internal/test_modules.py::TestAsyncOperatorLaziness::test_async_union_yields_before_draining_a_secondary_input`
-(strict xfails), which flip when the rewrite lands.
+(strict xfails), which flip when the rewrite lands. Closing or failing a union never
+closes an `others` stream the caller still holds; its `union` rows in
+`tests/public/test_module_close.py::TestModuleClose::test_a_module_closes_what_it_holds`
+and `…::test_an_async_module_closes_what_it_holds` (strict xfail, triage 2026-12-09)
+flip when the rewrite closes the inputs it stops reading.
 
 Earlier notes call it S1.
 
@@ -383,7 +387,10 @@ the handle, which the lazy async I/O lifetime invariant already requires. The ha
 return type is stable API, so the change needs a CHANGES line when it lands.
 
 **legacy-seams: Other eligible modules and legacy-seam minimization.** The other
-eligible modules migrate and the legacy seam shrinks.
+eligible modules migrate and the legacy seam shrinks. Closing or failing a `join` never
+closes the `other` stream the caller still holds; the `join` rows of the module close
+tests that lazy-operators cites (strict xfail, triage 2026-12-09) flip when `join`
+migrates.
 
 Earlier notes call it S7.
 

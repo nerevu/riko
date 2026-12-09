@@ -406,6 +406,7 @@ CONCEPT_CLASSES = frozenset(
         "TestDoctestSkips",
         "TestCapabilityFlags",
         "TestBareDecorator",
+        "TestModuleClose",
     }
 )
 

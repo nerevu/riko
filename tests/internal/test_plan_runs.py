@@ -5,11 +5,12 @@ from __future__ import annotations
 from functools import partial
 from itertools import tee
 from threading import get_ident
-from typing import TYPE_CHECKING, Self, cast
+from time import sleep
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from riko.bado._backend import async_sleep, fail_after, lowlevel
+from riko.bado._backend import Event, async_sleep, fail_after, lowlevel, run_from_thread
 from riko.bado.itertools import alist, as_async
 from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.definitions._context import Context
@@ -52,6 +53,8 @@ from tests._execution import (
     SRC_NODE,
     UNION_NODE,
     AsyncPipeFunc,
+    AsyncRecordingBranch,
+    ClosingAsyncIterator,
     RecordingBranch,
     agen_source,
     arelay_pipe,
@@ -65,6 +68,7 @@ from tests._execution import (
     build_sync_definition,
     build_workflow,
     double,
+    failing_owner,
     mark_async_loopable,
     mark_loopable,
     module_workflow,
@@ -317,24 +321,6 @@ def _counted_branch_dispatcher(
     return (build_dispatcher(source, _PROBE, split_def, _UNION), branches)
 
 
-class _AsyncRecordingBranch(RecordingBranch):
-    """The async twin of ``RecordingBranch``."""
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> Item:
-        try:
-            item = self.__next__()
-        except StopIteration:
-            raise StopAsyncIteration from None
-
-        return item
-
-    async def aclose(self) -> None:
-        self.close()
-
-
 def _recording_split_dispatcher(
     events: list[str], *, native: bool
 ) -> ResolverDispatcher:
@@ -354,7 +340,7 @@ def _recording_split_dispatcher(
     async def asplit(stream, _: object, __: object, **___: object):
         items = await alist(stream)
         tags = ("b0", "b1")
-        return as_async([_AsyncRecordingBranch(items, events, tag) for tag in tags])
+        return as_async([AsyncRecordingBranch(items, events, tag) for tag in tags])
 
     if native:
         split_def = build_async_definition(asplit, name="split")
@@ -505,11 +491,15 @@ ASYNC_SEEDS = [
 ]
 
 
+def _resource_plan(definition: ModuleDefinition) -> ExecutionPlan:
+    """Plans ``definition`` as one node whose ``slot`` binds resource ``primary``."""
+    node = ModuleNode(id="n", name=definition.name, resources={"slot": "primary"})
+    flow = build_workflow([node], resources=("primary",))
+    return ExecutionPlan.from_workflow(flow, dispatcher=build_dispatcher(definition))
+
+
 def _resource_reader_plan(reader=_decorated_reader):
-    dispatcher = build_dispatcher(build_sync_definition(reader, name="reader"))
-    nodes = [ModuleNode(id="n", name="reader", resources={"slot": "primary"})]
-    flow = build_workflow(nodes, resources=("primary",))
-    return ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+    return _resource_plan(build_sync_definition(reader, name="reader"))
 
 
 def _lifecycle(events: list[str]):
@@ -1337,6 +1327,86 @@ class TestPlanRun:
         assert events == []
 
 
+async def _set_event(event: Event) -> None:
+    event.set()
+
+
+def _fire_from_thread(fire: Event, log: list[str]) -> None:
+    """Fires the failing resource from a node thread, then keeps the thread busy."""
+    log.append("started")
+    run_from_thread(_set_event, fire)
+    sleep(0.05)
+    log.append("exited")
+
+
+def _build_split_site(fire: Event, released: Event, log: list[str]):
+    @splitter(objectify=False)
+    async def asplit(stream, _: object, __: object, **___: object):
+        async def cascade():
+            yield ClosingAsyncIterator(log)
+            log.append("started")
+            fire.set()
+
+            try:
+                await released.wait()
+            finally:
+                log.append("exited")
+
+            yield stream
+
+        return cascade()
+
+    return build_async_definition(asplit, name="probe"), [X_ROW]
+
+
+def _build_sync_split_site(fire: Event, _: Event, log: list[str]):
+    @splitter(objectify=False)
+    def split(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+        _fire_from_thread(fire, log)
+        return iter([stream])
+
+    return build_sync_definition(split, name="probe"), [X_ROW]
+
+
+def _build_node_site(fire: Event, _: Event, log: list[str]):
+    def whole(stream: Stream, *_: object, **__: object) -> Stream:
+        _fire_from_thread(fire, log)
+        return iter(list(stream))
+
+    return build_sync_definition(whole, name="probe"), [X_ROW]
+
+
+def _build_seed_site(fire: Event, released: Event, log: list[str]):
+    async def seed():
+        log.append("started")
+        fire.set()
+
+        try:
+            await released.wait()
+        finally:
+            log.append("exited")
+
+        return X_ROW
+
+    return PASS_DEFINITION, [X_ROW, seed()]
+
+
+# User code an async run executes while it builds, with the seeds of its runs, and
+# what that code and the failing resource log. A splitter cancelled mid-take closes
+# the stream it already yielded.
+_GUARDED_LOG = ["started", "exited", "released"]
+BUILD_TIME_CALLS = [
+    pytest.param(
+        _build_split_site,
+        ["started", "exited", "closed", "released"],
+        id="async-splitter",
+    ),
+    pytest.param(_build_sync_split_site, _GUARDED_LOG, id="sync-splitter"),
+    pytest.param(_build_node_site, _GUARDED_LOG, id="sync-node"),
+    pytest.param(_build_seed_site, _GUARDED_LOG, id="awaitable-seed"),
+]
+
+
 class TestAsyncPlanRun:
     @async_test
     async def test_arun_maps_a_callable_node_over_a_stream_beside_a_second_one(
@@ -1571,6 +1641,29 @@ class TestAsyncPlanRun:
             {"t": "b"},
             {"labeled": "c"},
         ]
+
+    @pytest.mark.parametrize(("build", "expected"), BUILD_TIME_CALLS)
+    @async_test
+    async def test_a_failing_resource_waits_for_a_call_its_run_makes_while_building(
+        self, build, expected, riko_warnings
+    ) -> None:
+        fire, released, log = Event(), Event(), []
+        definition, seeds = build(fire, released, log)
+        plan = _resource_plan(definition)
+        owner = partial(failing_owner, fire, released, log)
+        context = Context().with_resource("primary", owner)
+
+        async def run_each() -> None:
+            async with AsyncExecution(context) as execution:
+                for seed in seeds:
+                    await alist(await execution.arun(plan, seed=seed))
+
+        with fail_after(2), pytest.raises(ExceptionGroup) as info:
+            await run_each()
+
+        assert info.group_contains(RuntimeError, match="child failed")
+        assert log == expected
+        assert riko_warnings.records == []
 
     @async_test
     async def test_arun_module_reads_execution_resources(self) -> None:

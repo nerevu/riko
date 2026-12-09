@@ -7,6 +7,7 @@ Index (file, then the subjects it owns, in file order):
 
     test_fetch_modules.py         FetchModules, Fetchdata, Feedautodiscovery, Fetchtext,
                                   Fetchtable, Xpathfetchpage
+    test_module_close.py          ModuleClose
     test_modules.py               Input, Filter, Datebuilder, Itembuilder,
                                   Rssitembuilder, Rename, Regex, Subelement, Tokenizer,
                                   Hash, Uniq, Slugify, Strtransform, Join, Union, Sort,

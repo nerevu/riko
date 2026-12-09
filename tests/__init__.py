@@ -29,21 +29,21 @@ end through ``Pipeline``) needs no lower-level twin unless that twin checks
 something the other cannot reach.
 
 Inside a file, every test belongs to a ``Test<Subject>`` class (its async twin,
-``TestAsync<Subject>``, follows it). Fifteen classes are named for a concept that spans
+``TestAsync<Subject>``, follows it). Sixteen classes are named for a concept that spans
 several riko names instead: ``TestOverloadTypes``, ``TestTimeouts``,
 ``TestWorkflowFields``, ``TestWorkflowFixtures``, ``TestRequireGuards``,
 ``TestAsyncOperatorLaziness``, ``TestSyncPipeAsyncInput``, ``TestImportSurface``,
 ``TestConfigCodegen``, ``TestMeza``, ``TestExamplePipelines``, ``TestConsoleScripts``,
-``TestDoctestSkips``, ``TestCapabilityFlags``, and ``TestBareDecorator``; every other
-class takes a riko name. Helpers sit directly above the one class that uses them, at the
-top of the file when several classes do, or in a ``tests/_*.py`` module when several
-files do. Module-level constants are the exception: every one except a ``pytest.param``
-table sits at the top of the file, private names first, with any helper a constant needs
-above them. Code repeated inline three or more times becomes one such helper. Within a
-class, behavior tests come first, then rejection tables, then strict-xfail tripwires. A
-regression test goes in its subject's class; a tripwire goes where the real test will
-live once it flips. A strict xfail names the exception it fails with today in
-``raises=``, so a setup error cannot satisfy it.
+``TestDoctestSkips``, ``TestCapabilityFlags``, ``TestBareDecorator``, and
+``TestModuleClose``; every other class takes a riko name. Helpers sit directly above the
+one class that uses them, at the top of the file when several classes do, or in a
+``tests/_*.py`` module when several files do. Module-level constants are the exception:
+every one except a ``pytest.param`` table sits at the top of the file, private names
+first, with any helper a constant needs above them. Code repeated inline three or more
+times becomes one such helper. Within a class, behavior tests come first, then rejection
+tables, then strict-xfail tripwires. A regression test goes in its subject's class; a
+tripwire goes where the real test will live once it flips. A strict xfail names the
+exception it fails with today in ``raises=``, so a setup error cannot satisfy it.
 
 Tests that share setup and assertion and differ only in data are one
 parametrized test, and a new case of an existing shape is a row, not a method.
