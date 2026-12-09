@@ -32,7 +32,7 @@ from riko.base._iterutils import (
     auto_close,
     gen_non_null,
     has_open_resource,
-    log_failure,
+    log_failures,
     maybe_closing,
     raise_failures,
     unique_everseen,
@@ -254,7 +254,7 @@ class aauto_close[T]:  # noqa: N801
                 with CancelScope(shield=True):
                     await self.aclose()
             except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failure(primary, failure, "closing the stream")
+                log_failures("closing the stream", failure, primary=primary)
 
             raise
 

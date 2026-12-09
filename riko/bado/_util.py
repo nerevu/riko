@@ -30,7 +30,13 @@ from riko.base._guards import (
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, MissingType
 
-from ._backend import CapacityLimiter, create_task_group, run_from_thread
+from ._backend import (
+    CancelScope,
+    CapacityLimiter,
+    Event,
+    create_task_group,
+    run_from_thread,
+)
 from ._backend import asyncify as _asyncify
 
 if TYPE_CHECKING:
@@ -80,6 +86,48 @@ async def open_task_group() -> AsyncGenerator[TaskGroup, None]:
 
     if error is not None:
         raise error
+
+
+@define(eq=False)
+class HostedTask:
+    """
+    Holds the cancel scope a hosted task runs in and the event it sets once finished.
+
+    The task enters ``scope`` and sets ``done`` on its way out. Any other task can stop
+    it.
+
+    Examples:
+        >>> from riko import run
+        >>> from riko.bado._backend import Event
+        >>>
+        >>> async def main():
+        ...     task = HostedTask()
+        ...
+        ...     async def sleep():
+        ...         try:
+        ...             with task.scope:
+        ...                 await Event().wait()
+        ...         finally:
+        ...             task.done.set()
+        ...
+        ...     async with open_task_group() as tg:
+        ...         tg.start_soon(sleep)
+        ...         await task.stop()
+        ...
+        ...     return task.scope.cancelled_caught
+        >>>
+        >>> run(main)
+        True
+
+    """
+
+    scope: CancelScope = field(factory=CancelScope)
+    done: Event = field(factory=Event)
+
+    async def stop(self) -> None:
+        """Cancels the task's scope and waits until the task has finished."""
+        self.scope.cancel()
+        await self.done.wait()
 
 
 async def async_return[T](value: T, **_: object) -> T:  # noqa: RUF029 (async by contract)

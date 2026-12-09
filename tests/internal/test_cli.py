@@ -1008,7 +1008,7 @@ OWNERSHIP_CASES = [
     ),
     pytest.param(_STRAY_ADD, [2], id="stray-add"),
     pytest.param(
-        "class _RunStream:\n    def m(self, s):\n        self.add(s)\n",
+        "class _RunStream:\n    def m(self, s):\n        self.add(to_async(w, s))\n",
         [],
         id="run-stream-add",
     ),

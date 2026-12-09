@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from collections import Counter
 from functools import cached_property, partial
+from heapq import nlargest
 from inspect import Parameter, signature
 from itertools import chain, islice, repeat
 from operator import attrgetter
@@ -89,6 +90,8 @@ if TYPE_CHECKING:
         Sequence,
     )
 
+    from riko.bado._concurrent import StartSoon
+    from riko.base._config import Limit
     from riko.base._tee import TeeLimits
     from riko.definitions._context import Context
     from riko.definitions._nodes import ConfInput, RunnableNode
@@ -171,6 +174,8 @@ class NodeInputs[V](NamedTuple):
         ([0], [1, 2])
         >>> inputs.map(len)
         NodeInputs(stream=1, named={'part': 2}, others=None)
+        >>> inputs.replace_streams("a", "b")
+        NodeInputs(stream='a', named={'part': 'b'}, others=None)
 
     """
 
@@ -191,6 +196,15 @@ class NodeInputs[V](NamedTuple):
         others = None if self.others is None else tuple(map(func, self.others))
         return NodeInputs(stream, map_values(func, self.named), others)
 
+    def replace_streams[W](self, *streams: W) -> NodeInputs[W]:
+        """Builds the inputs with ``streams`` on the ports, in port order."""
+        has_stream = self.stream is not None
+        stream = streams[0] if has_stream else None
+        rest = streams[has_stream:]
+        named = dict(zip(self.named, rest, strict=False))
+        others = None if self.others is None else rest[len(named) :]
+        return NodeInputs(stream, named, others)
+
 
 @define(frozen=True, slots=True, kw_only=True)
 class ExecutionExtras[V]:
@@ -206,6 +220,7 @@ class ExecutionExtras[V]:
         resources: The Context resources bound to the node.
         embed: The loop node's callable selected for the loop pipe's mode.
         tee_limits: The run's branch buffer and ``strict`` setting (for splitters).
+        tee_start_soon: Used to concurrently read input in a tee's task (for splitters).
 
     Examples:
         >>> extras = ExecutionExtras(others=[[1]])
@@ -218,21 +233,23 @@ class ExecutionExtras[V]:
     resources: ResourceView | None = None
     embed: ModuleWrapper | None = None
     tee_limits: TeeLimits | None = None
+    tee_start_soon: StartSoon | None = None
 
     @staticmethod
     def _get_delivered(
-        node: RunnableNode, *ports: ParsedPort, takes_tee_limits: bool
+        node: RunnableNode, *ports: ParsedPort, takes_tee: bool
     ) -> dict[str, bool]:
         return {
             "others": any(map(attrgetter("is_positional"), ports)),
             "resources": bool(node.resources),
             "embed": isinstance(node, ModuleNode) and node.embed is not None,
-            "tee_limits": takes_tee_limits,
+            "tee_limits": takes_tee,
+            "tee_start_soon": takes_tee,
         }
 
     @classmethod
     def get_names(
-        cls, node: RunnableNode, *ports: ParsedPort, takes_tee_limits: bool = False
+        cls, node: RunnableNode, *ports: ParsedPort, takes_tee: bool = False
     ) -> tuple[str, ...]:
         """
         Gets the names of the fields an execution delivers to ``node``, in field order.
@@ -242,21 +259,21 @@ class ExecutionExtras[V]:
             ports: The node's input ports.
 
         Keyword Args:
-            takes_tee_limits: Whether the node's module is a splitter decorated with
-                ``takes_tee_limits=True``.
+            takes_tee: Whether the node's module is a splitter that takes the run's
+                tee settings.
 
         Returns:
             The delivered field names.
 
         """
         names = fields_dict(cls)
-        delivered = cls._get_delivered(node, *ports, takes_tee_limits=takes_tee_limits)
+        delivered = cls._get_delivered(node, *ports, takes_tee=takes_tee)
         return tuple(filter(delivered.get, names))
 
     @property
     def kwargs(
         self,
-    ) -> dict[str, Sequence[V] | ResourceView | ModuleWrapper | TeeLimits]:
+    ) -> dict[str, Sequence[V] | ResourceView | ModuleWrapper | TeeLimits | StartSoon]:
         """The fields that are set, keyed by name."""
         return asdict(self, recurse=False, filter=lambda _, value: value is not None)
 
@@ -293,7 +310,7 @@ class ExecutionExtras[V]:
 
         Returns:
             Each ``named`` stream by port name. Plus ``others``, ``resources``,
-            ``embed``, and ``tee_limits`` when they are set.
+            ``embed``, ``tee_limits``, and ``tee_start_soon`` when they are set.
 
         Examples:
             >>> extras = ExecutionExtras(others=[[1], [2]])
@@ -313,14 +330,12 @@ def _get_keyword_names(*funcs: Func[object]) -> frozenset[str]:
     return frozenset(p.name for p in params if p.kind in _KEYWORD_KINDS)
 
 
-_SPLITTER_EXTRAS = frozenset({"tee_limits"})
-_RESERVED_INPUTS = (
-    frozenset({"item", *fields_dict(ExecutionExtras), *_CALL_OPTION_NAMES})
-    - _SPLITTER_EXTRAS
+_SPLITTER_RESERVED_INPUTS = frozenset(
+    {"item", *fields_dict(ExecutionExtras), *_CALL_OPTION_NAMES}
 ) | _get_keyword_names(NodeCall.__call__, build_call)
+_RESERVED_INPUTS = _SPLITTER_RESERVED_INPUTS - {"tee_start_soon", "tee_limits"}
 
 _PROCESSOR_RESERVED_INPUTS = _RESERVED_INPUTS | {"count"}
-_SPLITTER_RESERVED_INPUTS = _RESERVED_INPUTS | _SPLITTER_EXTRAS
 _rmodule_conf_converter = conf_converter(what="ModuleNode 'conf'")
 
 
@@ -509,10 +524,10 @@ class ResolvedModule:
         return is_splitter(self._metadata_pipe)
 
     @property
-    def takes_tee_limits(self) -> bool:
-        """Whether the module is a splitter whose pipes take the run's split limits."""
+    def takes_tee(self) -> bool:
+        """Whether the module is a splitter that takes the run's tee settings."""
         pipes = gen_non_null((self.sync_pipe, self.async_pipe))
-        has_flags = all(map(_has_flag, pipes, repeat("takes_tee_limits")))
+        has_flags = all(map(_has_flag, pipes, repeat("takes_tee")))
         return self.is_splitter and has_flags
 
     @property
@@ -795,7 +810,7 @@ class _PreparedBase:
         """The names of the extra inputs delivered with each item, in call order."""
         named = gen_non_null(port.name for port in self.input_ports)
         delivered = ExecutionExtras.get_names(
-            self.node, *self.input_ports, takes_tee_limits=self.module.takes_tee_limits
+            self.node, *self.input_ports, takes_tee=self.module.takes_tee
         )
         return (*named, *delivered)
 
@@ -1297,7 +1312,9 @@ class ExecutionPlan:
         edges = chain.from_iterable(nodes[i].incoming for i in required)
         return Counter(chain((edge.source_key for edge in edges), [endpoint.port_key]))
 
-    def get_thread_demand(self, output: OutputName, *, is_async: bool = False) -> int:
+    def get_thread_demand(
+        self, output: OutputName, *, is_async: bool = False, limit: Limit = 1
+    ) -> int:
         """
         Computes how many node threads a run of ``output`` may hold at once.
 
@@ -1309,16 +1326,19 @@ class ExecutionPlan:
         streams holds. A mappable node runs each item after it has been read. It needs
         no threads.
 
-        Nodes with a ``union`` or ``join`` module read their input streams one at a
-        time. They need only the max any one input stream holds. Otherwise a node may
-        read its input streams together. In that case, it needs as many threads as the
-        sum of its input streams.
+        Nodes with a ``union`` or ``join`` module read up to ``limit`` input streams at
+        once. In that case, they need as many threads as the sum of their ``limit``
+        busiest input streams. Reading one at a time needs only the max any one input
+        stream holds.
 
         Args:
             output: The name of the workflow output being run.
 
         Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
+
+            limit: How many input streams a ``union`` or ``join`` node reads at once
+                (default: 1).
 
         Returns:
             The most node threads held at once while the workflow output is read.
@@ -1344,12 +1364,14 @@ class ExecutionPlan:
         for node_id in self.index.required[output]:
             upstream_demand = [demand[src] for src in self.index.upstream[node_id]]
             node = self.nodes[node_id]
-            max_count = max(upstream_demand, default=0)
 
             if node.is_thread_holder(is_async=is_async):
-                demand[node_id] = max_count + 1
+                demand[node_id] = max(upstream_demand, default=0) + 1
             elif node.sequential_inputs:
-                demand[node_id] = max_count
+                edges = node.incoming
+                count = limit if isinstance(limit, int) else len(edges)
+                busiest = nlargest(count, (demand[edge.source_id] for edge in edges))
+                demand[node_id] = sum(busiest)
             else:
                 demand[node_id] = sum(upstream_demand)
 
@@ -1605,7 +1627,7 @@ class ExecutionPlan:
 
         if module is not None and module.is_processor:
             reserved = _PROCESSOR_RESERVED_INPUTS
-        elif module is not None and module.is_splitter:
+        elif module is not None and module.takes_tee:
             reserved = _SPLITTER_RESERVED_INPUTS
         else:
             reserved = _RESERVED_INPUTS

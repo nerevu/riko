@@ -578,6 +578,26 @@ EARLY_CLOSE_READS = [
 ]
 
 
+# Each row: a fan-in module, its named input port, its conf, and what it yields when
+# the sources on ``in``, that named port, and ``in:1`` count from 0, 10, and 20.
+MIXED_PORT_FAN_INS = [
+    pytest.param(
+        union,
+        "in:extra",
+        {},
+        [{"n": 0, "k": 0}, {"n": 1, "k": 1}, {"n": 20, "k": 0}, {"n": 21, "k": 1}],
+        id="union",
+    ),
+    pytest.param(
+        join,
+        "in:other",
+        {"join_key": "k"},
+        [{"n": 10, "k": 0}, {"n": 11, "k": 1}],
+        id="join",
+    ),
+]
+
+
 class TestAsyncPolicy:
     @pytest.mark.parametrize(("kwargs", "expected"), ASYNC_POLICIES)
     def test_async_policy_table(self, kwargs, expected) -> None:
@@ -708,6 +728,40 @@ class TestAsyncPolicy:
                 assert read in allowed
                 assert started
                 assert sorted(stopped) == sorted(started)
+
+    @pytest.mark.parametrize(("module", "port", "conf", "expected"), MIXED_PORT_FAN_INS)
+    @async_test
+    async def test_async_concurrent_fan_in_keeps_each_input_on_its_port(
+        self, module, port, conf, expected
+    ) -> None:
+        starts = (0, 10, 20)
+
+        def build_source(start: int) -> ModuleDefinition:
+            @tag_source
+            def src(_items=None, **_):
+                yield from ({"n": start + n, "k": n} for n in range(2))
+
+            return build_sync_definition(src, name=f"s{start}")
+
+        dispatcher = build_dispatcher(
+            *map(build_source, starts),
+            ModuleDefinition(
+                name="fan_in", sync_pipe=module.pipe, async_pipe=module.async_pipe
+            ),
+        )
+        sources = [ModuleNode(id=f"s{start}", name=f"s{start}") for start in starts]
+        edges = tuple(
+            StreamEdge(Endpoint(source.id, "out"), Endpoint("f", target))
+            for source, target in zip(sources, ("in", port, "in:1"), strict=True)
+        )
+        fan_in = ModuleNode(id="f", name="fan_in", conf=conf)
+        flow = build_workflow([*sources, fan_in], edges=edges)
+        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+
+        with fail_after(2):
+            result = await arun_plan(plan, settings=ExecutionSettings(concurrency=4))
+
+        assert result == expected
 
     @pytest.mark.parametrize("kwargs", _ITEM_LIMITS)
     @pytest.mark.xfail(

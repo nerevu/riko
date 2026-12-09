@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from riko.bado._aiterutils import maybe_aclosing
-from riko.bado._backend import create_task_group, fail_after
+from riko.bado._backend import Event, create_task_group, fail_after
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
 from riko.base._exceptions import InvalidPipelineError, RemovedOptionError
@@ -63,6 +63,7 @@ from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
 from riko.modules.tokenizer import pipe as tokenizer
 from riko.modules.udf import pipe as udf_pipe
+from riko.modules.union import async_pipe as async_union_pipe
 from riko.modules.uniq import pipe as uniq_pipe
 from riko.runtime._module_registry import register_module
 from riko.runtime._registrations import temporary_registrations
@@ -773,6 +774,28 @@ class TestJoin:
         assert len(source.pulled) <= LOOKAHEAD
 
 
+class TestUnion:
+    @pytest.mark.xfail(
+        strict=True,
+        raises=TimeoutError,
+        reason="union's async path still reads its whole first input before yielding",
+    )
+    @async_test
+    async def test_an_async_union_streams_its_first_input(self):
+        gate = Event()
+
+        async def gen_first() -> AsyncIterator[dict[str, int]]:
+            yield {"x": 0}
+            await gate.wait()
+            yield {"x": 1}
+
+        async with maybe_aclosing(async_union_pipe(gen_first())) as stream:
+            with fail_after(1):
+                assert await anext(stream) == {"x": 0}
+
+            gate.set()
+
+
 SORTABLE_VALUES = [
     pytest.param(SortableCastType.FLOAT, _NUMBERS, id="float"),
     pytest.param(SortableCastType.DECIMAL, _NUMBERS, id="decimal"),
@@ -1349,8 +1372,9 @@ FOREIGN_OPTIONS = [
     pytest.param(splitter, "count", True, id="splitter+count"),
     pytest.param(splitter, "skip_if", True, id="splitter+skip_if"),
     pytest.param(splitter, "embed", True, id="splitter+embed"),
-    pytest.param(processor, "takes_tee_limits", True, id="processor+takes_tee_limits"),
-    pytest.param(operator, "takes_tee_limits", True, id="operator+takes_tee_limits"),
+    pytest.param(processor, "takes_tee", True, id="processor+takes_tee"),
+    pytest.param(operator, "takes_tee", True, id="operator+takes_tee"),
+    pytest.param(splitter, "takes_tee", True, id="splitter+takes_tee"),
     pytest.param(processor, "count", "first", id="processor+count"),
     pytest.param(processor, "conf", "first", id="processor+conf"),
     pytest.param(processor, "bogus", "first", id="processor+bogus"),

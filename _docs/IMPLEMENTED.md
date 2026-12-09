@@ -121,15 +121,26 @@ closes the source on any failed or cancelled read (shielded under `aauto_close`)
 tee's own close after a read that carries an error repeats it harmlessly there and is
 the real close only for an overflow or a failed copy; `AsyncTee._aclose_source`'s shield
 keeps a close owed by a cancelled reader running. `require_idle`, `is_buffered`, and
-`log_failure` are plain helpers both tees call (no base class). Each tee ends a
-branch from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and claims the
-reading branch by setting `_advancer` (`Tee._pull` under its lock, `AsyncTee._apull`
-with no await between the check and the claim; `AsyncTee` keeps no lock), computing the
-lag there. Both tees defer a close requested during a read to the advancer, which closes
-the source after its read (`Tee._advance`, `AsyncTee._aadvance`); a cancelled async
-waiter owes no close. A started, unclosed sync or async tee closes its source when
-collected and warns `ResourceWarning` only when that source holds a resource (see
-`auto_close` below).
+`log_failures` are plain helpers both tees call (no base class). Each tee ends a branch
+from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and claims the reading
+branch by setting `_advancer` (`Tee._pull` under its lock, `AsyncTee._apull` with no
+await between the check and the claim; `AsyncTee` keeps no lock), computing the lag
+there. Both tees defer a close requested during a read to the advancer, which closes the
+source after its read (`Tee._advance`, `AsyncTee._aadvance`); a cancelled async waiter
+owes no close. Given a `start_soon` (R7.fan-in C4), `AsyncTee` runs each upstream read
+in a task of its own (`_run_hosted_read`) that every reader awaits, so a reader
+cancelled mid-read only stops waiting and the read still reaches every branch; reads
+stay on demand. Its close is then a completed close: with a hosted read in flight,
+`aclose` cancels that read's scope and waits for its task, which closes the source.
+Every hosted read of one tee runs in one `contextvars.Context` the tee copies when it is
+built, so a source sees in its next read a context variable it set in an earlier one; a
+hosted read cancelled before its task starts runs in place, so it still publishes. With
+no read in flight, a hosted tee's `aclose` closes the source in that same context, so a
+source can reset a context variable it set in a read.
+Without a host, reads and the deferred close are unchanged. The async execution passes
+its driver's `start_soon` only under a concurrency above 1. A started, unclosed sync or
+async tee closes its source when collected and warns `ResourceWarning` only when that
+source holds a resource (see `auto_close` below).
 
 Per-fetch source bodies are **eager-read, lazy-parse** under async iteration:
 `async_url_open` buffers the full response (`response.content` / `Path.read_bytes`) into
@@ -291,15 +302,15 @@ mechanics in `riko/execution/_pools.py`. `with_execution(strict=, overrides=)` r
 splitter strictness and per-run setting overrides (only `branch_buffer`, merged into the
 current ones) on `ExecutionSettings`. Since R7.fan-in C2, every tee site a run builds
 (explicit splitters, shared-port fan-out, and the `split` module's own tee, reached
-through `ExecutionExtras.tee_limits`, delivered only to a splitter decorated with
-`takes_tee_limits=True`) takes
-`ExecutionSettings.tee_limits`, a `TeeLimits(buffer, strict)` (`riko/base/_tee.py`). A
-strict tee reads upstream before reporting an overflow, and a strict run checks each
-splitter port's item count against its input (`_wrap`/`_awrap`, like
-`zip(strict=True)`). `Pipeline.map(func)`
-replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native,
-so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
-conveniences have no replacement yet.
+through `ExecutionExtras.tee_limits`, delivered only to the built-in `split` (marked by
+the private `takes_tee`), which also receives `tee_start_soon`, the async execution's
+hosted tee read under a concurrency above 1) takes `ExecutionSettings.tee_limits`, a
+`TeeLimits(buffer, strict)` (`riko/base/_tee.py`). A strict tee reads upstream before
+reporting an overflow, and a strict run checks each splitter port's item count against
+its input (`_wrap`/`_awrap`, like `zip(strict=True)`). `Pipeline.map(func)` replaces
+`SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native, so `udf`'s
+callable `func` cannot ride on them). The `subscribe`/`publish` and `split` conveniences
+have no replacement yet.
 
 A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, a
 `_RunState` of unstarted/open/reading/closed) behaves like an exhausted Python generator
@@ -334,10 +345,12 @@ Order-preserving streaming ships through `async_map_stream` (`ordered=True`, the
 default; `riko/bado/_concurrent.py`). Async ordering currently uses batched windows
 rather than a true indexed reorder buffer: `async_map_stream(ordered=True)` maps each
 window on one pool-hosted worker (so any task may close it), while an ordered
-`async_flat_map` keeps the `_gen_windows` generator path. An unordered `async_flat_map`
-is a `_HostedFlatMap`, which runs its pool in a root task of its own (described under
-`riko/execution/` below). The sync pool keeps order with a sliding
-`Executor.submit` look-ahead window (`riko/execution/_pools.py`).
+`async_flat_map` keeps the `_gen_windows` generator path. `async_flat_map_unordered`
+builds a `_HostedFlatMap`, which runs its pool in a task started by the required
+`start_soon` it is given (in a run, the execution's driver task; described under
+`riko/execution/` below).
+The sync pool keeps order with a sliding `Executor.submit` look-ahead window
+(`riko/execution/_pools.py`).
 
 `async_map` caps calls in flight at `limit` (default `DEF_CONCURRENCY_LIMIT`), takes
 `math.inf` for no limit, and rejects `limit=0` like the streaming variants (which take a
@@ -349,8 +362,9 @@ A mapped call or pool source read cancelled by something other than an enclosing
 (say, it awaited a cancelled future) raises `CancelledCallError` rather than ending its
 task group as if the stream had finished: `_raising_own_cancellation`
 (`riko/bado/_concurrent.py`) guards the call and every pool source read. The in-task
-`_gen_batches` read behind an ordered `async_flat_map` stays unguarded until the single
-async driver reads sources in a task it owns. `async_map_stream` and `async_merge` open
+`_gen_batches` read behind an ordered `async_flat_map` stays unguarded, since it still
+reads in the consumer's task; the hosted sliding-window ordered map (R7.ordered-window)
+owns the fix. `async_map_stream` and `async_merge` open
 their source through `_open_source`, which also closes a source that is not its own
 iterator once the block exits. An unlimited (`math.inf`) unordered pool checkpoints
 after starting each call, so calls run while the feeder is still reading.
@@ -386,8 +400,9 @@ reads each default output in turn, other nodes are renamed `<name>-<occurrence>`
 does, and a `split` with its upstream nodes, present unchanged in both, is kept once so
 the branches of one split read their source once. The merged pipeline keeps the
 receiver's execution settings; an operand with other settings, inputs, or a test flag is
-refused. Since union reads in turn, later split branches buffer up to
-`RIKO_BRANCH_BUFFER` items and a longer stream raises `PipelineError`.
+refused. Since union yields its inputs in turn, later split branches buffer up to
+`RIKO_BRANCH_BUFFER` items and a longer stream raises `PipelineError`; an async run's
+concurrent fan-in overlaps the branches' first reads but does not bound that lag.
 
 The internal `async_merge` primitive (`riko/bado/_concurrent.py`) also ships — bounded,
 arrival-order — but has no production caller since the collection classes were deleted.
@@ -1188,77 +1203,123 @@ deferred.
 > resource acquisition, the `EventSink` transport, canonical-workflow preparation
 > (`ExecutionPlan.from_workflow` resolves each distinct module name's callables once
 > into the `PreparedNode`s that run it), and both the **sync** `iter(pipeline)` and
-> **async** `aiter(pipeline)` runners — with multi-input port wiring, resource
-> injection the execution closes, and node-level sync/async adaptation (async-only
-> under sync via the portal, sync-only under async on a worker) — ship now. The plan is
-> a resolution snapshot: it carries no dispatcher and each execution picks
-> native-vs-adapter from the pre-resolved callables
-> (`PreparedNode.sync_interface`/`async_interface`, each `None` when the mode has no
-> native pipe, in which case the execution adapts the other) without re-inspecting the
-> registry. An edge or selected output may read only a port its node produces (an
-> ordinary module produces `out`; a splitter produces one port per split, `out` through
-> `out:N` where N is one less than its `splits` count); any other port raises
-> `InvalidPipelineError` when the plan is built, and splitter nodes run through
-> port-keyed dispatch. Sync-under-async and async-under-sync work are both lazy: a
-> sync-only node under async execution runs on a worker thread, reads its async inputs
+> **async** `aiter(pipeline)` runners — with multi-input port wiring, resource injection
+> the execution closes, and node-level sync/async adaptation (async-only under sync via
+> the portal, sync-only under async on a worker) — ship now. The plan is a resolution
+> snapshot: it carries no dispatcher and each execution picks native-vs-adapter from the
+> pre-resolved callables (`PreparedNode.sync_interface`/`async_interface`, each `None`
+> when the mode has no native pipe, in which case the execution adapts the other)
+> without re-inspecting the registry. An edge or selected output may read only a port
+> its node produces (an ordinary module produces `out`; a splitter produces one port per
+> split, `out` through `out:N` where N is one less than its `splits` count); any other
+> port raises `InvalidPipelineError` when the plan is built, and splitter nodes run
+> through port-keyed dispatch. Sync-under-async and async-under-sync work are both lazy:
+> a sync-only node under async execution runs on a worker thread, reads its async inputs
 > from there, and hands back one item per `__anext__`; and a loop `embed` that exists
 > only as sync or only as async is adapted at execution time into a metadata-preserving
 > wrapper matching the host. The fluent authoring surface
 > (`Pipeline.from_module(name, conf=…)`, `.pipe()`, attribute chaining, `|`, and
-> `items | Pipeline(…)` source seeding) ships now too.
-> `Pipeline.with_execution(...)` stores a frozen `ExecutionSettings`
-> (`riko/definitions/_settings.py`; field checks are `require_*` guards attached with
-> `validator_from_require` — `ordered` is `validator_from_require(require_instance,
-> bool, error=TypeError)`, `concurrency` a `def_from_require` converter that also
-> accepts `"auto"` — raising `TypeError`/`ValueError` because the values come from
-> Python call sites, and a NaN `shutdown_timeout` is rejected);
-> `with_context`/`with_resource` set the run's `Context`. `concurrency=None` is
-> sequential even beside an explicit `thread`/`process` executor (a one-worker pool,
-> async limit 1); `concurrency="auto"` sizes the sync pool with `get_worker_cnt` (cores
-> ×2 for threads) and the async limit from `concurrency_limit`. `ExecutionSettings`
-> derives a `SyncPolicy`/`AsyncPolicy` (`sync_policy`/`async_policy`): sync maps
-> loopable nodes over one shared pool (`flat_map` in `riko/execution/_pools.py`, which
-> opens the pool on its first pull) with sliding `submit` windows on a
-> `concurrent.futures` executor that pull the source no further ahead than the pool
-> width (a worker process that dies fails the run with `BrokenProcessPool`; an early
-> close or a failure terminates every still-busy worker process, read from the
-> executor's `_processes`, and kills any still running when one shared shutdown-timeout
-> deadline passes (an infinite timeout joins them unbounded), since `cancel_futures`
-> stops only queued work, and waits out busy threads, which cannot be stopped; the
-> execution releases the pool before unwinding its exit stack, so no worker outlives a
-> resource); async maps through `async_flat_map` over `_gen_windows` (fixed ordered
-> batches; the sliding window waits on R7's dedicated-task hosting) or `_HostedFlatMap`
-> (unordered) under one shared `Semaphore` budget, and the process executor is refused
-> under async. Concurrent pulling of fan-in branches is
-> deferred to R7. Cutover steps 2–5 are done (ordered checklist:
-> [v1-cutover.md](gameplans/v1-cutover.md); step 5 deleted the v1 compiler on
-> 2026-10-03): the fixture trees hold `WorkflowDocument`s, the console scripts run,
-> convert, and generate from canonical v2 through `Workflow.parse`,
-> `riko/cli/_document.py`, and `riko/runtime/_compile.py`, and the v1 pipe/collection
-> classes were deleted on 2026-10-02 (`69b8bec6`), leaving `riko/runtime/_export.py`
-> with `Formats`, `export`, and `list_formats`.
+> `items | Pipeline(…)` source seeding) ships now too. `Pipeline.with_execution(...)`
+> stores a frozen `ExecutionSettings` (`riko/definitions/_settings.py`; field checks are
+> `require_*` guards attached with `validator_from_require` — `ordered` is
+> `validator_from_require(require_instance, bool, error=TypeError)`, `concurrency` a
+> `def_from_require` converter that also accepts `"auto"` — raising
+> `TypeError`/`ValueError` because the values come from Python call sites, and a NaN
+> `shutdown_timeout` is rejected); `with_context`/`with_resource` set the run's
+> `Context`. `concurrency=None` is sequential even beside an explicit `thread`/`process`
+> executor (a one-worker pool, async limit 1); `concurrency="auto"` sizes the sync pool
+> with `get_worker_cnt` (cores ×2 for threads) and the async limit from
+> `concurrency_limit`. `ExecutionSettings` derives a `SyncPolicy`/`AsyncPolicy`
+> (`sync_policy`/`async_policy`): sync maps loopable nodes over one shared pool
+> (`flat_map` in `riko/execution/_pools.py`, which opens the pool on its first pull)
+> with sliding `submit` windows on a `concurrent.futures` executor that pull the source
+> no further ahead than the pool width (a worker process that dies fails the run with
+> `BrokenProcessPool`; an early close or a failure terminates every still-busy worker
+> process, read from the executor's `_processes`, and kills any still running when one
+> shared shutdown-timeout deadline passes (an infinite timeout joins them unbounded),
+> since `cancel_futures` stops only queued work, and waits out busy threads, which
+> cannot be stopped; the execution releases the pool before unwinding its exit stack, so
+> no worker outlives a resource); async maps through `async_flat_map` over
+> `_gen_windows` (fixed ordered batches; the sliding window waits on R7.ordered-window)
+> or `async_flat_map_unordered`'s `_HostedFlatMap` (unordered, hosted by the execution's
+> driver task) under one shared `Semaphore` budget, and the process executor is refused
+> under async. Async runs with a concurrency above 1 pull fan-in branches concurrently
+(R7.fan-in C4, below); sync runs pull them in turn. Cutover steps
+> 2–5 are done (ordered checklist: [v1-cutover.md](gameplans/v1-cutover.md); step 5
+> deleted the v1 compiler on 2026-10-03): the fixture trees hold `WorkflowDocument`s,
+> the console scripts run, convert, and generate from canonical v2 through
+> `Workflow.parse`, `riko/cli/_document.py`, and `riko/runtime/_compile.py`, and the v1
+> pipe/collection classes were deleted on 2026-10-02 (`69b8bec6`), leaving
+> `riko/runtime/_export.py` with `Formats`, `export`, and `list_formats`.
 
 `riko/execution/` (the `execution` layer) hosts the one-shot executions a pipeline run
 creates. Each keeps an exit stack and a sync/async bridge as sibling lifetime primitives
-rather than deriving one from another. `AsyncExecution` holds no task group of its own:
-a group entered in the consumer's task would sit open across every `yield` of
+rather than deriving one from another. `AsyncExecution` holds no task group in the
+consumer's task: a group entered there would sit open across every `yield` of
 `Pipeline.__aiter__`, so a bare `break` (finalized later from another task) would cancel
-the caller's scope. The ordered (default) run path holds no task group across a `yield`
-(an ordered concurrent map joins each batch's tasks before yielding). An `ordered=False`
-concurrent map is a `_HostedFlatMap` (`riko/bado/_concurrent.py`): on its first read it
-starts its worker pool in a native root task (`start_root_task`,
-`riko/bado/_backend.py`) under a cancel scope of its own, so a bare `break`, a timeout,
-or a close from any task stops the calls without touching the caller's scopes. The host
-flattens each finished batch into an unbuffered memory stream, so a call's rows stay
-contiguous and up to `limit + 1` finished batches may wait on the consumer; it closes
-each batch even when cancelled mid-batch. A pool failure is held on the stream rather
-than sent in-band (a mapped `MISSING` is data): once the host records it, the next read
-raises it, even partway through a batch, or close raises it if it was never read. Close
-cancels the scope and waits for the host to finish, and repeats on every call. The
-execution keeps each unordered stream in its `_hosted` list, and `_aunwind` closes them
-first, through the cleanup-error recorder inside the shielded shutdown-timeout window,
-so no call outlives a resource and a body error stays primary with the held failure
-noted. Task hosting for the rest of fan-out belongs to R7.fan-in.
+the caller's scope. Its task-bound work runs instead in one execution driver task
+(`Driver`, `riko/execution/_driver.py`), a native root task (`start_root_task`,
+`riko/bado/_backend.py`) started lazily by the first async resource entry or hosted task
+and run in the contextvars context the execution copied when it was built. Once it runs,
+each read of the stream `arun` returns (`_GuardedStream`), and each call that runs user
+code while `arun` builds the run (a splitter's cascade take, a sync node's worker trip
+in `_take_on_thread`, an awaitable seed), runs inside `Driver.guard()`: when the driver
+stops, it cancels those calls and waits for them to leave the run's generators (or for a
+worker trip to end) before it unwinds, inside one shielded wait bounded by the shutdown
+deadline. The pending call raises the failure that ended the driver, or the closing
+error on a clean close; a cancelled call discards whatever it returns or raises late,
+though a clean close notes and logs a late error on the closing error. The guard never
+starts the driver, and a driver that has begun to stop refuses it. The driver enters and
+exits every async resource (`enter_async_context` and lifecycle plans) in its own task,
+one entry at a time, so a resource that holds a cancel scope or task group across its
+`yield` opens and closes cleanly whichever task closes the execution. It records each
+lifecycle acquisition before waking its caller, so acquisition stays at-most-once when
+that caller is cancelled after entry. It also hosts leaf tasks beside the resources,
+each run in its caller's context. The ordered (default) run path holds no task group
+across a `yield` (an ordered concurrent map joins each batch's tasks before yielding).
+An `ordered=False` concurrent map is an `async_flat_map_unordered`
+(`riko/bado/_concurrent.py`) the execution builds with its driver's `start_soon`; the
+`_HostedFlatMap` it returns, on its first read, creates its memory-object stream pair
+and starts its worker pool in a driver-hosted task under a cancel scope of its own, so a
+bare `break`, a timeout, or a close from any task stops the calls without touching the
+caller's scopes. Closing an unread map closes its source, and an unread map dropped
+unclosed warns nothing. The host flattens each finished batch into an unbuffered memory
+stream, so a call's rows stay contiguous and up to `limit + 1` finished batches may wait
+on the consumer; it closes each batch even when cancelled mid-batch. A pool failure is
+held on the stream rather than sent in-band (a mapped `MISSING` is data): once the host
+records it, the next read raises it, even partway through a batch; a close never raises
+it, since a call the consumer never read is read-ahead, and a sync run would never have
+made it. A failed source close raises from the close. Close cancels the scope and waits
+for the host to finish, and repeats on every call. Shutdown unwinds in order
+(`Driver._unwind`): the hosted leaf tasks are cancelled and joined, then the run,
+stream, and seed closes on the driver's `work` stack (shielded and bounded by the
+shutdown deadline, so an awaiting close finishes after a resource's scope is cancelled;
+a seed closes in the context of the task that opened it, `get_task_context` in
+`riko/bado/_backend.py`, so a seed that set a context variable can reset it), then the
+`resources` stack with the caller's exception (each resource exit and callback shielded
+until the same deadline, so one resource's cancelled scope cannot cut another's awaiting
+cleanup short; a step cut off at the deadline sets `timed_out`, and a cancellation
+reaching the unwind re-raises to the scope that issued it), so no task is inside a
+stream while another closes it, no call or open run outlives a resource, and a body
+error stays primary with any cleanup failure noted. Concurrent fan-in (R7.fan-in C4):
+when `async_policy.limit` is above 1 or `inf`, `AsyncExecution._register_fan_in` gives
+each input of a `sequential_inputs` node (`union`, `join`) a branch from `build_fan_in`
+(`riko/bado/_fan_in.py`), whose puller tasks the driver hosts. Branches open on their
+first read, at most `limit` ahead of the consumer in port order, and a read always opens
+its own branch; each puller reads one item ahead through an unbuffered memory-object
+stream created at open. A branch whose source ends or fails admits the next; closing a
+branch cancels its puller at once and frees its place without opening another. A
+speculative branch's read failure raises only when that branch is read, never from its
+close. A branch closes its source once through `CloseOnce` (`riko/bado/_concurrent.py`)
+in its puller's task, and a close failure raises from the branch's `aclose`. The hosted
+flat map and the fan-in branch share one stream class, `HostedStream`
+(`riko/bado/_concurrent.py`): the pair made at first read, the hosted task, the held
+read and close failures, and the read and close rules; each supplies only what its task
+sends. Every hosted task (the hosted flat map, a pool stream, a fan-in branch, a hosted
+tee read, the driver's leaf host) is stopped through one `HostedTask` record
+(`riko/bado/_util.py`). The modules are unchanged, so output order is too; `concurrency`
+of `None` or 1 adds no pullers, and sync runs still read fan-in inputs in turn.
+
 `riko/execution/_adapt.py` holds what the two executions share across the sync/async
 boundary: `to_sync(call, stream)` (an async stream re-exposed as a lazy sync iterator;
 the sync execution's portal drain and the worker-side upstream reader are the same
@@ -1272,17 +1333,24 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   entered before any cleanup it bridges is registered, so it stops after them. Every
   portal close is bounded by the shutdown timeout, and an expiry is recorded as a
   cleanup error.
-- **`AsyncExecution`** runs behind an `AsyncExitStack`; blocking sync components run on
-  a worker thread. Shutdown unwinds the stack behind a cancellation shield within the
-  shutdown timeout (30 s by default, `RIKO_SHUTDOWN_TIMEOUT`, `math.inf` for none), so
-  ambient cancellation of the shutdown task can never skip cleanup. A sync close or
+- **`AsyncExecution`** runs behind two `AsyncExitStack`s its driver task owns (`work`
+  for run, stream, and seed closes; `resources` for everything else); blocking sync
+  components run on a worker thread. The driver enters a value factory and its cleanup
+  as one entry, so a failing sibling resource cancels a pending factory and a value that
+  arrives late still gets its cleanup. Shutdown unwinds them in the driver task, and the
+  closing task's wait is shielded and bounded by the shutdown timeout (30 s by default,
+  `RIKO_SHUTDOWN_TIMEOUT`, `math.inf` for none), so ambient cancellation of the shutdown
+  task can never skip cleanup; at expiry the driver keeps unwinding in its own task. An
+  execution whose driver never started unwinds both stacks inline in the closing task
+  under the same shield and bound. A sync close or
   cleanup the unwind runs on a worker thread is abandoned at expiry
   (`asyncify.using(abandon_on_cancel=True)` in `riko/bado/_util.py`): the unwind records
   the `TimeoutError` and returns, the call finishes on its thread, and an error it
   raises afterwards is logged as a warning. A sync-closable seed closes inline on the
   event loop and is not bounded (strict xfail, owned by R11.lifecycle).
-- Shutdown order is explicit (stop accepting work → shielded unwind), not generic
-  exit-stack LIFO. The primary execution error is threaded into the exit stack's
+- Shutdown order is explicit (stop accepting work → hosted tasks stopped → run and
+  stream closes → resources unwound), not generic exit-stack LIFO. The primary
+  execution error is threaded into the exit stack's
   `__exit__` / `__aexit__`, so a resource context manager observes, replaces, or
   suppresses it under normal Python semantics and the execution surfaces the returned
   suppression. Plain cleanup callbacks (`queue_callback`, `queue_async_callback`, and
@@ -1341,8 +1409,10 @@ resource's sync cleanup callback, and its value's sync `close()` run on a worker
 the execution is closing, when the guarded `run_sync` would refuse; an awaitable the
 sync close returns is then awaited on the loop), a seed's sync close runs inline, a sync
 node's returned stream closes on a worker, and a sync context-manager lifecycle is
-entered through a `_WorkerLifecycle` async wrapper so both `__enter__` and `__exit__`
-run off-loop with exception info preserved.
+entered through a `WorkerLifecycle` async wrapper
+(`riko/execution/_resource_acquisition.py`), which the execution's driver task enters
+and exits, so both `__enter__` and `__exit__` run off-loop with exception info
+preserved.
 
 **Resource-model shape.** `Resource` stores `_plan`, `credential`, and `lazy` — no
 private subclass hierarchy and no field-pair invariants. `OneShotResource` /
@@ -1582,8 +1652,8 @@ run:
   `Pipeline` is safe but releases the run only when the abandoned generator is garbage
   collected and warns with a `ResourceWarning`; `async with pipeline.open()` is the
   prompt-release form. Under `ordered=False` each concurrent async map hosts its calls
-  in a root task of its own, so a bare `break` leaves the caller's scopes intact there
-  too (both rows of
+  in a task the execution's driver starts, so a bare `break` leaves the caller's scopes
+  intact there too (both rows of
   `tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`).
 - **Fluent authoring** derives definitions immutably in the definitions layer, with no
   normalize/runtime import: the canonical constructor takes `(workflow)` — it accepts a
@@ -1664,15 +1734,19 @@ on the caller thread and holds none). All executions on one event loop share one
 where `_BaseExecution._reserve_threads` and `_run_on_node_thread` live); a sync run's
 loop is its portal loop, and a sync run that never uses the portal reserves nothing.
 Each run reserves its whole demand
-(`ExecutionPlan.get_thread_demand(output, *, is_async=False)`, holders picked by
-`is_thread_holder(is_async=)`: a thread holder scores one plus the most any one input
+(`ExecutionPlan.get_thread_demand(output, *, is_async=False, limit=1)`, holders picked
+by `is_thread_holder(is_async=)`: a thread holder scores one plus the most any one input
 holds; a node whose module reads its inputs one at a time (`sequential_inputs`, derived
 for `union`/`join` by `has_sequential_inputs` in `riko/modules/_derive.py` and stamped
-on the wrapper) the most any one input holds; other nodes the sum of their inputs)
-before reading anything, so runs never hold part of a chain while waiting for the rest.
+on the wrapper) the sum of its `limit` busiest incoming edges (`heapq.nlargest`; an
+async run passes its `async_policy.limit`, so its fan-in pullers are counted, and
+`limit=1` is the most any one input holds); other nodes the sum of their inputs) before
+reading anything, so runs never hold part of a chain while waiting for the rest.
 A holder fed straight by an adjacent holder of the same kind (sync or async)
 (`_AsyncNodeOutput`/`_SyncNodeOutput`) reads its input without a worker trip yet still
-counts one thread; trimming that over-count is deferred. A run needing more than the
+counts one thread; trimming that over-count is deferred. Counting a fan-in per edge
+likewise over-counts a sync-only splitter's several edges into one `union`/`join`
+(deliberate; exact accounting is R7.fan-in C6's). A run needing more than the
 budget, or more than this execution's own open output streams leave free, raises
 `InvalidPipelineError`; other executions' runs wait, except a run read from a node
 thread (a stored workflow nested under a sync-only node), which raises when too few
@@ -1704,7 +1778,7 @@ one deliberate leak) enforce the model. A sync node stream whose only close is a
 raises `InvalidPipelineError` when built. A pipe's output, whole-stream or per item,
 must be the iterator its type declares; `require_stream`/`require_async_stream`
 (`riko/types/_streams.py`) raise `TypeError` for anything else. `AsyncExecution`'s
-`_RunStream` also carries the run's resolved context and thread limiter for its nodes,
+`_RunStream` also carries the run's resolved context and sync call worker for its nodes,
 and closes each value it holds once, last built first, on `_RunStream.aclose`, a failed
 build, or execution exit, by awaiting the value's own `aclose`; a sync node's stream
 (its `to_async` reader, registered inside the worker trip that calls the node, so an

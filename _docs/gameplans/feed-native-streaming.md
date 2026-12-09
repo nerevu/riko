@@ -327,7 +327,13 @@ switches `uniq`'s `limit` window from the last `limit` yielded keys to the last 
 seen keys, so a suppressed repeat refreshes its key. That changes v0.77.3 behavior and
 needs a CHANGES line when it lands. Its tripwire is
 `tests/public/test_modules.py::TestUniq::test_a_suppressed_repeat_keeps_its_key_in_the_window`
-(strict xfail), which flips when the rewrite lands.
+(strict xfail), which flips when the rewrite lands. Union's async path still reads its
+whole first input before yielding, and drains a secondary input before yielding it;
+their tripwires are
+`tests/public/test_modules.py::TestUnion::test_an_async_union_streams_its_first_input`
+and
+`tests/internal/test_modules.py::TestAsyncOperatorLaziness::test_async_union_yields_before_draining_a_secondary_input`
+(strict xfails), which flip when the rewrite lands.
 
 Earlier notes call it S1.
 

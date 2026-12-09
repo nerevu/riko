@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
+    from riko.bado._concurrent import StartSoon
     from riko.definitions._resource_definition import Resource, Values
     from riko.types._events import EventSink
     from riko.types._feed import AsyncEnvelopeStream, EnvelopeStream, _ItemEnvelope  # pyright: ignore[reportPrivateUsage]
@@ -56,7 +57,7 @@ if TYPE_CHECKING:
 
 type SyncExecSteps[T] = dict[PortKey, list[EnvelopeStream[T]]]
 type AsyncExecSteps[T] = dict[PortKey, list[AsyncEnvelopeStream[T]]]
-type Acquisition[T] = _Acquired[T] | _FailedAcquisition
+type Acquisition[T] = Acquired[T] | FailedAcquisition
 type Acquisitions = dict[Resource[Any], Acquisition[Any]]
 
 _budgets: RunVar[_ThreadBudget] | None = (
@@ -125,7 +126,7 @@ SHUTDOWN_MSG = "shutting down the execution"
 
 
 @define(frozen=True, slots=True)
-class _Acquired[T]:
+class Acquired[T]:
     """Holds a successfully acquired resource value for single-flight replay."""
 
     value: T
@@ -136,7 +137,7 @@ class _Acquired[T]:
 
 
 @define(frozen=True, slots=True)
-class _FailedAcquisition:
+class FailedAcquisition:
     """Holds a failed acquisition so repeated use replays the same error."""
 
     error: BaseException
@@ -265,6 +266,11 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
 
         """
         self.events.emit(event)
+
+    @property
+    def _tee_start_soon(self) -> StartSoon | None:
+        """Starts a tee's upstream reads in tasks of their own (never, by default)."""
+        return None
 
     def _require_open(self, action: str) -> None:
         if self._closing:
@@ -412,6 +418,7 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
     ) -> R:
         """Runs a node's blocking step on one of the run's node threads."""
         self._require_open("run work in")
+        # Python 3.14: `with _on_node_thread.set(True):` replaces the try/finally reset
         token = _on_node_thread.set(True)
 
         try:
@@ -443,8 +450,8 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
             to_sync: Pulls an async-only embed's output stream under a sync host.
 
         Returns:
-            The node's positional input streams, its acquired values as a resource view,
-            its embed for the host's mode, and a splitter's split limits.
+            A record containing the node's positional input streams, its acquired values
+            as a resource view, its host's embed, and a splitter's limits and read host.
 
         """
         module = node.module
@@ -461,11 +468,14 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
                 to_sync=to_sync,
             )
 
-        view = None if values is None else ResourceView(values)
-        tee_limits = self.settings.tee_limits if module.takes_tee_limits else None
+        takes_tee = module.takes_tee
 
         return ExecutionExtras(
-            others=inputs.others, resources=view, embed=embed, tee_limits=tee_limits
+            others=inputs.others,
+            resources=None if values is None else ResourceView(values),
+            embed=embed,
+            tee_limits=self.settings.tee_limits if takes_tee else None,
+            tee_start_soon=self._tee_start_soon if takes_tee else None,
         )
 
     @overload
@@ -481,7 +491,8 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
         Enters a synchronous ``cm`` on the execution exit stack.
 
         When ``cm`` only wraps an early close in an error group, the context managers
-        entered before it still see the original close.
+        entered before it still see the original close. Use ``enter_async_context`` for
+        a context manager that holds an async cancel scope or task group.
 
         Args:
             cm: A synchronous context manager to own for the execution.

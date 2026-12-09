@@ -10,11 +10,13 @@ iterator. Both share ``TeeRead`` and the tee helpers with ``Tee``.
 from __future__ import annotations
 
 from collections import deque
+from contextvars import copy_context
+from functools import partial
 from itertools import count
 from typing import TYPE_CHECKING, Self
 
 from riko.base._exceptions import PipelineStateError
-from riko.base._iterutils import log_failure
+from riko.base._iterutils import log_failures
 from riko.base._tee import (
     DEF_TEE_LIMITS,
     TeeLimits,
@@ -25,10 +27,15 @@ from riko.base._tee import (
 )
 
 from ._aiterutils import aauto_close
-from ._backend import CancelScope, Event, checkpoint, get_current_task
+from ._backend import CancelScope, Event, checkpoint, get_current_task, start_root_task
+from ._util import HostedTask
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterable
+
+    from ._concurrent import StartSoon
+
+_PENDING_READ = -1
 
 
 class AsyncTeeBranch[T]:
@@ -83,6 +90,11 @@ class AsyncTee[T]:
     waits on another task's read ends after that read. Cancel the consumer for a prompt
     exit.
 
+    With ``start_soon``, reads the source in a task that every reader awaits. Cancelling
+    a reader mid-read only stops its wait. The read still reaches every other branch.
+    Closing a branch while its consumer waits on another task's read instead cancels the
+    read and returns once its task has closed the source.
+
     Args:
         source: The items to share.
 
@@ -92,6 +104,10 @@ class AsyncTee[T]:
         limits: How many items a branch may queue, and what happens when it needs more
             (default: no bound, not strict). Unlike ``split``, ignores
             ``RIKO_BRANCH_BUFFER``. See ``TeeLimits``.
+
+        start_soon: Reads the source in its own task, e.g., a task group's
+            ``start_soon``. Default: None, i.e., the reader that needs the item reads
+            it.
 
     Raises:
         PipelineError: If
@@ -126,11 +142,14 @@ class AsyncTee[T]:
         "_advancer",
         "_buffers",
         "_error",
+        "_hosted_read",
         "_isolate",
         "_keys",
         "_limits",
+        "_read_context",
         "_read_done",
         "_source",
+        "_start_soon",
         "_state",
     )
 
@@ -140,14 +159,18 @@ class AsyncTee[T]:
         *,
         isolate: bool = False,
         limits: TeeLimits = DEF_TEE_LIMITS,
+        start_soon: StartSoon | None = None,
     ) -> None:
         self._limits = limits
+        self._start_soon = start_soon
+        self._read_context = copy_context()
         self._source: aauto_close[T] = aauto_close(source)
         self._isolate = isolate
         self._buffers: dict[int, deque[T]] = {}
         self._keys = count()
         self._advancer: int | None = None
         self._read_done: Event | None = None
+        self._hosted_read: HostedTask | None = None
         self._state = _TeeState.IDLE
         self._error: Exception | None = None
 
@@ -187,7 +210,7 @@ class AsyncTee[T]:
             with CancelScope(shield=True):
                 await self._source.aclose()
         except BaseException as failure:
-            log_failure(error, failure, "closing the source")
+            log_failures("closing the source", failure, primary=error)
 
             if not isinstance(failure, Exception):
                 raise
@@ -216,7 +239,8 @@ class AsyncTee[T]:
 
         return read
 
-    async def _aadvance(self, key: int, *, full: bool) -> None:
+    async def _aadvance(self, key: int, *, full: bool) -> TeeRead[T]:
+        """Publishes the next read and closes the source after a failure or close."""
         read = TeeRead[T]()
         interrupted: BaseException | None = None
 
@@ -238,23 +262,74 @@ class AsyncTee[T]:
 
         if interrupted is not None:
             raise interrupted
-        elif read.error is not None:
-            raise read.error
+
+        return read
+
+    async def _run_hosted_read(self, key: int, task: HostedTask, full: bool) -> None:
+        """Runs the hosted read by publishing its result for every waiting reader."""
+        try:
+            with task.scope:
+                self._advancer = get_current_task().id
+
+                if self._state is _TeeState.CLOSED:
+                    self._publish(TeeRead[T]())
+                    await self._aclose_source()
+                else:
+                    await self._aadvance(key, full=full)
+        finally:
+            if self._hosted_read is task:
+                self._hosted_read = None
+
+            task.done.set()
+
+    async def _run_hosted_read_in_context(
+        self, key: int, task: HostedTask, full: bool
+    ) -> None:
+        """
+        Runs the hosted read in this tee's context.
+
+        A source that sets a context variable in one read sees it in the next. A read
+        cancelled before it could start runs here instead, so it still publishes.
+        """
+        run = partial(self._run_hosted_read, key, task, full)
+
+        try:
+            await start_root_task(run(), context=self._read_context)
+        finally:
+            if not task.done.is_set():
+                await run()
 
     async def _apull(self, key: int) -> T:
         await checkpoint()
 
         while not (queued := self._require_buffer(key)):
-            if self._advancer is None:
-                self._advancer = get_current_task().id
-                self._state = _TeeState.READING
-                full = is_buffered(self._buffers, key, self._limits.buffer)
-                await self._aadvance(key, full=full)
-            else:
+            if self._advancer is not None:
                 if self._read_done is None:
                     self._read_done = Event()
 
                 await self._read_done.wait()
+            elif self._start_soon is None:
+                self._advancer = get_current_task().id
+                self._state = _TeeState.READING
+                full = is_buffered(self._buffers, key, self._limits.buffer)
+                read = await self._aadvance(key, full=full)
+
+                if read.error is not None:
+                    raise read.error
+            else:
+                self._state = _TeeState.READING
+                full = is_buffered(self._buffers, key, self._limits.buffer)
+                task = HostedTask()
+                self._advancer = _PENDING_READ
+                self._hosted_read = task
+                start_read = partial(self._run_hosted_read_in_context, key, task, full)
+
+                try:
+                    self._start_soon(start_read)
+                except BaseException:
+                    self._hosted_read = None
+                    self._publish(TeeRead[T]())
+                    raise
 
         return queued.popleft()
 
@@ -285,16 +360,24 @@ class AsyncTee[T]:
         Closes the source and ends every branch.
 
         While another task is reading upstream, returns at once and leaves the close
-        to that reader.
+        to that reader. With ``start_soon``, cancels that read instead and returns once
+        its task has closed the source. With no read in flight, closes the source in its
+        read context. Either way, it logs (instead of raising) a failure to close the
+        source after a read.
 
         Raises:
-            Exception: Whatever closing the source raises.
+            Exception: Whatever closing the source raises when no read is in flight.
 
         """
         self._buffers.clear()
-        deferred = self._advancer is not None
         self._state = _TeeState.CLOSED
 
-        if not deferred:
+        if self._hosted_read is not None:
+            await self._hosted_read.stop()
+        elif self._advancer is None:
             with CancelScope(shield=True):
-                await self._source.aclose()
+                if self._start_soon is None:
+                    await self._source.aclose()
+                else:
+                    close = self._source.aclose()
+                    await start_root_task(close, context=self._read_context)

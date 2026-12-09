@@ -159,8 +159,8 @@ def build_call(
             - ``others``: positional streams
             - ``resources``: bound resources
             - ``embed``: a loop's embed
-            - ``tee_limits``: the tee limits of a splitter decorated with
-              ``takes_tee_limits=True``
+            - ``tee_limits``, ``tee_start_soon``: the run's tee settings, delivered only
+              to the built-in ``split``
 
     Keyword Args:
         conf: The module configuration.

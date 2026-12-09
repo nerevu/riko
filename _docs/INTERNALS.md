@@ -362,7 +362,7 @@ sync when source is moved between package groups.
 - **Ownership lint.** `manage lint --ownership` (`riko/cli/_lint_ownership.py`, part of
   `lint --all`) checks that every stream the execution layer (`riko/execution/*.py`)
   builds reaches an owner: no `_Owned` wrapper; a run's `add` only inside its registrars
-  (`_register_port`, `build_envelope_stream`/`abuild_envelope_stream`, `_call_and_take`,
+  (`_register_port`, `build_envelope_stream`/`abuild_envelope_stream`,
   `_build_splitter_ports`/`_abuild_splitter_ports`, `_RunStream`);
   and a stream factory's result (`amap`, `async_iter`, `as_async`, `to_async`,
   `to_sync`, the unwrap and envelope adapters) is an owner's argument, returned or

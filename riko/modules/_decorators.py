@@ -665,7 +665,7 @@ def _aprocess_stream[T](
         Each result of every item, in stream order.
 
     """
-    return async_flat_map(wrapper, items, ordered=True)
+    return async_flat_map(wrapper, items)
 
 
 async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
@@ -1987,9 +1987,6 @@ class splitter[B: bool](Module[B]):  # noqa: N801
 
             assign (str): Field the streams are assigned to (default: the module name).
 
-            takes_tee_limits (bool): Passes a run's branch buffer and ``strict`` setting
-                to the pipe as its ``tee_limits`` keyword argument (default: False).
-
         Raises:
             TypeError: When an option the splitter does not read is passed, such as the
                 processor/operator-only ``pollable``, ``emit``, or ``skip_if``, or the
@@ -2175,5 +2172,22 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
         wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
-        vars(wrapper)["takes_tee_limits"] = self._opts.get("takes_tee_limits", False)
         return wrapper
+
+
+def takes_tee[W: SyncSplitterWrapper | AsyncSplitterWrapper](wrapper: W) -> W:
+    """
+    Marks a built-in splitter as taking a run's tee settings.
+
+    A run passes a marked splitter its tee settings as ``tee_limits`` and
+    ``tee_start_soon``.
+
+    Args:
+        wrapper: A ``splitter`` pipe callable.
+
+    Returns:
+        A marked version of the same ``splitter``.
+
+    """
+    vars(wrapper)["takes_tee"] = True
+    return wrapper
