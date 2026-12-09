@@ -1,0 +1,5 @@
+# Recording config for covdiff.py: per-test contexts need the ctrace core (sysmon
+# records no dynamic contexts), and subprocesses go unmeasured because their lines
+# carry only the empty context and would slow each traced child past its timeout.
+[run]
+core = ctrace

@@ -742,7 +742,10 @@ CLASS_HISTORY = {
             "parse_rss long url string parsed as feed text); 10b21aea (12-07 warm "
             "stored-workflow tag kept a replaced module's subtype); f16caa6d (12-08 "
             "module override changed generated built-in ids, catalog applied the "
-            "registry overlay twice)"
+            "registry overlay twice); <[DEV] Record covdiff contexts without "
+            "subprocesses> (12-08 covdiff recording run measured subprocesses under "
+            "ctrace and timed out the session probe; a coverage config, not "
+            "line-scannable)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

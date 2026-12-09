@@ -9,7 +9,8 @@ CUT and COVER are pytest node ids or prefixes (a file path, ``path::Class``, or
 ``path::Class::test``); a node id matches a prefix when it equals it or continues
 it with ``::`` or ``[``. The data file must hold per-test contexts:
 
-    COVERAGE_CORE=ctrace pytest --cov=riko --cov-context=test
+    pytest --cov=riko --cov-context=test \\
+        --cov-config=.claude/skills/tidy/covdiff.coveragerc
 
 Record over the default test paths (pass no path, or include the source files whose
 doctests are COVER ids): a run given only ``tests/`` records no doctest contexts. A

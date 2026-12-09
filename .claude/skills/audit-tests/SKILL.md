@@ -83,7 +83,8 @@ Add these only when their dimension is in scope:
   partition by ignore code), a `raises` of an attrs/dataclasses/anyio exception
   (`library-raises`), and tests whose every assert is `hasattr`/`callable`/
   `isinstance`/`is not None` with no `raises`/`warns` block (`trivial-assert`).
-- **Unique coverage:** `COVERAGE_CORE=ctrace pytest --cov=riko --cov-context=test`
+- **Unique coverage:** `pytest --cov=riko --cov-context=test
+  --cov-config=.claude/skills/tidy/covdiff.coveragerc`
   ranks suspects that add no unique lines. It only ranks; it never decides. Record over
   the default test paths (pass no path, or include the source files whose doctests are
   COVER ids), since a run given only `tests/` records no doctest contexts; a doctest id
