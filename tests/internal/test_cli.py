@@ -888,10 +888,31 @@ HELPER_CASES = [
     pytest.param({"a.py": _CHAIN, "b.py": "X = '_b'\n"}, (), 1, id="foreign-string"),
     pytest.param({"a.py": _CHAIN}, (("a.py", "_a"),), 0, id="kept"),
     pytest.param(
+        {"a.py": _CHAIN.replace("def _b(): ...", "def _b():\n    _b()")},
+        (),
+        0,
+        id="recursive-callee",
+    ),
+    pytest.param(
+        {"a.py": _CHAIN.replace("    _b()\n", "    _b()\n    _a()\n")},
+        (),
+        0,
+        id="recursive-helper",
+    ),
+    pytest.param(
         {"a.py": _STEPS, "b.py": "import a\nclass C(a.A):\n    def _go(self): ...\n"},
         (),
         0,
         id="foreign-override",
+    ),
+    pytest.param(
+        {
+            "a.py": _STEPS,
+            "b.py": "import a\nclass C(a.A):\n    def f(self, x):\n        x._step()\n",
+        },
+        (),
+        0,
+        id="subclass-module-attribute",
     ),
     pytest.param(
         {"a.py": _STEPS, "b.py": "class C:\n    def _go(self): ...\n"},
