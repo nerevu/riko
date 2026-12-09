@@ -31,6 +31,9 @@ Duplication: start from `python .claude/skills/tidy/reuse_scan.py --all` (code
 restating an existing helper's body, about 3 s) and hand each agent its
 subsystem's leads.
 
+Hotspots: rank candidate design hotspots by the top bug classes' recurring ref
+notes (`mistake_scan.py --classes`).
+
 ## behavior-audit
 
 Bug-class table: `mistake_scan.py --classes`.
