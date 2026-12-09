@@ -1313,8 +1313,8 @@ class TestAsyncMapStream:
         log: list[tuple[str, int]] = []
         reached = False
 
-        async with build(closed, log) as stream:
-            with fail_after(1):
+        with fail_after(1):
+            async with build(closed, log) as stream:
                 await anext(stream)
                 await async_sleep(0.01)
                 closer = require_closer(stream, is_async=True)

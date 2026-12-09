@@ -38,6 +38,10 @@ _LOCAL_PLAN = {"slices": [{"id": "S1"}]}
 _LANE_PLAN = {"lanes": {"L1": {"owner": "user", "slices": [{"id": "D1"}]}}}
 _X1_HEADING = "## X1: First\n\n"
 _Q_RIDER = {"id": "a", "lands_with": ["X1.q"]}
+_SCAFFOLD_RULES = [
+    re.compile(rule)
+    for rule in ("has no Markdown home$", "unlocks nothing$", "names unknown area ")
+]
 
 _RENDER_TEXT = """## Areas
 
@@ -136,10 +140,6 @@ Split it.
 
 **R92: needs the side.** Detail.
 
-### M92: Side release
-
-### M94: Branch release
-
 ### M93: Preview
 
 ### R95: Fork
@@ -181,10 +181,7 @@ _LANE_REFS = [f"L1.{key}" for key in "abcde"]
 
 _FOCUS_PLAN = {
     "phases": {"R90": {"area": "core", "slices": [{"id": "a"}]}},
-    "milestones": {
-        "M90": {"blocked_by": _LANE_REFS},
-        "M91": {"blocked_by": ["M90", "R90.a"]},
-    },
+    "milestones": {"M90": {"blocked_by": _LANE_REFS}, "M91": {"blocked_by": ["R90.a"]}},
     "lanes": {"L1": {"owner": "user", "slices": [{"id": key} for key in "abcde"]}},
 }
 _EXIT_PLAN = {
@@ -196,7 +193,8 @@ _EXIT_PLAN = {
             "slices": [{"id": "a"}],
         },
         "R81": {"area": "core"},
-    }
+    },
+    "milestones": {"M80": {"blocked_by": ["R80"]}},
 }
 _R80_HEADING = "### R80: Main\n\n"
 _R80_EXITS = "**R80.add: A.** a\n\n**R80.migrate: B.** b\n\n**R80.delete: C.** c\n\n"
@@ -208,8 +206,16 @@ _R80_CLOSURE = (
 
 
 def _plan(phases: dict[str, object], **tables: object) -> PlanningData:
-    """Builds planning data from one plan file and no Markdown."""
-    return PlanningData.from_documents({"plan": {"phases": phases, **tables}}, {})
+    """Builds planning data from one plan file and an empty Markdown file."""
+    plan = {"phases": phases, **tables}
+    return PlanningData.from_documents({"plan": plan}, {"plan.md": ""})
+
+
+def _get_problems(data: PlanningData, *tested: str) -> list[Problem]:
+    """Gets a plan's problems but those of scaffold rules no tested message matches."""
+    noise = [rule for rule in _SCAFFOLD_RULES if not any(map(rule.search, tested))]
+    problems = data.gen_problems(_TODAY)
+    return [p for p in problems if not any(rule.search(str(p)) for rule in noise)]
 
 
 PLANNING_STATUSES = [
@@ -391,7 +397,7 @@ PLANNING_PROBLEMS = [
     pytest.param(
         {"phases": {"X1": {"slices": [{"id": "a"}, {"id": "a"}]}}},
         "",
-        "id X1.a is declared more than once",
+        ("id X1.a is declared more than once", "refs X1.a form a cycle"),
         id="duplicate-slice",
     ),
     pytest.param(
@@ -526,7 +532,7 @@ PLANNING_PROBLEMS = [
     pytest.param(
         {"phases": {"X1": {"doc": "plan.md"}, "X2": {}}},
         f"{_X1_HEADING}**X2: Needs it.** Text.",
-        "edge X1 does not have",
+        "lead-in 'X2' in plan.md gives a reason for an edge X1 does not have",
         id="reason-without-edge",
     ),
     pytest.param(
@@ -542,7 +548,10 @@ PLANNING_PROBLEMS = [
         id="exit-lead-in-off-the-main-track",
     ),
     pytest.param(
-        {"phases": {"X1": {}}}, "", "planning phase X1 unlocks nothing", id="dead-end"
+        {"phases": {"X1": {}, "X2": {"blocked_by": ["X1"]}}},
+        "",
+        "planning phase X2 unlocks nothing",
+        id="dead-end",
     ),
     pytest.param(
         {"phases": {"X1": {}}},
@@ -810,32 +819,29 @@ class TestPlanningData:
 
     @pytest.mark.parametrize(("phases", "milestones"), LIVE_PHASES)
     def test_live_phase_is_no_dead_end(self, phases, milestones):
-        problems = _plan(phases, milestones=milestones).gen_problems(_TODAY)
-        assert "unlocks nothing" not in "\n".join(map(str, problems))
+        data = _plan(phases, milestones=milestones)
+        assert _get_problems(data, "unlocks nothing") == []
 
     @pytest.mark.parametrize(("phases", "milestones"), RELEASE_REACHES)
     def test_slice_a_milestone_waits_for_is_no_orphan(self, phases, milestones):
-        problems = _plan(phases, milestones=milestones).gen_problems(_TODAY)
-        assert "gates no milestone" not in "\n".join(map(str, problems))
+        assert _get_problems(_plan(phases, milestones=milestones)) == []
 
     def test_deferred_slice_leaves_the_chain(self):
         slices = [{"id": "a", "deferred": True}, {"id": "b", **_LANDED}, {"id": "c"}]
-        problems = _plan({"X1": {"slices": slices}}).gen_problems(_TODAY)
-        assert "landed before" not in "\n".join(map(str, problems))
+        assert _get_problems(_plan({"X1": {"slices": slices}})) == []
 
     @pytest.mark.parametrize(("plan", "text", "problem"), PLANNING_PROBLEMS)
     def test_problems_name_the_offending_id(self, plan, text, problem):
         docs = {} if text is None else {"plan.md": text}
-        problems = PlanningData.from_documents({"plan": plan}, docs).gen_problems(
-            _TODAY
-        )
-        assert problem in "\n".join(map(str, problems))
+        data = PlanningData.from_documents({"plan": plan}, docs)
+        expected = [problem] if isinstance(problem, str) else [*problem]
+        assert list(map(str, _get_problems(data, *expected))) == expected
 
     @pytest.mark.parametrize(("text", "is_open"), EXIT_CLOSURES)
     def test_exits_must_close_the_phase(self, text, is_open):
         data = PlanningData.from_documents({"plan": _EXIT_PLAN}, {"plan.md": text})
-        problems = list(data.gen_problems(_TODAY))
-        assert (Problem(_R80_CLOSURE, "missing_home") in problems) is is_open
+        closure = [Problem(_R80_CLOSURE, "missing_home")] if is_open else []
+        assert _get_problems(data) == closure
 
     @pytest.mark.parametrize(("phases", "problem"), MISSING_HOMES)
     def test_missing_homes_have_their_own_kind(self, phases, problem):
@@ -1052,7 +1058,7 @@ _TRACK_PHASES = {
     "R94": {"area": "edge"},
     "R95": {"area": "tail", "blocked_by": ["R91", "R92"]},
     "R96": {"area": "tail", "blocked_by": ["R95", "R91.q"]},
-    "R97": {"area": "tail", "blocked_by": ["R95", "R92.s"]},
+    "R97": {"area": "tail", "blocked_by": ["R95"]},
 }
 
 
