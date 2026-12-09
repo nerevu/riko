@@ -99,7 +99,10 @@ Inputs:
     --tests        also scan ``tests/``
     --classes      print the class table instead of scanning: per class, ranked by fix
                    count, its rule codes (or ``probe-only``), count, refs, an audit
-                   ``probe:`` and the ``safe:`` shapes ruled not to be defects
+                   ``probe:``, the ``safe:`` shapes ruled not to be defects, and
+                   any ``guard:``, the test that covers the class (or the slice of
+                   it the guard names); a new fix inside a guarded slice means the
+                   guard has a hole
     --unclassified lists the ``[FIX]`` commits since the last tag (or ``--since REF``)
                    that no class's refs and no ``NON_BEHAVIORAL`` entry cite, one
                    ``sha subject`` per line; exits 1 when any is listed
@@ -302,6 +305,7 @@ class BugClass(NamedTuple):
     refs: str
     probe: str
     safe: str
+    guard: str = ""
 
     @property
     def count(self) -> int:
@@ -369,6 +373,12 @@ CLASS_HISTORY = {
             "`async_drain` leaving its source open (the exit stack owns seeds); an "
             "owned async stream's `aclose` bridged through the already-live portal; a "
             "real context manager's `__exit__` keeping its Python semantics"
+        ),
+        (
+            "tests/public/test_module_close.py::TestModuleClose (partial: module side "
+            "only; every list_modules() entry's opened file or URL, embed, or second "
+            "input on early close, unread close, and mid-stream error, both colors; "
+            "execution, bado, and seed closes still need the probe)"
         ),
     ),
     "truthiness": BugClass(
@@ -1829,7 +1839,12 @@ def gen_class_table() -> Iterator[str]:
         yield f"## {kind}: {rules}; fixed {entry.count}x"
         yield f"refs: {entry.refs}"
         yield f"probe: {entry.probe}"
-        yield f"safe: {entry.safe}\n"
+        yield f"safe: {entry.safe}"
+
+        if entry.guard:
+            yield f"guard: {entry.guard}"
+
+        yield ""
 
 
 def _quote(text: str) -> str:
@@ -1869,7 +1884,8 @@ def build_class_history_source(history: dict[str, BugClass] | None = None) -> st
     lines = ["CLASS_HISTORY = {"]
 
     for name, entry in (CLASS_HISTORY if history is None else history).items():
-        fields = [_build_field(text) for text in (entry.refs, entry.probe, entry.safe)]
+        texts = (entry.refs, entry.probe, entry.safe, *filter(None, [entry.guard]))
+        fields = [_build_field(text) for text in texts]
         joined = ", ".join(f.strip().removesuffix(",") for f in fields)
         flat = all("\n" not in f for f in fields)
 

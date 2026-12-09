@@ -339,6 +339,14 @@ def test_class_table_lists_every_class_with_rules_or_probe(capsys):
     assert out.count("\n## ") + out.startswith("## ") == len(mistake_scan.CLASS_HISTORY)
     assert "## kwarg-shadow: RM1001; fixed " in out
     assert "## races: probe-only; fixed " in out
+    assert "\nguard: tests/public/test_module_close.py::TestModuleClose (" in out
+
+
+def test_every_guard_names_a_test_class_that_exists():
+    for entry in mistake_scan.CLASS_HISTORY.values():
+        if entry.guard:
+            path, name = entry.guard.split(" ")[0].split("::")
+            assert f"\nclass {name}" in (mistake_scan.ROOT / path).read_text()
 
 
 @pytest.mark.parametrize(
@@ -411,12 +419,13 @@ def test_subject_ref_counts_as_one_item(refs, count):
 
 
 @pytest.mark.parametrize("refs", QUOTED_SUBJECTS)
-def test_rewrap_round_trips_a_subject_ref(refs):
+@pytest.mark.parametrize("guard", [(), ("g",)], ids=["no-guard", "guard"])
+def test_rewrap_round_trips_a_subject_ref(refs, guard):
     wrapped = f"{refs}; {'word ' * 20}end"
-    history = {"close": mistake_scan.BugClass(wrapped, "p", "s")}
+    history = {"close": mistake_scan.BugClass(wrapped, "p", "s", *guard)}
     tree = ast.parse(mistake_scan.build_class_history_source(history))
     strings = [node.value for node in ast.walk(tree) if isinstance(node, ast.Constant)]
-    assert strings == ["close", wrapped, "p", "s"]
+    assert strings == ["close", wrapped, "p", "s", *guard]
 
 
 @pytest.fixture
