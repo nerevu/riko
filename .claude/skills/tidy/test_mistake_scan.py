@@ -382,13 +382,17 @@ def test_unclassified_lists_fixes_no_class_cites(monkeypatch, capsys, cited, exp
         pytest.param("bbbb2222", "unexplained: parity", id="unexplained"),
         pytest.param("cccc3333", "unexplained: close", id="two-classes"),
         pytest.param("ffff6666", "uncited", id="uncited"),
+        pytest.param("abab1212", "unexplained: parity", id="found-by-tag-only"),
+        pytest.param("cdcd3434", "explained: parity", id="note-and-found-by-tag"),
         pytest.param("aaaa11119f", "explained: parity", id="long-sha"),
     ],
 )
 def test_status_reads_replay_status_from_the_table(monkeypatch, capsys, sha, expected):
     history = {
         "parity": mistake_scan.BugClass(
-            "aaaa1111 (11-01 a; note); bbbb2222 (11-02 b); cccc3333 (11-03 c; note)",
+            "aaaa1111 (11-01 a; note); bbbb2222 (11-02 b); cccc3333 (11-03 c; note); "
+            "abab1212 (11-06 f; found by close probe); cdcd3434 (11-07 g; note; found "
+            "by close probe)",
             "",
             "",
         ),

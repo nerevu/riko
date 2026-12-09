@@ -12,6 +12,9 @@ through `partial`, `repeat`, and `**kwargs`; and
 `.claude/skills/tidy/mistake_scan.py --since <ref>` or `--all --rule <code>` covers
 the defect classes past fixes repaired.
 
+For each finding, name the bug class whose `probe:` surfaced it (or "none"), so
+`/triage` can tag its ref `; found by <class> probe`.
+
 Typing: confirm an inferred type with `python .claude/skills/tidy/reveal_types.py
 module:expr ...` instead of a hand-written `reveal_type` file.
 
@@ -31,10 +34,14 @@ subsystem's leads.
 ## behavior-audit
 
 Bug-class table: `mistake_scan.py --classes`.
+For each finding, name the bug class whose `probe:` surfaced it (or "none"), so
+`/triage` can tag its ref `; found by <class> probe`.
 
 ## repo-behavior-audit
 
 Bug-class table: `mistake_scan.py --classes`.
+For each finding, name the bug class whose `probe:` surfaced it (or "none"), so
+`/triage` can tag its ref `; found by <class> probe`.
 
 ## diagnose
 

@@ -197,6 +197,7 @@ type ReplayStatus = Literal[
 _DATED = r"(?= \(\d\d-\d\d )"
 _NONE_RECORDED = "none recorded yet"
 _REF_GROUP = re.compile(r"\(\d\d-\d\d ([^()]*(?:\([^()]*\)[^()]*)*)\)")
+_FOUND_BY = re.compile(r"; found by [\w-]+ probe$")
 _CITED_GROUP = re.compile(rf"\b([0-9a-f]{{7,40}}) {_REF_GROUP.pattern}")
 _CITED_SHA = re.compile(rf"\b[0-9a-f]{{7,40}}\b{_DATED}")
 _SUBJECT_REF = re.compile(rf"<([^<>\n]+)>{_DATED}")
@@ -2002,14 +2003,16 @@ def get_replay_status(sha: str) -> tuple[ReplayStatus, list[str]]:
     Shas compare on their first 8 characters; a ``<subject>`` ref cites the commit in
     HEAD's history whose subject equals it. The classes are every class citing the
     fix for ``probe-only``, the ruled ones for ``explained``, the ruled ones whose
-    citing ref has no ``;`` note for ``unexplained``, and none otherwise.
+    citing ref has no ``;`` note for ``unexplained``, and none otherwise. A trailing
+    ``; found by <class> probe`` tag says which audit probe found the fix; it is no
+    note.
     """
     short = sha[:8]
     codes = _get_rule_codes()
     index = load_subject_index([entry.refs for entry in CLASS_HISTORY.values()])
     notes = {
         kind: [
-            ";" in group
+            ";" in _FOUND_BY.sub("", group)
             for cited, group in _gen_cited_groups(entry.refs, index)
             if cited[:8] == short
         ]
