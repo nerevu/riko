@@ -16,6 +16,7 @@ from pathlib import PurePath
 from typing import TYPE_CHECKING, Protocol
 
 from riko.base._funcutils import map_values
+from riko.base._iterutils import gen_non_null
 from riko.base._strutils import pythonise
 from riko.base._typing import import_or_else
 from riko.definitions._workflow_definition import Workflow
@@ -200,13 +201,7 @@ class CompositeStore:
             The ``ResolvedWorkflow``, or ``None`` if no store has ``name``.
 
         """
-        found = None
-
-        for store in self._stores:
-            if (found := store.load(name)) is not None:
-                break
-
-        return found
+        return next(gen_non_null(store.load(name) for store in self._stores), None)
 
 
 class DirectoryStore:
