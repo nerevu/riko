@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from riko.base._exceptions import UnsupportedModuleError, UnsupportedWorkflowError
 from riko.base._typing import import_or_else
+from riko.definitions._module_definition import ModuleDefinition
 
 if TYPE_CHECKING:
     from riko.types._wrappers import AnyModuleWrapper, Interface
@@ -69,12 +70,4 @@ def load_interfaces(
 
     """
     module = _load_module(name, builtin, loader)
-    available: set[Interface] = set()
-
-    if getattr(module, "pipe", None) is not None:
-        available.add("pipe")
-
-    if getattr(module, "async_pipe", None) is not None:
-        available.add("async_pipe")
-
-    return frozenset(available)
+    return ModuleDefinition.from_module(module).interfaces
