@@ -2106,17 +2106,14 @@ A milestone, not an R-phase. Decided 2026-10-04; R5C moved before it (user, 2026
 deletes `Sinks` and `riko.modules.write`, both STABLE today; announcing them and then
 deleting them would break the first public surface.
 
-**announcement-post: the gate needs a written post.** The gate includes a written
-announcement post, and every claim in it must be true.
-
 Gate: M1 (which brings R4C's bare decorator form and `Pipeline.open()`, and R7's
 `subscribe`/`publish`/`split`), R4L, R4E, R5C, the
 [release-readiness.md §9.1](release-readiness.md#91-merge-gate-features--main) defect
-rows, green wheel/sdist smoke steps in `publish.yml`, and a written announcement post.
-Acceptance: every code sample in `README.rst` and `docs/COOKBOOK.rst` runs on the
-released wheel, and every claim in the post is true. M2 is **not** the 1.0 gate: the
-unified `riko` CLI (announced as "next up"), R6, and the rest of release-readiness §9
-follow it.
+rows, and green wheel/sdist smoke steps in `publish.yml`. Acceptance: every code sample
+in `README.rst` and `docs/COOKBOOK.rst` runs on the released wheel. M2 enables the
+announcement post (the announcement-post lane) rather than waiting on it. M2 is **not**
+the 1.0 gate: the unified `riko` CLI (announced as "next up"), R6, and the rest of
+release-readiness §9 follow it.
 
 ### M3: Monthly-invoicing release
 
@@ -4275,8 +4272,8 @@ and the riko script names in `TIMING_RULES` match only riko's gate commands, so
 from the project's `.claude/land/land.toml` instead (approved 2026-12-01).
 
 **announcement-post: M2 announcement post.** The written post that announces the first
-public 0.x release; every claim in it must be true on the released wheel, so it waits on
-M1, R4L, R4E, and R5C, whose features it announces.
+public 0.x release. M2 enables it rather than requiring it: the post follows the
+release, and every claim in it must be true on the released wheel.
 
 **planning-data: Generated planning data.** Phase status, order, landing dates, slices,
 and tripwire ownership get one source of truth in TOML, and every view of them is

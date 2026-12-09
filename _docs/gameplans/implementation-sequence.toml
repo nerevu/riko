@@ -219,7 +219,7 @@ slices = [
 blocked_by = ["R4C", "R4D", "R5A", "R7.fan-in", "R7.pubsub"]
 
 [milestones.M2]
-blocked_by = ["M1", "R4L", "R4E", "R5C", "announcement-post"]
+blocked_by = ["M1", "R4L", "R4E", "R5C"]
 
 [milestones.M3]
 blocked_by = [
@@ -327,7 +327,7 @@ slices = [
 
 [lanes.announcement-post]
 owner = "user"
-blocked_by = ["M1", "R4L", "R4E", "R5C"]
+blocked_by = ["M2"]
 
 [lanes.planning-data]
 owner = "user"
