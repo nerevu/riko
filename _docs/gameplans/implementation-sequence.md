@@ -2293,15 +2293,15 @@ one opportunity into many documents, which `Pipeline.map` alone cannot express.
 `diff_schema`, `validate_schema`, and `SchemaDriftReport` are the riko half of every
 boundary check.
 
-**highergov-feed.source-schema-adapters: every boundary checked.** CSV, HigherGov API,
-scrape output, Airtable, and Pipedrive each have an adapter over the generic contract.
+Gate: M2, and the highergov-feed `acceptance-fixtures`, `callable-nodes`, and
+`schema-drift-core` slices. Acceptance: the golden fixtures, including the Airtable
+table and Pipedrive field-definition responses, run through `Pipeline.map`/`flat_map`
+and the schema contract on the released wheel, match the pre-riko output, and fail a
+removed required field before transformation.
 
-Gate: M2, and the highergov-feed `acceptance-fixtures`, `callable-nodes`,
-`schema-drift-core`, `source-schema-adapters`, `integration`, and `drift-sentinel`
-slices. Acceptance: the plan's HigherGov-first definition of done holds in production.
-The migrated callables run through `Pipeline.map`/`flat_map` with no direct executor
-code, removed required fields fail before transformation, golden fixtures match the
-pre-riko output, and one drift report covers every source at its earliest boundary.
+M7 enables HigherGov's adoption rather than waiting on it: the HigherGov repository's
+`source-schema-adapters`, `integration`, and `drift-sentinel` slices follow the release,
+and production findings feed back through `execution-hardening`.
 
 **Not in M7:** `feed-native-integration`, which M9 gates; the HigherGov
 `execution-hardening`, `row-stream-csv`, and `shared-projections` slices, which
@@ -2353,20 +2353,19 @@ A milestone, not an R-phase, per [highergov-feed.md](highergov-feed.md) and
 **M7: HigherGov already runs in production.** Streaming replaces a working
 `Pipeline` integration rather than standing in for one.
 
-**highergov-feed.feed-native-integration: HigherGov's async paths stream.** Its
-sources and parsers run Feed-native through the common `Pipeline` execution bridge,
-which brings `feed-native-streaming.source-normalization` and
-`feed-native-streaming.timeout` with it.
+**feed-native-streaming.source-normalization and timeout: Feed-native sources.**
+HigherGov's async sources and parsers run Feed-native through the common `Pipeline`
+execution bridge, and a source blocked past its deadline times out.
 
 **feed-native-streaming.streaming-fetch: bounded-memory fetches.** Without it a
 Feed-native parser still reads a fully buffered body, so a large or slow HigherGov
 fetch holds the whole response in memory.
 
-Gate: M7, `highergov-feed.feed-native-integration`, and
-`feed-native-streaming.streaming-fetch`. Acceptance: HigherGov's migrated async fetches
-run on Feed-native sources and parsers with no whole-source materialization, a fetch
-holds bounded memory whatever the body size, and a source blocked past its deadline
-times out.
+Gate: M7, and the feed-native-streaming `source-normalization`, `timeout`, and
+`streaming-fetch` slices. Acceptance: async fetches run on Feed-native sources and
+parsers with no whole-source materialization, a fetch holds bounded memory whatever the
+body size, and a source blocked past its deadline times out. M9 enables HigherGov's
+`feed-native-integration` slice rather than waiting on it.
 
 **Not in M9:** the other Feed-native operator rewrites (`lazy-operators`,
 `bounded-reducers`) and the remaining HigherGov slices (`execution-hardening`,

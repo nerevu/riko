@@ -14,7 +14,7 @@ blocked_by = ["highergov-feed.acceptance-fixtures"]
 
 [[slices]]
 id = "source-schema-adapters"
-blocked_by = ["highergov-feed.schema-drift-core"]
+blocked_by = ["M7"]
 
 [[slices]]
 id = "integration"
@@ -26,11 +26,7 @@ blocked_by = ["highergov-feed.source-schema-adapters"]
 
 [[slices]]
 id = "feed-native-integration"
-blocked_by = [
-  "highergov-feed.integration",
-  "feed-native-streaming.source-normalization",
-  "feed-native-streaming.timeout",
-]
+blocked_by = ["highergov-feed.integration", "M9"]
 
 [[slices]]
 id = "execution-hardening"

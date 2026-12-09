@@ -281,9 +281,6 @@ blocked_by = [
   "highergov-feed.acceptance-fixtures",
   "highergov-feed.callable-nodes",
   "highergov-feed.schema-drift-core",
-  "highergov-feed.source-schema-adapters",
-  "highergov-feed.integration",
-  "highergov-feed.drift-sentinel",
 ]
 
 [milestones.M8]
@@ -292,7 +289,8 @@ blocked_by = ["M2", "mcp.streamable-http", "mcp.mcp-discovery"]
 [milestones.M9]
 blocked_by = [
   "M7",
-  "highergov-feed.feed-native-integration",
+  "feed-native-streaming.source-normalization",
+  "feed-native-streaming.timeout",
   "feed-native-streaming.streaming-fetch",
 ]
 
