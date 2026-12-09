@@ -7,6 +7,7 @@ from enum import Enum, auto
 from typing_extensions import TypeIs
 
 
+# Python 3.15: a built-in sentinel replaces `MissingType` and its `__reduce__`
 class MissingType:
     def __repr__(self) -> str:
         return "<MISSING>"

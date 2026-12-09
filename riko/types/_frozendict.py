@@ -232,6 +232,7 @@ def _json_freeze_items[K](
     return map_keys_and_values(_require_key, freeze_item, item)
 
 
+# Python 3.15: the built-in `frozendict` replaces this class (keep `from_frozen`)
 @attrs.define(frozen=True, slots=True, eq=False, repr=False, init=False)
 class FrozenDict[K, V](Mapping[K, V]):
     """

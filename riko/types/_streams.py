@@ -48,8 +48,11 @@ type ItemValue = ItemOrValue | list[ItemOrValue]
 type ItemLike = Item | Mapping[str, ItemValue]
 type ItemValueLike = ItemLike | ItemValue
 
+# Python 3.13: inline type-parameter defaults (`[T_co = Item]`) replace this TypeVar
 T_co = TypeVar("T_co", covariant=True, default=Item)
 
+# Python 3.13: alias defaults (`type Stream[T = Item] = Iterator[T]`) fold each `*Of`
+# alias into its `Item` twin, here and in the async block
 # Sync
 type StreamOf[T] = Iterator[T]
 type Stream = StreamOf[Item]

@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from riko.types._wrappers import AsyncFunc, Func
     from riko.types.modules import Conf
 
+# Python 3.13: `def is_mapping[K = str, V = object](...)` replaces these TypeVars
 _KT = TypeVar("_KT", default=str)
 _VT = TypeVar("_VT", default=object)
 
