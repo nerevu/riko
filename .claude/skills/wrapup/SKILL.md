@@ -410,36 +410,36 @@ as a user step.
 
 End with a short manifest: the **verdict** (routine: the handover commits everything
 wrapup changed, with its rehearsed step table and the step-4 gate results; or `/land`
-needed, naming the unanticipated follow-up and which landed gate it invalidated),
-tidy's fixes and open findings, on a phase branch the
-**merge check** (due or not yet, with the commits/days/diff numbers and the reason; when
-due, the next pre-merge review step: the GPT audits still to run or triage, or
-`/deep-repo-audit` once all three are triaged), the **next three docket items** (as
-recorded in the handoff preamble, each with its owner), the **suggested command** to run
-after `/clear` (in a code block, ready to paste), each file updated and the one-line
-reason, anything deliberately not updated (and why), the number of turns used against
-the eight-turn budget, and confirmation the session is safe to clear, a reminder (when
-the planning TOML or a lead-in changed) to push and then ask Claude to regenerate
-(`manage codegen --progress`) and republish the progress view, and any
-**script candidates**: candidates come from the main loop as much as from subagents: any
-helper script written this session into the scratchpad or `/tmp` (inline heredoc scripts
-included), any scan, count, or cross-check run by hand three or more times, and any
-subagent whose completion notice shows a long run (roughly 10+ minutes or 50+ tool
-calls) on mechanical, repeatable work or that wrote its own helper scripts (slicing or
-replaying diffs, rebuilding tables, bulk renames, rehearsing commits, auditing memory).
-Name each one's task, duration, and tool count, and the script it suggests (name,
-inputs, outputs, and home, such as beside the skill that launched the agent). Propose
-them only; build one when the user agrees. Save each candidate's draft (or the agent's
-own script) in `.claude/skills/drafts/` with a header docstring (purpose, inputs,
-outputs, origin date), and cite that path in the report and handoff. Then put every
-draft saved this session to the user with AskUserQuestion — promote (as a skill helper,
-a basedpyright/lint gate, or a new lint module), defer with a trigger, or drop (a
-dropped or folded draft moves to `.claude/skills/disposed/`, never deleted) — with
-measured numbers from running it, and record the ruling in the handoff; a saved draft is
-never left undecided. Parked drafts get the same question once they age: add the five
-oldest files that `find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and
-`touch` each one deferred so it returns 14 days later. Deferral is bounded, so no draft
-lingers:
+needed, naming the unanticipated follow-up and which landed gate it invalidated), tidy's
+fixes and open findings, on a phase branch the **merge check** (due or not yet, with the
+commits/days/diff numbers and the reason; when due, the next pre-merge review step: the
+GPT audits still to run or triage, or `/deep-repo-audit` once all three are triaged),
+the **next three docket items** (as recorded in the handoff preamble, each with its
+owner), the **suggested command** to run after `/clear` (in a code block, ready to
+paste), each file updated and the one-line reason, anything deliberately not updated
+(and why), the number of turns used against the eight-turn budget, and confirmation the
+session is safe to clear, a reminder (when the planning TOML or a lead-in changed) to
+push and then ask Claude to regenerate (`manage codegen --progress`), check its layout
+with `python .claude/skills/wrapup/shot_progress.py` when the page's layout changed, and
+republish the progress view, and any **script candidates**: candidates come from the
+main loop as much as from subagents: any helper script written this session into the
+scratchpad or `/tmp` (inline heredoc scripts included), any scan, count, or cross-check
+run by hand three or more times, and any subagent whose completion notice shows a long
+run (roughly 10+ minutes or 50+ tool calls) on mechanical, repeatable work or that wrote
+its own helper scripts (slicing or replaying diffs, rebuilding tables, bulk renames,
+rehearsing commits, auditing memory). Name each one's task, duration, and tool count,
+and the script it suggests (name, inputs, outputs, and home, such as beside the skill
+that launched the agent). Propose them only; build one when the user agrees. Save each
+candidate's draft (or the agent's own script) in `.claude/skills/drafts/` with a header
+docstring (purpose, inputs, outputs, origin date), and cite that path in the report and
+handoff. Then put every draft saved this session to the user with AskUserQuestion —
+promote (as a skill helper, a basedpyright/lint gate, or a new lint module), defer with
+a trigger, or drop (a dropped or folded draft moves to `.claude/skills/disposed/`, never
+deleted) — with measured numbers from running it, and record the ruling in the handoff;
+a saved draft is never left undecided. Parked drafts get the same question once they
+age: add the five oldest files that
+`find .claude/skills/drafts -maxdepth 1 -type f -mtime +14` lists, and `touch` each one
+deferred so it returns 14 days later. Deferral is bounded, so no draft lingers:
 
 - Each draft carries a header line
   `Deferred: N/2, last YYYY-MM-DD, trigger: <event>, uses since: K`, updated at every
