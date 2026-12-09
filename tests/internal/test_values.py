@@ -1339,6 +1339,10 @@ LIMIT_REJECTIONS = [
 
 
 class TestRequireGuards:
+    @pytest.mark.parametrize(("value", "minimum"), [(inf, 1), (4, 1), (0, 0)])
+    def test_require_limit_passes_a_valid_limit_through(self, value, minimum):
+        assert require_limit(value, minimum=minimum) == value
+
     @pytest.mark.parametrize(("require", "value"), _INVALID)
     def test_document_error_is_the_default(self, require, value):
         with pytest.raises(InvalidPipelineError, match="field"):
@@ -1348,10 +1352,6 @@ class TestRequireGuards:
     def test_caller_can_pick_the_error(self, require, value):
         with pytest.raises(ValueError, match="field"):
             require(value, "field", error=ValueError)
-
-    @pytest.mark.parametrize(("value", "minimum"), [(inf, 1), (4, 1), (0, 0)])
-    def test_require_limit_passes_a_valid_limit_through(self, value, minimum):
-        assert require_limit(value, minimum=minimum) == value
 
     def test_require_limit_names_the_limit_in_its_error(self):
         with pytest.raises(ValueError, match=r"^buffer must be at least 1, got 0$"):

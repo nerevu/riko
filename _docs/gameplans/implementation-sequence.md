@@ -2918,7 +2918,7 @@ lands as sub-slices, each leaving the suite green (user):
   source's own cancellation from an outside `task.cancel()`, so today that cancellation
   escapes as a bare cancel; once the single driver reads sources in a task it owns, it
   raises `CancelledCallError` there. Tripwire:
-  `TestAsyncMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` in
+  `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` in
   `tests/internal/test_stream_helpers.py` (strict xfail).
 - **C5, close ownership:** the execution owns the skipped worker closes, the
   `AsyncTee` source close, and the deferred `Tee` close; the three unbounded shields go

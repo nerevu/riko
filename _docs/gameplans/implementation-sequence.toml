@@ -155,7 +155,7 @@ slices = [
   { id = "settings", lands_with = ["R7.definition", "R7.fan-in"] },
   { id = "union", landed = 2026-11-28 },
   { id = "fan-in", scheduled_after = ["planning-data.provider-tomls"], flips = [
-    "tests/internal/test_stream_helpers.py::TestAsyncMap::test_an_ordered_flat_map_source_cancelled_from_within_raises",
+    "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises",
   ] },
   { id = "pool-hosting", lands_with = ["R7.fan-in"] },
   { id = "pubsub", scheduled_after = ["planning-data.runtime-tomls"], issues = [

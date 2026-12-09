@@ -86,62 +86,9 @@ class _Source:
             raise self.close_error
 
 
-class _ASource:
-    """Yields ``items`` asynchronously, raising any exception among them, with a log."""
-
-    def __init__(
-        self,
-        items: list[object],
-        log: list[str],
-        *,
-        gate: Event | None = None,
-        close_gate: Event | None = None,
-        close_error: BaseException | None = None,
-    ):
-        self.items, self.log, self.gate = iter(items), log, gate
-        self.close_gate, self.close_error = close_gate, close_error
-        self.reached, self.closing = Event(), Event()
-
-    def __aiter__(self) -> _ASource:
-        return self
-
-    async def __anext__(self) -> object:
-        self.log.append("pull")
-
-        if self.gate is not None:
-            self.reached.set()
-            await self.gate.wait()
-
-        try:
-            item = next(self.items)
-        except StopIteration:
-            raise StopAsyncIteration from None
-
-        if isinstance(item, BaseException):
-            raise item
-
-        return item
-
-    async def aclose(self) -> None:
-        self.closing.set()
-
-        if self.close_gate is not None:
-            await self.close_gate.wait()
-
-        self.log.append("close")
-
-        if self.close_error is not None:
-            raise self.close_error
-
-
 async def _aclose_each(branches: Iterable[AsyncTeeBranch[object]]) -> None:
     for branch in branches:
         await branch.aclose()
-
-
-async def _until_waiting(tee: AsyncTee[object]) -> None:
-    while tee._read_done is None:
-        await checkpoint()
 
 
 class _WatchedCondition(threading.Condition):
@@ -218,14 +165,6 @@ _ADEFERRED_CLOSES = [
     pytest.param(lambda tee, _: tee.aclose(), id="tee"),
     pytest.param(lambda _, branches: _aclose_each(branches), id="last"),
 ]
-
-
-async def _collect(
-    read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
-    branch: AsyncTeeBranch[object],
-    results: list[object],
-) -> None:
-    results.append(await read(branch))
 
 
 class TestTee:
@@ -724,6 +663,67 @@ class TestTee:
             tee.branch()
 
         tee.close()
+
+
+class _ASource:
+    """Yields ``items`` asynchronously, raising any exception among them, with a log."""
+
+    def __init__(
+        self,
+        items: list[object],
+        log: list[str],
+        *,
+        gate: Event | None = None,
+        close_gate: Event | None = None,
+        close_error: BaseException | None = None,
+    ):
+        self.items, self.log, self.gate = iter(items), log, gate
+        self.close_gate, self.close_error = close_gate, close_error
+        self.reached, self.closing = Event(), Event()
+
+    def __aiter__(self) -> _ASource:
+        return self
+
+    async def __anext__(self) -> object:
+        self.log.append("pull")
+
+        if self.gate is not None:
+            self.reached.set()
+            await self.gate.wait()
+
+        try:
+            item = next(self.items)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+        if isinstance(item, BaseException):
+            raise item
+
+        return item
+
+    async def aclose(self) -> None:
+        self.closing.set()
+
+        if self.close_gate is not None:
+            await self.close_gate.wait()
+
+        self.log.append("close")
+
+        if self.close_error is not None:
+            raise self.close_error
+
+
+async def _until_waiting(tee: AsyncTee[object]) -> None:
+    while tee._read_done is None:
+        await checkpoint()
+
+
+async def _collect(
+    read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
+    branch: AsyncTeeBranch[object],
+    results: list[object],
+) -> None:
+    results.append(await read(branch))
 
 
 class TestAsyncTee:
