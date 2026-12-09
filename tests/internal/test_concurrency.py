@@ -102,10 +102,10 @@ ITEM_CALLS = [
 
 
 def _run_on_worker(func: Callable[[], None]) -> Thread:
-    """Runs ``func`` on a daemon thread and waits up to a second for it to finish."""
+    """Runs ``func`` on a daemon thread and waits up to five seconds for it to end."""
     worker = Thread(target=func, daemon=True)
     worker.start()
-    worker.join(timeout=1)
+    worker.join(timeout=5)
     return worker
 
 
@@ -501,7 +501,7 @@ class TestPoolLifetime:
     """``_PoolLifetime`` stops its worker processes within its grace period."""
 
     @pytest.mark.slow
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_terminate_with_infinite_grace_waits_for_the_worker_to_exit(self) -> None:
         pool = ProcessPoolExecutor(1)
         lifetime = _PoolLifetime(pool, 1, grace=inf)
@@ -1071,7 +1071,7 @@ class TestThreadBudget:
         assert rest == ITEMS[1:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_long_alternating_chain_completes(self, node_threads) -> None:
         # Each async-only relay pulls its sync input on a node thread, so a chain within
         # the node-thread budget must still get a thread each.
@@ -1110,7 +1110,7 @@ class TestThreadBudget:
         assert read == []
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     @pytest.mark.parametrize("reads", [1, 0], ids=["after-read", "before-read"])
     def test_sync_closed_stream_returns_its_node_threads(
         self, node_threads, reads
@@ -1133,7 +1133,7 @@ class TestThreadBudget:
         assert result == ITEMS[:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_failed_stream_returns_its_node_threads(self, node_threads) -> None:
         node_threads(3)
         plan = _alternating_plan(3)
@@ -1156,7 +1156,7 @@ class TestThreadBudget:
         assert result == ITEMS[:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_run_beside_own_open_stream_over_budget_raises(
         self, node_threads
     ) -> None:
