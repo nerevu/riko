@@ -21,6 +21,7 @@ import pytest
 from riko.bado import as_async, run
 from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
+    BrokenResourceError,
     CancelScope,
     CapacityLimiter,
     Event,
@@ -1145,6 +1146,15 @@ class TestAsyncMapStream:
             await collect()
 
         assert results == [0, 1]
+
+    @async_test
+    async def test_unordered_raises_a_source_broken_resource_error(self):
+        async def gen():
+            yield 1
+            raise BrokenResourceError
+
+        with pytest.raises(BrokenResourceError):
+            await _collect(_hosted_unordered(_double, gen(), limit=2))
 
     @skipif_sync
     def test_ordered_preserves_source_order_under_skew(self):

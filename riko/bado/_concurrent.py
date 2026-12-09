@@ -733,8 +733,7 @@ async def _host_windows[T, S](
         results: AsyncGenerator[S, None], sender: MemoryObjectSendStream[S]
     ) -> None:
         async with aclosing(results) as stream:
-            async for result in stream:
-                await sender.send(result)
+            await send_each(stream, sender)
 
     async with (
         _open_source(source) as _source,
@@ -1123,7 +1122,6 @@ def async_merge[S](
     async def drain(items: AsyncIterable[S], sender: MemoryObjectSendStream[S]) -> None:
         with _raising_own_cancellation():
             async with maybe_aclosing(aiter(items)) as stream:
-                async for item in stream:
-                    await sender.send(item)
+                await send_each(stream, sender)
 
     return _host_pool(drain, source, limit=limit, buffer=buffer)
