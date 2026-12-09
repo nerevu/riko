@@ -4337,18 +4337,20 @@ reconcilers) to provider-integrations' `OperationHandle` and `wait_operation` sl
 P9).
 
 **planning-data.runtime-tomls: Runtime plans.** TOML sources for fanout-topology,
-orchestration, rdp-connect, twisted-protocol-servers, bado-anyio-alignment, and
-performance; the last two list numbered steps rather than labelled slices. It adds the
-edge from `microsoft-administration.certificate-lifecycle` to orchestration's scheduling
-slice. Work these plans leave without an owner (bado-anyio-alignment and performance as
-a whole, orchestration's run manifest) becomes slices under § Slicing and deferral:
-scheduled behind its blockers, or deferred with a revival condition. Performance's
-adapter and identity-encoder benchmarks are the ones release-readiness §9 prefers before
-optimization choices freeze, so the batch decides whether M5 waits on that slice. Three
-contract plans in this theme have no TOML because R-phases build them:
-execution-semantics, events, and callable-pipes. They were matched to their R-phases by
-reference only (2026-12-08), so the batch checks each open section has an owning slice
-and records any part without one the same way.
+orchestration, rdp-connect, twisted-protocol-servers, and performance; performance lists
+numbered steps rather than labelled slices. Bado-anyio-alignment migrated ahead of the
+batch (2026-12-09); retarget its `reduce-audit` and `async-memoize` edges from this
+slice to the performance harness repair and rdp-connect's `mezmorize` replacement once
+those slices exist. It adds the edge from
+`microsoft-administration.certificate-lifecycle` to orchestration's scheduling slice.
+Work these plans leave without an owner (performance as a whole, orchestration's run
+manifest) becomes slices under § Slicing and deferral: scheduled behind its blockers, or
+deferred with a revival condition. Performance's adapter and identity-encoder benchmarks
+are the ones release-readiness §9 prefers before optimization choices freeze, so the
+batch decides whether M5 waits on that slice. Three contract plans in this theme have no
+TOML because R-phases build them: execution-semantics, events, and callable-pipes. They
+were matched to their R-phases by reference only (2026-12-08), so the batch checks each
+open section has an owning slice and records any part without one the same way.
 
 **planning-data.data-tomls: Data and conversion plans.** TOML sources for
 artifact-conversion, tabular-interop, entity-resolution, enrichment-modules, and
