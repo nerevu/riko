@@ -1,0 +1,34 @@
+area = "execution"
+
+# slices
+
+[[slices]]
+id = "helper-trim"
+scheduled_after = ["R7.fan-in"]
+
+[[slices]]
+id = "encoding-parity"
+scheduled_after = ["R7.fan-in"]
+flips = [
+  "tests/internal/test_io.py::TestAsyncUrlOpen::test_async_url_open_honors_content_type_charset",
+  "tests/public/test_fetch_modules.py::TestFetchdata::test_declared_encoding_is_honored",
+]
+
+[[slices]]
+id = "reduce-audit"
+scheduled_after = ["planning-data.runtime-tomls"]
+
+[[slices]]
+id = "async-memoize"
+scheduled_after = ["planning-data.runtime-tomls"]
+flips = [
+  "tests/internal/test_io.py::TestFetch::test_memoized_text_fetch_after_binary_reads_text",
+]
+
+[[slices]]
+id = "async-return-deprecation"
+scheduled_after = ["planning-data.release-tomls"]
+
+[[slices]]
+id = "throttle"
+deferred = true
