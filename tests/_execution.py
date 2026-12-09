@@ -31,6 +31,7 @@ if TYPE_CHECKING:
         AsyncIterator,
         Awaitable,
         Generator,
+        Iterable,
         Sequence,
     )
 
@@ -344,7 +345,7 @@ arelay_pipe = cast("AsyncModuleWrapper", _arelay)
 class RecordingBranch:
     """A split branch that records when it is first read and each time it closes."""
 
-    def __init__(self, items: list[Item], events: list[str], tag: str) -> None:
+    def __init__(self, items: Iterable[Item], events: list[str], tag: str) -> None:
         self.items, self.events, self.tag = iter(items), events, tag
         self.started = False
 
@@ -360,6 +361,24 @@ class RecordingBranch:
 
     def close(self) -> None:
         self.events.append(f"{self.tag}-close")
+
+
+class AsyncRecordingBranch(RecordingBranch):
+    """The async twin of ``RecordingBranch``."""
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> Item:
+        try:
+            item = self.__next__()
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+        return item
+
+    async def aclose(self) -> None:
+        self.close()
 
 
 class ClosingAsyncIterator:
