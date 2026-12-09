@@ -196,7 +196,9 @@ Enforcement:
   `Bound`/`gen_bounds`, its scope walk (`gen_scopes`), and its literal readers also feed
   `.claude/skills/tidy/fit_bounds.py`, which reads saved `--durations=0` runs and labels
   each bound LOOSE, TIGHT, or ok against the ladder, so both tools read a marker the
-  same way.
+  same way. It scans `tests/_*.py` helpers too, charges a helper-held bound the worst
+  time of the tests that call it, and skips a strict xfail whose worst time reaches its
+  bound (at least 95% of it), since that test spends its bound by design.
 - Ruff `ERA` (commented-out code) is enforced for `tests/` (generated `pyworkflows`
   excepted).
 - `manage lint --docs` fails on a backticked `tests/<tier>/test_*.py` citation in a
