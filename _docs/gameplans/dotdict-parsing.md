@@ -94,8 +94,8 @@ module groups its rules by field name with it) moved to casefold in the same cha
 rule grouping keeps matching DotDict lookups. Data-value comparisons (the `join`
 module's `lower` option, `filter`'s `contains`/`doesnotcontain`) already casefold
 (2026-11-30). The former strict xfail
-`tests/internal/test_parsing.py::TestDotDict::test_key_lookup_is_caseless` is now a
-regression test (R4L.build).
+`tests/internal/test_parsing.py::TestDotDict::test_path_read_agrees_across_get_getitem_and_contains[caseless-key]`
+is now a regression test row (R4L.build).
 
 `resolve_conf()` (`riko/parsing/config.py`) should handle:
 
@@ -298,11 +298,11 @@ same path as missing; both branches yield no records, so only the warning differ
 `DotDict({"a": 1})["a.b"]` returned `1` (it should raise `KeyError`) and
 `"a.b" in DotDict({"a": 1})` was `True`, so `in` disagreed with the `KeyError` that `[]`
 owes. R4L.build fixed all three (a path past a scalar is missing, and `[]`, `in`, and
-`get` share one lookup); the former strict xfails
-`TestDotDict::test_get_does_not_read_through_a_scalar`,
-`TestDotDict::test_getitem_does_not_read_through_a_scalar`, and
-`TestDotDict::test_contains_does_not_read_through_a_scalar` in
-`tests/internal/test_parsing.py` are now their regression tests.
+`get` share one lookup); the former strict xfails are now the
+`TestDotDict::test_path_read_agrees_across_get_getitem_and_contains[no-read-through-nested-scalar]`
+and
+`TestDotDict::test_path_read_agrees_across_get_getitem_and_contains[no-read-through-scalar]`
+rows in `tests/internal/test_parsing.py`, each checking all three.
 
 ### Known instance: keys that differ only in case resolve to different duplicates
 
@@ -327,9 +327,9 @@ returned `None` while `["2020"]` returned `"x"`. Every module that read a field 
 `get` then saw the field as missing: `rename` deleted it and never re-added it, `uniq`
 kept only the first item, `filter` and `subelement` yielded nothing, `sort` was a no-op.
 R4L.build reads the stored key first and indexes only a list or tuple with an
-all-ASCII-digit segment; the former strict xfail
-`TestDotDict::test_numeric_string_key_reads_literally` in
-`tests/internal/test_parsing.py` is now its regression test.
+all-ASCII-digit segment; the former strict xfail is now the
+`TestDotDict::test_path_read_agrees_across_get_getitem_and_contains[numeric-string-key-literal]`
+row in `tests/internal/test_parsing.py`.
 
 ### Known instance: data-derived keys containing dots nest on module output
 

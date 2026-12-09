@@ -1587,13 +1587,14 @@ Deliver:
   turning the former strict xfails into regression tests:
   `tests/internal/test_parsing.py`
   (`TestDotDict::test_typed_value_shaped_business_data_reads_literally`,
-  `test_dot_only_key_keeps_the_empty_key`, `test_get_does_not_read_through_a_scalar`,
-  `test_getitem_does_not_read_through_a_scalar`,
-  `test_contains_does_not_read_through_a_scalar`,
-  `test_numeric_string_key_reads_literally`) and
+  `test_dot_only_key_keeps_the_empty_key`, and the
+  `test_path_read_agrees_across_get_getitem_and_contains` rows
+  `no-read-through-nested-scalar`, `no-read-through-scalar`, and
+  `numeric-string-key-literal`) and
   `tests/public/test_modules.py::TestCount::test_count_key_values_containing_dots_stay_literal`;
-- DotDict key lookup casefolds, and `group_by(ignore_case=True)` and streamed JSON
-  paths with it (`TestDotDict::test_key_lookup_is_caseless`);
+- DotDict key lookup casefolds, and `group_by(ignore_case=True)` and streamed JSON paths
+  with it
+  (`TestDotDict::test_path_read_agrees_across_get_getitem_and_contains[caseless-key]`);
 - no compatibility mode for migrated `PipeDef`s (phase 4): the v1 fixture corpus holds
   no typed or terminal mapping outside `conf`.
 
