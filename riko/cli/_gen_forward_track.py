@@ -558,7 +558,7 @@ def _build_areas(
                 item.ref,
                 item.ref,
                 f"{item.ref} · {_get_title(data, item.ref)}",
-                data.gated_slices.get(item.ref, "No release yet"),
+                data.get_release_tag(item.ref),
             )
             for item in n.slices
             if not item.lands_with
@@ -788,6 +788,26 @@ def _build_gate_lanes(
     }
 
 
+def _build_gate_row(
+    data: PlanningData, ref: str, focus: str, detail: str, **statuses: str
+) -> dict[str, object]:
+    """Builds one release-gate row: a ref's title, status, detail, and open card."""
+    upcoming = frozenset((*data.next_slices, focus))
+    found = _PREREQUISITE_STATUSES.get(data.get_status(ref), "pending")
+    guessed = "next_up" if ref in upcoming and found != "landed" else found
+    shown = statuses.get(ref)
+    phase = _get_container(data, ref)
+    is_open = statuses.get(phase, "landed") != "landed"
+    card = {"card": _normalize_id(phase)} if is_open else {}
+    return {
+        "ref": ref,
+        "title": _get_title(data, ref),
+        "status": guessed if shown is None else shown,
+        "detail": detail,
+        **card,
+    }
+
+
 def _gen_prerequisites(
     data: PlanningData, node: Node, focus: str, **statuses: str
 ) -> Iterator[dict[str, object]]:
@@ -799,25 +819,25 @@ def _gen_prerequisites(
     one of the next slices. A prerequisite in an open planning phase names that phase's
     card. The reason is its prose, or its title while it has none.
     """
-    upcoming = frozenset((*data.next_slices, focus))
-
     for ref in node.blocked_by:
         reason = data.reasons.get((node.id, ref))
         parts = () if reason is None else (reason.detail, reason.title)
         detail = next((part for part in parts if part is not None and part != ""), "")
-        found = _PREREQUISITE_STATUSES.get(data.get_status(ref), "pending")
-        guessed = "next_up" if ref in upcoming and found != "landed" else found
-        shown = statuses.get(ref)
-        phase = _get_container(data, ref)
-        is_open = statuses.get(phase, "landed") != "landed"
-        card = {"card": _normalize_id(phase)} if is_open else {}
-        yield {
-            "ref": ref,
-            "title": _get_title(data, ref),
-            "status": guessed if shown is None else shown,
-            "detail": detail,
-            **card,
-        }
+        yield _build_gate_row(data, ref, focus, detail, **statuses)
+
+
+def _gen_followers(
+    data: PlanningData, node: Node, focus: str, **statuses: str
+) -> Iterator[dict[str, object]]:
+    """
+    Generates the open work a milestone's release enables, in work order.
+
+    Each row is a slice that follows the release and no later one, described by its
+    goal sentence, and takes its status and card the way a prerequisite does.
+    """
+    for ref, leg in data.following_slices.items():
+        if leg == node.id:
+            yield _build_gate_row(data, ref, focus, _get_detail(data, ref), **statuses)
 
 
 def build_forward_track(
@@ -986,6 +1006,7 @@ def build_forward_track(
                     _gen_prerequisites(data, n, focus, **statuses),
                     key=lambda row: _STATUS_ORDER.index(row["status"]),
                 ),
+                "enables": list(_gen_followers(data, n, focus, **statuses)),
                 "planUrl": _get_plan_url(data, snapshot, n),
                 **gate_lanes[n.id],
                 **({} if n.landed is None else {"date": n.landed.isoformat()}),
@@ -1063,7 +1084,8 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
     named = [
         (_get_text(item, "id"), prerequisite.get("card"))
         for item in milestones
-        for prerequisite in _get_records(item, "prerequisites")
+        for key in ("prerequisites", "enables")
+        for prerequisite in _get_records(item, key)
     ]
     ends = [
         _get_text(edge, key)

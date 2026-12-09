@@ -198,6 +198,7 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 .gate:not(.expanded) li.extra { display: none; }
 .gate .more { align-self: flex-start; font: inherit; font-size: .82rem; color: var(--next); background: transparent; border: 0; padding: 0; cursor: pointer; }
 .gate .more:hover { text-decoration: underline; }
+.gate .enables { margin: 0; padding-top: 8px; border-top: 1px dashed var(--edge); font-size: .82rem; color: var(--muted); }
 .gate li .g, dialog .prereqs .g { font-weight: 700; color: var(--pending); }
 .gate li.done, dialog .prereqs li.done { color: var(--muted); } .gate li.done .g, dialog .prereqs li.done .g { color: var(--landed); } .gate li.next .g, dialog .prereqs li.next .g { color: var(--next); }
 dialog .prereqs p { grid-column: 2; margin: 2px 0 0; color: var(--muted); }

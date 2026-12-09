@@ -157,6 +157,7 @@ _TRACK_DOCS = {
     "shelf.md": "# Shelf gameplan\n\n**a: First shelf slice.** Prose.\n",
     "feed.md": (
         "# Feed gameplan\n\n**x: Gated slice.** Prose.\n\n**y: Loose slice.** Prose.\n"
+        "\n**z: Following slice.** Prose.\n"
     ),
 }
 
@@ -1118,7 +1119,10 @@ _TRACK_PLANS = {
             {"id": "c", "blocked_by": ["R93"]},
         ]
     },
-    "feed": {"area": "core", "slices": [{"id": "x"}, {"id": "y"}]},
+    "feed": {
+        "area": "core",
+        "slices": [{"id": "x"}, {"id": "y"}, {"id": "z", "blocked_by": ["M92"]}],
+    },
 }
 
 
@@ -1335,7 +1339,6 @@ FORWARD_TRACK_FIELDS = [
                 },
                 {
                     "id": "feed-y",
-                    "tag": "No release yet",
                     "title": "feed.y · Loose slice",
                     "status": "planned",
                     "body": "Prose.",
@@ -1343,6 +1346,17 @@ FORWARD_TRACK_FIELDS = [
                     f"{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}"
                     "/feed.md?plain=1#L5",
                     "location": "feed.md › Feed gameplan › y",
+                },
+                {
+                    "id": "feed-z",
+                    "tag": "After M92",
+                    "title": "feed.z · Following slice",
+                    "status": "planned",
+                    "body": "Prose.",
+                    "planUrl": "https://example.com/org/repo/blob/abc1234/"
+                    f"{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}"
+                    "/feed.md?plain=1#L7",
+                    "location": "feed.md › Feed gameplan › z",
                 },
             ],
             "title": "Feed",
@@ -1360,6 +1374,19 @@ FORWARD_TRACK_FIELDS = [
         ("milestones", "M92", "prerequisites", 0, "card"),
         "feed",
         id="gate-row-links-plan-card",
+    ),
+    pytest.param(
+        ("milestones", "M92", "enables"),
+        [
+            {
+                "ref": "feed.z",
+                "title": "Following slice",
+                "status": "pending",
+                "detail": "Prose.",
+                "card": "feed",
+            }
+        ],
+        id="gate-lists-what-it-enables",
     ),
     pytest.param(
         ("history",),
@@ -1582,6 +1609,7 @@ FORWARD_TRACK_PAGE_MARKUP = [
         id="milestone-badges",
     ),
     pytest.param('<a href="#r92"><b>R92</b> Side</a>', id="gate-row-links-card"),
+    pytest.param('<p class="enables">Enables feed.z</p>', id="gate-enables"),
     pytest.param(
         '<section class="lane"><details class="fold" open><summary><h3>After M90</h3>'
         '<span class="fold-badges"><span class="badge m94">M94</span>',

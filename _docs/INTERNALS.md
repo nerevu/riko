@@ -101,33 +101,38 @@ at call sites.
   Open phases and plans with gated slices (`PlanningData.gated_slices`) become `areas`:
   one card per phase, and one `kind: "plan"` card per gated plan placed by the plan
   TOML's top-level `area` (a gated plan without one is a planning problem), whose `work`
-  is every slice of its plan no phase carries, tagged with its gate or `No release yet`.
-  A card lists its open milestones and the other-area cards it really `needs`. An area's
-  cards run next up first; each connected group is placed by `_place` on a grid of real
-  in-area `edges`, and the groups pack into bands five columns wide in the `wide` area
-  and two in any other; `areaEdges` are the cross-area dependencies, transitively
-  reduced. Each milestone lists its `prerequisites` ready, then pending, then landed,
-  and carries its gate `lane` (0 for the longest chain of gates, then one lane per gate
-  that branches fork from) and the gate it comes `after`; only a gate that follows the
-  one above it gets a connector. `plans` is the shelf of plans with no card: each plan
-  file without a gated slice whose slices do not all land with a phase, its title from
-  the Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
-  `complete`, `deferred`), `needs` (its unfinished blockers, a slice of its own plan by
-  label), and row and column from `_place_shelf`, which centers each parent over the
-  children only it leads to. The page opens each plan on its first slices and reveals
-  the rest per card, compacting empty columns and drawing a dashed "via" connector
-  through a hidden slice. `manage codegen --progress` (left out of `--all`) renders the
-  validated view through `_docs/forward-track/index.html.j2` (its `style.css` and
-  `controls.js` inlined, and no document wrapper since the artifact host adds one) to
-  `output/forward-track.html`, which is never committed: overview tiles, Next up, Phases
-  (by number), History, Scheduled work (area boxes on a grid of equal columns, the n-th
-  area of each column sharing a row, a `wide` bottom area on its own full-width row,
-  cards on a CSS grid, elbow connectors drawn by the script, dashed cards for plans)
-  beside Release gates (one lane box per gate lane, a disclosure open by default whose
-  closed heading shows its gates' badges, each gate showing three rows before a "Show N
-  more" toggle), then the full-width plans shelf (one disclosure row per
-  plan), and a dialog per phase and per plan card. It refuses (exit 1, no file) when the
-  view fails its checks. Claude republishes the page to the progress-view artifact
+  is every slice of its plan no phase carries, tagged with its gate, `After <release>`
+  for one that follows a release (`PlanningData.following_slices`: it waits on an
+  accepted milestone, none waits on it, and the latest such milestone wins), or
+  `No release yet`. A card lists its open milestones and the other-area cards it really
+  `needs`. An area's cards run next up first; each connected group is placed by `_place`
+  on a grid of real in-area `edges`, and the groups pack into bands five columns wide in
+  the `wide` area and two in any other; `areaEdges` are the cross-area dependencies,
+  transitively reduced. Each milestone lists its `prerequisites` ready, then pending,
+  then landed, the open work it `enables` (the following slices it is the latest release
+  of, never counted in its gate), and carries its gate `lane` (0 for the longest chain
+  of gates, then one lane per gate that branches fork from) and the gate it comes
+  `after`; only a gate that follows the one above it gets a connector. `plans` is the
+  shelf of plans with no card: each plan file without a gated slice whose slices do not
+  all land with a phase, its title from the Markdown H1, and each such slice's status
+  (`ready`, `waiting`, `in_progress`, `complete`, `deferred`), `needs` (its unfinished
+  blockers, a slice of its own plan by label), and row and column from `_place_shelf`,
+  which centers each parent over the children only it leads to. The page opens each plan
+  on its first slices and reveals the rest per card, compacting empty columns and
+  drawing a dashed "via" connector through a hidden slice. `manage codegen --progress`
+  (left out of `--all`) renders the validated view through
+  `_docs/forward-track/index.html.j2` (its `style.css` and `controls.js` inlined, and no
+  document wrapper since the artifact host adds one) to `output/forward-track.html`,
+  which is never committed: overview tiles, Next up, Phases (by number), History,
+  Scheduled work (area boxes on a grid of equal columns, the n-th area of each column
+  sharing a row, a `wide` bottom area on its own full-width row, cards on a CSS grid,
+  elbow connectors drawn by the script, dashed cards for plans) beside Release gates
+  (one lane box per gate lane, a disclosure open by default whose closed heading shows
+  its gates' badges, each gate showing three rows before a "Show N more" toggle and an
+  "Enables" line, its dialog listing them in full), then
+  the full-width plans shelf (one disclosure row per plan), and a dialog per phase and
+  per plan card. It refuses (exit 1, no file) when the view fails its checks. Claude
+  republishes the page to the progress-view artifact
   (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the
   verb, API-surface, and planning generators: it builds the block patterns

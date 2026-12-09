@@ -1232,6 +1232,83 @@ class PlanningData:
         }
         return {ref: leg for ref, leg in legs.items() if leg is not None}
 
+    def _is_milestone(self, ref: str) -> bool:
+        """Checks whether a ref is a milestone."""
+        node = self.containers.get(ref)
+        return isinstance(node, Node) and node.kind == "milestone"
+
+    def _gen_accepted(self, *refs: str) -> Iterator[str]:
+        """Generates the accepted milestones among refs."""
+        for ref in refs:
+            node = self.containers.get(ref)
+
+            if (
+                isinstance(node, Node)
+                and node.kind == "milestone"
+                and not node.proposed
+            ):
+                yield ref
+
+    @cached_property
+    def following_slices(self) -> Mapping[str, str]:
+        """
+        Each open slice that follows a release, mapped to the latest one it follows.
+
+        A slice follows a release when it waits on an accepted milestone and no accepted
+        milestone waits on it, like a post that announces a release or another
+        repository's adoption of it. It counts while it is self-landing, neither
+        complete nor deferred, and outside a milestone.
+
+        Examples:
+            >>> milestone = {"doc": "plan.md"}
+            >>> post = {"owner": "user", "blocked_by": ["MX"]}
+            >>> plan = {"milestones": {"MX": milestone}, "lanes": {"post": post}}
+            >>> data = PlanningData.from_documents({"plan": plan}, {})
+            >>> dict(data.following_slices), data.get_gate("post")
+            ({'post': 'MX'}, None)
+
+        """
+        graph = self._gate_graph
+        follows = {
+            ref: max(
+                self._gen_accepted(*nx.ancestors(graph, ref)),
+                key=self._positions.__getitem__,
+                default=None,
+            )
+            for ref in self.order
+            if (item := self.slices.get(ref)) is not None
+            and not item.lands_with
+            and self._progress[ref].status not in _DONE
+            and not self._is_milestone(item.container)
+            and self.get_gate(ref) is None
+        }
+        return {ref: leg for ref, leg in follows.items() if leg is not None}
+
+    def get_release_tag(self, ref: str) -> str | None:
+        """
+        Gets the release a slice ships in, or ``After <release>`` for one it follows.
+
+        Examples:
+            >>> slices = [{"id": "a"}, {"id": "b"}]
+            >>> milestone = {"doc": "plan.md", "blocked_by": ["feed.b"]}
+            >>> post = {"owner": "user", "blocked_by": ["MX"]}
+            >>> plan = {"milestones": {"MX": milestone}, "lanes": {"post": post}}
+            >>> feed = {"area": "core", "slices": slices}
+            >>> data = PlanningData.from_documents({"plan": plan, "feed": feed}, {})
+            >>> [data.get_release_tag(ref) for ref in ("feed.b", "post", "feed.a")]
+            ['MX', 'After MX', None]
+
+        """
+        gate = self.gated_slices.get(ref)
+        after = self.following_slices.get(ref)
+
+        if gate is None and after is not None:
+            tag = f"After {after}"
+        else:
+            tag = gate
+
+        return tag
+
     @cached_property
     def next_slices(self) -> tuple[str, ...]:
         """The first few slices to work on next: the head of ``ready_slices``."""
@@ -1282,13 +1359,7 @@ class PlanningData:
     def _get_milestone(self, graph: nx.DiGraph[str], ref: str) -> str | None:
         """Gets the earliest accepted milestone ``graph`` leads to from a ref."""
         later = nx.descendants(graph, ref) if ref in graph else set()
-        legs = (
-            other
-            for other in later
-            if isinstance(node := self.containers.get(other), Node)
-            and node.kind == "milestone"
-            and not node.proposed
-        )
+        legs = self._gen_accepted(*later)
         return min(legs, key=self._positions.__getitem__, default=None)
 
     def get_leg(self, ref: str) -> str | None:
