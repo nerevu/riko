@@ -435,8 +435,9 @@ def _build_areas(
     real dependencies between its own cards; a landed upstream, a done upstream slice, a
     settled decision, a chosen order, and an edge within one card are left out.
     The area graph keeps each real dependency between areas that a longer chain of
-    areas does not already imply, and none inside a cycle of areas. An area below every
-    area in the other columns takes the full width, since nothing shares its rows. An
+    areas does not already imply, and none inside a cycle of areas. The page stacks each
+    column's areas without gaps, so an area stacked below every area in the other
+    columns takes the full width, since nothing shares its row. An
     area's cards run next up first, then pending, each in work order. Each connected
     group of cards is placed on its own and the groups are packed left to right into
     bands, five columns wide in a full-width area and two in any other; a group that
@@ -474,10 +475,22 @@ def _build_areas(
         (u, v) for u, v in crossing.edges if reduced.has_edge(members[u], members[v])
     )
     boxes = _place(drawn, areas)
+    stacks: dict[int, list[str]] = {}
+
+    for key in sorted(boxes, key=lambda key: boxes[key].row):
+        stacks.setdefault(boxes[key].column, []).append(key)
+
+    levels = {
+        key: level for stack in stacks.values() for level, key in enumerate(stack)
+    }
     wide = {
         key
-        for key, box in boxes.items()
-        if all(b.row < box.row for b in boxes.values() if b.column != box.column)
+        for key, level in levels.items()
+        if all(
+            len(stack) <= level
+            for column, stack in stacks.items()
+            if column != boxes[key].column
+        )
     }
     ranked = sorted(owners, key=lambda ref: _STATUS_ORDER.index(statuses[ref]))
     groups = {area: [ref for ref in ranked if owners[ref] == area] for area in areas}

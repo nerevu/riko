@@ -1490,6 +1490,27 @@ class TestBuildForwardTrack:
             "R96": (2, 0),
         }
 
+    def test_an_area_alone_on_its_stacked_row_takes_the_full_width(self):
+        links = {
+            "R90": ("top", []),
+            "R91": ("state", ["R90"]),
+            "R92": ("config", ["R91"]),
+            "R93": ("bottom", ["R92", "R94"]),
+            "R94": ("runtime", ["R91"]),
+            "R95": ("side", ["R94"]),
+            "R96": ("loose", []),
+        }
+        phases = {
+            ref: {"area": area, "slices": [{"id": "a"}], "blocked_by": upstreams}
+            for ref, (area, upstreams) in links.items()
+        }
+        data = PlanningData.from_documents({"plan": {"phases": phases}}, {})
+        track = build_forward_track(data, _TRACK_SNAPSHOT, _TRACK_PAGE, [])
+        found = track["areas"]
+        assert isinstance(found, list)
+        rows = {area["id"]: (area["row"], area["wide"]) for area in found}
+        assert (rows["bottom"], rows["side"]) == ((3, True), (3, False))
+
     def test_doubled_next_up_is_a_problem(self):
         track = _build_track()
         found = track["phases"]
