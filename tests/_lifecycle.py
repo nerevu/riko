@@ -1,18 +1,25 @@
 # vim: sw=4:ts=4:expandtab
-"""Provides the token streams, lazy embeds, and constants shared by pipeline tests."""
+"""Provides token streams, fan-in builders, embeds, and constants for pipeline tests."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import TYPE_CHECKING
 
+import pytest
+
+from riko.base._paths import get_path
+from riko.definitions._workflow_definition import Workflow
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._workflow_pipes import workflow
 from riko.types._frozendict import freeze
-from riko.types.modules import ItemBuilderConf, TokenizerRawConf
+from riko.types._pipedef import PipeDag
+from riko.types.modules import ConfArg, FetchRawConf, ItemBuilderConf, TokenizerRawConf
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
 
+    from riko.types._pipedef import DagModule
     from riko.types._streams import Item
     from riko.types._wrappers import AsyncSubPipe, SyncSubPipe
 
@@ -31,6 +38,7 @@ TOKENIZER_CONF = TokenizerRawConf({"delimiter": {"type": "text", "value": " "}})
 HASHED = Pipeline().hash(options={"assign": "h"})
 HASH = Pipeline.from_module("hash")
 HASH_UNORDERED = HASH.with_execution(concurrency=2, ordered=False)
+FEED = get_path("feed.xml")
 SRC = [{"content": "a"}, {"content": "b"}, {"content": "c"}]
 CONTENT_ROWS = freeze([{"content": str(index)} for index in range(20)])
 
@@ -81,3 +89,25 @@ def build_async_lazy_embed(produced: list[int], closed: list[str]) -> AsyncSubPi
         return agen_lazy_child(str(item["title"]), produced, closed)
 
     return workflow(is_async=True)(_sub)
+
+
+def _fetch_node(index: int, url: str) -> DagModule:
+    """Builds one fetch module entry for the fan-in ``PipeDag``."""
+    conf = FetchRawConf({"url": ConfArg(type="url", value=url)})
+    return {"id": f"f{index}", "type": "fetch", "conf": conf}
+
+
+def fanned_in_fetches(*urls: str) -> Pipeline:
+    """Builds a pipeline whose single union node merges one fetch per url."""
+    fetches = [_fetch_node(index, url) for index, url in enumerate(urls)]
+    ports = ["in" if index == 0 else f"in:{index}" for index in range(len(urls))]
+    wires = [[f"f{index}", "u", port] for index, port in enumerate(ports)]
+    union: DagModule = {"id": "u", "type": "union"}
+    dag = PipeDag(modules=[*fetches, union], wires=wires)
+    return Pipeline(Workflow.parse(dag))
+
+
+RERUNNABLE = [
+    pytest.param(tokenized, id="module-source"),
+    pytest.param(partial(fanned_in_fetches, FEED), id="fan-in"),
+]

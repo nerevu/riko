@@ -1739,7 +1739,7 @@ Deliver:
   callable raise "neither a sync nor an async callable" although `udf` itself never
   runs. The extensibility.module-contract plain-callable slot decision removes the
   borrowing. Strict xfail
-  `tests/public/test_callable_nodes.py::TestPipelineMap::test_map_ignores_a_replaced_udf_module`.
+  `tests/public/test_pipeline_map.py::TestPipelineMap::test_map_ignores_a_replaced_udf_module`.
 
 Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong value):
 
@@ -2393,7 +2393,7 @@ Deliver:
 - custom-node `identity=` (`IdentityMode`: preserve/derive/combine) only where inference
   is ambiguous, including which modes a one-to-one `map` accepts: `preserve` (default)
   and `derive`; `combine` raises `InvalidPipelineError` at definition time (tripwire
-  `tests/public/test_callable_nodes.py::TestPipelineMap::test_map_rejects_combine_identity`,
+  `tests/public/test_pipeline_map.py::TestPipelineMap::test_map_rejects_combine_identity`,
   flipped from strict xfail);
 - `FeedResult.metadata` carries observation outcome, declared source selection, and
   completeness at result scope, established only after successful traversal, with
@@ -3168,7 +3168,7 @@ Deliver:
   `async for … break` cancel the consumer). The group must not stay entered in the
   consumer's task across a `yield`: host it in a dedicated execution task behind a
   bounded channel or scope it to `Pipeline.open()`; the bare-break regression in
-  `tests/public/test_pipeline.py` guards this;
+  `tests/public/test_pipeline_stream.py` guards this;
 - prove failure-induced cancellation of execution-spawned tasks (moved here from R4B's
   external- resource proof along with the task group);
 - concurrent pulling of fan-in branches under the `with_execution(concurrency=)`

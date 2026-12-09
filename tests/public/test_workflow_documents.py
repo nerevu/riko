@@ -10,7 +10,7 @@ from decimal import Decimal
 from functools import partial
 from math import inf, nan
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -44,11 +44,13 @@ from tests._workflows import (
     RAW_WORKFLOW,
     build_edge,
     build_wire,
+    gen_fixture_paths,
     require_module_node,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+    from pathlib import Path
 
     from riko.types._pipedef import DagModule, Embed, PipeDag
 
@@ -369,6 +371,24 @@ class TestWorkflowParse:
     def test_parse_rejects(self, document, shape, match):
         with pytest.raises(InvalidPipelineError, match=match):
             Workflow.parse(document, shape=shape)
+
+
+def _render(flow: Workflow) -> str:
+    """Renders a workflow as the indented document the fixtures are stored in."""
+    return flow.serialize().decode("utf-8")
+
+
+def _document_fixtures() -> list[Any]:
+    return [pytest.param(path, id=path.stem) for path in gen_fixture_paths()]
+
+
+class TestWorkflowFixtures:
+    @pytest.mark.parametrize("path", _document_fixtures())
+    def test_fixture_round_trips(self, path: Path):
+        """Every committed fixture parses, validates, and is stored serialized."""
+        flow = Workflow.parse(path.read_text())
+        flow.validate()
+        assert path.read_text() == _render(flow)
 
 
 def _dag(name: str) -> PipeDag:

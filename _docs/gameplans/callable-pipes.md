@@ -390,7 +390,7 @@ The values are an `IdentityMode` `StrEnum` (`PRESERVE`/`DERIVE`/`COMBINE`, bare 
 accepted), since callers supply them at a Python call site (decided 2026-10-22). A
 one-to-one `map` accepts `preserve` (the default) and `derive` and refuses `combine` at
 definition time (R5A, 2026-11-11;
-`tests/public/test_callable_nodes.py::TestPipelineMap::test_map_rejects_combine_identity`).
+`tests/public/test_pipeline_map.py::TestPipelineMap::test_map_rejects_combine_identity`).
 
 * `preserve`: 1 -> 1 identity/generation preservation;
 * `derive`: deterministic child identity/generation;

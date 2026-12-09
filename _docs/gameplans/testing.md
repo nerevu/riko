@@ -282,20 +282,20 @@ reproduces that locally.
 
 Seed close is owned twice on purpose (ruling amended 2026-11-03, superseding the
 2026-10-29 "retire together" line):
-`tests/public/test_pipeline.py::TestAsyncClose::test_early_close_closes_the_seed` owns
-an async root closing each `CLOSING_SEEDS` shape, and the plan-level pair
+`tests/public/test_pipeline_stream.py::TestAsyncClose::test_early_close_closes_the_seed`
+owns an async root closing each `CLOSING_SEEDS` shape, and the plan-level pair
 `TestSeedClose::test_run_closes_a_seed_once_on_exit`/`TestAsyncSeedClose::test_arun_closes_a_seed_once_on_exit`
 in `tests/internal/test_seed_closes.py` keeps what the `Pipeline` tests don't show: a
 sync-only root reading the seed on a worker thread, a close on execution exit without
 `aclose`, and one close across two triggers. An async-root row there would duplicate
 `TestAsyncClose`. `Pipeline`'s sync `open` does reach an async seed:
-`tests/public/test_pipeline.py::TestClose::test_leaving_open_closes_the_seed` closes
-each of its `CLOSING_SEEDS` shapes, async iterators included, on leaving the block.
-Generator finalization is not riko's close to prove: a drained generator runs its own
-`finally`, and the asyncio runner finalizes an async generator a sync run abandons. So
-the sync test leaves out the async-generator seed (`RUN_CLOSING_SEEDS`) and the drained
-reader leaves out both generator seeds (`ARUN_SEED_CASES`); the closable-iterator rows
-carry those cases.
+`tests/public/test_pipeline_stream.py::TestClose::test_leaving_open_closes_the_seed`
+closes each of its `CLOSING_SEEDS` shapes, async iterators included, on leaving the
+block. Generator finalization is not riko's close to prove: a drained generator runs its
+own `finally`, and the asyncio runner finalizes an async generator a sync run abandons.
+So the sync test leaves out the async-generator seed (`RUN_CLOSING_SEEDS`) and the
+drained reader leaves out both generator seeds (`ARUN_SEED_CASES`); the
+closable-iterator rows carry those cases.
 
 ### Import-linter coverage gap
 

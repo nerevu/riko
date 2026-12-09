@@ -1845,7 +1845,7 @@ arrives as a tuple and a dict as a `FrozenDict`.
   and builds a `PipelineDefinition[R]` directly (no cast); `Pipeline.map` builds a
   `Pipeline[R]` the same way.
 
-Regressions: `tests/public/test_callable_nodes.py::TestPipelineMap`,
+Regressions: `tests/public/test_pipeline_map.py::TestPipelineMap`,
 `tests/public/test_workflow.py::TestCallableNode`, and the `callable` cases of
 `tests/public/test_workflow_documents.py::TestWorkflowParse`, `::TestNormalizeWorkflow`,
 and `::TestSerialize`.

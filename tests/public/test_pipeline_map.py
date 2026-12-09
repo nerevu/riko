@@ -7,9 +7,10 @@ from typing import TYPE_CHECKING, Any, NoReturn, assert_type
 
 import pytest
 
-from riko.bado._backend import checkpoint
+from riko.bado import run
+from riko.bado._backend import checkpoint, get_cancelled_exc_class
 from riko.bado.itertools import alist
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import CancelledCallError, InvalidPipelineError
 from riko.definitions._context import Context
 from riko.definitions._nodes import CallableNode
 from riko.definitions._workflow_definition import Workflow
@@ -375,6 +376,22 @@ class TestPipelineMap:
 
         with registered_modules(definition, replace=True):
             assert list(Pipeline().map(_ascaled)([{"x": 1}])) == [2]
+
+    @skipif_sync
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    def test_a_map_call_cancelled_from_within_raises(self, ordered):
+        async def cancelled(_):
+            raise get_cancelled_exc_class()
+
+        execution = {"concurrency": 1, "ordered": ordered}
+        pipeline = Pipeline().map(cancelled).with_execution(**execution)
+
+        async def read():
+            async with pipeline.open([{"a": 1}]) as stream:
+                return [item async for item in stream]
+
+        with pytest.raises(CancelledCallError):
+            run(read)
 
 
 def _fail_item(item):

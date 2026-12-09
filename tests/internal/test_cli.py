@@ -498,37 +498,8 @@ SPACED_WHERE = [
 ]
 
 
-QUALIFIED_ANY_CASES = [
-    pytest.param("import typing\nx: typing.Any\n", [2], id="typing-any"),
-    pytest.param("import typing as t\nx: t.Any\n", [2], id="aliased-module"),
-    pytest.param("import typing_extensions\nx: typing_extensions.Any\n", [2], id="ext"),
-    pytest.param("import typing\nx: 'list[\"typing.Any\"]'\n", [2], id="quoted"),
-    pytest.param("from typing import Any\nx: Any\n", [], id="bare-any"),
-    pytest.param("import foo\nx: foo.Any\n", [], id="foreign-module"),
-    pytest.param("import typing\n'''typing.Any'''\n", [], id="docstring"),
-]
-
-
 class TestLintCommand:
     """The ``manage lint`` selectors."""
-
-    def test_dependency_check_exits_by_whether_issues_were_found(
-        self, monkeypatch: pytest.MonkeyPatch, capsys
-    ) -> None:
-        codes = {"deptry": 0}
-        monkeypatch.setattr(_lint, "_deptry", "deptry")
-        monkeypatch.setattr(_lint, "call", lambda args, **_: codes[args[0]])
-        monkeypatch.setattr(_lint, "gen_import_issues", lambda *_: [])
-        monkeypatch.setattr(_lint, "gen_hook_pin_issues", lambda *_: [])
-        assert _lint._lint_deps() == 0
-
-        codes["deptry"] = 1
-        assert _lint._lint_deps() == 1
-
-        codes["deptry"] = 0
-        monkeypatch.setattr(_lint, "gen_hook_pin_issues", lambda *_: ["stale pin"])
-        assert _lint._lint_deps() == 1
-        assert "stale pin" in capsys.readouterr().out
 
     def test_staged_check_lints_python_with_ruff_and_markdown_with_rumdl(
         self, monkeypatch: pytest.MonkeyPatch
@@ -575,6 +546,21 @@ class TestLintCommand:
         assert result.exit_code == 0
         assert calls
         assert all(path in argv for argv in calls)
+
+
+QUALIFIED_ANY_CASES = [
+    pytest.param("import typing\nx: typing.Any\n", [2], id="typing-any"),
+    pytest.param("import typing as t\nx: t.Any\n", [2], id="aliased-module"),
+    pytest.param("import typing_extensions\nx: typing_extensions.Any\n", [2], id="ext"),
+    pytest.param("import typing\nx: 'list[\"typing.Any\"]'\n", [2], id="quoted"),
+    pytest.param("from typing import Any\nx: Any\n", [], id="bare-any"),
+    pytest.param("import foo\nx: foo.Any\n", [], id="foreign-module"),
+    pytest.param("import typing\n'''typing.Any'''\n", [], id="docstring"),
+]
+
+
+class TestQualifiedAnyLint:
+    """The qualified-``Any`` lint check."""
 
     @pytest.mark.parametrize(("source", "linenos"), QUALIFIED_ANY_CASES)
     def test_only_a_qualified_any_is_flagged(
@@ -1139,6 +1125,24 @@ class TestDepsLint:
         self, tmp_path: Path, source: str, expected: list[int]
     ) -> None:
         assert _issues(tmp_path, source)[1] == expected
+
+    def test_dependency_check_exits_by_whether_issues_were_found(
+        self, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        codes = {"deptry": 0}
+        monkeypatch.setattr(_lint, "_deptry", "deptry")
+        monkeypatch.setattr(_lint, "call", lambda args, **_: codes[args[0]])
+        monkeypatch.setattr(_lint, "gen_import_issues", lambda *_: [])
+        monkeypatch.setattr(_lint, "gen_hook_pin_issues", lambda *_: [])
+        assert _lint._lint_deps() == 0
+
+        codes["deptry"] = 1
+        assert _lint._lint_deps() == 1
+
+        codes["deptry"] = 0
+        monkeypatch.setattr(_lint, "gen_hook_pin_issues", lambda *_: ["stale pin"])
+        assert _lint._lint_deps() == 1
+        assert "stale pin" in capsys.readouterr().out
 
 
 def _pin_issues(tmp_path: Path, hooks: str) -> list[tuple[str, str]]:

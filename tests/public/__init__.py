@@ -5,7 +5,6 @@ Provides public API tests: tests that use only supported names.
 
 Index (file, then the subjects it owns, in file order):
 
-    test_callable_nodes.py        PipelineMap
     test_fetch_modules.py         FetchModules, Fetchdata, Feedautodiscovery, Fetchtext,
                                   Fetchtable, Xpathfetchpage
     test_modules.py               Input, Filter, Datebuilder, Itembuilder,
@@ -17,20 +16,20 @@ Index (file, then the subjects it owns, in file order):
                                   GenerateModuleNames
     test_pipeline.py              PipelineConstruction, PipelineChaining,
                                   ModuleNameEnum, PipelineIteration, OutputParity,
-                                  PipelineReiteration, Close, AsyncSourceAdapter,
-                                  AsyncMap, PipelineFanIn, Context, Resource,
+                                  PipelineReiteration, AsyncSourceAdapter, AsyncMap,
+                                  PipelineFanIn, Context, Resource,
                                   PipelineEnvironmentBinding, WorkflowInputs,
                                   PipelineSubscriptions, Split,
                                   PipelineConditionalNodes, PipelineSeeding
     test_pipeline_execution.py    WithExecution, ExecutionSettings,
-                                  AsyncBoundedParallel, AsyncPipelineFanInParallel,
-                                  WithResource
-    test_pipeline_stream.py       PipelineStream
+                                  AsyncBoundedParallel, AsyncPipelineFanInParallel
+    test_pipeline_map.py          PipelineMap
+    test_pipeline_stream.py       PipelineStream, Close, WithResource
     test_workflow.py              Workflow, NodeFamily, Nodes, ResourceBinding,
                                   CallableNode, RequireRunnableOnly, Validate,
-                                  CompileWorkflow, WorkflowFixtures
-    test_workflow_documents.py    WorkflowParse, PipeDag, NormalizeWorkflow, Migrate,
-                                  Serialize
+                                  CompileWorkflow
+    test_workflow_documents.py    WorkflowParse, WorkflowFixtures, PipeDag,
+                                  NormalizeWorkflow, Migrate, Serialize
     test_write.py                 Write, PipelineWriteDefinition, PipelineWrite,
                                   Formats, ExportFormats, ExportPipeline, ExportFinance,
                                   AsyncWriteIterables, GetTempPath, WriteMode,
