@@ -1,4 +1,4 @@
-# Project hints for the generic audit, architect and diagnose skills
+# Project hints for the generic audit, architect and diagnose skills and the go command
 
 ## audit
 
@@ -53,3 +53,22 @@ so the `planning-next` row names the phase itself), the planning step slices it 
 TOML slices, one lead-in each before its exit lead-ins, then `manage codegen
 --planning`; nothing is built before that. Deferral and edge rules are in
 `_docs/gameplans/implementation-sequence.md` § Slicing and deferral.
+
+Bug classes: before writing work orders, run
+`python .claude/skills/tidy/mistake_scan.py --classes`. For each class whose shape the
+design creates or changes (it opens, hands off, or closes streams or resources →
+`close`; it adds or edits a sync/async twin → `parity`; it reads optional fields →
+`truthiness`; and so on, judged from the class's probe and its `safe:` list), copy the
+class's `probe:` into the acceptance checks of each work order that builds that shape,
+and the plan's Risks section names those classes. Skip a class the design leaves alone;
+a work order inherits a class only through what it builds.
+
+## go
+
+Bug classes: plan as `## architect`'s Bug classes paragraph says: each class whose
+shape the change builds puts its `probe:` into the plan's tests. At verify, run
+`python .claude/skills/tidy/mistake_scan.py <changed files>` (it scans the lines
+changed since `HEAD`, untracked files whole) and check each lead against its class's
+`safe:` list before declaring done. A lead ruled safe gets a trailing
+`# mistake-ok: RMnnn` only when it would recur on every edit of that line; otherwise
+drop it.
