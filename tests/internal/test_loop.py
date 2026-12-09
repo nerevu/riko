@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Generator
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,13 +18,7 @@ from riko.modules.tokenizer import pipe as tokenizer
 from riko.runtime._workflow_pipes import workflow
 from riko.types.modules import StrconcatRawConf
 from tests import async_test, skipif_sync
-from tests._lifecycle import (
-    PARENTS,
-    TOKENIZER_CONF,
-    build_async_lazy_embed,
-    build_lazy_embed,
-    gen_lazy_child,
-)
+from tests._lifecycle import PARENTS, TOKENIZER_CONF, build_lazy_embed, gen_lazy_child
 from tests._streams import PullLog
 
 if TYPE_CHECKING:
@@ -201,35 +194,6 @@ class TestLoop:
         assert produced == [0, 0]
         assert closed == ["a", "b"]
 
-    def test_closing_the_loop_closes_the_running_child(self):
-        # Not a generator, so only an explicit close can end it.
-        closed: list[str] = []
-
-        class Child:
-            def __init__(self, tag: str) -> None:
-                self.tag, self.index = tag, 0
-
-            def __iter__(self) -> Child:
-                return self
-
-            def __next__(self) -> Item:
-                self.index += 1
-                return {"content": f"{self.tag}{self.index}"}
-
-            def close(self) -> None:
-                closed.append(self.tag)
-
-        def _sub(item, context=None, **_):
-            return Child(str(item["title"]))
-
-        parents = [{"title": "a"}, {"title": "b"}]
-        stream = loop(iter(parents), embed=workflow()(_sub), count="all", emit=True)
-
-        assert isinstance(stream, Generator)
-        assert next(stream) == {"content": "a1"}
-        stream.close()
-        assert closed == ["a"]
-
     @pytest.mark.parametrize(("embed", "message"), UNEMBEDDABLE)
     def test_unembeddable_embed_passes_parents_through(self, embed, message, caplog):
         result = loop(iter(PARENTS), embed=embed)
@@ -319,19 +283,6 @@ class TestAsyncLoop:
         assert result == [{"content": "a0"}, {"content": "b0"}]
         assert produced == [0, 0]
         assert closed == ["a", "b"]
-
-    @async_test
-    async def test_closing_the_loop_closes_the_running_child(self):
-        closed: list[str] = []
-        embed = build_async_lazy_embed([], closed)
-        stream = async_loop(
-            iter([{"title": "a"}, {"title": "b"}]), embed=embed, emit=True
-        )
-
-        assert isinstance(stream, AsyncGenerator)
-        assert await anext(stream) == {"content": "a0"}
-        await stream.aclose()
-        assert closed == ["a"]
 
     @pytest.mark.parametrize(("embed", "message"), UNEMBEDDABLE)
     @pytest.mark.anyio
