@@ -14,6 +14,7 @@ Usage:
     python .claude/skills/tidy/move_tests.py --place-leads FILE [FILE ...] [--dry-run]
     python .claude/skills/tidy/move_tests.py --plan-split FILE [FILE ...]
     python .claude/skills/tidy/move_tests.py --plan-concept REGEX FILE [FILE ...]
+    python .claude/skills/tidy/move_tests.py --cites SPEC [SPEC ...]
 
 ``SPEC`` is ``path::Class`` (a whole class) or ``path::Class::method`` (one test
 method). ``DEST`` is ``path`` for classes, ``path::Class`` for methods, which are
@@ -78,6 +79,10 @@ Modes:
   every ``Test*`` class), their total lines, the helpers only those tests use (with line
   counts), the helpers they share with the tests that stay, and the same sibling
   rows for the moved tests plus their owned helpers.
+- ``--cites`` writes nothing: before a move, it lists every line that names a test
+  method of each SPEC by its bare name (whole word), as ``## path test`` then
+  ``file:line: text``. It reads the citation docs below plus ``.claude/skills``
+  (``disposed`` excepted), so it finds the prose citations a move does not repoint.
 
 Moves, merges, and renames also repoint backticked citations of the moved symbol
 (``path::Class[::test]`` and ``Class::test``) in ``_docs/`` (archive and research
@@ -129,6 +134,9 @@ ROOT = Path(__file__).resolve().parents[3]
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 SIBLING_ROWS = 3
 SHARED_NAMES = 3
+CITE_WIDTH = 170
+CITE_SKIPS = {"disposed", "__pycache__"}
+CITE_SUFFIXES = {".md", ".py", ".toml"}
 STRING_TYPE = re.compile(r"[A-Za-z_][\w.]*(\[[\w.,\[\] |]*\])?( \| [\w.\[\], |]+)*")
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -499,6 +507,38 @@ def _gen_doc_paths():
             yield path
     yield from (ROOT / name for name in ("CLAUDE.md", "CONTRIBUTING.rst", "README.rst"))
     yield from sorted((ROOT / "docs").glob("*.rst"))
+
+
+def _gen_cite_paths():
+    yield from _gen_doc_paths()
+    skills = ROOT / ".claude" / "skills"
+    for path in sorted(skills.rglob("*")):
+        parts = set(path.relative_to(skills).parts)
+        if path.suffix in CITE_SUFFIXES and not parts & CITE_SKIPS:
+            yield path
+
+
+def gen_cite_lines(spec: Spec) -> Iterator[str]:
+    """Generates the lines that name each test method of a spec by its bare name."""
+    cls = find_class(ast.parse(spec.path.read_text()), spec.cls)
+    tests = [
+        node.name
+        for node in cls.body
+        if isinstance(node, FUNCTION_NODES) and node.name.startswith("test")
+    ]
+    names = [spec.method] if spec.method is not None else sorted(tests)
+    texts = [(path, path.read_text()) for path in _gen_cite_paths() if path.exists()]
+    for name in names:
+        word = re.compile(rf"\b{re.escape(name)}\b")
+        hits = [
+            f"{_rel(path)}:{number}: {line.strip()[:CITE_WIDTH]}"
+            for path, text in texts
+            for number, line in enumerate(text.splitlines(), 1)
+            if word.search(line)
+        ]
+        if hits:
+            yield f"## {spec.path} {name}"
+            yield from hits
 
 
 def has_test_named(name: str) -> bool:
@@ -1065,7 +1105,7 @@ def parse_specs(args: argparse.Namespace) -> tuple[str, list[Spec]]:
     """Parses the positional arguments into DEST and specs, checking their options."""
     dest = ""
 
-    if args.check or args.sort or args.delete or args.place:
+    if args.check or args.sort or args.delete or args.place or args.cites:
         specs = [Spec.parse(text) for text in args.args]
     else:
         dest, *rest = args.args
@@ -1123,6 +1163,9 @@ def main() -> int:  # noqa: C901
         action="store_true",
         help="with REGEX FILE...: plan moving the tests whose names match REGEX",
     )
+    mode.add_argument(
+        "--cites", action="store_true", help="list prose citations of SPEC tests"
+    )
     parser.add_argument(
         "--above",
         metavar="NAME",
@@ -1160,6 +1203,10 @@ def main() -> int:  # noqa: C901
         for line in chain.from_iterable(
             gen_concept_plan(Path(path), concept) for path in paths
         ):
+            print(line)
+    elif args.cites:
+        _, specs = parse_specs(args)
+        for line in chain.from_iterable(gen_cite_lines(spec) for spec in specs):
             print(line)
     elif args.place_leads:
         touched = set(place_leads([Path(a) for a in args.args], args.dry_run))

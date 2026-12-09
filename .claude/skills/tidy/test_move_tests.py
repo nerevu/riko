@@ -258,6 +258,23 @@ def test_plan_concept_prints_moved_tests_and_helpers(tmp_path):
     ]
 
 
+def test_cites_lists_bare_name_citations_outside_disposed(tmp_path, monkeypatch):
+    path = tmp_path / "tests" / "unit" / "test_source.py"
+    path.parent.mkdir(parents=True)
+    path.write_text(SOURCE)
+    skills = tmp_path / ".claude" / "skills"
+    (skills / "disposed").mkdir(parents=True)
+    (skills / "notes.md").write_text("see test_moved in the plan\ntest_moved_more\n")
+    (skills / "disposed" / "old.md").write_text("test_moved\n")
+    monkeypatch.setattr(move_tests, "ROOT", tmp_path)
+    spec = move_tests.Spec(path, "TestSource", "test_moved")
+
+    assert list(move_tests.gen_cite_lines(spec)) == [
+        f"## {path} test_moved",
+        ".claude/skills/notes.md:1: see test_moved in the plan",
+    ]
+
+
 TWIN_SOURCE = """\
 class TestSyncRun:
     def test_refuses(self):
