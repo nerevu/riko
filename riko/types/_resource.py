@@ -35,7 +35,7 @@ from contextlib import (
 )
 from enum import Enum, auto
 from functools import partial
-from inspect import isasyncgenfunction, isgeneratorfunction, unwrap
+from inspect import isasyncgenfunction, isgeneratorfunction
 from typing import TYPE_CHECKING, Literal, TypeGuard, overload
 
 from attrs import define, field
@@ -84,12 +84,30 @@ class ResourceStrategy(Enum):
 
 
 def _gen_wrapper_chain(val: object) -> Iterator[object]:
-    """Walks ``val`` and each function it wraps."""
+    """
+    Walks ``val`` and each function it wraps or partially applies.
+
+    Raises:
+        ValueError: If the chain loops back to a link it already walked.
+
+    """
     link: object = val
+    seen: set[int] = set()
 
     while link is not None:
+        if (link_id := id(link)) in seen:
+            raise ValueError(f"wrapper loop when unwrapping {val!r}")
+
+        seen.add(link_id)
         yield link
-        link = getattr(link, "__wrapped__", None)
+        wrapped = getattr(link, "__wrapped__", None)
+        link = link.func if isinstance(link, partial) else wrapped
+
+
+def unwrap(val: object) -> object:
+    """Gets the innermost function ``val`` wraps or partially applies."""
+    *_, base = _gen_wrapper_chain(val)
+    return base
 
 
 def _is_built_by(val: object, code: CodeType) -> bool:
@@ -153,7 +171,8 @@ def is_lifecycle_factory(val: object) -> TypeGuard[LifecycleFactory[object]]:
 
     Returns:
         Whether ``val`` is a sync or async generator function, including one wrapped
-        by ``contextmanager``/``asynccontextmanager`` or another decorator.
+        by ``contextmanager``/``asynccontextmanager`` or another decorator, or a
+        ``functools.partial`` of one.
 
     Examples:
         >>> from contextlib import contextmanager
