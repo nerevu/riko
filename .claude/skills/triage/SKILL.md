@@ -218,6 +218,26 @@ the transcript once the dialog closes; a paraphrase or summary sentence does
 not count. This is a hard gate: if the list is not yet on screen, write it
 before calling AskUserQuestion, even when every finding looks obvious.
 
+Below the list, for every finding with a choice to make (a shape, an owner, a
+split, a gameplan change), write a short block in this order:
+
+1. **Principle:** the rule the fix must follow, named by what owns the concern
+   ("a run owns its resources, and shutdown ends active work before closing
+   them"; "planner and executor share one reference grammar"). Cite the
+   gameplan or CLAUDE.md line when one states it.
+2. **Ideal:** the shape that meets that principle fully, in one or two
+   sentences, with its concrete location.
+3. Why each other shape falls short of the principle, in one clause each
+   (it keeps work running against a failed resource; it only hides the
+   symptom). Cost belongs here too, but as a consequence, not the deciding
+   reason.
+
+The ideal is the recommendation. When a cheaper shape seems better, say why the
+ideal does not fit here (it contradicts a gameplan line, or the principle does
+not apply), rather than ranking options by cost alone. The user decides by
+design ownership; a list framed only as tradeoffs draws "what's ideal?" and
+costs a round.
+
 Before a repair shape is offered, the search agent checks what else consumes
 the thing it changes: every caller, gate, skill, or check that reads it. The
 main loop lists each one the change affects in that option's description as a
@@ -227,19 +247,19 @@ answered, the main loop stops before applying anything (or before continuing,
 if it already has), states the cost, and asks again. Never report it
 afterwards as a side note.
 
-Then confirm through AskUserQuestion with **one question per finding**, up to
-4 per call (send further calls for more findings). The dialog hides text
-written in the same turn and its preview box truncates, so each question must
-carry its own disposition: the question names the finding and the proposed
-action, the first option is that action marked "(Recommended)", and the other
-options are real alternatives (a different shape, defer, skip), each with what
-it buys and costs in its description. Keep any `preview` to a two-line
-summary. Do nothing until every question is answered. Never word a question
-as "above" or "as laid out".
+Then confirm through AskUserQuestion with **one question per finding**, up to 4 per call
+(send further calls for more findings). The dialog hides text written in the same turn
+and its preview box truncates, so each question must carry its own disposition: the
+question names the finding and the proposed action, the first option is the ideal shape
+marked "(Recommended)", with a description that opens with its principle ("Principle: …
+Ideal: …"), and the other options are real alternatives (a different shape, defer,
+skip), each with the principle it falls short of and what it buys and costs in its
+description. Keep any `preview` to a two-line summary. Do nothing until every question
+is answered. Never word a question as "above" or "as laid out".
 
 Some findings need more than a confirmation. Ask a dedicated question, with
-options that state what each buys, costs, and forecloses and a recommendation
-listed first, when:
+the ideal shape and its principle listed first as the recommendation and
+options that state what each buys, costs, and forecloses, when:
 
 - ownership is genuinely ambiguous — two phases could plausibly own it, or no
   gameplan text settles it and the choice between local repair and tripwire
