@@ -359,10 +359,11 @@ sync when source is moved between package groups.
   use, counts as a non-function caller. A same-named attribute or string in *another*
   module does not count. `KEPT_HELPERS` in the same file is the keep-list of
   `(repo-relative path, qualified name)` helpers that stay by ruling (holds or sits
-  inside a try/except, passed by reference, `cached_property`, recursive, per-item
-  closing generator, or a sync/async twin); kept helpers are neither counted nor
-  printed, and an entry that is no longer a single-use helper fails the lint as stale.
-  It counts the remaining distinct single-use helpers `B` against
+  inside a try/except, passed by reference, `cached_property`, per-item closing
+  generator, or a sync/async twin); a function that calls itself counts as its own
+  caller, so a recursive one is never single-use and needs no entry; kept helpers are
+  neither counted nor printed, and an entry that is no longer a single-use helper fails
+  the lint as stale. It counts the remaining distinct single-use helpers `B` against
   `[tool.riko.helpers] chains` through the same ratchet and prints the chains only when
   the count exceeds the ceiling.
 - **Ownership lint.** `manage lint --ownership` (`riko/cli/_lint_ownership.py`, part of
