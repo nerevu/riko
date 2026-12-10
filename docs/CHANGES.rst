@@ -150,6 +150,8 @@ Changes
   - ``riko.async_map`` runs at most ``RIKO_CONCURRENCY_LIMIT`` calls at once by default
   - ``riko.async_url_open`` times out after ``RIKO_FETCH_TIMEOUT`` seconds by default
   - ``riko.async_map``'s ``limit`` is keyword-only
+  - ``riko.async_map`` and ``riko.async_map_stream`` raise ``CancelledCallError``
+    instead of dropping the result when a mapped call is cancelled
   - ``async_map``'s ``limit`` and ``async_url_open``'s ``timeout`` now take ``inf``, not
     ``0``, for no limit/timeout
   - ``async_map_stream``'s ``limit`` and ``buffer`` take an integer or ``inf``
@@ -209,8 +211,8 @@ Removed
     ``context``, ``currencies``, ``dates``, ``dotdict``, ``locations``, ``parsers``,
     ``paths``, ``pprint2``, ``topsort``, ``bado.io``, ``ext.names``, and
     ``types.compile`` → private; except ``CastType`` and ``SortableCastType`` → ``riko``
-  - ``riko.ext`` submodules: ``config``, ``decorators``, ``protocols``, and ``registry``
-    → ``riko.ext``; except ``reset_registry`` → ``temporary_registrations()``
+  - ``riko.ext`` submodules: ``config``, ``decorators``, and ``registry`` → ``riko.ext``;
+    except ``reset_registry`` → ``temporary_registrations()``
   - ``processor``, ``operator``, and ``splitter`` from ``riko.modules`` → ``riko.ext``
   - ``riko.modules.list_modules`` → ``riko.list_modules``
   - ``async_url_open``/``async_write``/``async_read``/``get_async_temp_file`` from
