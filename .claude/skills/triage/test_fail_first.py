@@ -120,3 +120,38 @@ def test_teardown_error_counts_as_caught(tmp_path):
     assert lines[0].startswith("ERROR")
     assert fail_first.is_caught(run.returncode, lines[-1])
     assert not fail_first.is_caught(1, "1 failed, 2 passed, 1 error in 0.1s")
+
+
+def test_reasons_count_each_distinct_error_line():
+    output = (
+        "E   AssertionError: assert 1 == 2\n"
+        "tests/test_x.py:3: AssertionError: assert 1 == 2\n"
+        "E   AssertionError: assert 1 == 2\n"
+        "E   ImportError: cannot import name 'x'\n"
+    )
+
+    assert fail_first.count_reasons(output) == {
+        "AssertionError: assert 1 == 2": 2,
+        "ImportError: cannot import name 'x'": 1,
+    }
+
+
+def test_probe_reports_a_script_whose_exit_status_differs(tmp_path, monkeypatch):
+    package = tmp_path / "riko"
+    package.mkdir()
+    (package / "__init__.py").write_text("FIXED = False\n")
+    _git(tmp_path, "init", "-q")
+    _git(tmp_path, "add", ".")
+    _git(tmp_path, "commit", "-q", "--no-verify", "-m", "base")
+    (package / "__init__.py").write_text("FIXED = True\n")
+    script = tmp_path / "probe.py"
+    script.write_text("import riko\n\nraise SystemExit(int(riko.FIXED))\n")
+    monkeypatch.setattr(fail_first, "ROOT_DIR", tmp_path)
+
+    assert fail_first.probe("HEAD", script) == 0
+    assert fail_first.probe("HEAD", tmp_path / "missing.py") == 1
+
+
+def test_error_text_keeps_the_last_lines():
+    output = "\n".join(f"line {n}" for n in range(30)) + "\n\n"
+    assert fail_first.get_error_text(output, count=2) == ["line 28", "line 29"]

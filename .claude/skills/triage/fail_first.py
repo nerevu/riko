@@ -14,10 +14,23 @@ node ids, or ``-k EXPR``). When the fix is uncommitted, ``--old PATH=SOURCE``
 for ``SOURCE`` (a file on disk, or ``REF:PATH``), committed through a private index on
 top of ``--ref`` and reachable from no branch.
 
-Outputs: pytest's ``FAILED`` and ``ERROR`` lines and summary from the old code, then
-a verdict. Exits 0 when every selected test fails or errors at ``--ref`` (the tests
-catch the bug; a test whose body passes but whose teardown errors counts as caught)
-and 1 when any passes there (it guards something else, or does not probe the bug).
+Outputs: pytest's ``FAILED`` and ``ERROR`` lines and summary from the old code, then a
+verdict, then ``reasons:`` with each distinct error line and its count, so a test that
+fails for the wrong reason (an ImportError, a helper the old code lacks) shows. When
+pytest itself fails (exit 2 or more: a collection, usage, or plugin-load error), the
+tail of its output prints under ``error:`` instead. Exits 0 when every selected test
+fails or errors at ``--ref`` (the tests catch the bug; a test whose body passes but
+whose teardown errors counts as caught) and 1 when any passes there (it guards
+something else, or does not probe the bug).
+
+``--probe SCRIPT`` is for an old ref whose tree cannot import today's tests. It runs a
+plain Python script that imports only ``riko``, once against ``--ref`` (``riko``
+alone, exported by ``git archive``) and once against the working tree, each from a
+fresh folder outside the repository with that tree first on ``PYTHONPATH``. The
+contract is the exit status: the script exits 0 when the behavior is as the old code
+had it and nonzero when it is fixed (an uncaught raise does that). It reports caught,
+and exits 0, when the two exit statuses differ, and prints each side's status and last
+output line so a wrong-reason difference (an ImportError on the old tree) shows.
 
 Origin: 2026-10-30 audit-triage session, where the same export, copy, and run was
 done by hand. The temp folder is left in place (never deleted).
@@ -33,6 +46,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,7 +65,9 @@ PYTEST_FLAGS = (
     "-p",
     "no:cacheprovider",
     "--no-cov",
+    "--tb=line",
 )
+REASON_PREFIX = "E   "
 SUMMARY_COUNT = re.compile(r"(\d+) (passed|failed|error)")
 SUMMARY_WORDS = (" passed", " failed", " error")
 TEST_PATHS = (
@@ -134,10 +150,81 @@ def build_old_tree(ref: str, swapped: Iterable[str] = ()) -> Path:
     return folder
 
 
+def build_package_tree(ref: str) -> Path:
+    """Builds a folder holding only ``ref``'s ``riko`` package."""
+    folder = Path(tempfile.mkdtemp(prefix="fail-first-probe-"))
+    archive = subprocess.run(
+        [GIT, "archive", ref, "riko"], cwd=ROOT_DIR, check=True, capture_output=True
+    )
+
+    with tarfile.open(fileobj=BytesIO(archive.stdout)) as tar:
+        tar.extractall(folder, filter="data")
+
+    return folder
+
+
+def run_script(script: Path, tree: Path) -> subprocess.CompletedProcess[str]:
+    """
+    Runs ``script`` from a fresh folder with ``tree`` first on ``PYTHONPATH``.
+
+    ``-P`` keeps the script's own folder off ``sys.path``, so a script saved beside a
+    ``riko`` package cannot import that one instead.
+    """
+    env = {**os.environ, "PYTHONPATH": str(tree)}
+    return subprocess.run(
+        [sys.executable, "-P", str(script.resolve())],
+        cwd=tempfile.mkdtemp(prefix="fail-first-cwd-"),
+        check=False,
+        capture_output=True,
+        text=True,
+        env=env,
+        timeout=300,
+    )
+
+
+def get_last_line(run: subprocess.CompletedProcess[str]) -> str:
+    """Gets the last non-empty line a run printed, stderr first."""
+    lines = [line for line in (run.stderr or run.stdout).splitlines() if line.strip()]
+    return lines[-1] if lines else ""
+
+
+def get_error_text(output: str, count: int = 20) -> list[str]:
+    """Gets the last ``count`` non-empty lines of a failed pytest run's output."""
+    lines = [line for line in output.splitlines() if line.strip()]
+    return lines[-count:]
+
+
+def probe(ref: str, script: Path) -> int:
+    """Runs ``script`` against ``ref`` and the working tree; 0 when they differ."""
+    old_tree = build_package_tree(ref)
+    runs = {"old": run_script(script, old_tree), "new": run_script(script, ROOT_DIR)}
+    caught = runs["old"].returncode != runs["new"].returncode
+    verdict = (
+        "the script's outcome differs" if caught else "the script's outcome is the same"
+    )
+    print(f"old code at {ref} in {old_tree}")
+
+    for side, run in runs.items():
+        print(f"{side}: exit {run.returncode}: {get_last_line(run)}")
+
+    print(f"verdict: {verdict}")
+    return 0 if caught else 1
+
+
 def is_summary(line: str) -> bool:
     """Checks whether ``line`` is a pytest failure, error, or summary line."""
     is_report = line.startswith(("FAILED", "ERROR"))
     return is_report or any(word in line for word in SUMMARY_WORDS)
+
+
+def count_reasons(output: str) -> Counter[str]:
+    """Counts each distinct error line pytest printed for a failure."""
+    lines = output.splitlines()
+    return Counter(
+        line.removeprefix(REASON_PREFIX).strip()
+        for line in lines
+        if line.startswith(REASON_PREFIX)
+    )
 
 
 def is_caught(returncode: int, summary: str) -> bool:
@@ -152,17 +239,9 @@ def is_caught(returncode: int, summary: str) -> bool:
     return returncode == 1 and passed <= errors
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=(__doc__ or "").strip().splitlines()[0]
-    )
-    parser.add_argument("--ref", default="HEAD")
-    parser.add_argument("--old", action="append", default=[], metavar="PATH=SOURCE")
-    parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
-    args = parser.parse_args()
-    selectors = [arg for arg in args.pytest_args if arg != "--"]
-    ref = build_snapshot(args.ref, args.old) if args.old else args.ref
-    folder = build_old_tree(ref, [swap.split("=", 1)[0] for swap in args.old])
+def check_tests(ref: str, swapped: list[str], selectors: list[str]) -> int:
+    """Runs the selected tests on ``ref``'s code; 0 when every one fails there."""
+    folder = build_old_tree(ref, swapped)
     command = [sys.executable, "-m", "pytest", *PYTEST_FLAGS, "-o", "addopts=", "-rfE"]
     env = {**os.environ, "PYTHONPATH": str(folder)}
     run = subprocess.run(
@@ -188,9 +267,32 @@ def main() -> int:
     else:
         verdict = "some test passes on the old code"
 
+    reasons = count_reasons(run.stdout.replace(f"{folder}/", ""))
     print(f"old code at {ref} in {folder}", *lines, sep="\n")
     print(f"verdict: {verdict}")
+
+    if run.returncode in {0, 1}:
+        print("reasons:", *(f"  {n}x {r}" for r, n in reasons.most_common()), sep="\n")
+    else:
+        output = f"{run.stdout}\n{run.stderr}".replace(f"{folder}/", "")
+        print("error:", *(f"  {line}" for line in get_error_text(output)), sep="\n")
     return 0 if caught else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(
+        description=(__doc__ or "").strip().splitlines()[0]
+    )
+    parser.add_argument("--ref", default="HEAD")
+    parser.add_argument("--old", action="append", default=[], metavar="PATH=SOURCE")
+    parser.add_argument("--probe", type=Path, metavar="SCRIPT")
+    parser.add_argument("pytest_args", nargs=argparse.REMAINDER)
+    args = parser.parse_args()
+    selectors = [arg for arg in args.pytest_args if arg != "--"]
+    ref = build_snapshot(args.ref, args.old) if args.old else args.ref
+    swapped = [swap.split("=", 1)[0] for swap in args.old]
+    probed = args.probe is not None
+    return probe(ref, args.probe) if probed else check_tests(ref, swapped, selectors)
 
 
 if __name__ == "__main__":

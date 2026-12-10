@@ -163,32 +163,36 @@ ships with an entry there plus a strict-xfail canary in
   (CHANGES is written against that release; a fix for a defect introduced since gets no
   bullet, and one that first shipped after v0.67.0 is covered by the general **Fixes**
   bullet, per "2026-introduced defects share one bullet" in `_docs/INTERNALS.md`). Run
-  the trigger at both tags to decide. No prose journaling.
-  Prove each new test fails on the old code with
+  the trigger at both tags to decide. No prose journaling. Prove each new test fails on
+  the old code with
   `python .claude/skills/triage/fail_first.py --ref <commit before the fix>` followed by
   `-- <test files> -k <selectors>` (it never touches the working tree); a test that
   passes there either guards something else or does not probe the bug. When the fix is
   uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of `--ref`: it
-  snapshots the working tree with those files swapped back. Name the fix's class from
-  `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref to that
-  class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
-  `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from the
-  refs, where each item before a `;` in a dated group counts, so a note goes after the
-  `;`. When an audit probe found the fix, the ref's note ends `; found by <class> probe`
-  (the class whose `probe:` surfaced it; the tag is not a scanner-miss note, so a ruled
-  class still needs one). An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`,
-  and /wrapup fills it once the user commits: with the fix's subject ref
-  (`<exact subject> (MM-DD <what>)`) while it is unmerged, or with its hash once it is
-  merged; never ask the user to. When the class has a `guard:` and the fix falls inside
-  the slice it names, the guard had a hole: add the fix's case as a row in that guard
-  test. And when the scanner has a rule for the class, add the pre-fix line as a row in
-  `.claude/skills/tidy/test_mistake_scan.py`.
+  snapshots the working tree with those files swapped back. When the old tree cannot
+  import today's tests, pass `--probe <script>` instead of test selectors: a plain
+  script that imports only `riko` and exits nonzero once the bug is fixed; it reports
+  caught when its exit status differs between the old tree and the working tree. Name
+  the fix's class from `python .claude/skills/tidy/mistake_scan.py --classes`, add the
+  fix's ref to that class's `CLASS_HISTORY` refs (or add the class with a probe line),
+  then run `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from
+  the refs, where each item before a `;` in a dated group counts, so a note goes after
+  the `;`. When an audit probe found the fix, the ref's note ends
+  `; found by <class> probe` (the class whose `probe:` surfaced it; the tag is not a
+  scanner-miss note, so a ruled class still needs one). An uncommitted fix's ref reads
+  `uncommitted (MM-DD <what>)`, and /wrapup fills it once the user commits: with the
+  fix's subject ref (`<exact subject> (MM-DD <what>)`) while it is unmerged, or with its
+  hash once it is merged; never ask the user to. When the class has a `guard:` and the
+  fix falls inside the slice it names, the guard had a hole: add the fix's case as a row
+  in that guard test. And when the scanner has a rule for the class, add the pre-fix
+  line as a row in `.claude/skills/tidy/test_mistake_scan.py`.
 
   **Find the commit that introduced the bug before placing the fix.** Use
   `git log -S`/`-G` on the broken line, or bisect with the regression test. When that
   commit is past the branch's merge point (the merge-base with `next` or `main`), the
   fix and its regression test become a `fixup!` of it, whether or not it was pushed:
-  - prove the test with `fail_first.py --ref <introducing commit>`;
+  - prove the test with `fail_first.py --ref <introducing commit>` (or `--probe` when
+    that tree cannot import the test);
   - add no `docs/CHANGES.rst` line and no `CLASS_HISTORY` ref, since the autosquash
     removes the bug from history and nothing would replay or resolve the ref;
   - still add the `test_mistake_scan.py` row when a scanner rule covers the shape;

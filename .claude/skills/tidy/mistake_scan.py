@@ -502,8 +502,8 @@ CLASS_HISTORY = {
             "None, or the wrong shape; both colors where an async entry point exists; "
             "fail_first proves abffb987, while the other importable refs fix paths "
             "outside these tables; 3a177544, e0f6e05b, f82af774, and 4f642c6d predate "
-            "the test helpers and cannot be proven, and f82af774's path is not "
-            "reachable from public input)"
+            "the test helpers, so only a --probe script can prove them, and f82af774's "
+            "path is not reachable from public input)"
         ),
     ),
     "decode": BugClass(

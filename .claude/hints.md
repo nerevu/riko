@@ -50,7 +50,8 @@ For each finding, name the bug class whose `probe:` surfaced it (or "none"), so
 
 Prove the fail with `.claude/skills/triage/fail_first.py`
 (`--ref <commit before the fix> -- <test files> -k <selectors>`) instead of
-stashing or checking out the old code.
+stashing or checking out the old code; when that tree cannot import the tests, use
+`--probe <script>` (a plain script importing only `riko`).
 
 Bug-class table: `mistake_scan.py --classes`; record the fix's class there.
 
