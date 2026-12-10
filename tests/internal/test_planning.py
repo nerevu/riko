@@ -609,6 +609,14 @@ RELEASE_REACHES = [
     pytest.param(
         {"R91": {**_CORE, **_LANDED}, "X1": {}}, {}, id="complete-or-off-track"
     ),
+    pytest.param(
+        {
+            "R91": {**_CORE, "slices": [{"id": "a"}]},
+            "R92": {**_CORE, "blocked_by": ["R91.a"], "slices": [{"id": "b"}]},
+        },
+        {"MX": {"blocked_by": ["R92.b"]}},
+        id="slice-edge-into-a-gating-slice",
+    ),
 ]
 
 

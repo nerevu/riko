@@ -1563,18 +1563,7 @@ class PlanningData:
         A slice holds back its container and the hosts it lands with. A plan with
         slices a milestone waits on needs an area to place its forward-track card.
         """
-        graph: nx.DiGraph[str] = nx.DiGraph()
-        graph.add_nodes_from(self.slices)
-        graph.add_edges_from((e.upstream, e.downstream) for e in self.blocking_edges)
-
-        for owner in self._owners:
-            graph.add_edges_from(
-                (item.ref, owner.id) for item in owner.slices if item.ref != owner.id
-            )
-            graph.add_edges_from(
-                (item.ref, host) for item in owner.slices for host in item.lands_with
-            )
-
+        graph = self._gate_graph
         milestones = {
             owner.id
             for owner in self._owners

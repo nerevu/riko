@@ -759,7 +759,9 @@ CLASS_HISTORY = {
             "registry overlay twice); <[DEV] Record covdiff contexts without "
             "subprocesses> (12-08 covdiff recording run measured subprocesses under "
             "ctrace and timed out the session probe; a coverage config, not "
-            "line-scannable)"
+            "line-scannable); <[DEV] Check releases against the gate graph> (12-09 "
+            "release check said a gating slice gates no milestone; a second dependency "
+            "graph, not line-scannable)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "
