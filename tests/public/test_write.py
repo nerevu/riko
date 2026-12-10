@@ -394,6 +394,20 @@ UNTERMINATED_APPENDS = [
 ]
 
 
+_APPEND_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be")
+
+# A jsonl append in each encoding to a file whose last line ends with or lacks a
+# newline, and an empty append, which leaves an unterminated file unchanged.
+ENCODED_APPENDS = [
+    *(
+        pytest.param(enc, tail, [{"x": 1}], id=f"{enc}-{name}")
+        for enc in _APPEND_ENCODINGS
+        for tail, name in (("\n", "terminated"), ("", "unterminated"))
+    ),
+    pytest.param("utf-8", "", [], id="empty"),
+]
+
+
 # Writes whose written byte count differs from their character or chunk count.
 BYTE_COUNTS = [
     pytest.param([{"x": 1}], {"chunksize": 8}, id="short-last-chunk"),
@@ -452,6 +466,34 @@ class TestExportFormats:
         path.write_bytes(existing)
         export([{"x": 1}], typ, str(path), mode="ab", **kwargs)
         assert path.read_bytes() == expected
+
+    @pytest.mark.parametrize(("encoding", "tail", "items"), ENCODED_APPENDS)
+    def test_append_starts_a_new_line_in_the_files_encoding(
+        self, tmp_path, encoding, tail, items
+    ):
+        path = tmp_path / "out.jsonl"
+        existing = f'{{"x": 0}}{tail}'.encode(encoding)
+        path.write_bytes(existing)
+        records = ['{"x": 0}', *(f'{{"x": {item["x"]}}}' for item in items)]
+        expected = "".join(f"{r}\n" for r in records) if items else f'{{"x": 0}}{tail}'
+        count = export(items, "jsonl", str(path), mode="ab", encoding=encoding)
+        assert path.read_bytes() == expected.encode(encoding)
+        assert path.read_bytes().decode(encoding).splitlines() == records
+        assert count == path.stat().st_size - len(existing)
+
+    def test_a_mode_that_neither_truncates_creates_nor_appends_raises(self, tmp_path):
+        path = tmp_path / "out.json"
+        path.write_bytes(b" " * 8)
+
+        with pytest.raises(ValueError, match="neither truncates, creates, nor appends"):
+            export([{"x": 1}], "json", str(path), mode="r+b")
+
+        assert path.read_bytes() == b" " * 8
+
+    def test_an_open_file_ignores_the_mode_a_path_would_open_in(self):
+        f = StringIO()
+        assert export([{"x": 1}], "csv", f, mode="r+") == 6
+        assert f.getvalue() == "x\r\n1\r\n"
 
     def test_indented_jsonl_raises_before_writing(self, tmp_path):
         path = tmp_path / "out.jsonl"

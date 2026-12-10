@@ -463,7 +463,9 @@ CLASS_HISTORY = {
             "keys); 3a97ac8d (12-07 lone surrogate accepted in a workflow document); "
             "7946227b (12-07 workflow serialize raised a bare UnicodeEncodeError on a "
             "lone surrogate); f08bf10d (12-07 self-referencing node conf hit "
-            "RecursionError while freezing)"
+            "RecursionError while freezing); <[FIX] Frame export appends in the file's "
+            "encoding> (12-09 export mode that neither writes nor appends misreported "
+            "its count)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -652,7 +654,9 @@ CLASS_HISTORY = {
             "4e4a8f1c (09-09 double headers); b347201e (11-14 JSONL newline); a6a9fd07 "
             "(11-27 export appended a second JSON document); 141cd665 (12-08 export "
             "append joined a record onto an unterminated last line); 141cd665 (12-08 "
-            "indented JSONL spread a record over several lines)"
+            "indented JSONL spread a record over several lines); <[FIX] Frame export "
+            "appends in the file's encoding> (12-09 export append separator not in the "
+            "file's encoding, empty append ended an unterminated line)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "

@@ -2046,6 +2046,10 @@ Invariants worth stating:
   converters keep their own row/record terminators (no bracket-stripping; JSONL uses
   riko's `records2json(newline=True)` + one final terminator), and the session only
   repairs an existing append file's missing newline via a **binary** tail check.
+  `export` to a path does the same, comparing the tail with the newline in its
+  `encoding` and writing it only before content (an empty append leaves the file
+  alone); it refuses a `mode` that neither truncates, creates, nor appends
+  (`r+b`). An open file ignores `mode`: the handle decides what is written.
 - `abort` promises no rollback for incremental targets (CSV/JSONL); it only discards
   staged content for framed targets (JSON/GeoJSON). An empty append never mutates the
   destination.

@@ -603,23 +603,41 @@ def get_temp_file() -> IO[bytes]:
     return NamedTemporaryFile(delete=True, delete_on_close=False)
 
 
-def ends_with_newline(path: Path) -> bool:
+def get_newline(encoding: str = ENCODING) -> bytes:
     """
-    Whether ``path``'s final byte is a newline.
+    Gets the newline encoded in ``encoding``.
+
+    Examples:
+        >>> get_newline("utf-16-be")
+        b'\\x00\\n'
+        >>> get_newline("utf-8-sig")
+        b'\\n'
+
+    """
+    return "x\n".encode(encoding)[len("x".encode(encoding)) :]
+
+
+def ends_with_newline(path: Path, encoding: str = ENCODING) -> bool:
+    """
+    Whether ``path`` ends with the newline encoded in ``encoding``.
 
     A missing or empty file has no final newline.
 
     Examples:
         >>> with get_temp_path("items.jsonl") as temp_path:
-        ...     _ = temp_path.write_bytes(b'{"x": 0}')
+        ...     _ = temp_path.write_bytes('{"x": 0}\\n'.encode("utf-16-le"))
         ...     ends_with_newline(temp_path)
+        ...     ends_with_newline(temp_path, "utf-16-le")
         False
+        True
 
     """
+    newline = get_newline(encoding)
+
     try:
         with path.open("rb") as f:
-            f.seek(-1, 2)
-            result = f.read(1) == b"\n"
+            f.seek(-len(newline), 2)
+            result = f.read() == newline
     except OSError:
         result = False
 
