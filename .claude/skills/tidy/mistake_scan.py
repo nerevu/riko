@@ -538,7 +538,8 @@ CLASS_HISTORY = {
             "83630c28 (11-03 dotted/case rename fields); 9bbcf0ab (11-14 ModuleName "
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
             "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
-            "values)"
+            "values); <[FIX] Match conf reference keys as prepare does> (12-09 planner "
+            "reference keys casefolded while prepare lowercases)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "

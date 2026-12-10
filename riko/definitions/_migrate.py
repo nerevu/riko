@@ -23,6 +23,7 @@ from riko.base._funcutils import map_values
 from riko.base._guards import is_mapping, require_listlike, require_mapping
 from riko.base._iterutils import gen_non_null, partition, unzip
 from riko.base._logging import get_logger
+from riko.base._recordutils import normalize_keys
 from riko.base._require_guards import (
     def_from_require,
     require_from_typed_dict,
@@ -227,7 +228,7 @@ def migrate_input_conf(conf: Conf) -> tuple[str, InputSchema, InputRawConf]:
     if (typ := conf.get("type")) is not None:
         if not is_mapping(typ):
             node_conf["type"] = {"type": "text", "value": typ}
-        elif is_type_value(lowered := {str(k).lower(): v for k, v in typ.items()}):
+        elif is_type_value(lowered := normalize_keys(typ)):
             node_conf["type"] = lowered
         else:
             raise InvalidPipelineError("input 'type' must be a string or a ConfArg")
