@@ -766,7 +766,10 @@ CLASS_HISTORY = {
             "ctrace and timed out the session probe; a coverage config, not "
             "line-scannable); <[DEV] Check releases against the gate graph> (12-09 "
             "release check said a gating slice gates no milestone; a second dependency "
-            "graph, not line-scannable)"
+            "graph, not line-scannable); <[FIX] Detect partials of lifecycle "
+            "factories> (12-10 `is_lifecycle_factory` rejected a partial of a "
+            "decorated factory; `_gen_wrapper_chain` stopped at a partial; not "
+            "line-scannable)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "
