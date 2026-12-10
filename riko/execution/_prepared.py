@@ -23,11 +23,11 @@ from attrs import asdict, define, evolve, field, fields_dict
 from riko.bado._aiterutils import aauto_close, as_async
 from riko.bado._util import async_partial
 from riko.base._config import DEFAULT_OUTPUT
-from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values, resolve_default
 from riko.base._guards import is_async_callable, require_value
 from riko.base._iterutils import auto_close, gen_nested_mappings, gen_non_null
+from riko.base._recordutils import normalize_keys
 from riko.base._require_guards import (
     def_from_require,
     narrow_from_require,
@@ -541,10 +541,10 @@ class ResolvedModule:
 
 
 def _gen_references(value: FrozenJSON | FrozenConf) -> Iterator[tuple[str, str]]:
-    """Generates ``subkey``/``terminal`` case-insensitive matched references."""
+    """Generates ``subkey``/``terminal`` references by matching keys as prepare does."""
     for mapping in gen_nested_mappings(value):
-        folded = DotDict(mapping)
-        pairs = ((key, folded.get(key)) for key in _REFERENCE_KEYS)
+        lowered = normalize_keys(mapping)
+        pairs = ((key, lowered.get(key)) for key in _REFERENCE_KEYS)
         yield from (
             (key, ref) for key, ref in pairs if isinstance(ref, str) and ref != ""
         )

@@ -39,6 +39,20 @@ def _keep_or_has_value(*keep_fields: str):
     return has_value
 
 
+def normalize_keys[K, V](mapping: Mapping[K, V]) -> dict[str, V]:
+    """
+    Normalizes a mapping's keys to lowercase strings (the last colliding key wins).
+
+    Lowercases with ``str.lower``, so ``"ſubkey"`` stays distinct from ``"subkey"``.
+
+    Examples:
+        >>> normalize_keys({"SubKey": 1, "ſubkey": 2})
+        {'subkey': 1, 'ſubkey': 2}
+
+    """
+    return {str(k).lower(): v for k, v in mapping.items()}
+
+
 def serialize_dataclass(
     value: DataclassLike, *keep_fields: str, compact: bool = True
 ) -> dict[str, object]:

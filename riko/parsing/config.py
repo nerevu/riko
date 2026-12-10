@@ -29,7 +29,7 @@ from riko.base._funcutils import map_values
 from riko.base._guards import is_dataclass_inst, is_mapping
 from riko.base._iterutils import gen_nested_mappings
 from riko.base._logging import get_logger
-from riko.base._recordutils import serialize_dataclass
+from riko.base._recordutils import normalize_keys, serialize_dataclass
 from riko.base._require_guards import require_instance
 from riko.base._strutils import replacer
 from riko.coercion._sequences import listize
@@ -87,7 +87,7 @@ def normalize_conf(conf: Mapping[str, object]) -> NormalizedConf:
         {'url': {'type': 'text', 'value': {'Key': 1}}, 'n': [1]}
 
     """
-    lowered = {str(k).lower(): v for k, v in conf.items()}
+    lowered = normalize_keys(conf)
     is_arg = is_type_value(lowered)
     return NormalizedConf(lowered if is_arg else map_values(_normalize, lowered))
 

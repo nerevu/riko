@@ -33,7 +33,10 @@ from riko.coercion import cast as cast_module
 from riko.coercion._configs import CsvObjconf, ExchangeRateObjconf
 from riko.coercion._objectify import objectify
 from riko.definitions._context import Context
+from riko.definitions._nodes import ModuleNode
+from riko.definitions._workflow_definition import Workflow
 from riko.definitions._wrapping import stamp_wrapper_meta
+from riko.execution._prepared import ExecutionPlan
 from riko.execution._resource_view import ResourceView
 from riko.modules import _inference, _metadata, csv, fetchpage, fetchtable
 from riko.modules import count as count_module
@@ -63,6 +66,7 @@ from riko.modules.truncate import async_pipe as async_truncate
 from riko.modules.union import async_pipe as async_union
 from riko.modules.union import pipe as union
 from riko.runtime._pubsub import async_hub, coroutine
+from riko.runtime._resolver import dispatcher
 from riko.runtime._workflow_pipes import workflow
 from riko.types._options import ItemDispatch, ValueDispatch
 from riko.types._wrappers import (
@@ -1085,6 +1089,13 @@ class TestPrepare:
         conf = cast("Conf", {"n": 1})
         pieces, _ = build_conf(conf, {}, {"extract": "N"})
         assert pieces == 1
+
+    @pytest.mark.parametrize(("key", "expected"), [("SUBKEY", False), ("ſubkey", True)])
+    def test_the_planner_matches_reference_keys_as_prepare_does(self, key, expected):
+        conf = cast("Conf", {"part": [{key: "x"}]})
+        node = ModuleNode(id="n", name="strconcat", conf=conf)
+        plan = ExecutionPlan.from_workflow(Workflow().with_nodes(node), dispatcher)
+        assert plan.is_self_starting_output() is expected
 
     def test_the_conf_parser_reads_uppercase_conf_keys(self):
         conf = cast("Conf", {"x": {"SUBKEY": "n"}, "Y": {"Type": "int", "Value": "2"}})
