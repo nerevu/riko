@@ -2666,6 +2666,10 @@ session here (or is dropped), so writing to a destination has one authority; unt
 rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`), and ends
 an unterminated last line before appending to a path through the write session's
 `ends_with_newline` probe (`riko/io/_sync.py`), which this phase folds as well.
+`export`'s `mode` is an `open()` mode string until then (it refuses one that neither
+truncates, creates, nor appends, such as `r+b`); folding the path gives it the session's
+`WriteMode` vocabulary, and the probe and its `aends_with_newline` twin move with the
+accessor reshape above.
 
 **R5C.add: Common effect runtime.** `WriteNode`/`ActionNode` execute through the common
 effect runtime and report `WriteResult`/`ActionResult` through `EventSink`.

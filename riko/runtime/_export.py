@@ -15,6 +15,7 @@ Examples:
 
 from __future__ import annotations
 
+from io import StringIO
 from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal, Never, TextIO, overload
@@ -30,12 +31,11 @@ from riko.io._serialization import (
     require_conversion_format,
     serialize_items,
 )
-from riko.io._sync import ends_with_newline
+from riko.io._sync import ends_with_newline, get_newline
 from riko.types._enums import Formats
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
-    from io import StringIO
 
     from riko.definitions._write import ExportType
     from riko.types._streams import Item, Items
@@ -44,6 +44,7 @@ if TYPE_CHECKING:
 type _Destination = str | TextIO
 
 _COLLECTION_TYPES = frozenset({"list", "tuple"})
+_WRITING_MODES = frozenset("wax")
 
 __all__ = ["Formats", "export", "list_formats"]
 
@@ -71,30 +72,36 @@ def _resolve_option[T](value: T | MissingType, default: T) -> T:
 
 
 def _write_destination(
-    f: _Destination, content: ConversionOutput, mode: str, **options: object
+    f: _Destination,
+    content: ConversionOutput,
+    mode: str,
+    encoding: str,
+    **options: object,
 ) -> int:
     """
     Writes ``content`` to ``f`` and counts what it wrote.
 
-    The count is in bytes, except for an in-memory text buffer (one with no encoding)
-    which reports characters.
+    The count is in bytes, except for an in-memory text buffer which reports characters
+    since it has no encoding. An append that has content to write first ends an
+    unterminated last line in ``f``.
     """
     if isinstance(f, (str, PathLike)):
         path = Path(f)
         size = path.stat().st_size if "a" in mode and path.exists() else 0
+        is_empty = isinstance(content, StringIO) and not content.getvalue()
 
-        if size and not ends_with_newline(path):
+        if size and not is_empty and not ends_with_newline(path, encoding):
             with path.open("ab") as handle:
-                handle.write(b"\n")
+                handle.write(get_newline(encoding))
 
-        io.write(f, content, mode, **options)
+        io.write(f, content, mode, encoding=encoding, **options)
         result = path.stat().st_size - size
     elif f.seekable():
         start = f.tell()
-        io.write(f, content, mode, **options)
+        io.write(f, content, mode, encoding=encoding, **options)
         result = f.tell() - start
     else:
-        result = io.write(f, content, mode, **options)
+        result = io.write(f, content, mode, encoding=encoding, **options)
 
     return result
 
@@ -259,7 +266,8 @@ def export(
 
         mode: The mode a destination path is opened in (default: "wb+"). Only valid with
             ``f``, like the other writer options below. Only ``csv`` and ``jsonl`` can
-            be appended to. Adds a newline when appending to a path whose last line has
+            be appended to. Refuses modes that neither truncate, create, nor append
+            (e.g. "r+b"). Adds a newline when appending to a path whose last line has
             none.
 
         encoding: The encoding of the written text (default: "utf-8"). A format whose
@@ -286,8 +294,9 @@ def export(
             - Including an added line ending before appending to a path
 
     Raises:
-        ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format, or
-            ``mode`` appends a format other than ``csv``/``jsonl``.
+        ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format; or
+            a destination path's ``mode`` neither truncates, creates, nor appends
+            (e.g. "r+b"); or it appends a format other than ``csv``/``jsonl``.
 
         TypeError: If a writer option is given without ``f``, or ``f`` (or any writer or
             converter option) is given with ``list``/``tuple``.
@@ -318,9 +327,14 @@ def export(
         text_encoding = _resolve_option(encoding, ENCODING)
         writer_mode = _resolve_option(mode, "wb+")
 
-        if "a" in writer_mode and fmt not in FILE_APPEND_FORMATS:
-            msg = f"The {fmt} format does not support append mode {writer_mode!r}"
-            raise ValueError(msg)
+        if isinstance(f, (str, PathLike)):
+            if not _WRITING_MODES & set(writer_mode):
+                msg = "Export mode {!r} neither truncates, creates, nor appends"
+                raise ValueError(msg.format(writer_mode))
+
+            if "a" in writer_mode and fmt not in FILE_APPEND_FORMATS:
+                msg = f"The {fmt} format does not support append mode {writer_mode!r}"
+                raise ValueError(msg)
 
         if fmt in ENCODING_FORMATS:
             converter_options = {**options, "encoding": text_encoding}
@@ -331,7 +345,7 @@ def export(
             f,
             serialize_items(items, fmt, **converter_options),
             writer_mode,
-            encoding=text_encoding,
+            text_encoding,
             chunksize=_resolve_option(chunksize, None),
             length=_resolve_option(length, 0),
             bar_len=_resolve_option(bar_len, 50),
