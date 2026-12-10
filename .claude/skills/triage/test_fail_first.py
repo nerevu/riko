@@ -120,3 +120,17 @@ def test_teardown_error_counts_as_caught(tmp_path):
     assert lines[0].startswith("ERROR")
     assert fail_first.is_caught(run.returncode, lines[-1])
     assert not fail_first.is_caught(1, "1 failed, 2 passed, 1 error in 0.1s")
+
+
+def test_reasons_count_each_distinct_error_line():
+    output = (
+        "E   AssertionError: assert 1 == 2\n"
+        "tests/test_x.py:3: AssertionError: assert 1 == 2\n"
+        "E   AssertionError: assert 1 == 2\n"
+        "E   ImportError: cannot import name 'x'\n"
+    )
+
+    assert fail_first.count_reasons(output) == {
+        "AssertionError: assert 1 == 2": 2,
+        "ImportError: cannot import name 'x'": 1,
+    }

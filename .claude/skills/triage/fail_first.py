@@ -14,10 +14,12 @@ node ids, or ``-k EXPR``). When the fix is uncommitted, ``--old PATH=SOURCE``
 for ``SOURCE`` (a file on disk, or ``REF:PATH``), committed through a private index on
 top of ``--ref`` and reachable from no branch.
 
-Outputs: pytest's ``FAILED`` and ``ERROR`` lines and summary from the old code, then
-a verdict. Exits 0 when every selected test fails or errors at ``--ref`` (the tests
-catch the bug; a test whose body passes but whose teardown errors counts as caught)
-and 1 when any passes there (it guards something else, or does not probe the bug).
+Outputs: pytest's ``FAILED`` and ``ERROR`` lines and summary from the old code, then a
+verdict, then ``reasons:`` with each distinct error line and its count, so a test that
+fails for the wrong reason (an ImportError, a helper the old code lacks) shows. Exits 0
+when every selected test fails or errors at ``--ref`` (the tests catch the bug; a test
+whose body passes but whose teardown errors counts as caught) and 1 when any passes
+there (it guards something else, or does not probe the bug).
 
 Origin: 2026-10-30 audit-triage session, where the same export, copy, and run was
 done by hand. The temp folder is left in place (never deleted).
@@ -33,6 +35,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -51,7 +54,9 @@ PYTEST_FLAGS = (
     "-p",
     "no:cacheprovider",
     "--no-cov",
+    "--tb=line",
 )
+REASON_PREFIX = "E   "
 SUMMARY_COUNT = re.compile(r"(\d+) (passed|failed|error)")
 SUMMARY_WORDS = (" passed", " failed", " error")
 TEST_PATHS = (
@@ -140,6 +145,16 @@ def is_summary(line: str) -> bool:
     return is_report or any(word in line for word in SUMMARY_WORDS)
 
 
+def count_reasons(output: str) -> Counter[str]:
+    """Counts each distinct error line pytest printed for a failure."""
+    lines = output.splitlines()
+    return Counter(
+        line.removeprefix(REASON_PREFIX).strip()
+        for line in lines
+        if line.startswith(REASON_PREFIX)
+    )
+
+
 def is_caught(returncode: int, summary: str) -> bool:
     """
     Checks whether pytest's exit code and summary line say every selected test failed.
@@ -188,8 +203,10 @@ def main() -> int:
     else:
         verdict = "some test passes on the old code"
 
+    reasons = count_reasons(run.stdout.replace(f"{folder}/", ""))
     print(f"old code at {ref} in {folder}", *lines, sep="\n")
     print(f"verdict: {verdict}")
+    print("reasons:", *(f"  {n}x {r}" for r, n in reasons.most_common()), sep="\n")
     return 0 if caught else 1
 
 
