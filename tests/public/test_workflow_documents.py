@@ -1335,6 +1335,31 @@ NON_UNICODE_WORKFLOWS = [
 ]
 
 
+# Confs with two keys in one mapping that differ only in case, at the top or nested.
+CASE_VARIANT_CONFS = [
+    pytest.param(
+        {"attrs": {"value": "lower"}, "Attrs": {"value": "up"}},
+        {"Attrs": {"value": "up"}},
+        id="top",
+    ),
+    pytest.param(
+        {"rule": [{"Field": "a", "field": "b"}]},
+        {"rule": ({"field": "b"},)},
+        id="nested",
+    ),
+    pytest.param(
+        {"x": {"type": "text", "value": {"A": 1, "a": 2}}},
+        {"x": {"type": "text", "value": {"A": 1, "a": 2}}},
+        id="literal",
+    ),
+    pytest.param(
+        {"x": {"Type": "text", "Value": {"A": 1, "a": 2}}},
+        {"x": {"Type": "text", "Value": {"A": 1, "a": 2}}},
+        id="literal-capitalized",
+    ),
+]
+
+
 class TestSerialize:
     def test_golden_bytes(self):
         flow = Workflow.from_raw(RICH_RAW)
@@ -1417,6 +1442,16 @@ class TestSerialize:
         }
         flow = Workflow.from_raw(raw)
         assert Workflow.parse(flow.serialize()) == flow
+
+    @pytest.mark.parametrize(("conf", "expected"), CASE_VARIANT_CONFS)
+    def test_a_conf_keeps_the_last_of_keys_that_differ_only_in_case(
+        self, conf, expected
+    ):
+        raw = {"nodes": [{"id": "n", "name": "itembuilder", "conf": conf}]}
+        flow = Workflow.from_raw(raw)
+        parsed = Workflow.parse(flow.serialize())
+        confs = (flow.module_nodes["n"].conf, parsed.module_nodes["n"].conf)
+        assert confs == (expected, expected)
 
     def test_loop_embed_serializes_as_a_node_field(self):
         raw = {

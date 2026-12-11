@@ -55,6 +55,7 @@ from riko.types._frozendict import (
     FrozenConf,
     FrozenDict,
     FrozenJSON,
+    FrozenJSONDict,
     FrozenParams,
     FrozenPolicy,
     json_freeze,
@@ -64,7 +65,12 @@ from riko.types._options import CallOptions
 from riko.types._pipedef import Embed
 from riko.types._scalars import is_non_null_hashable
 from riko.types._workflow import NodeId, PortEdge, ResourceName
-from riko.types.modules import ConfValues, MaybeFrozenConf
+from riko.types.modules import (
+    ConfValues,
+    MaybeFrozenConf,
+    has_conf_case_variants,
+    normalize_conf_case,
+)
 
 from ._inputs import gen_input_references
 from ._resource_definition import ResourcesLike
@@ -171,14 +177,23 @@ def gen_positional_names(func: Func[object] | None, count: int = 1) -> Iterator[
             yield param.name
 
 
-optional_str = narrow_def_from_require(require_str)
+def _freeze_conf(value: Mapping[str, object]) -> FrozenJSONDict:
+    """Freezes a conf and keeps only the last key per lowercased spelling."""
+    frozen = json_freeze(value)
 
+    if has_conf_case_variants(frozen):
+        frozen = json_freeze(require_mapping(normalize_conf_case(frozen)))
+
+    return frozen
+
+
+optional_str = narrow_def_from_require(require_str)
 keys_converter = partial(normalize_strs, what="WriteNode 'keys'")
 json_converter = partial(optional_mapping_converter, json_freeze)
 binding_converter = narrow_def_from_require(
     require_binding, EMPTY_BINDINGS, "node 'resources'", accepted=ResourcesLike
 )
-conf_converter = partial(json_converter, ConfInput)
+conf_converter = partial(optional_mapping_converter, _freeze_conf, ConfInput)
 _options_converter = partial(CallOptions.from_raw, what="ModuleNode 'options'")
 _module_conf_converter = conf_converter(what="ModuleNode 'conf'")
 _is_alias = lambda name: name.isidentifier() and not iskeyword(name)
