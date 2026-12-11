@@ -81,7 +81,12 @@ from riko.types._streams import (
     Stream,
     StreamOrValueStream,
 )
-from riko.types._wrappers import Func, PreparedCall
+from riko.types._wrappers import (
+    PARSER_POSITIONALS,
+    Func,
+    PreparedCall,
+    ProcessorInjections,
+)
 from riko.types.modules import Conf, OperatorReturnKind, require_conf
 
 from ._assignment import build_assignment, gen_assignments
@@ -397,6 +402,7 @@ class Module[B: bool]:
             pollable=self.pollable,
             loopable=loopable,
             is_async=is_async,
+            parser_positionals=PARSER_POSITIONALS,
             sequential_inputs=has_sequential_inputs(builtin_name),
             prepare=partial(self.prepare_call, wrapper),
         )
@@ -844,8 +850,10 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
             built = module.process(*args, emit=True, skip=True)
         else:
             _context = _resolve_context(context)
-            pkwargs = {"inputs": _context.inputs, "count": count, **extra}
-            pkwargs["test"] = _context.test
+            injected = ProcessorInjections(
+                inputs=_context.inputs, count=count, test=_context.test
+            )
+            pkwargs = {**injected, **extra, "test": injected["test"]}
             built = _ProcessorCall(input_, casted, pkwargs, count)
 
         return built

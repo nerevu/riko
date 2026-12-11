@@ -70,11 +70,11 @@ from riko.types._frozendict import (
 from riko.types._options import RawCallOptions
 from riko.types._workflow import OUT, PortKey, is_input_ref, parse_port
 from riko.types._wrappers import (
-    PARSER_POSITIONALS,
     DeclaresIdentity,
     Func,
     NodeCall,
     NormalizesItems,
+    ProcessorInjections,
     is_splitter,
 )
 from riko.types.modules import TERMINAL_KEY
@@ -335,13 +335,17 @@ _SPLITTER_RESERVED_INPUTS = frozenset(
 ) | _get_keyword_names(NodeCall.__call__, build_call)
 _RESERVED_INPUTS = _SPLITTER_RESERVED_INPUTS - {"tee_start_soon", "tee_limits"}
 
-_PROCESSOR_RESERVED_INPUTS = _RESERVED_INPUTS | {"count"}
+_PROCESSOR_RESERVED_INPUTS = _RESERVED_INPUTS | ProcessorInjections.__required_keys__
 _rmodule_conf_converter = conf_converter(what="ModuleNode 'conf'")
 
 
 def _get_count(func: Func[object] | None) -> int:
-    """Gets how many leading parameters ``func``'s call fills by position."""
-    return 1 if getattr(func, "__wrapped__", None) is None else PARSER_POSITIONALS
+    """
+    Gets how many leading parameters ``func``'s call fills by position.
+
+    A pipe decorator stamps its count. Any other callable fills only its input.
+    """
+    return getattr(func, "parser_positionals", 1)
 
 
 def _is_distinct(

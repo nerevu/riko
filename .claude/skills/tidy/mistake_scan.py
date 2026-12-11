@@ -437,7 +437,12 @@ CLASS_HISTORY = {
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
             "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
             "input name and input_key clash); df27b572 (12-07 one entry point declared "
-            "by two distributions; not line-scannable)"
+            "by two distributions; not line-scannable); <[FIX] Merge conf keys that "
+            "differ only in case> (12-10 case-colliding conf keys flipped winner "
+            "across a round trip; a dict merge order, not line-scannable); <[FIX] "
+            "Reserve processor ports the call fills> (12-10 processor ports named test "
+            "or inputs overwritten by the call, a wrapped plain pipe's port rejected "
+            "as a parser positional; not line-scannable)"
         ),
         (
             "register, alias, or key two things under one name and check the second "

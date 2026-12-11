@@ -208,6 +208,7 @@ def stamp_wrapper_meta(
     pollable: bool,
     loopable: bool,
     is_async: bool,
+    parser_positionals: int = 1,
     sequential_inputs: bool = False,
     prepare: Preparer | None = None,
     input_schemas: FrozenInputSchemas | None = EMPTY_INPUT_SCHEMAS,
@@ -230,6 +231,9 @@ def stamp_wrapper_meta(
         pollable: Whether the module can be polled.
         loopable: Whether ``loop`` can embed the module.
         is_async: Whether ``target`` is an ``async_pipe``.
+
+        parser_positionals: How many leading parameters of ``target``'s signature its
+            call fills by position (default: 1, the input).
 
         sequential_inputs: Whether the module reads its input streams one at a time
             (default: False).
@@ -256,8 +260,8 @@ def stamp_wrapper_meta(
         ...     loopable=True,
         ...     is_async=False,
         ... )
-        >>> pipe.type, pipe.is_async
-        ('processor', False)
+        >>> pipe.type, pipe.is_async, pipe.parser_positionals
+        ('processor', False, 1)
         >>> pipe.dependencies
         ()
         >>> list(pipe.prepare(conf={"x": 1})({"y": 2}))
@@ -271,6 +275,7 @@ def stamp_wrapper_meta(
     setattr(target, "pollable", pollable)  # noqa: B010
     setattr(target, "loopable", loopable)  # noqa: B010
     setattr(target, "is_async", is_async)  # noqa: B010
+    setattr(target, "parser_positionals", parser_positionals)  # noqa: B010
     setattr(target, "sequential_inputs", sequential_inputs)  # noqa: B010
     setattr(target, "input_schemas", input_schemas)  # noqa: B010
     setattr(target, "dependencies", dependencies)  # noqa: B010

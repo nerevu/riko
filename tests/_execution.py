@@ -98,6 +98,7 @@ def tag_source[F: Func[object]](fn: F) -> F:
         is_async=getattr(
             fn, "is_async", iscoroutinefunction(fn) or isasyncgenfunction(fn)
         ),
+        parser_positionals=getattr(fn, "parser_positionals", 1),
         sequential_inputs=getattr(fn, "sequential_inputs", False),
         prepare=getattr(fn, "prepare", None),
     )
