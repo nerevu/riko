@@ -10,7 +10,7 @@ and fails the run, which marks the riko workaround as ready to delete.
 from __future__ import annotations
 
 from importlib.resources import files
-from io import BytesIO, StringIO
+from io import BytesIO, StringIO, UnsupportedOperation
 from typing import TYPE_CHECKING
 
 import pytest
@@ -124,3 +124,34 @@ class TestMeza:
     def test_write_returns_the_bytes_written(self, tmp_path):
         path = tmp_path / "out.txt"
         assert write(str(path), StringIO("\u00e9"), chunksize=8) == 2
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="meza's write encodes each chunk apart, so each gets a byte order mark",
+    )
+    def test_chunked_write_has_one_byte_order_mark(self, tmp_path):
+        path = tmp_path / "out.txt"
+        write(str(path), StringIO("abcdefgh"), encoding="utf-16", chunksize=4)
+        assert path.read_bytes() == "abcdefgh".encode("utf-16")
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="meza's records2csv adds a byte order mark the encoding also writes",
+    )
+    def test_records2csv_leaves_the_mark_to_an_encoding_that_writes_one(self):
+        content = cv.records2csv([{"x": 1}], encoding="utf-16", bom=True)
+        assert not content.getvalue().startswith("\ufeff")
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=UnsupportedOperation,
+        reason="meza's write decodes each bytes chunk apart for a text-mode file",
+    )
+    def test_chunked_bytes_write_to_a_text_file_keeps_multibyte_characters(
+        self, tmp_path
+    ):
+        path = tmp_path / "out.txt"
+        write(str(path), BytesIO("\u00e9".encode()), "w", chunksize=1)
+        assert path.read_text(encoding="utf-8") == "\u00e9"
