@@ -34,8 +34,7 @@ New
   - merge it with other pipelines with ``pipeline.union(*others)``
   - async ``union`` and ``join`` runs read up to ``with_execution(concurrency=…)``
     inputs concurrently, and keeps their output order
-  - a run that needs more than ``RIKO_NODE_THREADS`` worker threads raises
-    ``InvalidPipelineError`` before it reads anything
+  - a run that needs more than ``RIKO_NODE_THREADS`` threads raises before reading
 
 - ``Workflow`` graph (``RikoNode``/``PortEdge``/``Endpoint``) that a ``Pipeline`` runs:
 
@@ -138,9 +137,8 @@ Changes
   - ``ModuleMetadata`` is now keyword-only.
   - ``ModuleMetadata.subtypes`` and a pipe's ``subtypes`` are immutable ``frozenset``\s
   - ``@processor``, ``@operator``, and ``@splitter`` work without parentheses
-  - All ``pipe``\s must return an iterator (``iter(…)``) and ``async_pipe``\s an async
-    iterator (``async def`` generator), as must each branch a splitter returns. A run
-    raises ``TypeError`` otherwise.
+  - All ``pipe``\s must return an iterator and ``async_pipe``\s an async iterator, as
+    must each branch a splitter returns. A run otherwise raises.
   - Pipes now parse ``conf`` on every call. Use ``pipe.prepare(conf=…)`` to parse once.
 
 - I/O and async:
@@ -174,8 +172,7 @@ Changes
   - ``datebuilder`` emits a JSON-friendly date dict instead of ``struct_time``.
   - Ambiguous timezone abbreviations always resolve to one zone, e.g., ``IST`` to
     Europe/Dublin, never Asia/Kolkata.
-  - Sync ``udf`` with a ``func`` that returns an awaitable raises
-    ``InvalidPipelineError`` instead of yielding the coroutine object.
+  - Sync ``udf`` with a ``func`` that returns an awaitable raises instead of yielding.
   - Processors that assign a stream of results (e.g., ``tokenizer`` with ``emit=False``)
     now always assign a list. Pass ``count="first"`` to assign only the first result.
   - A processor result of ``None`` is now assigned as a null field.
@@ -198,8 +195,7 @@ Removed
   - ``subscribe``/``publish`` (``Pipeline`` reserves the names; not available yet).
   - ``build_pipeline``, ``extract_dependencies``, ``convert_dag``, and
     ``parse_pipe_def``. Use ``Workflow.parse`` instead.
-  - Execution modes and ``riko.ExecutionMode``: passing ``mode=`` to a pipe raises
-    ``riko.RemovedOptionError`` (a ``TypeError``).
+  - Execution modes and ``riko.ExecutionMode``. Passing ``mode=`` to a pipe raises.
   - ``Context``'s ``mode``, ``describe_input``, and ``describe_dependencies``: use
     ``describe_module`` or ``flow.input_schemas``/``flow.dependencies``
   - ``Context``'s ``submodule`` and ``verbose`` attributes and keyword arguments: set
@@ -220,13 +216,13 @@ Removed
   - ``list_modules(show_metadata=True)`` → ``list_module_metadata``
   - ``get_temp_file``'s ``as_path`` → ``with get_temp_path(delete=False) as path``
   - ``riko.ext.derive_category`` → the ``ModuleMetadata.category`` property
-  - the ``processor``/``operator``/``splitter`` decorators' ``parse`` option, which had
-    no effect → none (passing it raises ``TypeError``)
 
 - Modules:
 
   - Passing a decoration option (e.g., ``skip_if``, ``ftype``, ``ptype``) to a module
     call now raises ``TypeError``. Set it in the decorator instead.
+  - Passing a ``processor``/``operator``/``splitter`` decorators' ``parse`` option now
+    raises ``TypeError``. It never had an effect.
   - ``regex``'s ``offset`` rule key and ``multi`` conf key, both now ignored, and its
     rule ``default`` key, which now raises ``TypeError``. Set ``default`` on the conf
     by field, e.g., ``{"default": {field: value}}``.
@@ -300,7 +296,6 @@ Fixes
   - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
   - ``rssitembuilder`` now supplies a default date instead of ``None`` when an item's
     ``pubDate`` reads a missing field.
-  - ``export`` now accurately returns the number of bytes written to a file.
 
 Dev
 ~~~
@@ -447,8 +442,8 @@ New
   preserve the time of day rather than truncate to a date.
 
 - Added a typed ``riko.Targets`` ``StrEnum`` for ``export``/``write`` formats (``csv``,
-  ``geojson``, ``json``, ``list``, ``tuple``, plus ``ofx``/``qif`` with the
-  ``finance`` extra).
+  ``geojson``, ``json``, ``list``, ``tuple``, plus ``ofx``/``qif`` with the ``finance``
+  extra).
 
 - ``cast_datetime`` exposes its keyword-only ``try_local_tz``, so a relative date can
   resolve in the local timezone instead of UTC.
@@ -475,27 +470,26 @@ New
 Changes
 ~~~~~~~
 
+- Modules:
+
+  - Now categorized as a ``source`` rather than a ``transformer``. They move to
+    ``Sources`` in the discovery tree and their ``assign``  default is now ``"content"``
+    instead their module name (observable with ``emit=False``): ``rssitembuilder`` and
+    ``urlbuilder``.
+
+  - ``currencyformat`` formats each currency in its own locale rather than ``en_US``.
+    E.g., ``EUR`` now renders ``1.000,33 €``. ``CURRENCY_CODES`` entries gained
+    ``locale`` and dropped ``decimal_digits``/``rounding``.
+
+  - ``simplemath`` requires ``op`` and ``other``, and ``subelement`` requires ``path``.
+
 - A single-key ``{"value": X}`` mapping is no longer treated as a type/value sentinel,
   so ``DotDict`` leaves it nested instead of unwrapping it to ``X``. Only a mapping
   carrying both ``type`` and ``value`` is unwrapped now.
 
-- The ``currencyformat`` module formats each currency in its own locale rather than
-  ``en_US``. E.g., ``EUR`` now renders ``1.000,33 €``. ``CURRENCY_CODES`` entries gained
-  ``locale`` and dropped ``decimal_digits``/``rounding``.
-
-- The ``rssitembuilder`` module is now categorized as a ``source`` rather than a
-  ``transformer``. It is available as ``Sources.RSSITEMBUILDER``, and its ``assign``
-  default is now `"content"`` instead of ``"rssitembuilder"`` (observable with
-  ``emit=False``).
-
 - Processors now map over **all** non-mapping iterables (e.g., ``list``/``tuple``), not
   just iterators. Previously, processors treated ``list``/``tuple``/etc. as a single
   value. See the "How does a processor map over items?" FAQ.
-
-- The ``urlbuilder`` module is now categorized as a ``source`` rather than a
-  ``transformer``, so it moves to ``Sources`` in the discovery tree and its ``assign``
-  default changes from ``"urlbuilder"`` to ``"content"`` (observable only with
-  ``emit=False``).
 
 - ``riko.ext.resolver`` and ``riko.ext.pipelines`` are now explicitly private under
   ``riko.ext._resolver`` and ``riko.ext._pipelines``.
@@ -515,8 +509,6 @@ Fixes
   need a ``rule``, ``itembuilder`` its ``attrs``, and ``strconcat`` its ``part``.
 
 - A source module called without a ``url`` raises instead of returning an empty stream.
-  The ``simplemath`` module requires ``op`` and ``other`` (and raises a ``TypeError``
-  rather than a generic ``KeyError``), and the ``subelement`` module requires ``path``.
 
 - The ``csv`` and ``fetchtable`` modules no longer crash with ``has_header=False``,
   which buffers to memory or disk; the default ``has_header=True`` still streams.
