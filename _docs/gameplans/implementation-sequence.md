@@ -3877,6 +3877,14 @@ R10 therefore owns:
   splitter `setup` (`riko/modules/_decorators.py:2137-2146`) dispatches every item even
   with a static conf, unlike the operator's `static_casted` path (`:1758`), which is 9.5
   of 30 µs per item for `split`; the shared view-building should carry the static path.
+- a typed terminal mapping for the conf parsers: `PreparedModule.resolve_and_cast`
+  takes `terminals: Mapping[str, object]` because `setup` forwards every call keyword
+  (the named input streams plus `inputs`, `count`, and any other call keyword) and
+  `resolve_conf`, `conf_is_dynamic`, `_resolve`, and `is_terminal_ref` accept
+  `**terminals: object`. Separate the named input streams from the other keywords
+  before they reach the caster, then narrow all five together to one terminal type of
+  iterators (`PortMap` does not fit: it holds envelope streams). Triage 2026-12-10, no
+  tripwire.
 - a sync-only loop embed under an async host honors `count="first"` lazily instead of
   running the child to completion on its worker (strict-xfail tripwire
   `tests/internal/test_execution_plan.py::TestAsyncAdaptEmbed::test_arun_count_first_stays_lazy_for_a_sync_only_embed`;
