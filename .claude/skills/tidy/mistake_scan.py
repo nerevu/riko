@@ -673,7 +673,9 @@ CLASS_HISTORY = {
             "file's encoding, empty append ended an unterminated line); <[FIX] Fix csv "
             "append order and repeated BOMs> (12-10 csv append wrote the new record's "
             "key order and unknown fields); <[FIX] Fix csv append order and repeated "
-            "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark)"
+            "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark); "
+            "<[FIX] Drop bom when appending to a file> (12-11 csv append with bom "
+            "wrote a mark mid-file)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "
