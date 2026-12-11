@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from functools import partial
+from functools import partial, wraps
 from itertools import tee
 from threading import get_ident
 from time import sleep
@@ -368,6 +368,18 @@ def _build_plain_joiner(port: str) -> Func[Stream]:
     return joiner
 
 
+def _build_wrapped_joiner(port: str) -> Func[Stream]:
+    def joiner(items, side=None, **kwargs):
+        yield from items
+        yield from side or ()
+
+    @wraps(joiner)
+    def wrapper(*args, **kwargs):
+        return joiner(*args, **kwargs)
+
+    return wrapper
+
+
 def _build_operator_joiner(port: str) -> Func[Stream]:
     @operator(objectify=False)
     def joiner(stream, objconf, tuples, **kwargs):
@@ -431,6 +443,7 @@ NAMED_PORTS = [
         pytest.param(_build_plain_joiner, port, _JOINED, id=port)
         for port in _PLAIN_PORTS
     ),
+    pytest.param(_build_wrapped_joiner, "side", _JOINED, id="wrapped-plain-side"),
     *(
         pytest.param(_build_operator_joiner, port, _JOINED, id=f"operator-{port}")
         for port in _DECORATED_PORTS
@@ -508,11 +521,14 @@ RUN_REJECTIONS = [
             "field",
         )
     ),
-    pytest.param(
-        _named_port_workflow("count"),
-        (SRC_DEFINITION, PROCESSOR_PROBE),
-        _RESERVED,
-        id="in:count-processor",
+    *(
+        pytest.param(
+            _named_port_workflow(name),
+            (SRC_DEFINITION, PROCESSOR_PROBE),
+            _RESERVED,
+            id=f"in:{name}-processor",
+        )
+        for name in ("count", "test", "inputs")
     ),
     pytest.param(
         _named_port_workflow("tee_limits"),

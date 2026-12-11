@@ -44,8 +44,9 @@ if TYPE_CHECKING:
     from riko.definitions._context import Context
 
     from ._enums import IdentityMode, ModuleNameLike
-    from ._frozendict import FrozenInputSchemas
+    from ._frozendict import FrozenInputs, FrozenInputSchemas
     from ._options import RawCallOptions
+    from ._pipedef import CountValues
     from ._scalars import PrimitiveValue
     from ._streams import AsyncCascade, Cascade, Feed, Item, Items
     from .modules import (
@@ -165,6 +166,14 @@ WRAPPER_META: tuple[str, ...] = (
     "loopable",
     "is_async",
 )
+
+
+class ProcessorInjections(TypedDict):
+    """The keyword arguments a processor call passes its parser beside its inputs."""
+
+    inputs: FrozenInputs | None
+    count: CountValues | None
+    test: bool
 
 
 class PreCaster[T](TypedDict):
