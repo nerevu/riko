@@ -10,6 +10,7 @@ mappings and freeze them into ``FrozenDict``s, and the ``JSONValue``-based
 from __future__ import annotations
 
 from collections.abc import Callable, Hashable, Iterable, Iterator, Mapping, Sequence
+from enum import Enum
 from typing import TYPE_CHECKING, Literal, Self, overload
 
 import attrs
@@ -172,7 +173,7 @@ def _freeze_value(  # noqa: C901
     elif (
         value is None or isinstance(value, (str, int)) or _is_frozen(value, json_native)
     ):
-        result = value
+        result = value.value if json_native and isinstance(value, Enum) else value
     elif json_native and id(value) in parents:
         msg = f"{type(value).__name__} contains itself, so it is not JSON-native"
         raise InvalidPipelineError(msg)
@@ -225,11 +226,14 @@ def _json_freeze_items[K](
     """Freezes each key and value into a new JSON-native dict."""
     item = data if is_mapping(data) else dict(data)
 
+    def freeze_key(key: K) -> str:
+        return _require_key(key.value if isinstance(key, Enum) else key)
+
     def freeze_item(value: object) -> FrozenJSON:
         args = (value, True)
         return _freeze_value(*args, value_func=mapping_value_func, parents=parents)
 
-    return map_keys_and_values(_require_key, freeze_item, item)
+    return map_keys_and_values(freeze_key, freeze_item, item)
 
 
 # Python 3.15: the built-in `frozendict` replaces this class (keep `from_frozen`)

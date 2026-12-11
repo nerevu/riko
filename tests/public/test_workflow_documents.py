@@ -8,6 +8,7 @@ import re
 from datetime import date
 from decimal import Decimal
 from functools import partial
+from http import HTTPStatus
 from math import inf, nan
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any
@@ -27,7 +28,7 @@ from riko.definitions._nodes import (
 from riko.definitions._workflow_definition import Workflow
 from riko.definitions._write import WriteMode
 from riko.runtime._pipeline import Pipeline
-from riko.types._enums import Backends, DocumentShape, Formats
+from riko.types._enums import Backends, DocumentShape, FeedType, Formats
 from riko.types._frozendict import freeze
 from riko.types._workflow import Endpoint, NodeId
 from riko.types.modules import ConfArg, ItemBuilderRawConf, Param, TruncateRawConf
@@ -1436,6 +1437,9 @@ class TestSerialize:
                         "emoji": "\U0001f600",
                         "tags": ["b", "a", "c"],
                         "nested": MappingProxyType({"k": 2, "items": [1, 2]}),
+                        "kind": FeedType.RSS,
+                        "status": HTTPStatus.OK,
+                        "by_kind": {FeedType.RSS: 1},
                     },
                 }
             ]

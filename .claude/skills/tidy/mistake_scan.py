@@ -543,7 +543,9 @@ CLASS_HISTORY = {
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
             "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
             "values); <[FIX] Match conf reference keys as prepare does> (12-09 planner "
-            "reference keys casefolded while prepare lowercases)"
+            "reference keys casefolded while prepare lowercases); <[FIX] Store enum "
+            "conf values by their value> (12-10 an enum member in conf unequal to its "
+            "serialized value)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "
