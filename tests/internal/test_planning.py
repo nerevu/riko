@@ -26,6 +26,8 @@ from riko.cli._planning import (
     PlanningError,
     Problem,
     Unlock,
+    Wait,
+    Watch,
     gen_sections,
 )
 
@@ -38,6 +40,8 @@ _LOCAL_PLAN = {"slices": [{"id": "S1"}]}
 _LANE_PLAN = {"lanes": {"L1": {"owner": "user", "slices": [{"id": "D1"}]}}}
 _X1_HEADING = "## X1: First\n\n"
 _Q_RIDER = {"id": "a", "lands_with": ["X1.q"]}
+_REPO_WAIT = {"repo": "a/b"}
+_WATCH = {"repo": "a/b", "tracks": "c/d", "version_file": "package.json", "days": 30}
 _SCAFFOLD_RULES = [
     re.compile(rule)
     for rule in ("has no Markdown home$", "unlocks nothing$", "names unknown area ")
@@ -673,6 +677,9 @@ NEXT_WAITING = [
         ("X1",),
         id="phase-blocker-holds-every-slice",
     ),
+    pytest.param(
+        {"X1": {"waits_for": [_REPO_WAIT]}, "X2": {}}, ("X2",), id="external-wait"
+    ),
 ]
 
 
@@ -951,6 +958,59 @@ PLAN_FILE_ERRORS = [
         {"X1": {"issues": [60, 60]}}, "'issues' repeats [60]", id="repeated-issue"
     ),
     pytest.param(
+        {"X1": {"waits_for": "a/b"}},
+        "phases.X1 'waits_for' must be a list",
+        id="unlisted-wait",
+    ),
+    pytest.param(
+        {"X1": {"waits_for": ["a/b"]}},
+        "phases.X1.waits_for[0] must be a mapping, not str",
+        id="untabled-wait",
+    ),
+    pytest.param(
+        {"X1": {"waits_for": [{"url": "a/b"}]}},
+        "unknown plan.toml phases.X1.waits_for[0] key(s): ['url']",
+        id="unknown-wait-key",
+    ),
+    pytest.param(
+        {"X1": {"waits_for": [{**_REPO_WAIT, "issue": "a/b#1"}]}},
+        "waits_for[0] must hold exactly one of 'issue' or 'repo'",
+        id="issue-and-repo-wait",
+    ),
+    pytest.param(
+        {"X1": {"waits_for": [{}]}},
+        "waits_for[0] must hold exactly one of 'issue' or 'repo'",
+        id="empty-wait",
+    ),
+    *(
+        pytest.param(
+            {"X1": {"waits_for": [{"issue": ref}]}},
+            f"'issue' {ref!r} must look like 'owner/repo#N'",
+            id=f"malformed-issue-{ref}",
+        )
+        for ref in ("b#1", "a/b#0", "a/b#x")
+    ),
+    pytest.param(
+        {"X1": {"waits_for": [{"repo": "a"}]}},
+        "'repo' 'a' must look like 'owner/repo'",
+        id="malformed-repo",
+    ),
+    pytest.param(
+        {"X1": {"waits_for": [_REPO_WAIT, _REPO_WAIT]}},
+        "'waits_for' repeats ['a/b']",
+        id="repeated-wait",
+    ),
+    pytest.param(
+        {"X1": {"slices": [], "waits_for": [_REPO_WAIT]}},
+        "['waits_for'] belong on them",
+        id="container-wait",
+    ),
+    pytest.param(
+        {"X1": {"watch": _WATCH}},
+        "unknown plan.toml phases.X1 key(s): ['watch']",
+        id="phase-watch",
+    ),
+    pytest.param(
         {"X1": {"priority": 1}},
         "unknown plan.toml phases.X1 key(s): ['priority']",
         id="unknown-key",
@@ -966,13 +1026,62 @@ PLAN_FILE_ERRORS = [
 ]
 
 
+LANE_WATCH_ERRORS = [
+    pytest.param(
+        {**_WATCH, "branch": "main"},
+        "unknown plan.toml lanes.L1.watch key(s): ['branch']",
+        id="unknown-watch-key",
+    ),
+    pytest.param(
+        {key: value for key, value in _WATCH.items() if key != "days"},
+        "missing plan.toml lanes.L1.watch key(s): ['days']",
+        id="missing-watch-key",
+    ),
+    pytest.param(
+        {**_WATCH, "days": True},
+        "lanes.L1.watch 'days' must be of type int, not bool",
+        id="bool-days",
+    ),
+    pytest.param(
+        {**_WATCH, "days": 0},
+        "lanes.L1.watch 'days' must be at least 1, not 0",
+        id="zero-days",
+    ),
+    pytest.param(
+        {**_WATCH, "tracks": "c"},
+        "lanes.L1.watch ['tracks'] must look like 'owner/repo'",
+        id="malformed-tracks",
+    ),
+    pytest.param(
+        {**_WATCH, "version_file": ""},
+        "lanes.L1.watch 'version_file' must not be empty",
+        id="empty-version-file",
+    ),
+]
+
+
 class TestPlanFile:
-    """Planning TOML files whose shape breaks the schema."""
+    """Planning TOML files and the shapes that break the schema."""
 
     @pytest.mark.parametrize(("phases", "message"), PLAN_FILE_ERRORS)
     def test_malformed_shape_raises(self, phases, message):
         with pytest.raises(PlanningError, match=re.escape(message)):
             PlanFile.from_toml("plan", {"phases": phases})
+
+    @pytest.mark.parametrize(("watch", "message"), LANE_WATCH_ERRORS)
+    def test_malformed_lane_watch_raises(self, watch, message):
+        lanes = {"L1": {"owner": "user", "watch": watch}}
+        with pytest.raises(PlanningError, match=re.escape(message)):
+            PlanFile.from_toml("plan", {"lanes": lanes})
+
+    def test_lane_reads_its_watch_and_waits(self):
+        waits = [{"issue": "a/b#1"}, {"repo": "c/d.e"}]
+        lane = {"owner": "user", "watch": _WATCH, "waits_for": waits}
+        (found,) = PlanFile.from_toml("plan", {"lanes": {"L1": lane}}).lanes
+        (item,) = found.slices
+        assert found.watch == Watch("a/b", "c/d", "package.json", 30)
+        assert item.waits_for == (Wait("a/b", 1), Wait("c/d.e"))
+        assert list(map(str, item.waits_for)) == ["a/b#1", "c/d.e"]
 
 
 PLANNING_BLOCKS = [

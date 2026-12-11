@@ -359,4 +359,5 @@ slices = [
   { id = "p-track-history", started = 2026-12-05 },
   { id = "slicing-and-deferral", started = 2026-12-05 },
   { id = "gated-work", started = 2026-12-07 },
+  { id = "external-waits", started = 2026-12-10 },
 ]

@@ -292,6 +292,20 @@ sync when source is moved between package groups.
   `--daily` skips when `.cache/last-upgrade` holds today's date, which
   only a successful full upgrade and sync writes.
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.
+- **External tripwires.** `manage lint --external` (`riko/cli/_lint_external.py`;
+  explicit, never in `--all`) asks GitHub through `gh` about each slice's `waits_for`
+  entries and each lane's `watch`, skipping complete and deferred slices. It prints one
+  line per tripwire: state, tripwire, the slice ref or lane id it blocks, and evidence.
+  `waiting` passes; `tripped` (issue closed as completed, repository exists, or lag
+  reached `days`), `dropped` (issue closed for another reason), and `unknown` (missing
+  issue, version file, or bundled tag: fix the plan's data) exit 1. Offline, signed out,
+  or on any `gh` transport failure it warns and passes; a missing `gh` raises. A watch
+  reads the upstream version the downstream's latest release bundles (the JSON `version`
+  in `version_file` at that tag) and measures the age of the oldest newer upstream
+  release, ignoring drafts and prereleases. A tripped or dropped wait means: delete the
+  entry and re-plan the slice (an issue closed as completed may only have been folded
+  into another, so go and look). A tripped watch means: reconsider the switch's timing,
+  then raise or remove the watch.
 - **Test layout lint.** Each `tests/<tier>/__init__.py` is generated whole by
   `manage codegen --tests` (`riko/cli/_gen_tier_index.py`) from the files'
   `Test<Subject>` classes. `manage lint --tests` fails when the file differs from its

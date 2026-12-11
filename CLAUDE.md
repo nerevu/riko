@@ -316,9 +316,10 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
   `manage lint --all` runs the whole standard suite, every selector and import
   contract included, so none needs a separate run. Type verification with basedpyright
-  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and
-  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`)
-  remain explicit heavyweight checks.
+  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks,
+  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`),
+  and the networked external-tripwire check (`--external`) remain explicit heavyweight
+  checks.
 - **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
   bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
   suite at the declared dependency floors.

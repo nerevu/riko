@@ -6,11 +6,13 @@ from __future__ import annotations
 import io
 import json
 import tomllib
+from base64 import b64encode
 from contextlib import nullcontext
 from datetime import UTC, date, datetime, timedelta
 from importlib import import_module
 from logging import DEBUG, ERROR, INFO, WARNING, getLogger
 from pathlib import Path
+from subprocess import CalledProcessError
 from textwrap import indent
 from types import ModuleType
 from typing import TYPE_CHECKING
@@ -29,6 +31,7 @@ from riko.cli import (
     _import_commands,
     _lint,
     _lint_bounds,
+    _lint_external,
     _release,
     _test,
     _upgrade,
@@ -49,11 +52,18 @@ from riko.cli._lint_deps import (
     gen_runtime_imports,
     get_locked_version,
 )
+from riko.cli._lint_external import (
+    OFFLINE_WARNING,
+    TripwireReport,
+    load_bundled_version,
+    load_tripwire_reports,
+)
 from riko.cli._lint_helpers import ChainReport
 from riko.cli._lint_import_architecture import ImportLayers
 from riko.cli._lint_ownership import ADD_MESSAGE, gen_ownership_lines
 from riko.cli._lint_relative_imports import _iter_issues as relative_issues
 from riko.cli._logging import exception_hook, resolve_log_level
+from riko.cli._planning import PlanningData, Wait, Watch
 from riko.cli._ratchet import (
     build_ceiling_text,
     ratchet_ceiling,
@@ -159,6 +169,7 @@ _PATCHED_LINTS = (
     ("_lint_literals", "literals"),
     ("_lint_deps", "deps"),
     ("_lint_bounds", "bounds"),
+    ("_lint_external", "external"),
     ("_lint_bindings", "bindings"),
     ("_lint_tests", "tests"),
     ("_lint_actions", "actions"),
@@ -181,6 +192,27 @@ _CUTOFF = datetime(2026, 11, 1, tzinfo=UTC)
 _EARLY = {"upload_time_iso_8601": "2026-10-01T00:00:00+00:00"}
 _LATE = {"upload_time_iso_8601": "2026-11-15T00:00:00+00:00"}
 _YANKED = {**_EARLY, "yanked": True}
+
+_NOW = datetime(2026, 12, 10, tzinfo=UTC)
+_BUNDLED = "1.1.414"
+_ISSUE = Wait("o/r", 1)
+_REPO = Wait("o/new")
+_WATCH = Watch("o/down", "o/up", "package.json", 30)
+_WATCH_TABLE = {
+    "repo": "o/down",
+    "tracks": "o/up",
+    "version_file": "a.json",
+    "days": 30,
+}
+_OPEN = {"state": "open"}
+_COMPLETED = {"state": "closed", "state_reason": "completed"}
+_NOT_PLANNED = {"state": "closed", "state_reason": "not_planned"}
+_ONE_WAIT = {"waits_for": [{"issue": "o/r#1"}]}
+_WAITING_SLICES = [{"id": "a", **_ONE_WAIT}, {"id": "b", **_ONE_WAIT}]
+_SETTLED_SLICES = [
+    {"id": "c", "landed": date(2026, 12, 1), "waits_for": [{"repo": "o/done"}]},
+    {"id": "d", "deferred": True, "waits_for": [{"repo": "o/later"}]},
+]
 
 _REPEATED_EXTRA = (
     '[project.optional-dependencies]\na = ["attrs>=26.1.0"]\nb = ["attrs>=25.1.0"]\n'
@@ -490,6 +522,7 @@ LINT_SELECTORS = [
     pytest.param(["--pylint"], ["pylint"], id="pylint"),
     pytest.param(["--module-lines"], ["module-lines"], id="module-lines"),
     pytest.param(["--bounds"], ["bounds"], id="bounds"),
+    pytest.param(["--external"], ["external"], id="external"),
 ]
 SPACED_WHERE = [
     pytest.param([], ("_ruff", "_rumdl"), id="ruff"),
@@ -1307,6 +1340,166 @@ class TestBoundsLint:
 
         with pytest.raises(ValueError, match="'2026-11-01'"):
             DeclaredBounds.from_pyproject(pyproject)
+
+
+def _github_release(
+    tag: str, days: int, draft: bool = False, prerelease: bool = False
+) -> dict[str, object]:
+    published = (_NOW - timedelta(days=days)).isoformat()
+    return {
+        "tag_name": tag,
+        "published_at": published,
+        "draft": draft,
+        "prerelease": prerelease,
+    }
+
+
+def _contents(text: str) -> dict[str, object]:
+    return {"content": b64encode(text.encode()).decode()}
+
+
+def _tripwire_plan(*slices: dict[str, object], **lane: object) -> PlanningData:
+    tools = {"owner": "user", "slices": list(slices), **lane}
+    return PlanningData.from_documents(
+        {"plan": {"lanes": {"tools": tools}}}, {"plan.md": ""}
+    )
+
+
+WAIT_CASES = [
+    pytest.param(_ISSUE, _OPEN, "waiting", "open", id="open-issue"),
+    pytest.param(_ISSUE, _COMPLETED, "tripped", "closed as completed", id="completed"),
+    pytest.param(
+        _ISSUE, _NOT_PLANNED, "dropped", "closed as not_planned", id="dropped"
+    ),
+    pytest.param(_ISSUE, None, "unknown", "no such issue", id="missing-issue"),
+    pytest.param(_REPO, None, "waiting", "no such repository", id="missing-repo"),
+    pytest.param(_REPO, {"id": 1}, "tripped", "exists", id="repo-exists"),
+]
+WATCH_CASES = [
+    pytest.param("v2", _BUNDLED, [(_BUNDLED, 60)], "waiting", id="current"),
+    pytest.param(
+        "v2", _BUNDLED, [("1.1.415", 12), (_BUNDLED, 60)], "waiting", id="under-days"
+    ),
+    pytest.param(
+        "v2", _BUNDLED, [("1.1.415", 30), (_BUNDLED, 60)], "tripped", id="at-days"
+    ),
+    pytest.param(
+        "v2",
+        _BUNDLED,
+        [("1.1.416", 5), ("1.1.415", 40), (_BUNDLED, 60)],
+        "tripped",
+        id="oldest-newer-release-counts",
+    ),
+    pytest.param(
+        "v2",
+        _BUNDLED,
+        [("1.1.416", 40, True), ("1.1.415", 40, False, True), (_BUNDLED, 60)],
+        "waiting",
+        id="drafts-and-prereleases-skipped",
+    ),
+    pytest.param("v2", _BUNDLED, [(f"v{_BUNDLED}", 60)], "waiting", id="v-tag"),
+    pytest.param(None, _BUNDLED, [(_BUNDLED, 60)], "unknown", id="no-tag"),
+    pytest.param("v2", None, [(_BUNDLED, 60)], "unknown", id="no-bundled"),
+    pytest.param("v2", _BUNDLED, [("1.1.415", 3)], "unknown", id="off-page"),
+]
+BUNDLED_CASES = [
+    pytest.param(_contents('{"version": "1.1.414"}'), "1.1.414", id="version"),
+    pytest.param(None, None, id="missing-file"),
+    pytest.param(_contents("not json"), None, id="not-json"),
+    pytest.param(_contents('{"name": "pyright"}'), None, id="no-version"),
+]
+
+
+class TestExternalLint:
+    """The external tripwire lint check against GitHub."""
+
+    @pytest.mark.parametrize(("wait", "payload", "state", "evidence"), WAIT_CASES)
+    def test_a_wait_state_follows_the_issue_or_repository(
+        self, wait: Wait, payload: dict[str, object] | None, state: str, evidence: str
+    ) -> None:
+        report = TripwireReport.from_wait(wait, "tools.a", payload)
+        assert (report.state, report.evidence) == (state, evidence)
+
+    @pytest.mark.parametrize(("tag", "bundled", "releases", "state"), WATCH_CASES)
+    def test_a_watch_trips_once_the_oldest_newer_release_is_old_enough(
+        self,
+        tag: str | None,
+        bundled: str | None,
+        releases: list[tuple[str, int, *tuple[bool, ...]]],
+        state: str,
+    ) -> None:
+        listed = [_github_release(*release) for release in releases]
+        args = (tag, bundled, listed, _NOW)
+        report = TripwireReport.from_watch("tools", _WATCH, *args)
+        assert report.state == state
+
+    @pytest.mark.parametrize(("payload", "expected"), BUNDLED_CASES)
+    def test_the_bundled_version_is_the_version_file_version(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        payload: dict[str, object] | None,
+        expected: str | None,
+    ) -> None:
+        monkeypatch.setattr(_lint_external, "load_api", lambda _: payload)
+        assert load_bundled_version(_WATCH, "v2") == expected
+
+    def test_each_open_wait_is_queried_once(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        paths: list[str] = []
+        data = _tripwire_plan(*_WAITING_SLICES, *_SETTLED_SLICES)
+        monkeypatch.setattr(_lint_external, "has_gh_access", lambda: True)
+        monkeypatch.setattr(
+            _lint_external, "load_api", lambda path: paths.append(path) or _OPEN
+        )
+        reports = load_tripwire_reports(data)
+        assert paths == ["repos/o/r/issues/1"]
+        assert [report.blocks for report in reports] == ["tools.a", "tools.b"]
+
+    def test_a_watch_reads_the_downstream_release_and_the_upstream_page(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        responses = {
+            "repos/o/down/releases/latest": {"tag_name": "v2"},
+            "repos/o/down/contents/a.json?ref=v2": _contents('{"version": "1.0"}'),
+            "repos/o/up/releases?per_page=100": [
+                _github_release("1.1", 40),
+                _github_release("1.0", 90),
+            ],
+        }
+        data = _tripwire_plan(watch=_WATCH_TABLE)
+        monkeypatch.setattr(_lint_external, "has_gh_access", lambda: True)
+        monkeypatch.setattr(_lint_external, "load_api", responses.get)
+        reports = load_tripwire_reports(data, now=_NOW)
+        tripwire = "o/up in o/down"
+        evidence = "1.1 out 40 days; v2 bundles 1.0"
+        assert reports == [TripwireReport("tripped", tripwire, "tools", evidence)]
+
+    @pytest.mark.parametrize("reachable", [False, True], ids=["offline", "erroring"])
+    def test_unanswered_github_warns_and_passes(
+        self, monkeypatch: pytest.MonkeyPatch, capsys, reachable: bool
+    ) -> None:
+        """Without GitHub answers, the check warns instead of failing."""
+
+        def load_api(path: str) -> object:
+            raise CalledProcessError(1, ["gh", "api", path])
+
+        data = _tripwire_plan(*_WAITING_SLICES)
+        monkeypatch.setattr(_lint, "load_planning", lambda: data)
+        monkeypatch.setattr(_lint_external, "has_gh_access", lambda: reachable)
+        monkeypatch.setattr(_lint_external, "load_api", load_api)
+        assert _lint._lint_external() == 0
+        assert OFFLINE_WARNING in capsys.readouterr().out
+
+    def test_a_tripped_wait_fails_the_check(
+        self, monkeypatch: pytest.MonkeyPatch, capsys
+    ) -> None:
+        data = _tripwire_plan(*_WAITING_SLICES)
+        monkeypatch.setattr(_lint, "load_planning", lambda: data)
+        monkeypatch.setattr(_lint_external, "has_gh_access", lambda: True)
+        monkeypatch.setattr(_lint_external, "load_api", lambda _: _COMPLETED)
+        assert _lint._lint_external() == 1
+        assert "tripped" in capsys.readouterr().out
 
 
 class TestGenPypiTags:

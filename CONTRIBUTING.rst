@@ -189,6 +189,7 @@ The common development commands are:
       as ``Any`` uses go. Ruff bans ``typing.cast`` in ``riko/``; a needed cast is
       written ``typing.cast(...)  # noqa: TID251``.
     - Checks the newest release with ``--bounds``.
+    - Checks the external tripwires the plan waits for with ``--external``.
 
 ``manage lint imports``
     - Checks internal import contracts.

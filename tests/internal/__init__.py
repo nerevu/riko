@@ -9,9 +9,9 @@ Index (file, then the subjects it owns, in file order):
                               LintCommand, QualifiedAnyLint, CoverageRatchet,
                               CeilingRatchet, ConsoleScripts, BasenameLint, HelperLint,
                               OwnershipLint, DepsLint, UpgradeHookPins, BoundsLint,
-                              GenPypiTags, CanonicalImportLint, RelativeImportLint,
-                              ImportArchitectureLint, RequireWorkflow, RunTarget,
-                              ReadDocument, ResolveLogLevel
+                              ExternalLint, GenPypiTags, CanonicalImportLint,
+                              RelativeImportLint, ImportArchitectureLint,
+                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowProbes,
