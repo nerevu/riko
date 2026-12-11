@@ -362,7 +362,9 @@ CLASS_HISTORY = {
             "auto_close wrappers kept pulling their source; a close-once guard, not a "
             "close call); <[CHANGE] Run resources and fan-in in one task> (12-09 "
             "stopping a pool stream cut its source's awaiting cleanup short; the close "
-            "ran inside the cancelled pool, not line-scannable)"
+            "ran inside the cancelled pool, not line-scannable); <[FIX] Shield and "
+            "bound an open run's close> (12-10 an async open block's close skipped the "
+            "shielded, bounded shutdown; a caller-task close, not line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -435,7 +437,12 @@ CLASS_HISTORY = {
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
             "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
             "input name and input_key clash); df27b572 (12-07 one entry point declared "
-            "by two distributions; not line-scannable)"
+            "by two distributions; not line-scannable); <[FIX] Merge conf keys that "
+            "differ only in case> (12-10 case-colliding conf keys flipped winner "
+            "across a round trip); <[FIX] Reserve processor ports the call fills> "
+            "(12-10 processor ports named test or inputs overwritten by the call, a "
+            "wrapped plain pipe's port rejected as a parser positional; not "
+            "line-scannable)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -484,7 +491,9 @@ CLASS_HISTORY = {
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
             "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
             "locale encoding; no decode call); 141cd665 (12-08 export byte count of "
-            "multibyte text and a short last chunk; a meza miscount, no decode call)"
+            "multibyte text and a short last chunk; a meza miscount, no decode call); "
+            "<[FIX] Fix csv append order and repeated BOMs> (12-10 a byte order mark "
+            "per chunk and a doubled csv bom; a meza encoding, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -539,7 +548,9 @@ CLASS_HISTORY = {
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
             "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
             "values); <[FIX] Match conf reference keys as prepare does> (12-09 planner "
-            "reference keys casefolded while prepare lowercases)"
+            "reference keys casefolded while prepare lowercases); <[FIX] Store enum "
+            "conf values by their value> (12-10 an enum member in conf unequal to its "
+            "serialized value)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "
@@ -566,7 +577,9 @@ CLASS_HISTORY = {
             "_require_only_close, so earlier resources get the original close: "
             "ordinary with-completion passes None, but riko injects GeneratorExit to "
             "close early; not line-scannable); 65aa2848 (12-08 source cancellation "
-            "read as end of stream)"
+            "read as end of stream); <[FIX] Let lifecycles suppress open-block errors> "
+            "(12-10 an open block's suppressing lifecycle could not suppress its "
+            "error; not line-scannable)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -657,7 +670,10 @@ CLASS_HISTORY = {
             "append joined a record onto an unterminated last line); 141cd665 (12-08 "
             "indented JSONL spread a record over several lines); <[FIX] Frame export "
             "appends in the file's encoding> (12-09 export append separator not in the "
-            "file's encoding, empty append ended an unterminated line)"
+            "file's encoding, empty append ended an unterminated line); <[FIX] Fix csv "
+            "append order and repeated BOMs> (12-10 csv append wrote the new record's "
+            "key order and unknown fields); <[FIX] Fix csv append order and repeated "
+            "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "
