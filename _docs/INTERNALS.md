@@ -529,6 +529,15 @@ sync when source is moved between package groups.
   keep their own bullets. The general bullet names
   classes of fixes (async runs, dates, …) but no release and no individual fix; a new
   2026-origin fix whose class is missing extends the list.
+- **Declined migration lines.** These changes get no `docs/CHANGES.rst` or
+  `docs/MIGRATION.rst` line:
+  - `async_map(content=)` → `source` and `async_write(filepath=)` → `dest`: positional
+    parameters renamed, so positional calls are unaffected.
+  - `riko.ext.protocols` and `riko.types.DynamicConf`: both first shipped after v0.67.0
+    and are superseded within the unreleased rewrite (`DynamicConf` is exported from
+    `riko.ext`).
+  - `riko.bado.itertools.async_map`: an unlisted module with no guarantee per
+    `docs/MIGRATION.rst`; the name lives on `riko` and `riko.bado`.
 - **Summary-first bullets.** Bullets that share a shape fold into one leading bullet
   whose items are nested sub-bullets: "Added to ``riko``: …", "Added to
   ``riko.ext``: …", and "Added module options: …" under **New**; "Invalid input now
