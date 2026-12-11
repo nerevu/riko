@@ -31,7 +31,7 @@ from riko.bado._backend import (
     start_root_task,
 )
 from riko.bado._util import HostedTask
-from riko.base._exceptions import PipelineError, PipelineStateError
+from riko.base._exceptions import PipelineError, PipelineStateError, get_exc_info
 from riko.base._funcutils import resolve_default
 from riko.base._iterutils import log_failures, with_cause
 
@@ -46,11 +46,9 @@ if TYPE_CHECKING:
 
     from anyio.abc import TaskGroup, TaskStatus
 
+    from riko.base._exceptions import ExcInfo
     from riko.types._wrappers import AsyncFunc
 
-type _ExcInfo = tuple[
-    type[BaseException] | None, BaseException | None, TracebackType | None
-]
 type _Leaf = Callable[[], Coroutine[object, object, object]]
 type _Queued = tuple[Callable[[], Awaitable[None]], Callable[[BaseException], None]]
 
@@ -60,13 +58,8 @@ _SCOPE_ENDED_MSG = "a resource's scope ended the execution"
 _ENTER_ACTION = "enter a resource"
 _START_ACTION = "start a task"
 _GUARD_ACTION = "guard a call in"
-_NO_EXC_INFO: _ExcInfo = (None, None, None)
+_NO_EXC_INFO: ExcInfo = (None, None, None)
 _build_closing_error = partial(PipelineStateError, "closing", subject="execution")
-
-
-def _get_exc_info(error: BaseException) -> _ExcInfo:
-    """Gets the exception info a context manager's exit receives for ``error``."""
-    return (type(error), error, error.__traceback__)
 
 
 async def _exit_cancelled[T](
@@ -94,11 +87,11 @@ async def _exit_cancelled[T](
     except get_cancelled_exc_class() as error:
         cleanup.shield, cleanup.deadline = True, until
 
-        if not await cm.__aexit__(*_get_exc_info(error)):
+        if not await cm.__aexit__(*get_exc_info(error)):
             raise
     else:
         cleanup.shield, cleanup.deadline = True, until
-        await cm.__aexit__(*_get_exc_info(PipelineError(_CANCELLED_ENTRY_MSG)))
+        await cm.__aexit__(*get_exc_info(PipelineError(_CANCELLED_ENTRY_MSG)))
 
 
 @define
@@ -164,7 +157,7 @@ class _Entry[T]:
             failed = FailedAcquisition(error)
             outcome = cancelled if self._scope.cancel_called else failed
         except BaseException as error:
-            if not self._scopes.__exit__(*_get_exc_info(error)):
+            if not self._scopes.__exit__(*get_exc_info(error)):
                 raise
 
             outcome = cancelled
@@ -360,7 +353,7 @@ class Driver:
     _task: Task[None] | None = field(default=None, init=False)
     _wake: Event | None = field(default=None, init=False)
     _cancel_serving: Callable[[], None] | None = field(default=None, init=False)
-    _exc_info: _ExcInfo | None = field(default=None, init=False)
+    _exc_info: ExcInfo | None = field(default=None, init=False)
     _interrupt: BaseException | None = field(default=None, init=False)
     _failure: BaseException | None = field(default=None, init=False)
     _suppressed: bool = field(default=False, init=False)
@@ -520,7 +513,7 @@ class Driver:
                                 await self._wake.wait()
                     except BaseException as interrupt:  # noqa: BLE001 (unwound as a stop)
                         self._interrupt = interrupt
-                        self._exc_info = _get_exc_info(interrupt)
+                        self._exc_info = get_exc_info(interrupt)
 
                     self._fail_entries()
                     cleanup.deadline = current_time() + self.timeout

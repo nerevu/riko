@@ -13,15 +13,32 @@ from typing import TYPE_CHECKING, Self
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
+    from types import TracebackType
 
     from riko.types._wrappers import Func
 
 type _Call = tuple[tuple[object, ...], dict[str, object]]
+type ExcInfo = tuple[
+    type[BaseException] | None, BaseException | None, TracebackType | None
+]
 
 
 def _get_detail(*parts: str | None) -> str:
     joined = "; ".join(filter(None, parts))
     return f" ({joined})" if joined else ""
+
+
+def get_exc_info(error: BaseException) -> ExcInfo:
+    """
+    Gets the exception info a context manager's exit receives for ``error``.
+
+    Examples:
+        >>> error = ValueError("boom")
+        >>> get_exc_info(error)[:2] == (ValueError, error)
+        True
+
+    """
+    return (type(error), error, error.__traceback__)
 
 
 def _rebuild[E: RikoError](

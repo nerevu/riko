@@ -33,6 +33,7 @@ from riko.base._exceptions import (
     InvalidPipelineError,
     PipelineError,
     PipelineStateError,
+    get_exc_info,
 )
 from riko.base._funcutils import call_if_distinct, compose, compose_inner, map_values
 from riko.base._guards import (
@@ -262,7 +263,7 @@ class _PortalLifecycle[T]:
         try:
             value = await self._cm.__aenter__()
         except BaseException as error:
-            scope.__exit__(type(error), error, error.__traceback__)
+            scope.__exit__(*get_exc_info(error))
             raise
 
         return value

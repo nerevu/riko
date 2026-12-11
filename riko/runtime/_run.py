@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Never, Self
 from attrs import define, field
 
 from riko.bado._aiterutils import maybe_aclosing
-from riko.base._exceptions import PipelineStateError
+from riko.base._exceptions import PipelineStateError, get_exc_info
 from riko.base._iterutils import maybe_closing, warn_unclosed
 from riko.execution._async_execution import (
     AsyncExecution,
@@ -364,7 +364,7 @@ class _PipelineStream[T]:
         except BaseException as error:
             self._state = _RunState.CLOSED
 
-            if stack.__exit__(type(error), error, error.__traceback__):
+            if stack.__exit__(*get_exc_info(error)):
                 raise StopIteration from None
 
             raise
@@ -455,7 +455,7 @@ class _PipelineStream[T]:
         except BaseException as error:
             self._state = _RunState.CLOSED
 
-            if await stack.__aexit__(type(error), error, error.__traceback__):
+            if await stack.__aexit__(*get_exc_info(error)):
                 raise StopAsyncIteration from None
 
             raise
