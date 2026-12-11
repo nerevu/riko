@@ -189,9 +189,7 @@ def tag_db(item: Item, db: int) -> dict[str, object]:
 def first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
     """Gets the first item of a ``pipeline.open(seed)`` run, leaving it early."""
     with pipeline.open(seed) as stream:
-        item = next(stream)
-
-    return item
+        return next(stream)
 
 
 def run_python(

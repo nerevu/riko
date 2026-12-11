@@ -420,6 +420,8 @@ class Pipeline(PipelineDefinition[T_co]):
             None
 
         """
+        item = default
+
         with self.open(seed) as stream:
             item = next(stream, default)
 
@@ -464,6 +466,8 @@ class Pipeline(PipelineDefinition[T_co]):
             {'count': 1}
 
         """
+        item = default
+
         async with self.open(seed) as stream:
             item = await anext(stream, default)
 
