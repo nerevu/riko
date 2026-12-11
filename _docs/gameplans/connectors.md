@@ -381,6 +381,8 @@ logic.
 | [structured-sources · Structured ecosystem sources](#14-phases) |  | Planned |
 | [airtable-adapter · Airtable keyed record-store adapter](#14-phases) |  | Planned |
 | [catalog-cli · Catalog and CLI integration](#14-phases) |  | Planned |
+| [content-files · Git-backed content files](#14-phases) |  | Planned |
+| [calendar-feeds · iCalendar feed source](#14-phases) |  | Planned |
 <!-- /planning-slices -->
 
 **connector-contracts: Contracts and lifecycle spikes.** The Target adapter protocol
@@ -448,6 +450,20 @@ capability and Target discovery, adds inspect and test commands, and ships
 deterministic conformance fixtures.
 
 Earlier notes call it C5.
+
+**content-files: Git-backed content files.** A read-only source that turns a directory
+of Markdown files with YAML front matter, and standalone YAML files, into records: one
+record per file, front matter as fields, the Markdown body as a field, and the path kept
+as provenance rather than identity. It is the editorial-content source for the
+[riko-site](riko-site.md) Astro data adapter (Pages CMS stores content this way).
+
+**calendar-feeds: iCalendar feed source.** A read-only source that reads an iCalendar
+(`.ics`) feed, such as a shared calendar's public address, and yields one record per
+event, with recurring events expanded inside an explicit date window. It is the events
+source for the riko-site Astro data adapter. It reads public feeds only: a private,
+secret-address feed is a credential and waits on
+[rest-incremental](rest-incremental.md)'s `credential-references`. Writing `.ics` stays
+with the [artifact-conversion](artifact-conversion.md) codecs.
 
 Forward cross-cutting implementation order is owned by
 [implementation-sequence.md](implementation-sequence.md); these connector phases

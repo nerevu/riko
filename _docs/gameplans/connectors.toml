@@ -50,3 +50,9 @@ blocked_by = ["connectors.connector-contracts", "R6"]
 [[slices]]
 id = "catalog-cli"
 blocked_by = ["connectors.connector-contracts", "cli.click-registry"]
+
+[[slices]]
+id = "content-files"
+
+[[slices]]
+id = "calendar-feeds"

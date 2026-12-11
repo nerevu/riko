@@ -295,6 +295,9 @@ blocked_by = [
   "feed-native-streaming.streaming-fetch",
 ]
 
+[milestones.M10]
+blocked_by = ["M2", "riko-site.astro-data-adapter"]
+
 # lanes
 
 [lanes.docstring-ratchet]

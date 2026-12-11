@@ -1,0 +1,10 @@
+area = "ecosystem"
+
+# slices
+
+[[slices]]
+id = "cms-evaluation"
+
+[[slices]]
+id = "missionops-site"
+blocked_by = ["commercialization.cms-evaluation"]

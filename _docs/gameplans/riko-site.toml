@@ -1,0 +1,73 @@
+area = "ecosystem"
+
+# slices
+
+[[slices]]
+id = "baseline"
+
+[[slices]]
+id = "export-target-registry"
+blocked_by = ["riko-site.baseline"]
+
+[[slices]]
+id = "site-domain-types"
+blocked_by = ["riko-site.baseline"]
+
+[[slices]]
+id = "site-assembly-and-schema"
+blocked_by = ["riko-site.site-domain-types"]
+
+[[slices]]
+id = "site-modules"
+blocked_by = ["riko-site.site-assembly-and-schema"]
+
+[[slices]]
+id = "approval-store"
+blocked_by = ["riko-site.site-domain-types"]
+scheduled_after = ["riko-site.site-modules"]
+
+[[slices]]
+id = "mithril-wei-renderer"
+blocked_by = [
+  "riko-site.export-target-registry",
+  "riko-site.site-modules",
+  "riko-site.approval-store",
+]
+
+[[slices]]
+id = "htpy-renderer"
+blocked_by = ["riko-site.mithril-wei-renderer"]
+
+[[slices]]
+id = "mithril-islands"
+blocked_by = ["riko-site.htpy-renderer"]
+
+[[slices]]
+id = "django-adapter"
+blocked_by = ["riko-site.htpy-renderer"]
+
+[[slices]]
+id = "asgi-adapters"
+blocked_by = ["riko-site.htpy-renderer"]
+
+[[slices]]
+id = "lektor-exporter"
+blocked_by = ["riko-site.mithril-wei-renderer"]
+
+[[slices]]
+id = "pelican-exporter"
+blocked_by = ["riko-site.mithril-wei-renderer"]
+
+[[slices]]
+id = "staticjinja-exporter"
+blocked_by = ["riko-site.htpy-renderer"]
+
+[[slices]]
+id = "astro-data-adapter"
+blocked_by = [
+  "commercialization.missionops-site",
+  "riko-site.site-modules",
+  "riko-site.approval-store",
+  "connectors.content-files",
+  "connectors.calendar-feeds",
+]
