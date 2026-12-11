@@ -322,7 +322,11 @@ Sort each verified finding into one bucket:
   stale reference, a duplicate row, a docstring naming the wrong type, a dead
   default): fix it now.
 - **Phase-owned** — a pending gameplan phase owns the behavior: do not fix;
-  hand it to `/triage` (tripwire + gameplan note).
+  hand it to `/triage` (tripwire + gameplan note). A bug a commit introduced is
+  owned only under triage's ownership test (the correct behavior isn't defined
+  yet, every correct fix is the phase's own design, or it was a recorded
+  tradeoff). Otherwise it's a local repair, even in an owned area. Triage runs
+  that test, so mark the route as provisional.
 - **Judgment** — a rename of a public or released name, a new reserved term,
   a behavior change, deleting something that may be used: ask with one
   batched AskUserQuestion (lists, not tables), recommendation first, each
