@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from logging import Logger
 
     from riko.types._streams import AnyIterable, AsyncStreamOf
+    from riko.types._wrappers import Func
 
 
 logger: Logger = get_logger(__name__)
@@ -244,7 +245,7 @@ async def coop_reduce[T](
     func: Callable[[T, T], T], source: Iterable[T], initial: MissingType = ...
 ) -> T: ...
 async def coop_reduce(
-    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
+    func: Func[object], source: Iterable[object], initial: object = MISSING
 ) -> object:
     """
     Reduces ``source`` with a sync ``func`` while yielding control between steps.
@@ -284,7 +285,7 @@ async def coop_reduce(
 
 
 async def _reduce_seeded(
-    func: Callable[..., object], items: Iterator[object], initial: object
+    func: Func[object], items: Iterator[object], initial: object
 ) -> object:
     """Reduces ``items`` from ``initial`` or the first ``items``."""
     value = _resolve_seed(items, initial)
@@ -306,7 +307,7 @@ def async_reduce[T](
     initial: MissingType = ...,
 ) -> Awaitable[T]: ...
 def async_reduce(
-    func: Callable[..., object], source: Iterable[object], initial: object = MISSING
+    func: Func[object], source: Iterable[object], initial: object = MISSING
 ) -> Awaitable[object]:
     """
     Reduces ``source`` with ``func`` and awaits each awaitable result.

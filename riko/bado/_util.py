@@ -289,7 +289,7 @@ class async_runner:  # noqa: N801
         return evolve(self, **options)
 
     def partial[T](
-        self, func: Callable[..., T | Awaitable[T]], /, *args: object, **kwargs: object
+        self, func: Func[T | Awaitable[T]], /, *args: object, **kwargs: object
     ) -> AsyncFunc[T]:
         """
         Builds a deferred call of ``func`` that this runner awaits.

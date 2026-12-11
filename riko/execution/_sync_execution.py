@@ -131,9 +131,7 @@ def _gen_envelopes[T](
 
 
 async def _call_on_loop[R](
-    func: Callable[..., R | Awaitable[R]],
-    args: tuple[object, ...],
-    kwargs: dict[str, object],
+    func: Func[R | Awaitable[R]], args: tuple[object, ...], kwargs: dict[str, object]
 ) -> R:
     """
     Calls ``func`` on the running event loop and awaits an awaitable result.

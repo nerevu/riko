@@ -2993,7 +2993,13 @@ lands as sub-slices, each leaving the suite green (user):
   under `strict` below).
 - **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
   borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
-  mapped-node streaming in both colors.
+  mapped-node streaming in both colors. When C6 rewrites the async execution's
+  tracked call (`run = partial(run_tracked_item, ...)` then
+  `tracked = partial(self.run_sync, run)` in `_async_execution.py`), use a per-node
+  `async def` like `call_pulled` rather than a partial inside a partial: collapsing
+  to `partial(self.run_sync, run_tracked_item, ...)` fails basedpyright (it cannot
+  partially apply `run_sync`'s ParamSpec args), and `asyncify.partial` loses the
+  element type and skips `run_sync`'s open check.
 
 Sequencing: C2 after C1; C3b after C3a; C4 and C5 after C3b; C6's nested demand needs
 only C1, and its async streaming needs C3b.
