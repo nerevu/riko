@@ -4230,6 +4230,7 @@ slice-shaped item rides a slice in the order; only tooling chores stay on
 | [planning-data · Generated planning data](#housekeeping-lanes) | user |  |  | In progress |
 | [policy-ignore-audit · ruff policy-ignore audit](#housekeeping-lanes) |  |  | R10.parity-batch | Planned |
 | [skill-tooling · Skill tooling](#housekeeping-lanes) | the skill being touched | next /wrapup or /land touching those skills |  | In progress |
+| [type-checker · Type-checker migration](#housekeeping-lanes) | user |  |  | Planned |
 <!-- /planning-lanes -->
 
 **docstring-ratchet: pydocstyle ratchet.** Each R7 slice also retires part of the
@@ -4295,6 +4296,70 @@ from the project's `.claude/land/land.toml` instead (approved 2026-12-01).
 **announcement-post: M2 announcement post.** The written post that announces the first
 public 0.x release. M2 enables it rather than requiring it: the post follows the
 release, and every claim in it must be true on the released wheel.
+
+**type-checker: Type-checker migration.** basedpyright went into maintenance mode on
+2026-11-24: no new features, but upstream pyright merges and simple bug fixes continue,
+with no end date. Its author recommends pyrefly. riko moves to pyrefly once the slices
+below clear its errors; basedpyright stays until then (evaluated 2026-12-10 against
+basedpyright 1.40.2, pyrefly 1.5.3, and ty 1.4.0). The lane watches the upstream-merge
+promise: `manage lint --external` trips when basedpyright's latest release bundles a
+pyright that has been superseded for 30 days or more. When it trips, reconsider the
+switch's timing, then raise or remove the watch.
+
+- **Config:** `pyrefly init` translates `[tool.pyright]` itself, including the `tests`
+  and `examples` overrides. Its `explicit-any` hits match `.basedpyright/baseline.json`
+  file by file (121 entries).
+- **Suppressions:** with `permissive-ignores = true` it honours the existing
+  `# pyright: ignore[...]` comments.
+- **Gaps:** it has no rule for unused private functions or classes
+  (`reportUnusedClass`, `reportUnusedFunction`), and its baseline is experimental.
+- **Editor:** there is no Sublime `LSP-pyrefly` package yet (sublimelsp/LSP-pyrefly
+  does not exist); the switch waits for one. Until then pyrefly can run as a
+  hand-written client entry (`pyrefly lsp`) in `LSP.sublime-settings`.
+- **ty** cannot replace the gates yet; see `type-checker.ty-switch` below.
+
+**type-checker.optional-fallbacks: Typed optional-dependency fallbacks.** The fallbacks
+bound when an optional extra is missing (`CancelScope: type | None = None` and
+`AsyncClient: object = None` in `riko/bado/_backend.py`) get a shape that pyrefly and ty
+accept as well as basedpyright. basedpyright follows the import that succeeds; the
+other two merge in the fallback branch. That one pattern accounts for about 165 pyrefly
+errors in `riko/` and 583 in `tests/`.
+
+**type-checker.typeddict-keys: Typed conf key access.** The 47 places that index a conf
+`TypedDict` with a plain `str` key get a typed access path, so pyrefly's
+`bad-typed-dict-key` and ty's `non-literal-typed-dict-key` stop firing.
+
+**type-checker.coverage-annotations: Annotated public attributes.**
+`pyrefly coverage check riko --public-only` reports 98.92% where
+`basedpyright --verifytypes` reports 100%. The 17 symbols it counts as untyped are
+attributes whose type basedpyright infers: the exception fields in
+`riko/base/_exceptions.py`, plus `XML_PARSER` and `HAS_NATIVE_IJSON` in
+`riko/parsing/documents.py`. Annotating them lets the coverage check take over the
+`--verify-types` gate at a 100% threshold.
+
+**type-checker.pyrefly-switch: pyrefly replaces basedpyright.** Once the remaining
+pyrefly errors (about 135 in `riko/` after the slices above) are fixed or triaged, every
+basedpyright consumer moves:
+
+- the `[tool.pyright]` block becomes `[tool.pyrefly]` with `permissive-ignores = true`;
+- the baseline moves to pyrefly's baseline file;
+- `manage lint --check-types` and `--verify-types` (`riko/cli/_lint.py`), the
+  `tests/typing` baseline check (`riko/cli/_lint_typing.py`), and the `--escapes`
+  ratchet;
+- the `.claude/land/land.toml` gates, the CI steps, and the `basedpyright` lint
+  dependency;
+- the editor and Claude Code language-server plugins, and the CLAUDE.md references.
+
+The switch also waits for a Sublime `LSP-pyrefly` package (sublimelsp/LSP-pyrefly).
+
+**type-checker.ty-switch: ty replaces basedpyright.** ty cannot replace the gates yet.
+It has no explicit-`Any` ban (astral-sh/ty#622) and no type-completeness report
+(astral-sh/ty#686, which absorbed #2895); the slice waits for both. Its opt-in
+`missing-type-argument` rule (astral-sh/ty#2442) covers only part of what
+basedpyright's `reportUnknown*` rules catch; astral-sh/ty#5122 tracks the rest. That
+gap is checked when the slice starts, not waited on. It is an alternative to
+pyrefly-switch, not a successor. If pyrefly-switch lands first, this
+slice is deleted or moved rather than deferred.
 
 **planning-data: Generated planning data.** Phase status, order, landing dates, slices,
 and tripwire ownership get one source of truth in TOML, and every view of them is
