@@ -61,8 +61,9 @@ _PLAIN_RELEASE = re.compile(r"Version \S+ Release")
 _TAG_FORMAT = "%(refname:short)|%(creatordate:short)|%(contents:subject)"
 _NARROW_COLUMNS = 2
 _WIDE_COLUMNS = 5
-_STATUS_ORDER = ("next_up", "pending", "landed")
+_STATUS_ORDER = ("in_progress", "next_up", "pending", "landed")
 _WORK_ORDER = ("in_progress", "next_up", "planned", "deferred", "complete")
+_SHELF_ORDER = ("in_progress", "ready", "waiting", "deferred", "complete")
 _WORK_STATUSES: dict[str, _WorkStatus] = {
     "complete": "complete",
     "in_progress": "in_progress",
@@ -72,8 +73,8 @@ _WORK_STATUSES: dict[str, _WorkStatus] = {
 _PREREQUISITE_STATUSES: dict[str, str] = {
     "complete": "landed",
     "settled": "landed",
-    "in_progress": "next_up",
-    "in_design": "next_up",
+    "in_progress": "in_progress",
+    "in_design": "in_progress",
 }
 
 SCHEMA_PATH = INTERNAL_DOCS_DIR / "forward-track.schema.json"
@@ -671,6 +672,99 @@ def _place_shelf(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Cel
     return {ref: _Cell(rows[ref], columns[ref]) for ref in order}
 
 
+def _build_shelf(
+    data: PlanningData, snapshot: Snapshot, refs: Sequence[str], **head: str
+) -> dict[str, object]:
+    """
+    Builds one shelf row: a plan's or lane's slices laid out by their own edges.
+
+    Each slice notes its status, what it still needs, and its cell in a grid laid out
+    from the row's own ``blocked_by`` edges. What it needs is the open decisions and
+    unfinished work it waits on (a slice of its own row by label), then each external
+    condition it waits for (``owner/repo#N`` or ``owner/repo``); a slice that needs
+    anything is waiting. Slices go in work order, as a phase's work does: in progress,
+    ready, waiting, deferred, then complete, keeping their declared order within each.
+    """
+    labels = {ref: ref.partition(".")[2] or ref for ref in refs}
+    needs = {
+        ref: [
+            *(labels.get(need, need) for need in data.get_waiting(ref)),
+            *map(str, data.slices[ref].waits_for),
+        ]
+        for ref in refs
+    }
+    statuses: dict[str, str] = {
+        ref: _WORK_STATUSES.get(
+            data.get_status(ref), "waiting" if needs[ref] else "ready"
+        )
+        for ref in refs
+    }
+    ordered = sorted(refs, key=lambda ref: _SHELF_ORDER.index(statuses[ref]))
+    graph: nx.DiGraph[str] = nx.DiGraph()
+    graph.add_nodes_from(ordered)
+    graph.add_edges_from(
+        (edge.upstream, edge.downstream)
+        for edge in data.blocking_edges
+        if edge.upstream in graph and edge.downstream in graph
+    )
+    cells = _place_shelf(graph, ordered)
+    sections = {ref: data.sections.get(ref) for ref in ordered}
+    return {
+        **head,
+        "slices": [
+            {
+                "id": _normalize_id(ref),
+                "label": labels[ref],
+                "title": _get_title(data, ref),
+                "status": statuses[ref],
+                "needs": needs[ref],
+                **(
+                    {}
+                    if (section := sections[ref]) is None
+                    else {"planUrl": build_plan_url(snapshot, section)}
+                ),
+                "row": cells[ref].row,
+                "column": cells[ref].column,
+            }
+            for ref in ordered
+        ],
+        "edges": _build_edges(graph.edges),
+    }
+
+
+def _get_records(record: _Record, key: str) -> list[_Record]:
+    """Gets a view record's list of records under ``key``."""
+    values = require_listlike(record.get(key, ()), key, error=ValueError)
+    return [require_mapping(value, key, error=ValueError) for value in values]
+
+
+def _get_text(record: _Record, key: str) -> str:
+    """Gets a view record's text under ``key``."""
+    return require_instance(str, record.get(key), key, error=ValueError)
+
+
+def _rank_shelf(row: _Record) -> tuple[bool, int, int, str]:
+    """
+    Ranks a shelf row: the most ready slices first, then the fewest remaining.
+
+    A remaining slice is neither complete nor deferred. A row with none goes last, and
+    the id breaks ties.
+
+    Examples:
+        >>> one = {"id": "a", "slices": [{"status": "ready"}, {"status": "complete"}]}
+        >>> two = {"id": "b", "slices": [{"status": "ready"}, {"status": "pending"}]}
+        >>> idle = {"id": "c", "slices": [{"status": "pending"}]}
+        >>> done = {"id": "d", "slices": [{"status": "complete"}]}
+        >>> [row["id"] for row in sorted([done, idle, two, one], key=_rank_shelf)]
+        ['a', 'b', 'c', 'd']
+
+    """
+    slices = _get_records(row, "slices")
+    statuses = Counter(_get_text(item, "status") for item in slices)
+    left = len(slices) - statuses["complete"] - statuses["deferred"]
+    return left == 0, -statuses["ready"], left, _get_text(row, "id")
+
+
 def _gen_shelf_plans(
     data: PlanningData, snapshot: Snapshot
 ) -> Iterator[dict[str, object]]:
@@ -679,56 +773,55 @@ def _gen_shelf_plans(
 
     A slice that lands with a planning phase already shows in that phase's work, and a
     plan with a slice a milestone waits on shows all its other slices on its card, so
-    such a plan and a plan whose slices all ride phases are left off. Each slice notes
-    its status, the open decisions and unfinished work it still waits on (a slice of its
-    own plan by label), and its cell in a grid laid out from the plan's own
-    ``blocked_by`` edges.
+    such a plan and a plan whose slices all ride phases are left off.
     """
     plans = gen_instances(data.containers.values(), PlanFile)
     shelved = [
         (plan, refs)
-        for plan in sorted(plans, key=lambda item: item.id)
+        for plan in plans
         if (refs := [item.ref for item in plan.slices if not item.lands_with])
         and not any(item.ref in data.gated_slices for item in plan.slices)
     ]
 
     for plan, refs in shelved:
-        graph: nx.DiGraph[str] = nx.DiGraph()
-        graph.add_nodes_from(refs)
-        graph.add_edges_from(
-            (edge.upstream, edge.downstream)
-            for edge in data.blocking_edges
-            if edge.upstream in graph and edge.downstream in graph
+        yield _build_shelf(
+            data,
+            snapshot,
+            refs,
+            id=_normalize_id(plan.id),
+            title=_get_plan_title(data, plan.id),
+            planUrl=_get_plan_doc_url(snapshot, plan.id),
         )
-        cells = _place_shelf(graph, refs)
-        waiting = {ref: data.get_waiting(ref) for ref in refs}
-        labels = {ref: ref.partition(".")[2] or ref for ref in refs}
-        sections = {ref: data.sections.get(ref) for ref in refs}
-        yield {
-            "id": _normalize_id(plan.id),
-            "title": _get_plan_title(data, plan.id),
-            "planUrl": _get_plan_doc_url(snapshot, plan.id),
-            "slices": [
-                {
-                    "id": _normalize_id(ref),
-                    "label": labels[ref],
-                    "title": _get_title(data, ref),
-                    "status": _WORK_STATUSES.get(
-                        data.get_status(ref), "waiting" if waiting[ref] else "ready"
-                    ),
-                    "needs": [labels.get(need, need) for need in waiting[ref]],
-                    **(
-                        {}
-                        if (section := sections[ref]) is None
-                        else {"planUrl": build_plan_url(snapshot, section)}
-                    ),
-                    "row": cells[ref].row,
-                    "column": cells[ref].column,
-                }
-                for ref in refs
-            ],
-            "edges": _build_edges(graph.edges),
-        }
+
+
+def _gen_shelf_lanes(
+    data: PlanningData, snapshot: Snapshot
+) -> Iterator[dict[str, object]]:
+    """
+    Generates the lanes shelf: each open housekeeping lane with self-landing slices.
+
+    A lane's riders already show in the work of the phase they land with, so a lane
+    whose slices all ride phases is left off, as is a complete or deferred lane.
+    """
+    shelved = [
+        (plan, lane, refs)
+        for plan in data.plans
+        for lane in plan.lanes
+        if data.get_status(lane.id) not in {"complete", "deferred"}
+        and (refs := [item.ref for item in lane.slices if not item.lands_with])
+    ]
+
+    for plan, lane, refs in shelved:
+        section = data.sections.get(lane.id)
+        fallback = Section("heading", lane.id, f"{plan.id}.md", "")
+        yield _build_shelf(
+            data,
+            snapshot,
+            refs,
+            id=_normalize_id(lane.id),
+            title=_get_title(data, lane.id),
+            planUrl=build_plan_url(snapshot, fallback if section is None else section),
+        )
 
 
 def _build_gate_lanes(
@@ -794,7 +887,7 @@ def _build_gate_row(
     """Builds one release-gate row: a ref's title, status, detail, and open card."""
     upcoming = frozenset((*data.next_slices, focus))
     found = _PREREQUISITE_STATUSES.get(data.get_status(ref), "pending")
-    guessed = "next_up" if ref in upcoming and found != "landed" else found
+    guessed = "next_up" if ref in upcoming and found == "pending" else found
     shown = statuses.get(ref)
     phase = _get_container(data, ref)
     is_open = statuses.get(phase, "landed") != "landed"
@@ -914,6 +1007,11 @@ def build_forward_track(
     decision = next(open_decisions, None)
     landed = {n.id: "landed" for n in phases if data.get_status(n.id) == "complete"}
     current = {n.id: "next_up" for n in phases if n.id == owner}
+    started = {
+        n.id: "in_progress"
+        for n in phases
+        if data.get_status(n.id) in {"in_progress", "in_design"}
+    }
     gated_plans = [
         plan
         for plan in gen_instances(data.containers.values(), PlanFile)
@@ -922,6 +1020,7 @@ def build_forward_track(
     statuses = {
         **{n.id: "pending" for n in [*phases, *gated_plans]},
         **current,
+        **started,
         **landed,
     }
     closed = {n.id: "complete" if n.id in landed else "planned" for n in phases}
@@ -1002,6 +1101,7 @@ def build_forward_track(
                 "id": n.id,
                 "title": _get_title(data, n.id),
                 "summary": _get_detail(data, n.id),
+                "status": _PREREQUISITE_STATUSES.get(data.get_status(n.id), "pending"),
                 "prerequisites": sorted(
                     _gen_prerequisites(data, n, focus, **statuses),
                     key=lambda row: _STATUS_ORDER.index(row["status"]),
@@ -1024,19 +1124,9 @@ def build_forward_track(
         ],
         "areas": list(areas.values()),
         "areaEdges": _build_edges(drawn.edges),
-        "plans": list(_gen_shelf_plans(data, snapshot)),
+        "plans": sorted(_gen_shelf_plans(data, snapshot), key=_rank_shelf),
+        "lanes": sorted(_gen_shelf_lanes(data, snapshot), key=_rank_shelf),
     }
-
-
-def _get_records(record: _Record, key: str) -> list[_Record]:
-    """Gets a view record's list of records under ``key``."""
-    values = require_listlike(record.get(key, ()), key, error=ValueError)
-    return [require_mapping(value, key, error=ValueError) for value in values]
-
-
-def _get_text(record: _Record, key: str) -> str:
-    """Gets a view record's text under ``key``."""
-    return require_instance(str, record.get(key), key, error=ValueError)
 
 
 def _gen_duplicates(kind: str, *ids: str) -> Iterator[str]:
@@ -1075,6 +1165,9 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
     card_ids = [_get_text(card, "id") for card in cards]
     card_refs = {_get_text(card, "ref") for card in cards}
     next_up = [_get_text(p, "id") for p in phases if p.get("status") == "next_up"]
+    focus_status = next(
+        (p.get("status") for p in phases if p.get("id") == focus.get("phase")), None
+    )
     focus_phase, focus_milestone = focus.get("phase"), focus.get("milestone")
     needs = [
         (_get_text(card, "ref"), need)
@@ -1092,7 +1185,7 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
         for edge in _get_records(doc, "areaEdges")
         for key in ("upstream", "downstream")
     ]
-    plans = _get_records(doc, "plans")
+    plans = [*_get_records(doc, "plans"), *_get_records(doc, "lanes")]
     shelved = {
         _get_text(plan, "id"): [
             _get_text(s, "id") for s in _get_records(plan, "slices")
@@ -1117,7 +1210,7 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
 
     if focus_phase not in phase_ids:
         yield f"focus phase {focus_phase} names no phase"
-    elif next_up != [focus_phase]:
+    elif focus_status not in {"next_up", "in_progress"} or set(next_up) - {focus_phase}:
         yield f"next-up phases {next_up} are not the focus phase {focus_phase} alone"
 
     if focus_milestone not in milestone_ids:

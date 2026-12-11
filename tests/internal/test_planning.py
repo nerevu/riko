@@ -158,7 +158,10 @@ _CORE = {"area": "core"}
 _TRACK_DOCS = {
     "plan.md": _TRACK_TEXT,
     "stream.md": "**S90: Riding slice.** Prose.\n\n**S91: Later rider.** Prose.\n",
-    "shelf.md": "# Shelf gameplan\n\n**a: First shelf slice.** Prose.\n",
+    "shelf.md": (
+        "# Shelf gameplan\n\n**a: First shelf slice.** Prose.\n\n"
+        "**d: Outside slice.** Prose.\n"
+    ),
     "feed.md": (
         "# Feed gameplan\n\n**x: Gated slice.** Prose.\n\n**y: Loose slice.** Prose.\n"
         "\n**z: Following slice.** Prose.\n"
@@ -1222,6 +1225,19 @@ _TRACK_PLANS = {
                 "proposed": True,
             },
         },
+        "lanes": {
+            "later": {"owner": "user", "waits_for": [_REPO_WAIT]},
+            "chores": {
+                "owner": "user",
+                "slices": [
+                    {"id": "z", "landed": _DAY1},
+                    {"id": "a"},
+                    {"id": "b", "waits_for": [{"issue": "c/d#7"}]},
+                    {"id": "c", "lands_with": ["R91.a"]},
+                ],
+            },
+            "done": {"owner": "user", "landed": _DAY1},
+        },
     },
     "stream": {
         "slices": [
@@ -1234,6 +1250,7 @@ _TRACK_PLANS = {
             {"id": "a"},
             {"id": "b", "blocked_by": ["shelf.a"]},
             {"id": "c", "blocked_by": ["R93"]},
+            {"id": "d", "waits_for": [_REPO_WAIT]},
         ]
     },
     "feed": {
@@ -1254,7 +1271,28 @@ FORWARD_TRACK_FIELDS = [
         ("plans", "shelf", "slices", "shelf-b", "status"), "waiting", id="shelf-waiting"
     ),
     pytest.param(
+        ("plans", "shelf", "slices", "shelf-d", "status"),
+        "waiting",
+        id="shelf-external-wait",
+    ),
+    pytest.param(
+        ("plans", "shelf", "slices", "shelf-d", "needs"), ["a/b"], id="shelf-needs-repo"
+    ),
+    pytest.param(
         ("plans", "shelf", "slices", "shelf-b", "needs"), ["a"], id="shelf-needs-own"
+    ),
+    pytest.param(
+        ("lanes", "ids"), ["chores", "later"], id="lanes-ready-first-closed-skipped"
+    ),
+    pytest.param(
+        ("lanes", "chores", "slices", "ids"),
+        ["chores-a", "chores-b", "chores-z"],
+        id="lane-slices-landed-last-riders-skipped",
+    ),
+    pytest.param(
+        ("lanes", "chores", "slices", "chores-b", "needs"),
+        ["c/d#7"],
+        id="lanes-need-issue",
     ),
     pytest.param(
         ("plans", "shelf", "slices", "shelf-c", "needs"), ["R93"], id="shelf-needs"
@@ -1571,6 +1609,26 @@ class TestBuildForwardTrack:
             _find(track, "milestones", "M91", "prerequisites", 0, "status") == "next_up"
         )
 
+    def test_started_phase_shows_in_progress_on_its_card_row_and_gate(self):
+        slices = [{"id": "a", "started": _DAY1}, {"id": "b"}]
+        phases = {
+            "R89": {"area": "core", **_LANDED},
+            "R90": {"area": "core", "slices": slices},
+        }
+        milestones = {"M90": {"blocked_by": ["R89", "R90"]}}
+        plan = {"phases": phases, "milestones": milestones}
+        data = PlanningData.from_documents({"plan": plan}, {})
+        track = build_forward_track(data, _TRACK_SNAPSHOT, _TRACK_PAGE, [])
+        shown = (
+            _find(track, "phases", "R90", "status"),
+            _find(track, "areas", "core", "cards", 0, "status"),
+            _find(track, "milestones", "M90", "prerequisites", 0, "status"),
+            _find(track, "milestones", "M90", "status"),
+        )
+        assert shown == ("in_progress",) * 4
+        load_validator()(track)
+        assert list(gen_forward_track_problems(track)) == []
+
     def test_cards_put_next_up_first_and_phases_go_by_number(self):
         slices = [{"id": "a"}]
         phases = {
@@ -1715,11 +1773,15 @@ FORWARD_TRACK_PAGE_MARKUP = [
     pytest.param('<span class="needs">Depends on R91, R92</span>', id="needs-pill"),
     pytest.param(
         '<details class="shelf-plan" id="plan-shelf"><summary class="shelf-row">'
-        '<span class="plan-name"><b>Shelf</b></span><span class="num">3</span>'
+        '<span class="plan-name"><b>Shelf</b></span><span class="num">4</span>'
         '<span class="num">1</span>',
         id="shelf-row",
     ),
     pytest.param('<p class="blockers">Needs R93.</p>', id="shelf-blockers-note"),
+    pytest.param(
+        '<article class="card shelf-card ready next" id="shelf-a"',
+        id="shelf-ready-shares-next-tier",
+    ),
     pytest.param(
         '<span class="badges"><span class="badge m90">M90</span>'
         '<span class="badge m91">M91</span></span>',
@@ -1733,10 +1795,12 @@ FORWARD_TRACK_PAGE_MARKUP = [
         id="branch-gate-lane",
     ),
     pytest.param(
-        '</article><article class="gate" id="gate-m91"', id="sibling-branch-unchained"
+        '</article><article class="gate pending open" id="gate-m91"',
+        id="sibling-branch-unchained",
     ),
     pytest.param(
-        '<article class="card plan-card pending" id="feed" data-open="detail-feed" '
+        '<article class="card plan-card pending open" id="feed" '
+        'data-open="detail-feed" '
         'tabindex="0" role="button" aria-haspopup="dialog"><div class="card-top"><h4>'
         '<a href="https://example.com/org/repo/blob/abc1234/',
         id="plan-card-links-its-plan",
@@ -1746,7 +1810,7 @@ FORWARD_TRACK_PAGE_MARKUP = [
         id="plan-card-opens-its-dialog",
     ),
     pytest.param(
-        '<article class="gate" id="gate-m91" data-open="detail-M91"',
+        '<article class="gate pending open" id="gate-m91" data-open="detail-M91"',
         id="gate-opens-its-dialog",
     ),
     pytest.param(

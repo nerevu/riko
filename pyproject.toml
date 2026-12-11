@@ -416,8 +416,8 @@ casts-lowered = 2026-12-10
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
-chains = 5
-chains-lowered = 2026-12-09
+chains = 4
+chains-lowered = 2026-12-10
 
 [tool.riko.modules]
 # `manage lint --module-lines` ceiling: the longest package module's line count
