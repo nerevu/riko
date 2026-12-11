@@ -248,7 +248,8 @@ class PipelineRun(Protocol[T_co]):
 
     ``pipeline.open(items)`` returns a run: ``with`` yields a synchronous iterator and
     ``async with`` an asynchronous one. Leaving the block (by exhaustion, ``break``, or
-    an exception) closes the run in the task that opened it.
+    an exception) closes the run in the task that opened it. A resource's lifecycle may
+    suppress the block's exception.
     """
 
     def __enter__(self) -> Iterator[T_co]: ...
@@ -258,7 +259,7 @@ class PipelineRun(Protocol[T_co]):
         error: BaseException | None,
         traceback: TracebackType | None,
         /,
-    ) -> None: ...
+    ) -> bool: ...
     async def __aenter__(self) -> AsyncStreamOf[T_co]: ...
     async def __aexit__(
         self,
@@ -266,4 +267,4 @@ class PipelineRun(Protocol[T_co]):
         error: BaseException | None,
         traceback: TracebackType | None,
         /,
-    ) -> None: ...
+    ) -> bool: ...

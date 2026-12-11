@@ -7,7 +7,7 @@ import asyncio
 import gc
 import warnings
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from functools import partial, reduce
 from math import inf
 from operator import methodcaller
@@ -226,8 +226,35 @@ ACQUIRED_RESOURCES = [
 ]
 
 
+def _build_swallowing_pipeline(suppress: bool) -> Pipeline[dict[str, object]]:
+    """Builds a pipeline whose resource's lifecycle may swallow a ``ValueError``."""
+
+    @contextmanager
+    def lifecycle() -> Generator[str]:
+        try:
+            yield "conn"
+        except ValueError:
+            if not suppress:
+                raise
+
+    def use(item: Item, db: object = None) -> dict[str, object]:
+        return {**item, "db": db}
+
+    pipeline = Pipeline().map(use, resources=["db"])
+    return pipeline.with_resource("db", Resource.from_factory(lifecycle))
+
+
 class TestPipelineStream:
     """A called pipeline is a single-use stream, iterated in one mode only."""
+
+    @pytest.mark.parametrize("suppress", [True, False], ids=["suppress", "propagate"])
+    def test_a_lifecycle_decides_whether_the_open_blocks_error_escapes(self, suppress):
+        pipeline = _build_swallowing_pipeline(suppress)
+        raised = pytest.raises(ValueError, match="boom")
+
+        with raised if not suppress else nullcontext(), pipeline.open(SRC) as stream:
+            next(stream)
+            raise ValueError("boom")
 
     @pytest.mark.parametrize("finish", FINISHES)
     def test_a_finished_or_closed_stream_yields_nothing_more(self, finish):
@@ -297,6 +324,20 @@ class TestPipelineStream:
 
 
 class TestAsyncPipelineStream:
+    @pytest.mark.parametrize("suppress", [True, False], ids=["suppress", "propagate"])
+    @async_test
+    async def test_a_lifecycle_decides_whether_the_open_blocks_error_escapes(
+        self, suppress
+    ):
+        pipeline = _build_swallowing_pipeline(suppress)
+
+        raised = pytest.raises(ValueError, match="boom")
+
+        with raised if not suppress else nullcontext():
+            async with pipeline.open(SRC) as stream:
+                await anext(stream)
+                raise ValueError("boom")
+
     @async_test
     async def test_a_consumed_async_stream_yields_nothing_more(self):
         stream = Pipeline()(SRC)
@@ -560,6 +601,8 @@ class TestClose:
 
     def test_concurrent_open_runs_are_independent(self):
 
+        pairs: list[tuple[Item, Item]] = []
+
         with HASH.open(SRC) as left, HASH.open(SRC[::-1]) as right:
             pairs = [(next(left), next(right)) for _ in SRC]
 
@@ -724,6 +767,8 @@ class TestAsyncClose:
 
     @async_test
     async def test_concurrent_open_runs_are_independent(self):
+
+        pairs: list[tuple[Item, Item]] = []
 
         async with HASH.open(SRC) as left, HASH.open(SRC[::-1]) as right:
             pairs = [(await anext(left), await anext(right)) for _ in SRC]

@@ -1603,9 +1603,9 @@ run:
   (`with SyncExecution() as e: yield from e.run(plan, seed=seed)` / the
   `async with AsyncExecution()` analogue), so early close, exhaustion, or failure
   unwinds the input streams and the exit stack.
-- **Per-run seeds and `Pipeline.open()`.** `pipeline(seed=None, /)`
-  and `seed | pipeline` return a private `_PipelineStream` (`riko/runtime/_run.py`)
-  behind the public `riko.types.PipelineStream[T]` protocol: single-use, sync- *and*
+- **Per-run seeds and `Pipeline.open()`.** `pipeline(seed=None, /)` and
+  `seed | pipeline` return a private `_PipelineStream` (`riko/runtime/_run.py`) behind
+  the public `riko.types.PipelineStream[T]` protocol: single-use, sync- *and*
   async-iterable, and its own iterator in both modes, so `for x in pipeline(items)`
   keeps the run object alive for the loop and its `__del__` cannot fire mid-iteration.
   It creates the `run_pipeline`/`arun_pipeline` generator on first `iter`/`aiter`; a
@@ -1619,14 +1619,15 @@ run:
   through `with`). `pipeline.open(seed=None, /)` returns a private `_PipelineRun` behind
   `riko.types.PipelineRun[T]`: `with` yields the stream as an `Iterator[T]`,
   `async with` as an `AsyncIterator[T]`, and block exit closes it in the opening task,
-  including on `break`. `__iter__`/`__aiter__` are the unseeded run (`iter(self())`).
-  `__ror__` accepts what `_is_seed` admits (`is_streamlike` or awaitable, never a
-  `PipelineDefinition`; Python tries a subclass right operand's `__ror__` first and a
-  `Pipeline` is iterable), so `pipeline_a(items) | pipeline_b` feeds one run into
-  another. A seed of `None` means no seed; `Pipeline()(items)` is the identity stream.
-  The seed type is `InputLike` (renamed from `SourceLike`). `Pipeline(source=…)`,
-  `PipelineDefinition.source`, and `replace(source=)` are deleted (unreleased, no
-  deprecation).
+  including on `break`; its exits return whether a resource's lifecycle suppressed the
+  block's error, and an async close runs shielded and bounded by `shutdown_timeout`.
+  `__iter__`/`__aiter__` are the unseeded run (`iter(self())`). `__ror__` accepts what
+  `_is_seed` admits (`is_streamlike` or awaitable, never a `PipelineDefinition`; Python
+  tries a subclass right operand's `__ror__` first and a `Pipeline` is iterable), so
+  `pipeline_a(items) | pipeline_b` feeds one run into another. A seed of `None` means no
+  seed; `Pipeline()(items)` is the identity stream. The seed type is `InputLike`
+  (renamed from `SourceLike`). `Pipeline(source=…)`, `PipelineDefinition.source`, and
+  `replace(source=)` are deleted (unreleased, no deprecation).
 - **A node-less pipeline streams its seed** (2026-10-04; one execution model since
   2026-10-05). A seeded run of a `Pipeline` with no module nodes runs the
   **identity plan**: `ExecutionPlan.from_workflow` accepts a completely empty workflow

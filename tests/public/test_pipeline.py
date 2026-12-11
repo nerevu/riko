@@ -1233,9 +1233,7 @@ async def _alist_pipeline(pipeline: Pipeline) -> list[object]:
 
 async def _afirst_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
     async with pipeline.open(seed) as stream:
-        item = await anext(stream)
-
-    return item
+        return await anext(stream)
 
 
 UNSEEDED_RUNS = [

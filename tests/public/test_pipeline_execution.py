@@ -474,6 +474,8 @@ class TestAsyncPipelineFanInParallel:
         a, b = Pipeline().split()
         pipeline = (a.union(b) if union else a).with_execution(concurrency=2)
 
+        items: list[dict[str, object]] = []
+
         async with pipeline.open(seed()) as stream:
             items = [dict(await anext(stream)) for _ in range(count)]
 

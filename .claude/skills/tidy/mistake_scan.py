@@ -568,7 +568,9 @@ CLASS_HISTORY = {
             "_require_only_close, so earlier resources get the original close: "
             "ordinary with-completion passes None, but riko injects GeneratorExit to "
             "close early; not line-scannable); 65aa2848 (12-08 source cancellation "
-            "read as end of stream)"
+            "read as end of stream); <[FIX] Let lifecycles suppress open-block errors> "
+            "(12-10 an open block's suppressing lifecycle could not suppress its "
+            "error; not line-scannable)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
