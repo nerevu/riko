@@ -28,7 +28,6 @@ from typing_extensions import TypeIs, TypeVar
 
 from riko.base._config import SUBPIPE_TYPE
 
-from ._options import DecorationOptions, ItemDispatch
 from ._streams import (
     AsyncItems,
     AsyncStream,
@@ -81,7 +80,6 @@ type ParserOutput[T: ItemOrValue] = (
 type ParserMaterializedOutput = list[ItemOrValue]
 type Caster[T] = Callable[[str | int], T]
 type ArgCaster[T] = Func[T]
-type ItemDispatcher[T, E] = Callable[[Item, DecorationOptions], ItemDispatch[T, E]]
 type ConversionOutput = Iterable[str] | StringIO
 type ConversionFunc = Func[ConversionOutput]
 

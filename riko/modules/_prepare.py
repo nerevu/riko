@@ -43,7 +43,7 @@ from riko.types._wrappers import (
 from riko.types.modules import AnyModuleConf, Conf, require_module_conf
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from riko.base._dotdict import DotDict
     from riko.coercion._dynamic_conf import DynamicConf
@@ -285,14 +285,14 @@ class PreparedModule[T, E]:
             conf_parser = partial(resolve_conf, conf=self.normalized_conf)
         else:
             static = self.static_conf
-            conf_parser = lambda _, **__: static
+            conf_parser = lambda _, /, **__: static
 
         return ParseFuncs(field_parser, conf_parser)
 
     @cached_property
-    def casters(self) -> CastFuncs[ItemOrValue, E]:
+    def casters(self) -> CastFuncs[T, E]:
         """The field, extract, and conf casters."""
-        return typing.cast("CastFuncs[ItemOrValue, E]", build_casters(self.opts))  # noqa: TID251
+        return typing.cast("CastFuncs[T, E]", build_casters(self.opts))  # noqa: TID251
 
     @cached_property
     def static_casted(self) -> tuple[ArgCaster[T], E, DynamicConf] | None:
@@ -304,8 +304,7 @@ class PreparedModule[T, E]:
             parsed_conf = self.parsers.conf_parser({})
             args = (parsed_conf, self.defaults, self.opts, self.name)
             casted = dispatch(build_conf(*args), casters[1], casters[2])
-            field_caster = typing.cast("ArgCaster[T]", casters[0])  # noqa: TID251
-            static_casted = (field_caster, casted[0], casted[1])
+            static_casted = (casters[0], casted[0], casted[1])
 
         return static_casted
 
@@ -343,75 +342,61 @@ class PreparedModule[T, E]:
 
         return emit
 
+    @overload
+    def resolve_and_cast(
+        self,
+        item: Item | RikoDict | DotDict[RikoValue],
+        terminals: Mapping[str, object],
+        /,
+        field: str | None = ...,
+    ) -> ItemDispatch[T, E]: ...
+    @overload
+    def resolve_and_cast(
+        self,
+        item: PrimitiveValue | RikoList,
+        terminals: Mapping[str, object],
+        /,
+        field: str | None = ...,
+    ) -> ValueDispatch[T, E]: ...
+    def resolve_and_cast(
+        self,
+        item: ItemOrValue,
+        terminals: Mapping[str, object],
+        /,
+        field: str | None = None,
+    ) -> ItemOrValueDispatch[T, E]:
+        """
+        Resolves one item's field, and conf and casts them into a dispatch record.
 
-@overload
-def resolve_and_cast[T, E](
-    item: Item | RikoDict | DotDict[RikoValue],
-    opts: DecorationOptions,
-    *,
-    parsers: ParseFuncs,
-    casters: CastFuncs[T, E],
-    defaults: Defaults | None = ...,
-    field: str | None = ...,
-    module: str = ...,
-    **kwargs: object,
-) -> ItemDispatch[T, E]: ...
-@overload
-def resolve_and_cast[T, E](
-    item: PrimitiveValue | RikoList,
-    opts: DecorationOptions,
-    *,
-    parsers: ParseFuncs,
-    casters: CastFuncs[T, E],
-    defaults: Defaults | None = ...,
-    field: str | None = ...,
-    module: str = ...,
-    **kwargs: object,
-) -> ValueDispatch[T, E]: ...
-def resolve_and_cast[T, E](
-    item: ItemOrValue,
-    opts: DecorationOptions,
-    *,
-    parsers: ParseFuncs,
-    casters: CastFuncs[T, E],
-    defaults: Defaults | None = None,
-    field: str | None = None,
-    module: str = "",
-    **kwargs: object,
-) -> ItemOrValueDispatch[T, E]:
-    """
-    Resolves one item's field and conf and casts them into a dispatch record.
+        Runs the field/conf parsers over the item, resolves the extract-or-conf via
+        ``build_conf``, applies the casters, and wraps the result as an item or value
+        dispatch.
 
-    Runs the field/conf parsers over the item, resolves the extract-or-conf via
-    ``build_conf``, applies the casters, and wraps the result as an item
-    or value dispatch depending on whether the input is a mapping.
+        Args:
+            item: The input item or value.
+            terminals: Named input streams that terminal references resolve to.
 
-    Args:
-        item: The input item or value.
-        opts: The resolved decoration and call options.
+        Keyword Args:
+            field: Optional field whose value replaces the item (default: the ``field``
+                option).
 
-    Keyword Args:
-        parsers: The field and conf parsers.
-        casters: The field, extract, and conf casters.
-        defaults: The module's default conf.
-        field: Optional field whose value replaces the item.
-        module: The module name, used in error messages.
-        kwargs: Extra keyword arguments forwarded to the parsers.
+        Returns:
+            An item or value dispatch pairing the original item with its cast pieces.
 
-    Returns:
-        An item or value dispatch pairing the original item with its cast pieces.
+        """
+        field = self.opts.get("field") if field is None else field
+        parsers = self.parsers
+        parsed_field, parsed_conf = broadcast(item, *parsers, field=field, **terminals)
+        args = (parsed_conf, self.defaults, self.opts, self.name)
+        pieces_or_conf, merged_conf = build_conf(*args)
+        parsed = (parsed_field, pieces_or_conf, merged_conf)
+        casters = self.casters
+        funcs = (casters.field_caster, casters.extract_caster, casters.conf_caster)
+        casted = Casted(*dispatch(parsed, *funcs))
 
-    """
-    defaults = defaults or Defaults({})
-    field = opts.get("field") if field is None else field
-    parsed_field, parsed_conf = broadcast(item, *parsers, field=field, **kwargs)
-    pieces_or_conf, merged_conf = build_conf(parsed_conf, defaults, opts, module)
-    parsed = (parsed_field, pieces_or_conf, merged_conf)
-    casted = dispatch(parsed, *casters) if casters else parsed
+        if is_mapping(item):
+            dispatched = ItemDispatch(item, casted)
+        else:
+            dispatched = ValueDispatch(item, casted)
 
-    if is_mapping(item):
-        dispatched = ItemDispatch(item, Casted(*casted))
-    else:
-        dispatched = ValueDispatch(item, Casted(*casted))
-
-    return dispatched
+        return dispatched

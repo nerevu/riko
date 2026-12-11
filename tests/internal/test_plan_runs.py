@@ -22,7 +22,7 @@ from riko.definitions._workflow_definition import Workflow
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
-from riko.modules._decorators import operator, splitter, takes_tee
+from riko.modules._decorators import operator, processor, splitter, takes_tee
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
 from riko.modules.union import async_pipe as async_union
@@ -85,7 +85,7 @@ if TYPE_CHECKING:
 
     from riko.definitions._workflow_definition import DocumentLike
     from riko.types._streams import AsyncStream, Cascade, Item, Stream
-    from riko.types._wrappers import AsyncModuleWrapper
+    from riko.types._wrappers import AsyncModuleWrapper, Func
     from riko.types.modules import Conf
 
 _MERGE_NODE = ModuleNode(id="m", name="merge")
@@ -359,6 +359,101 @@ def _named_port_workflow(name: str = "part") -> Workflow:
     edge = StreamEdge(Endpoint("a", "out"), Endpoint("b", f"in:{name}"))
     return build_workflow([SRC_NODE, PROBE_NODE], edges=(edge,))
 
+
+def _build_plain_joiner(port: str) -> Func[Stream]:
+    def joiner(items, **kwargs):
+        yield from items
+        yield from kwargs.get(port) or ()
+
+    return joiner
+
+
+def _build_operator_joiner(port: str) -> Func[Stream]:
+    @operator(objectify=False)
+    def joiner(stream, objconf, tuples, **kwargs):
+        yield from stream
+        yield from kwargs.get(port) or ()
+
+    return joiner
+
+
+def _build_splitter_joiner(port: str) -> Func[Cascade]:
+    @splitter(objectify=False)
+    def joiner(stream, objconf, tuples, **kwargs):
+        sides = [item["t"] for item in kwargs.get(port) or ()]
+        tagged = ({**item, "sides": sides} for item in stream)
+        return iter([tagged, iter(())])
+
+    return joiner
+
+
+def _build_processor_joiner(port: str) -> Func[object]:
+    @processor(objectify=False)
+    def joiner(item, objconf, tuples, **kwargs) -> Item:
+        return {**item, "side": next(iter(kwargs[port]))["t"]}
+
+    return joiner
+
+
+def _build_named_port_run(
+    build: Callable[[str], Func[object]], port: str, conf: Conf | None = None
+) -> tuple[Workflow, ResolverDispatcher]:
+    joiner = build_sync_definition(build(port), name="joiner")
+    dispatcher = build_dispatcher(_A_SRC, _SIDE, joiner)
+    j = ModuleNode(id="j", name="joiner", conf={} if conf is None else conf)
+    edges = (
+        StreamEdge(Endpoint("a", "out"), Endpoint("j", "in")),
+        StreamEdge(Endpoint("b", "out"), Endpoint("j", f"in:{port}")),
+    )
+    return build_workflow([_A_NODE, _SIDE_NODE, j], edges=edges), dispatcher
+
+
+_PLAIN_PORTS = ("side", "options", "wrapper", "values")
+_CASTER_ARGUMENTS = ("casters", "defaults", "module", "parsers")
+_STATIC_CONF: dict[str, object] = {}
+_DYNAMIC_CONF: dict[str, object] = {"x": {"subkey": "t"}}
+_DECORATED_PORTS = ("values", "self", "prepared", "input_")
+_SPLITTER_PORTS = (*_DECORATED_PORTS, "_", "opts")
+_JOINED = [{"t": "a"}, {"t": "side"}]
+_SIDE_TAGGED = [{"t": "a", "sides": ["side"]}]
+_WIRED = [{"t": "a", "side": "side"}]
+_CASTER_PORT_HOSTS = (
+    ("bare", _build_plain_joiner, _STATIC_CONF, _JOINED),
+    ("operator-static", _build_operator_joiner, _STATIC_CONF, _JOINED),
+    ("operator-dynamic", _build_operator_joiner, _DYNAMIC_CONF, _JOINED),
+    ("processor-dynamic", _build_processor_joiner, _DYNAMIC_CONF, _WIRED),
+)
+
+# A port may share a name with a parameter the decorators and the execution fill by
+# position, since the port's stream arrives by keyword.
+NAMED_PORTS = [
+    *(
+        pytest.param(_build_plain_joiner, port, _JOINED, id=port)
+        for port in _PLAIN_PORTS
+    ),
+    *(
+        pytest.param(_build_operator_joiner, port, _JOINED, id=f"operator-{port}")
+        for port in _DECORATED_PORTS
+    ),
+    *(
+        pytest.param(_build_splitter_joiner, port, _SIDE_TAGGED, id=f"splitter-{port}")
+        for port in _SPLITTER_PORTS
+    ),
+    *(
+        pytest.param(_build_processor_joiner, port, _WIRED, id=f"processor-{port}")
+        for port in _DECORATED_PORTS
+    ),
+]
+
+# A port may share a name with an argument the pipe decorators pass their caster, which
+# takes it by position, whether the node's conf is static or resolved per item.
+CASTER_PORTS = [
+    *(
+        pytest.param(build, port, conf, expected, id=f"{kind}-{port}")
+        for kind, build, conf, expected in _CASTER_PORT_HOSTS
+        for port in _CASTER_ARGUMENTS
+    )
+]
 
 READERS = [
     pytest.param(_plain_reader, id="plain"),
@@ -751,23 +846,19 @@ class TestPlanRun:
         assert seen["emit"] is True
         assert seen["conf"] == {}
 
-    @pytest.mark.parametrize("port", ["side", "options", "wrapper"])
-    def test_run_wires_a_named_input_port_as_a_kwarg(self, port) -> None:
-        def joiner(items, **kwargs):
-            yield from items
-            yield from kwargs.get(port) or ()
+    @pytest.mark.parametrize(("build", "port", "expected"), NAMED_PORTS)
+    def test_run_wires_a_named_input_port_as_a_kwarg(
+        self, build, port, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port)
+        assert run_plan(flow, dispatcher=dispatcher) == expected
 
-        dispatcher = build_dispatcher(
-            _A_SRC, _SIDE, build_sync_definition(joiner, name="joiner")
-        )
-        j = ModuleNode(id="j", name="joiner")
-        edges = (
-            StreamEdge(Endpoint("a", "out"), Endpoint("j", "in")),
-            StreamEdge(Endpoint("b", "out"), Endpoint("j", f"in:{port}")),
-        )
-        flow = build_workflow([_A_NODE, _SIDE_NODE, j], edges=edges)
-
-        assert run_plan(flow, dispatcher=dispatcher) == [{"t": "a"}, {"t": "side"}]
+    @pytest.mark.parametrize(("build", "port", "conf", "expected"), CASTER_PORTS)
+    def test_run_wires_a_port_named_for_a_caster_argument(
+        self, build, port, conf, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port, conf)
+        assert run_plan(flow, dispatcher=dispatcher) == expected
 
     def test_run_leaves_the_default_input_empty_with_only_indexed_ports_wired(
         self,
@@ -1408,6 +1499,14 @@ BUILD_TIME_CALLS = [
 
 
 class TestAsyncPlanRun:
+    @pytest.mark.parametrize(("build", "port", "expected"), NAMED_PORTS)
+    @async_test
+    async def test_arun_wires_a_named_input_port_as_a_kwarg(
+        self, build, port, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port)
+        assert await arun_plan(flow, dispatcher=dispatcher) == expected
+
     @async_test
     async def test_arun_maps_a_callable_node_over_a_stream_beside_a_second_one(
         self,
