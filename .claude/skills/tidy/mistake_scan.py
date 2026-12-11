@@ -486,7 +486,9 @@ CLASS_HISTORY = {
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
             "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
             "locale encoding; no decode call); 141cd665 (12-08 export byte count of "
-            "multibyte text and a short last chunk; a meza miscount, no decode call)"
+            "multibyte text and a short last chunk; a meza miscount, no decode call); "
+            "<[FIX] Fix csv append order and repeated BOMs> (12-10 a byte order mark "
+            "per chunk and a doubled csv bom; a meza encoding, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -661,7 +663,10 @@ CLASS_HISTORY = {
             "append joined a record onto an unterminated last line); 141cd665 (12-08 "
             "indented JSONL spread a record over several lines); <[FIX] Frame export "
             "appends in the file's encoding> (12-09 export append separator not in the "
-            "file's encoding, empty append ended an unterminated line)"
+            "file's encoding, empty append ended an unterminated line); <[FIX] Fix csv "
+            "append order and repeated BOMs> (12-10 csv append wrote the new record's "
+            "key order and unknown fields); <[FIX] Fix csv append order and repeated "
+            "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "

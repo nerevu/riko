@@ -152,6 +152,37 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   newline it adds before appending.
 - **Upstream branch/PR:** none yet.
 
+### 10. `write` and `records2csv` repeat a byte order mark
+
+- **Defect:** `meza.io.write` encodes each chunk on its own, so an encoding with a byte
+  order mark (`utf-16`, `utf-8-sig`) writes one per chunk. `records2csv(bom=True)` adds
+  a mark character even when the encoding writes its own, so the file starts with two.
+- **Workaround:** in a binary `mode`, `_write_destination` (`riko/runtime/_export.py`)
+  encodes a path's content once before meza chunks it. A text `mode` passes the text
+  through, so the file handle's own encoder writes one mark (see entry 11 for why bytes
+  cannot go to a text handle). `export` drops `bom` when the encoding writes its own
+  mark.
+- **Canaries:**
+  `tests/internal/test_upstream.py::TestMeza::test_chunked_write_has_one_byte_order_mark`
+  and
+  `tests/internal/test_upstream.py::TestMeza::test_records2csv_leaves_the_mark_to_an_encoding_that_writes_one`.
+- **Delete on fix:** the binary-mode one-time encoding in `_write_destination` (keep
+  the mark it leaves off an append) and the encoding's `bom` drop in `export` (keep the
+  drop on an append to a non-empty file).
+- **Upstream branch/PR:** none yet.
+
+### 11. `write` splits a multibyte character written to a text-mode file
+
+- **Defect:** given bytes content and a text `mode`, `meza.io.write` decodes each chunk
+  on its own, so a chunk that ends inside a multibyte character fails, and its error
+  handling surfaces an unrelated `UnsupportedOperation`.
+- **Workaround:** `_write_destination` (`riko/runtime/_export.py`) encodes a path's
+  content to bytes only in a binary `mode`; a text `mode` gets text.
+- **Canary:**
+  `tests/internal/test_upstream.py::TestMeza::test_chunked_bytes_write_to_a_text_file_keeps_multibyte_characters`.
+- **Delete on fix:** nothing; passing text to a text-mode handle stays correct.
+- **Upstream branch/PR:** none yet.
+
 ## mezmorize
 
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko
