@@ -214,6 +214,7 @@ flowchart TD
     n_M3["M3 · Monthly-invoicing release"]
     n_M8["M8 · HigherGov MCP source release"]
     n_M4["M4 · Monthly-reports release"]
+    n_M10["M10 · MissionOps automated site"]
     n_M5["M5 · Core 1.0"]
     n_P10 --> n_R4B
     n_R0 --> n_R1
@@ -247,6 +248,7 @@ flowchart TD
     n_M2 --> n_M8
     n_M2 -.-> n_R8
     n_M2 -.-> n_R10
+    n_M2 --> n_M10
     n_M7 --> n_M9
     n_R11 --> n_M5
     n_R7 -.-> n_R4L
@@ -312,6 +314,7 @@ flowchart TD
     class n_M4 planned
     class n_R8 planned
     class n_R10 in_progress
+    class n_M10 planned
     class n_M5 planned
     class n_M6 proposed
 ```
@@ -2374,6 +2377,52 @@ body size, and a source blocked past its deadline times out. M9 enables HigherGo
 **Not in M9:** the other Feed-native operator rewrites (`lazy-operators`,
 `bounded-reducers`) and the remaining HigherGov slices (`execution-hardening`,
 `row-stream-csv`, `shared-projections`), which wait for a consumer.
+
+### M10: MissionOps automated site
+
+Ship the first `riko-site` release that assembles a managed nonprofit website's
+complete `SiteSpec` (editorial content and operational data) and hands it to the
+site's Astro presentation layer.
+
+A milestone, not an R-phase, per [riko-site.md](riko-site.md) and
+[commercialization.md](commercialization.md#missionops-website). Scheduled 2026-12-11
+after M2 (user). It is Stage 2 of the
+MissionOps website; Stage 1 ships without Riko, so revenue does not wait on M10. M3, M4,
+and M7–M9 do not wait on it, and it waits on none of them.
+
+**M2: a published release to pin.** `riko-site` is a separate package and installs
+riko from a release.
+
+**riko-site.astro-data-adapter: the complete site model.** It brings the site domain
+types, assembly with canonical JSON and schema, the named site modules (registered
+through the shipped `riko.modules` entry points), and the approval store with it. It
+also waits on `commercialization.missionops-site`: the Stage 1 site, built in the site
+repository after `commercialization.cms-evaluation` picks its CMS, fixes the
+record conventions and component property interfaces the adapter maps onto, and it is
+what the parity test compares against.
+
+**connectors.content-files and calendar-feeds: the two sources.** Editorial content
+arrives as Markdown and YAML files, and events as an iCalendar feed; Riko reads neither
+today. Impact metrics need no new source: a published sheet reads through the existing
+`csv` module.
+
+Gate: M2 and `riko-site.astro-data-adapter` (which brings
+`commercialization.missionops-site`, `commercialization.cms-evaluation`, `baseline`,
+`site-domain-types`, `site-assembly-and-schema`, `site-modules`, `approval-store`,
+`connectors.content-files`, and `connectors.calendar-feeds` with it). Acceptance: a
+scheduled rebuild assembles the full `SiteSpec` from a site's editorial files, a
+calendar feed, and a metrics sheet; equivalent Astro-native content and `SiteSpec`
+inputs produce equivalent published routes and component properties; a changed record
+invalidates its approval; and editor-owned content is never overwritten. The rebuild
+runs in the site repository's CI against `riko-site` installed from PyPI, the calendar
+feed is public, and the metrics sheet holds only figures approved for publication.
+
+**Not in M10:** private calendar feeds, which wait on
+`rest-incremental.credential-references`; the export-target registry, the `wei-app`
+exporter, htpy, and every other renderer or framework adapter; POINT and Givebutter API
+adapters and AI enrichment, which are Stage 3; and deploy safety (retaining the last
+good deployment, preventing overlapping builds, rollback), which the site repository's
+CI owns.
 
 ### R5A: Per-item results and provenance
 
