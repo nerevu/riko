@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from collections import namedtuple
 from dataclasses import make_dataclass
 from io import BytesIO, StringIO
 from json import dumps
 from operator import itemgetter, methodcaller
+from time import gmtime
 from typing import cast
 
 import pytest
@@ -458,6 +460,8 @@ EMPTY_SUBKEY_CONFS = [
     pytest.param({"s": {"type": "text", "subkey": ""}}, id="nested-empty-subkey"),
 ]
 
+_EPOCH = gmtime(0)
+_Pair = namedtuple("_Pair", "left right")
 NORMALIZED_CONFS = [
     pytest.param(
         {"Type": "module", "Value": [{"Key": 1}]},
@@ -466,6 +470,10 @@ NORMALIZED_CONFS = [
     ),
     pytest.param({"a": (1, {"B": 2})}, {"a": [1, {"b": 2}]}, id="tuple-becomes-list"),
     pytest.param({"Title": 1, "TITLE": 2}, {"title": 2}, id="later-key-wins"),
+    pytest.param({"d": _EPOCH}, {"d": _EPOCH}, id="struct-time-kept"),
+    pytest.param(
+        {"p": _Pair({"A": 1}, 2)}, {"p": [{"a": 1}, 2]}, id="named-tuple-becomes-list"
+    ),
 ]
 
 

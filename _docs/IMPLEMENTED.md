@@ -242,34 +242,37 @@ silently, an unknown name logs one warning and resolves to `PASS`; `cast_value`,
 decorator caster builder, the sort key builder (`def_itemgetter`, which treats `PASS` as
 no casting so a sort rule never warns per item), and `resolve_conf`'s typed values all
 call it. `DotDict` (`riko/base/_dotdict.py`, below every layer that reads items or
-configuration) is literal: `[]`, `in`, and `get` share one lookup that answers a
-stored key from the casefolded store and only then walks a dotted path through nested
-mappings (case-insensitively) and lists or tuples (an all-digit path indexes), without
+configuration) is literal: `[]`, `in`, and `get` share one lookup that answers a stored
+key from the casefolded store and only then walks a dotted path through nested mappings
+(case-insensitively) and lists or tuples (an all-digit path indexes), without
 constructing nested `DotDict`s; `set`/`delete` write a dotted path the same way (any
 other path at a list or tuple warns and leaves it unchanged) and every other write is
-literal; `match_key` returns the stored spelling for every mapping kind. Its store is
-a plain `dict` (not the `OrderedDict` `CaseInsensitiveDict` declares), built in one
-step by `_build_store`, which `__init__` and `update` share: `None`, then an exact
-`dict` (inline, before any call), then another `DotDict` (its store copied), then one
-`is_mapping`, then an iterable of pairs, then any other object through its `keys()`
-and `__getitem__` (the `dict.update` protocol; an object with neither raises).
-`is_mapping` (`riko/base/_guards.py`)
-answers `dict` first, rejects common non-mapping types by exact type through
-`_NON_MAPPING_TYPES`, and only then pays the `CaseInsensitiveDict`/`Mapping` ABC
-check (2026-12-04: test-suite mean 278 → 210 ns per call). Configuration
-(typed values, terminal references, subkeys) is interpreted only by `resolve_conf`. Its
-keys are lowercased once per prepared module by `normalize_conf`
+literal; `match_key` returns the stored spelling for every mapping kind. Its store is a
+plain `dict` (not the `OrderedDict` `CaseInsensitiveDict` declares), built in one step
+by `_build_store`, which `__init__` and `update` share: `None`, then an exact `dict`
+(inline, before any call), then another `DotDict` (its store copied), then one
+`is_mapping`, then an iterable of pairs, then any other object through its `keys()` and
+`__getitem__` (the `dict.update` protocol; an object with neither raises). `is_mapping`
+(`riko/base/_guards.py`) answers `dict` first, rejects common non-mapping types by exact
+type through `_NON_MAPPING_TYPES`, and only then pays the
+`CaseInsensitiveDict`/`Mapping` ABC check (2026-12-04: test-suite mean 278 → 210 ns per
+call). Configuration (typed values, terminal references, subkeys) is interpreted only by
+`resolve_conf`. Its keys are lowercased once per prepared module by `normalize_conf`
 (`riko/parsing/config.py`), whose `NormalizedConf` result is the only type
 `resolve_conf` and `conf_is_dynamic` accept; execution planning and workflow loading
 read conf through `DotDict`, and `parse_pipedef` rejects non-string conf keys with
-`InvalidPipelineError`; `prepare` merges conf over the module defaults
-case-insensitively (last key wins) into plain data, and rejects a non-string key with
-`TypeError`.
-`alist` and `materialize` (`riko/bado/itertools.py`, on the stable surface) collect any
-(a)sync iterable through `as_async`, into a list and an iterator. The item/value aliases
-live in `riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the
-`riko` logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens
-`bytes` like `str`.
+`InvalidPipelineError`. Both `normalize_conf` and a `ModuleNode`'s conf freeze fold keys
+through one walk, `normalize_conf_case` (`riko/types/modules.py`): keys that lowercase
+alike collapse to the last, a type/value argument's literal `value` stays as given, and
+a frozen conf keeps the winning key's spelling, so its serialized copy, which sorts
+keys, reads the same value (a conf with no such keys is frozen once and reused);
+`prepare` merges conf over the module defaults case-insensitively (last key wins) into
+plain data, and rejects a non-string key with `TypeError`. `alist` and `materialize`
+(`riko/bado/itertools.py`, on the stable surface) collect any (a)sync iterable through
+`as_async`, into a list and an iterator. The item/value aliases live in
+`riko/types/_values.py`; `Context` has no `verbose` field (verbosity is the `riko`
+logger's level); `truncate_content` (`riko/coercion/_sequences.py`) shortens `bytes`
+like `str`.
 
 ## 3. Pipe behavior
 

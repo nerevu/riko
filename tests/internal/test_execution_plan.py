@@ -20,6 +20,7 @@ from riko.bado.itertools import as_async
 from riko.base._exceptions import InvalidPipelineError, UnsupportedModuleError
 from riko.base._iterutils import maybe_closing
 from riko.definitions import _inputs as inputs_module
+from riko.definitions import _nodes as nodes_module
 from riko.definitions import _workflow_definition as workflow_definitions
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
@@ -605,13 +606,21 @@ class TestExecutionPlan:
 
             return result
 
+        walked: list[object] = []
+        normalize_conf_case = nodes_module.normalize_conf_case
+
+        def walk(value: object, **kwargs: Any) -> object:
+            walked.append(value)
+            return normalize_conf_case(value, **kwargs)
+
         monkeypatch.setattr(frozendict_module, "_freeze_value", counted)
+        monkeypatch.setattr(nodes_module, "normalize_conf_case", walk)
         plan = ExecutionPlan.from_workflow(flow, dispatcher)
 
         with SyncExecution() as execution:
             assert len(list(execution.run(plan, seed=[{"x": 1}] * 3))) == 2
 
-        assert (bool(kept), refrozen) == (True, [])
+        assert (bool(kept), refrozen, walked) == (True, [], [])
 
     def test_build_plan_accepts_fan_out_from_one_source_port(self) -> None:
         dispatcher = build_dispatcher(SRC_DEFINITION, PASS_DEFINITION)
