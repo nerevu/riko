@@ -761,7 +761,7 @@ require_str = partial(require_instance, str)
 
 
 @overload
-def require_callable[F: Callable[..., object]](
+def require_callable[F: Func[object]](
     value: F | None,
     what: str | None = "value",
     *,
@@ -1249,9 +1249,7 @@ def require_arg[T](value: T | None, name: str, module: str, strict: bool = False
     return value
 
 
-def require_callable_arg[F: Callable[..., object]](
-    value: F | None, name: str, module: str
-) -> F:
+def require_callable_arg[F: Func[object]](value: F | None, name: str, module: str) -> F:
     """
     Requires a module's keyword argument to be given and callable.
 
