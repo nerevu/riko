@@ -328,6 +328,26 @@ slices = [
 owner = "user"
 blocked_by = ["M2"]
 
+[lanes.type-checker]
+owner = "user"
+watch = { repo = "DetachHead/basedpyright", tracks = "microsoft/pyright", version_file = "packages/pyright-internal/package.json", days = 30 }
+slices = [
+  { id = "optional-fallbacks" },
+  { id = "typeddict-keys" },
+  { id = "coverage-annotations" },
+  { id = "pyrefly-switch", blocked_by = [
+    "type-checker.optional-fallbacks",
+    "type-checker.typeddict-keys",
+    "type-checker.coverage-annotations",
+  ], waits_for = [
+    { repo = "sublimelsp/LSP-pyrefly" },
+  ] },
+  { id = "ty-switch", waits_for = [
+    { issue = "astral-sh/ty#622" },
+    { issue = "astral-sh/ty#686" },
+  ] },
+]
+
 [lanes.planning-data]
 owner = "user"
 slices = [
