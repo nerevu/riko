@@ -66,7 +66,7 @@ session, so this choice doesn't apply to them.
 The main loop does not run steps 1–2 itself: its context is several times
 larger than a fresh agent's, so every search turn there costs far more. Run
 `python ~/.claude/skills/land/require_agents.py` (on failure, stop and report
-its output), then launch one fresh `auditor` agent with `model: "opus"`. The
+its output), then launch one fresh `auditor` agent with `model: "fable"`. The
 agent sees none of the conversation, so its brief carries:
 
 - every finding written out in full: its title, the file:line evidence, the
