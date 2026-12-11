@@ -675,7 +675,8 @@ CLASS_HISTORY = {
             "key order and unknown fields); <[FIX] Fix csv append order and repeated "
             "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark); "
             "<[FIX] Drop bom when appending to a file> (12-11 csv append with bom "
-            "wrote a mark mid-file)"
+            "wrote a mark mid-file); <[FIX] Keep a utf-16 file's byte order on append> "
+            "(12-11 utf-16 append to an opposite-order file mixed byte orders)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "

@@ -2665,11 +2665,14 @@ session here (or is dropped), so writing to a destination has one authority; unt
 `export` refuses an append `mode` for a whole-document format, mirroring `FileTarget`'s
 rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`), and ends
 an unterminated last line before appending to a path through the write session's
-`ends_with_newline` probe (`riko/io/_sync.py`), which this phase folds as well.
-`export`'s `mode` is an `open()` mode string until then (it refuses one that neither
-truncates, creates, nor appends, such as `r+b`); folding the path gives it the session's
-`WriteMode` vocabulary, and the probe and its `aends_with_newline` twin move with the
-accessor reshape above.
+`ends_with_newline` probe (`riko/io/_sync.py`), which this phase folds as well. A
+`utf-16`/`utf-32` append to a path takes its byte order from the file's byte order mark
+through `resolve_append_encoding` (`riko/io/_sync.py`) before anything reads the
+encoding; when the session gains an encoding, its appends resolve through the same
+probe, so session appends keep a file's byte order too. `export`'s `mode` is an `open()`
+mode string until then (it refuses one that neither truncates, creates, nor appends,
+such as `r+b`); folding the path gives it the session's `WriteMode` vocabulary, and the
+probe and its `aends_with_newline` twin move with the accessor reshape above.
 
 **R5C.add: Common effect runtime.** `WriteNode`/`ActionNode` execute through the common
 effect runtime and report `WriteResult`/`ActionResult` through `EventSink`.

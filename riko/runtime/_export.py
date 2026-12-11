@@ -16,7 +16,6 @@ Examples:
 from __future__ import annotations
 
 import csv
-from codecs import IncrementalEncoder, getincrementalencoder
 from contextlib import suppress
 from io import BytesIO, StringIO
 from itertools import chain
@@ -36,7 +35,12 @@ from riko.io._serialization import (
     require_conversion_format,
     serialize_items,
 )
-from riko.io._sync import ends_with_newline, get_newline
+from riko.io._sync import (
+    build_encoder,
+    ends_with_newline,
+    get_newline,
+    resolve_append_encoding,
+)
 from riko.types._enums import Formats
 
 if TYPE_CHECKING:
@@ -74,16 +78,6 @@ def list_formats() -> list[str]:
 def _resolve_option[T](value: T | MissingType, default: T) -> T:
     """Resolves an omitted writer option to its default."""
     return default if isinstance(value, MissingType) else value
-
-
-def _build_encoder(encoding: str, is_append: bool = False) -> IncrementalEncoder:
-    """Builds an encoder that writes ``encoding``'s byte order mark unless appending."""
-    encoder = getincrementalencoder(encoding)()
-
-    if is_append:
-        encoder.setstate(0)
-
-    return encoder
 
 
 def _build_appended_rows(items: Items, path: Path, encoding: str) -> Items:
@@ -127,8 +121,7 @@ def _build_content(
     Drops ``bom`` when the encoding writes its own, or when appending to a non-empty
     file.
     """
-    marked = _build_encoder(encoding).encode("x")
-    writes_bom = marked != _build_encoder(encoding, True).encode("x")
+    writes_bom = bool(build_encoder(encoding).encode(""))
 
     if fmt in ENCODING_FORMATS:
         options["encoding"] = encoding
@@ -162,7 +155,7 @@ def _write_destination(
             is_empty = not (text := content.getvalue())
 
             if "b" in mode:
-                encoder = _build_encoder(encoding, is_append=bool(size))
+                encoder = build_encoder(encoding, is_append=bool(size))
                 initial = encoder.encode(text, final=True) if text else b""
                 body: ConversionOutput | BytesIO = BytesIO(initial)
 
@@ -346,7 +339,7 @@ def export(
             (e.g. "r+b"). Adds a newline when appending to a path whose last line has
             none.
 
-        encoding: The encoding of the written text (default: "utf-8"). A format whose
+        encoding: The codec to encode ``f`` with (default: "utf-8"). A format whose
             converter takes an encoding, e.g. ``csv``, gets it too.
 
         chunksize: The number of characters written at a time in a text ``mode``, or
@@ -409,7 +402,9 @@ def export(
         if isinstance(f, (str, PathLike)):
             path = Path(f)
             append_mode = "a" in writer_mode
-            is_append = append_mode and path.is_file() and path.stat().st_size > 0
+
+            if is_append := append_mode and path.is_file() and path.stat().st_size > 0:
+                text_encoding = resolve_append_encoding(path, text_encoding)
 
             if not _WRITING_MODES.intersection(writer_mode):
                 msg = "Export mode {!r} neither truncates, creates, nor appends"

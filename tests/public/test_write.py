@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
 from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE
@@ -39,6 +40,7 @@ WRITE_NODE_PENDING = pytest.mark.xfail(
 )
 
 JSON_BYTES = b'[{"x": 0}, {"x": 1}, {"x": 2}]'
+WRITE_ONLY_BYTES = b'{"x": 0}\n'
 
 TRANSACTIONS = [
     {
@@ -415,6 +417,21 @@ ENCODED_APPENDS = [
     pytest.param("utf-8", "", [], id="empty"),
 ]
 
+_MARKED_FORMATS = (
+    ("jsonl", {}, '{"x": 0}', '{"x": 0}\n{"x": 1}\n'),
+    ("csv", {"skip_header": True}, "x\r\n0\r\n", "x\r\n0\r\n1\r\n"),
+)
+
+# A ``utf-16``/``utf-32`` append to a file whose byte order mark names either order,
+# in a binary and a text mode.
+MARKED_APPENDS = [
+    pytest.param(family, order, mode, *case, id=f"{family}-{order}-{mode}-{case[0]}")
+    for family in ("utf-16", "utf-32")
+    for order in ("be", "le")
+    for mode in ("ab", "a")
+    for case in _MARKED_FORMATS
+]
+
 TEXT_CHUNKS = {"mode": "w", "chunksize": 4}
 
 # CSV writes whose encoding or ``bom`` option adds a byte order mark, chunked or not.
@@ -441,6 +458,19 @@ BYTE_COUNTS = [
         ACCENTED, {"mode": "w+", "encoding": "utf-16"}, id="utf-16-text-update"
     ),
 ]
+
+
+@pytest.fixture
+def write_only_jsonl(tmp_path):
+    """A jsonl file its owner may write but not read."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignores file permissions")
+
+    path = tmp_path / "out.jsonl"
+    path.write_bytes(WRITE_ONLY_BYTES)
+    path.chmod(0o200)
+    yield path
+    path.chmod(0o600)
 
 
 class TestExportFormats:
@@ -508,6 +538,26 @@ class TestExportFormats:
         assert path.read_bytes() == expected.encode(encoding)
         assert path.read_bytes().decode(encoding).splitlines() == records
         assert count == path.stat().st_size - len(existing)
+
+    @pytest.mark.parametrize(
+        ("family", "order", "mode", "typ", "kwargs", "existing", "expected"),
+        MARKED_APPENDS,
+    )
+    def test_append_continues_the_files_byte_order(
+        self, tmp_path, family, order, mode, typ, kwargs, existing, expected
+    ):
+        path = tmp_path / f"out.{typ}"
+        codec = f"{family}-{order}"
+        seed = f"\ufeff{existing}".encode(codec)
+        path.write_bytes(seed)
+        count = export([{"x": 1}], typ, str(path), mode=mode, encoding=family, **kwargs)
+        assert path.read_bytes() == f"\ufeff{expected}".encode(codec)
+        assert count == path.stat().st_size - len(seed)
+
+    def test_an_empty_append_never_reads_the_file(self, write_only_jsonl):
+        assert export([], "jsonl", str(write_only_jsonl), mode="ab") == 0
+        write_only_jsonl.chmod(0o600)
+        assert write_only_jsonl.read_bytes() == WRITE_ONLY_BYTES
 
     def test_a_mode_that_neither_truncates_creates_nor_appends_raises(self, tmp_path):
         path = tmp_path / "out.json"
