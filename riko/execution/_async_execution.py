@@ -129,11 +129,14 @@ class _GuardedStream[T]:
     A run's output stream as its consumer reads it.
 
     If a resource fails while the consumer is reading, the execution cancels that read
-    and waits for it to stop before it releases any resource.
+    and waits for it to stop before releasing the resource. Closing it closes the
+    wrapped stream as the execution's shutdown would: shielded from cancellation and
+    bounded by the shutdown timeout.
     """
 
     _stream: aauto_close[T]
     _driver: Driver
+    _close: Callable[[AsyncClosable], Awaitable[None]]
 
     def __aiter__(self) -> Self:
         return self
@@ -146,7 +149,7 @@ class _GuardedStream[T]:
 
     async def aclose(self) -> None:
         """Closes the wrapped stream."""
-        await self._stream.aclose()
+        await self._close(self._stream)
 
 
 async def _agen_envelopes[T](
@@ -1158,19 +1161,18 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         return ports
 
-    async def _close_failed_run(self, run: _RunStream[_ItemEnvelope[object]]) -> None:
+    async def _close_shielded(self, stream: AsyncClosable) -> None:
         """
-        Closes a run whose build failed, even when the failure is a cancellation.
+        Closes a run's stream, even when its closer is being cancelled.
 
-        The close runs behind a cancellation shield within the shutdown timeout. A
-        close that fails or times out is recorded as a cleanup error, so the build
-        error stays primary.
+        The close runs behind a cancellation shield within the shutdown timeout.
+
+        Raises:
+            TimeoutError: If the close outlasts the shutdown timeout.
+
         """
-        recorded = self._record_cleanup_errors()
-        timeout = self.settings.shutdown_timeout
-
-        with recorded, CancelScope(shield=True), fail_after(timeout):
-            await run.aclose()
+        with CancelScope(shield=True), fail_after(self.settings.shutdown_timeout):
+            await stream.aclose()
 
     async def abuild_envelope_stream(
         self,
@@ -1255,7 +1257,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
                 run.output = steps[endpoint.port_key].pop()
             except BaseException:
-                await self._close_failed_run(run)
+                with self._record_cleanup_errors():
+                    await self._close_shielded(run)
+
                 raise
 
             envelopes = run
@@ -1314,7 +1318,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         """
         envelopes = await self.abuild_envelope_stream(plan, output, seed=seed)
-        values = _GuardedStream(_aunwrap(envelopes), self._driver)
+        values = _GuardedStream(_aunwrap(envelopes), self._driver, self._close_shielded)
         self._queue_work(values.aclose)
         return values
 
