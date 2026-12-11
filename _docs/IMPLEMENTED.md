@@ -2057,9 +2057,10 @@ Invariants worth stating:
   writing on a field the header lacks, reading a header that starts with a byte order
   mark. A binary `mode` encodes text once through one incremental encoder, and a text
   `mode` leaves encoding to the file handle; either skips the byte order mark on an
-  append. `bom` is dropped when the encoding writes its own mark or an append continues
-  a non-empty file (meza's per-chunk marks: upstream fix 10). An open file ignores
-  `mode`: the handle decides what is written.
+  append, and a `utf-16`/`utf-32` append takes its byte order from the file's byte order
+  mark. `bom` is dropped when the encoding writes its own mark or an append continues a
+  non-empty file (meza's per-chunk marks: upstream fix 10). An open file ignores `mode`:
+  the handle decides what is written.
 - `abort` promises no rollback for incremental targets (CSV/JSONL); it only discards
   staged content for framed targets (JSON/GeoJSON). An empty append never mutates the
   destination.

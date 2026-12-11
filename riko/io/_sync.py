@@ -21,6 +21,15 @@ Attributes:
 from __future__ import annotations
 
 import typing
+from codecs import (
+    BOM_UTF16_BE,
+    BOM_UTF16_LE,
+    BOM_UTF32_BE,
+    BOM_UTF32_LE,
+    IncrementalEncoder,
+    getincrementalencoder,
+    lookup,
+)
 from contextlib import ExitStack, contextmanager
 from functools import partial, wraps
 from io import BytesIO, RawIOBase, StringIO
@@ -63,6 +72,11 @@ if TYPE_CHECKING:
         Opener,
         StringFileLike,
     )
+
+_BYTE_ORDER_CODECS = {
+    "utf-16": {BOM_UTF16_BE: "utf-16-be", BOM_UTF16_LE: "utf-16-le"},
+    "utf-32": {BOM_UTF32_BE: "utf-32-be", BOM_UTF32_LE: "utf-32-le"},
+}
 
 
 def ext_from_content_type(content_type: str | None) -> str | None:
@@ -603,6 +617,27 @@ def get_temp_file() -> IO[bytes]:
     return NamedTemporaryFile(delete=True, delete_on_close=False)
 
 
+def build_encoder(encoding: str, *, is_append: bool = False) -> IncrementalEncoder:
+    """
+    Builds an encoder that writes ``encoding``'s byte order mark unless appending.
+
+    Examples:
+        >>> build_encoder("utf-16-le").encode("")
+        b''
+        >>> build_encoder("utf-8-sig").encode("")
+        b'\\xef\\xbb\\xbf'
+        >>> build_encoder("utf-8-sig", is_append=True).encode("x")
+        b'x'
+
+    """
+    encoder = getincrementalencoder(encoding)()
+
+    if is_append:
+        encoder.setstate(0)
+
+    return encoder
+
+
 def get_newline(encoding: str = ENCODING) -> bytes:
     """
     Gets the newline encoded in ``encoding``.
@@ -614,7 +649,35 @@ def get_newline(encoding: str = ENCODING) -> bytes:
         b'\\n'
 
     """
-    return "x\n".encode(encoding)[len("x".encode(encoding)) :]
+    return build_encoder(encoding, is_append=True).encode("\n", final=True)
+
+
+def resolve_append_encoding(path: Path, encoding: str = ENCODING) -> str:
+    """
+    Resolves the codec that continues ``path`` from its byte order mark.
+
+    A ``utf-16`` or ``utf-32`` ``encoding`` resolves to the big- or little-endian codec
+    ``path``'s mark names; without a mark, or for any other ``encoding``, it returns
+    ``encoding`` unchanged.
+
+    Examples:
+        >>> with get_temp_path("items.jsonl") as temp_path:
+        ...     _ = temp_path.write_bytes("x\\n".encode("utf-16-be"))
+        ...     resolve_append_encoding(temp_path, "utf-16")
+        ...     _ = temp_path.write_bytes("\\ufeffx\\n".encode("utf-16-be"))
+        ...     resolve_append_encoding(temp_path, "utf-16")
+        'utf-16'
+        'utf-16-be'
+
+    """
+    head = b""
+
+    if orders := _BYTE_ORDER_CODECS.get(lookup(encoding).name, {}):
+        with path.open("rb") as handle:
+            head = handle.read(4)
+
+    marked = (codec for mark, codec in orders.items() if head.startswith(mark))
+    return next(marked, encoding)
 
 
 def ends_with_newline(path: Path, encoding: str = ENCODING) -> bool:

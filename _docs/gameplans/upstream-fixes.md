@@ -183,6 +183,23 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Delete on fix:** nothing; passing text to a text-mode handle stays correct.
 - **Upstream branch/PR:** none yet.
 
+### 12. `detect_encoding` reports no byte order
+
+- **Gap:** `meza.io.detect_encoding` passes chardet's result through, which names a
+  marked file `UTF-16` or `UTF-32` without its byte order, and guesses an unmarked
+  short file (`x\x00\n\x00` reads as `ascii`). Reading needs no more, since those
+  decoders read the mark themselves, but continuing a file needs the order: riko reads
+  the mark itself in `resolve_append_encoding` (`riko/io/_sync.py`). An enhancement
+  would check the first bytes against the `codecs.BOM_*` marks before chardet runs and
+  report the order-explicit codec (`utf-16-be`), and stop reading once a mark settles
+  it. riko could then resolve an append's encoding through meza, and would gain a
+  detector for reads that arrive without an `encoding`; riko calls `detect_encoding`
+  nowhere today, and chardet would become a direct dependency.
+- **Canary:** none; this is a feature meza lacks, not a defect.
+- **Delete on fix:** `resolve_append_encoding`'s mark table, once meza reports the
+  order and the `meza>=` floor reaches that release.
+- **Upstream branch/PR:** none yet.
+
 ## mezmorize
 
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko
