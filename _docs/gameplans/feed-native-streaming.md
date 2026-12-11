@@ -411,9 +411,10 @@ processor chains to (R5A allows them about 25 % while the table carries them).
 Design note for lazy-operators (traced 2026-11-13): a `value_of` accessor threaded
 through the operator decorator's `setup` alone does not reach envelope-native operators.
 An envelope would cross five seams: `normalize_input`/`anormalize_input` (`_wrap_item`
-would wrap it as `{"content": envelope}`), `setup` → `resolve_and_cast` (per-item conf
-reads the item's fields), every built-in pass-through parser and its async twin, the
-`loop_embed_*` path, and `process` → `build_assignment` (`DotDict.dictize`, `islice`).
+would wrap it as `{"content": envelope}`), `setup` → `PreparedModule.resolve_and_cast`
+(per-item conf reads the item's fields), every built-in pass-through parser and its
+async twin, the `loop_embed_*` path, and `process` → `build_assignment`
+(`DotDict.dictize`, `islice`).
 `ItemDispatch(item, casted)` is the natural carrier at `setup`; the parsers and
 `build_assignment` are the real cost. The lazy-operators slice plugs in at the execution
 call site (a node whose interface takes envelopes natively skips `NodeProvenance`), so

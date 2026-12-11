@@ -1983,16 +1983,16 @@ depend on the `get_conf_type` decision (it has no runtime callers; runtime `objc
 always a plain `DynamicConf`), but the user kept it here (2026-10-27 triage) so the
 stubs are rewritten once, with the conf contract. The last three
 (`aggregate`/`receive`/`write` `async_pipe`) also need their async parsers annotated
-`stream: Feed`. Separately, 12 of the 23 casts in `riko/modules/_decorators.py` are
+`stream: Feed`. Separately, 12 of the 22 casts in `riko/modules/_decorators.py` are
 pure sync/async wrapper unions picked by the runtime `is_async` flag (11 outputs and the
 operator's sync input), plus 3 `wraps` and 2 `embed` casts on the same split and 1 on
 the untyped `_PreparedCall.parser`; `is_async` interface classification here should
 type that split instead. When the 2 `embed` casts go, type `embed` as `object` at
 `loop_embed_sync`/`loop_embed_async`: a string embed reaches their "No embedded module
 provided!" and last `handled = False` arms, which the cast makes `reportUnreachable`
-call dead. The other 5 are the two `cast("ItemOrValue", item)` calls the open typing
-question below owns, the decorator factory `cls()` in `Module.__new__`, the
-`ItemDispatcher` return of `dispatch`, and the `partial` over `arun_item` passed on as
+call dead. The other 4 are the two `cast("ItemOrValue", item)` calls the open typing
+question below owns, the decorator factory `cls()` in `Module.__new__`, and the
+`partial` over `arun_item` passed on as
 an `AsyncItemProcessor`. The cast on `build_item_call`'s return in
 `riko/execution/_concurrency.py` narrows the same `NodeCall` output union and goes with
 it (2026-11-11 triage). The `reportExplicitAny` baseline and the `# noqa: TID251`

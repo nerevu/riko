@@ -690,7 +690,9 @@ CLASS_HISTORY = {
             "a9079f9b (11-17 call keywords; a missing `/`); 322664c6 (11-19 "
             "prepare_call wrapper, _call_direct wrapper/items; a missing `/`); "
             "7f63a605 (12-03 node ids raw/target/family via **nodes, Pipeline.map fn "
-            "keyword; a missing `/`, no partial)"
+            "keyword; a missing `/`, no partial); <[FIX] Let ports reuse pipe-internal "
+            "names> (12-10 port names collide with pipe internals; scanner miss: an "
+            "explicit keyword beside a forwarded `**kwargs`, no partial)"
         ),
         (
             "pass a keyword named like each bound parameter through every `**kwargs` "

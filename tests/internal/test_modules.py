@@ -52,7 +52,7 @@ from riko.modules._inference import (
     infer_return_kinds,
 )
 from riko.modules._metadata import get_module_metadata
-from riko.modules._prepare import build_conf, resolve_and_cast
+from riko.modules._prepare import build_conf
 from riko.modules.filter import pipe as filter_pipe
 from riko.modules.join import pipe as join
 from riko.modules.loop import pipe as loop
@@ -1072,9 +1072,7 @@ class TestPrepare:
     )
     def test_dispatch_kind_follows_the_item_shape(self, item, kind):
         prepared = processor().prepare("m", conf={})
-        args = (item, prepared.opts)
-        kwargs = {"parsers": prepared.parsers, "casters": prepared.casters}
-        assert isinstance(resolve_and_cast(*args, **kwargs), kind)
+        assert isinstance(prepared.resolve_and_cast(item, {}), kind)
 
     @pytest.mark.parametrize(
         ("value", "expected"), [(0, [0]), (False, [False]), ("", [""]), (None, [])]

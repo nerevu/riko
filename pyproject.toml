@@ -411,8 +411,8 @@ uncovered-lowered = 2026-12-08
 # `# noqa: TID251` casts in riko/
 any = 121
 any-lowered = 2026-12-02
-casts = 54
-casts-lowered = 2026-12-02
+casts = 52
+casts-lowered = 2026-12-10
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
@@ -421,8 +421,8 @@ chains-lowered = 2026-12-09
 
 [tool.riko.modules]
 # `manage lint --module-lines` ceiling: the longest package module's line count
-lines = 2193
-lines-lowered = 2026-12-04
+lines = 2153
+lines-lowered = 2026-12-10
 
 [tool.riko.tests]
 # `manage lint --tests` ceiling: the longest tier test file's line count
