@@ -4287,7 +4287,10 @@ skills, done when those skills are next touched.
 
 **skill-tooling.surface-diff: Surface-diff fold.** Folding
 `.claude/skills/drafts/surface_signature_diff.py` into
-`.claude/skills/wrapup/surface_diff.py` (approved 2026-11-21).
+`.claude/skills/wrapup/surface_diff.py` (approved 2026-11-21). The folded checker must
+also catch a name that leaves one module's `__all__` for another's, count only the
+unreleased changelog section as covering a change (never a historical mention), and
+see keyword-signature breaks on exports that stay.
 
 **skill-tooling.gate-patterns: Per-project gate patterns.** `skill_cost.py`'s `GATE_RE`
 and the riko script names in `TIMING_RULES` match only riko's gate commands, so
