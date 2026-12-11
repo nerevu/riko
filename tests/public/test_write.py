@@ -539,6 +539,13 @@ class TestExportFormats:
         assert path.read_bytes().decode(encoding).splitlines() == records
         assert count == path.stat().st_size - len(existing)
 
+    def test_append_to_an_unreadable_file_raises(self, write_only_jsonl):
+        with pytest.raises(PermissionError):
+            export([{"x": 1}], "jsonl", str(write_only_jsonl), mode="ab")
+
+        write_only_jsonl.chmod(0o600)
+        assert write_only_jsonl.read_bytes() == WRITE_ONLY_BYTES
+
     @pytest.mark.parametrize(
         ("family", "order", "mode", "typ", "kwargs", "existing", "expected"),
         MARKED_APPENDS,

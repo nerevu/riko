@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from enum import Enum, auto
 from io import StringIO
 from pathlib import Path
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
         Stream,
     )
     from riko.types._wrappers import ConversionOutput, Func
+
+_NEWLINE = b"\n"
 
 
 class _SessionState(Enum):
@@ -253,7 +255,7 @@ class _SyncFileWriteSession(_FileWriteSession):
     def _write_content(self, content: ConversionOutput | str) -> None:
         if content and self._handle is not None:
             if self.needs_newline:
-                self._written += self._handle.write(b"\n")
+                self._written += self._handle.write(_NEWLINE)
 
             self._written += self._handle.write(_cast_bytes(content))
 
@@ -385,13 +387,13 @@ class _AsyncFileWriteSession(_FileWriteSession):
 
     async def aends_with_newline(self) -> bool:
         """Whether ``path``'s final byte is a newline."""
-        try:
+        result = False
+
+        with suppress(FileNotFoundError):
             async with await async_open(self.path, "rb") as f:
-                await f.seek(-1, 2)
-                ending = await f.read(1)
-                result = ending == b"\n"
-        except OSError:
-            result = False
+                offset = await f.seek(0, 2) - len(_NEWLINE)
+                await f.seek(max(offset, 0))
+                result = await f.read() == _NEWLINE
 
         return result
 
@@ -459,7 +461,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
     async def _awrite_content(self, content: ConversionOutput | str) -> None:
         if content and self._ahandle is not None:
             if await self.aneeds_newline:
-                self._written += await self._ahandle.write(b"\n")
+                self._written += await self._ahandle.write(_NEWLINE)
 
             self._written += await self._ahandle.write(_cast_bytes(content))
 

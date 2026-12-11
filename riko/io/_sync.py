@@ -30,7 +30,7 @@ from codecs import (
     getincrementalencoder,
     lookup,
 )
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial, wraps
 from io import BytesIO, RawIOBase, StringIO
 from pathlib import Path
@@ -695,14 +695,12 @@ def ends_with_newline(path: Path, encoding: str = ENCODING) -> bool:
         True
 
     """
-    newline = get_newline(encoding)
+    newline, result = get_newline(encoding), False
 
-    try:
-        with path.open("rb") as f:
-            f.seek(-len(newline), 2)
-            result = f.read() == newline
-    except OSError:
-        result = False
+    with suppress(FileNotFoundError), path.open("rb") as f:
+        offset = f.seek(0, 2) - len(newline)
+        f.seek(max(offset, 0))
+        result = f.read() == newline
 
     return result
 

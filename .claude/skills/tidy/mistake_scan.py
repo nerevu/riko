@@ -579,7 +579,8 @@ CLASS_HISTORY = {
             "close early; not line-scannable); 65aa2848 (12-08 source cancellation "
             "read as end of stream); <[FIX] Let lifecycles suppress open-block errors> "
             "(12-10 an open block's suppressing lifecycle could not suppress its "
-            "error; not line-scannable)"
+            "error; not line-scannable); <[FIX] Raise on an append to an unreadable "
+            "file> (12-11 write-only append newline)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
