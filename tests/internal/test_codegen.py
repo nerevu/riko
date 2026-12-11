@@ -86,7 +86,7 @@ from riko.runtime._module_registry import register_module
 from riko.runtime._pipeline import Pipeline
 from riko.runtime._registrations import temporary_registrations
 from riko.runtime._resolver import dispatcher
-from riko.types._enums import UserAgent
+from riko.types._enums import FeedType, UserAgent
 from riko.types._wrappers import WrapperMeta, require_wrapper_meta
 from riko.types.modules import (
     ConfArg,
@@ -106,7 +106,7 @@ from tests._workflows import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
     from types import ModuleType
 
@@ -241,6 +241,43 @@ def _load(source: str, name: str, directory: Path) -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# Flows whose generated source must import back equal: an edged chain, and a conf
+# holding an enum member.
+COMPILED_FLOWS = [
+    pytest.param(
+        lambda: (
+            Pipeline.from_module("itembuilder")
+            .pipe("rename", conf=RENAME_CONF)
+            .workflow
+        ),
+        id="edged",
+    ),
+    pytest.param(
+        lambda: (
+            Pipeline.from_module(
+                "feedautodiscovery",
+                conf={"url": "https://example.org", "link_type": FeedType.RSS},
+            ).workflow
+        ),
+        id="enum-conf",
+    ),
+    pytest.param(
+        lambda: Workflow.from_raw(
+            {
+                "nodes": [
+                    {
+                        "id": "n",
+                        "name": "itembuilder",
+                        "conf": {"attrs": {FeedType.RSS: 1}},
+                    }
+                ]
+            }
+        ),
+        id="enum-key",
+    ),
+]
 
 
 def _build(flow: Workflow, name: str, directory: Path, **kwargs) -> ModuleType:
@@ -420,13 +457,12 @@ class TestCompileWorkflow:
         assert "input_schemas=" not in source
         assert _load(source, "pipe_bare", tmp_path).flow == flow
 
-    def test_generated_source_imports_back_to_the_same_flow(self, tmp_path: Path):
-        """The generated source of an edged flow imports back to the same flow."""
-        flow = (
-            Pipeline.from_module("itembuilder")
-            .pipe("rename", conf=RENAME_CONF)
-            .workflow
-        )
+    @pytest.mark.parametrize("build", COMPILED_FLOWS)
+    def test_generated_source_imports_back_to_the_same_flow(
+        self, build: Callable[[], Workflow], tmp_path: Path
+    ):
+        """The generated source of a flow imports back to the same flow."""
+        flow = build()
         source = compile_workflow(flow, "pipe_parsed")
         assert _load(source, "pipe_parsed", tmp_path).flow == flow
 
