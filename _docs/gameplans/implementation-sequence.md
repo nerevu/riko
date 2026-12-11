@@ -4442,6 +4442,14 @@ keeps the rationale but not the issue number. The `/sync-issues` skill labels tr
 issues and queues untracked ones for triage; `/land` suggests `(closes #N)` when a step
 turns a listed tripwire into a passing test.
 
+**planning-data.external-waits: External tripwires.** A slice's `waits_for` list names
+the outside events it waits for. Each entry holds exactly one key: `issue =
+"owner/repo#N"` waits for that issue to close as completed, and `repo = "owner/repo"`
+waits for that repository to exist. A waiting slice stays off the ready and next-up
+lists until its entry is deleted. A lane's `watch` table (`repo`, `tracks`,
+`version_file`, `days`, all required, `days` at least 1) watches how far a downstream
+release lags the upstream it bundles. `manage lint --external` reports both.
+
 **planning-data.step-3: Generated as-built view.** [IMPLEMENTED.md](../IMPLEMENTED.md)
 becomes a generated file with no prose of its own. What a landed slice built is
 described once, in its lead-in in the owning gameplan, rewritten at landing from intent

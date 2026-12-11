@@ -62,6 +62,8 @@ type ProblemKind = Literal[
 type _HomeKind = Literal["home", "area", "exit", "reason", "problem"]
 
 _ID = re.compile(r"[A-Za-z0-9-]+")
+_REPO = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9._-]+")
+_ISSUE = re.compile(r"(?P<repo>[A-Za-z0-9-]+/[A-Za-z0-9._-]+)#(?P<number>[1-9]\d*)")
 _TRACK = re.compile(r"[A-Za-z]*")
 _DIGITS = re.compile(r"(\d+)")
 _NODE_HEADING = re.compile(r"(?P<id>[A-Za-z0-9-]+): (?P<title>.+)")
@@ -80,15 +82,18 @@ _SLICE_ONLY_KEYS = _TIMING_KEYS.union(
         "estimate",
         "flips",
         "issues",
+        "waits_for",
     }
 )
 _SLICE_KEYS = _SLICE_ONLY_KEYS.union({"id", *_EDGE_KEYS})
 _TITLE_KEYS = frozenset({"title", "name", "summary", "for"})
 _CONTAINER_KEYS = _SLICE_ONLY_KEYS.union({"slices", *_EDGE_KEYS})
 _PHASE_KEYS = _CONTAINER_KEYS.union({"area", "doc", "decisions"})
-_LANE_KEYS = _CONTAINER_KEYS.union({"owner", "trigger"})
+_LANE_KEYS = _CONTAINER_KEYS.union({"owner", "trigger", "watch"})
 _MILESTONE_KEYS = frozenset({*_EDGE_KEYS, "doc", "landed", "proposed"})
 _DECISION_KEYS = frozenset({"id", "settled"})
+_WAIT_KEYS = frozenset({"issue", "repo"})
+_WATCH_KEYS = frozenset({"repo", "tracks", "version_file", "days"})
 _FILE_KEYS = frozenset({"area", "phases", "milestones", "lanes", "slices"})
 _SEQUENCE_DOC = SEQUENCE_PATH.name
 _TRACKER_DOC = relpath(TRACKER_PATH, GAMEPLANS_DIR)
@@ -273,6 +278,119 @@ def _require_issues(table: Mapping[str, object], what: str) -> tuple[int, ...]:
         raise PlanningError(f"{where} repeats {repeated}")
 
     return numbers
+
+
+class Wait(NamedTuple):
+    """
+    An external condition a slice waits for.
+
+    Attributes:
+        repo: The GitHub repository, as ``owner/repo``.
+        number: The issue it waits to see closed as completed, or ``None`` when it
+            waits for the repository to exist.
+
+    """
+
+    repo: str
+    number: int | None = None
+
+    def __str__(self) -> str:
+        """Gets the ``owner/repo#N`` issue ref, or the bare repository name."""
+        return self.repo if self.number is None else f"{self.repo}#{self.number}"
+
+    @classmethod
+    def from_table(cls, value: object, what: str) -> Wait:
+        """
+        Builds a wait from its TOML table.
+
+        Raises:
+            PlanningError: If the table does not hold exactly one of ``issue`` or
+                ``repo``, or its value is not an ``owner/repo#N`` issue ref or an
+                ``owner/repo`` name.
+
+        """
+        table = _require_table(value, what, _WAIT_KEYS)
+
+        if len(table) != 1:
+            raise PlanningError(f"{what} must hold exactly one of 'issue' or 'repo'")
+
+        ((key, given),) = table.items()
+        where = f"{what} {key!r}"
+        text = require_instance(str, given, where, error=PlanningError)
+        form = "owner/repo" if key == "repo" else "owner/repo#N"
+        match = (_REPO if key == "repo" else _ISSUE).fullmatch(text)
+
+        if match is None:
+            raise PlanningError(f"{where} {text!r} must look like {form!r}")
+
+        number = None if key == "repo" else int(match["number"])
+        return cls(text.partition("#")[0], number)
+
+
+class Watch(NamedTuple):
+    """
+    A release lag a lane watches.
+
+    Attributes:
+        repo: The downstream GitHub repository, as ``owner/repo``.
+        tracks: The upstream GitHub repository it bundles, as ``owner/repo``.
+        version_file: The path in ``repo`` to a JSON file whose ``version`` is the
+            bundled upstream version.
+        days: How many days the bundled version may trail the upstream release.
+
+    """
+
+    repo: str
+    tracks: str
+    version_file: str
+    days: int
+
+    @classmethod
+    def from_table(cls, value: object, what: str) -> Watch:
+        """
+        Builds a watch from its TOML table.
+
+        Raises:
+            PlanningError: If the table lacks a key or holds an unknown one, a
+                repository is not an ``owner/repo`` name, ``version_file`` is empty,
+                or ``days`` is not a whole number of at least 1.
+
+        """
+        table = _require_table(value, what, _WATCH_KEYS, _WATCH_KEYS)
+        texts = {
+            key: require_instance(
+                str, table[key], f"{what} {key!r}", error=PlanningError
+            )
+            for key in ("repo", "tracks", "version_file")
+        }
+        days = _require_optional(int, table, "days", what)
+        bad = [key for key in ("repo", "tracks") if _REPO.fullmatch(texts[key]) is None]
+
+        if bad:
+            raise PlanningError(f"{what} {bad} must look like 'owner/repo'")
+        elif not texts["version_file"]:
+            raise PlanningError(f"{what} 'version_file' must not be empty")
+        elif days is None or days < 1:
+            raise PlanningError(f"{what} 'days' must be at least 1, not {days}")
+
+        return cls(texts["repo"], texts["tracks"], texts["version_file"], days)
+
+
+def _require_waits(table: Mapping[str, object], what: str) -> tuple[Wait, ...]:
+    """Requires an optional list of distinct external conditions to wait for."""
+    where = f"{what} 'waits_for'"
+    entries = require_listlike(table.get("waits_for", ()), where, error=PlanningError)
+    waits = tuple(
+        Wait.from_table(entry, f"{what}.waits_for[{index}]")
+        for index, entry in enumerate(entries)
+    )
+    counts = Counter(map(str, waits))
+    repeated = sorted(text for text, count in counts.items() if count > 1)
+
+    if repeated:
+        raise PlanningError(f"{where} repeats {repeated}")
+
+    return waits
 
 
 def _require_tables(
@@ -516,6 +634,7 @@ class Slice:
         flips: The reserved test ids it flips.
         issues: The nerevu/riko GitHub issue numbers it owns; an issue may have more
             than one owning slice.
+        waits_for: The external conditions it waits for before it is ready.
 
     """
 
@@ -536,6 +655,7 @@ class Slice:
     session_hours: float | None = None
     flips: tuple[str, ...] = ()
     issues: tuple[int, ...] = ()
+    waits_for: tuple[Wait, ...] = ()
 
     @cached_property
     def ref(self) -> str:
@@ -566,8 +686,9 @@ class Slice:
 
         Raises:
             PlanningError: If its landing keys conflict, its dates are out of order, it
-                carries timing without landing, a value has the wrong type, or its
-                issue numbers repeat or are not positive.
+                carries timing without landing, a value has the wrong type, its
+                issue numbers repeat or are not positive, or a ``waits_for`` entry is
+                malformed or repeats.
 
         """
         slice_id = table.get("id")
@@ -595,6 +716,7 @@ class Slice:
             session_hours=_require_optional(float, table, "session_hours", what),
             flips=_require_refs(table, "flips", what),
             issues=_require_issues(table, what),
+            waits_for=_require_waits(table, what),
         )
         landings = (built.landed is not None, bool(built.lands_with), built.deferred)
         days = [value for _, value in built.dates]
@@ -816,6 +938,7 @@ class Lane:
         blocked_by: The refs it cannot start without.
         scheduled_after: The refs it is only scheduled after.
         slices: Its slices, or its one implicit slice.
+        watch: The upstream release lag it watches, if any.
 
     """
 
@@ -828,6 +951,7 @@ class Lane:
     blocked_by: tuple[str, ...] = ()
     scheduled_after: tuple[str, ...] = ()
     slices: tuple[Slice, ...] = ()
+    watch: Watch | None = None
 
     @classmethod
     def from_table(cls, lane_id: str, value: object, what: str) -> Lane:
@@ -835,14 +959,15 @@ class Lane:
         Builds a lane from its TOML table.
 
         Raises:
-            PlanningError: If the table breaks the schema, or it self-lands without an
-                owner.
+            PlanningError: If the table breaks the schema, its ``watch`` is malformed,
+                or it self-lands without an owner.
 
         """
         table = _require_table(value, what, _LANE_KEYS)
         node_id = _require_id(lane_id, what)
         owner = _require_optional(str, table, "owner", what)
         slices = _build_slices(node_id, what, **table)
+        given = table.get("watch")
 
         if owner is None and any(not item.lands_with for item in slices):
             raise PlanningError(f"{what}: missing 'owner' for a self-landing slice")
@@ -854,6 +979,7 @@ class Lane:
             blocked_by=_require_refs(table, "blocked_by", what),
             scheduled_after=_require_refs(table, "scheduled_after", what),
             slices=slices,
+            watch=None if given is None else Watch.from_table(given, f"{what}.watch"),
         )
 
     def get_progress(self, lookup: Mapping[str, Progress]) -> Progress:
@@ -1189,10 +1315,11 @@ class PlanningData:
         """
         Every slice ready to work on, earliest milestone first.
 
-        A slice qualifies when it is self-landing, neither complete nor deferred, and
-        every ``blocked_by`` ref of its own and of its container is complete or, for a
-        decision, settled. A ``scheduled_after`` ref, like the order of a container's
-        slices, only orders work and never holds a slice back. Slices rank by the
+        A slice qualifies when it is self-landing, neither complete nor deferred,
+        waits for no external condition, and every ``blocked_by`` ref of its own and of
+        its container is complete or, for a decision, settled. A ``scheduled_after``
+        ref, like the order of a container's slices, only orders work and never holds a
+        slice back. Slices rank by the
         earliest accepted milestone each one feeds (its leg), then by work order, which
         already breaks ties by natural id; a slice that feeds no milestone ranks after
         every slice that does.
@@ -1203,6 +1330,7 @@ class PlanningData:
             for ref in self.order
             if (item := self.slices.get(ref)) is not None
             and not item.lands_with
+            and not item.waits_for
             and self._progress[ref].status not in _DONE
             and not self.get_waiting(ref)
         }

@@ -32,6 +32,7 @@ from ._import_graph import load_ast
 from ._lint_basenames import gen_basename_issues
 from ._lint_bindings import gen_binding_issues
 from ._lint_deps import gen_hook_pin_issues, gen_import_issues
+from ._lint_external import load_tripwire_reports
 from ._lint_helpers import KEPT_HELPERS, ChainReport
 from ._lint_literals import gen_literal_issues
 from ._lint_ownership import gen_ownership_issues
@@ -47,6 +48,7 @@ from ._lint_tests import (
     get_backstop,
 )
 from ._lint_typing import gen_baseline_issues, gen_typing_issues
+from ._planning import load_planning
 from ._ratchet import load_line_counts, ratchet_ceiling, ratchet_longest, report_warning
 
 try:
@@ -359,6 +361,16 @@ def _lint_bounds() -> int:
     return 1 if issues else 0
 
 
+def _lint_external() -> int:
+    """Checks the external tripwires planned work waits for against GitHub."""
+    reports = load_tripwire_reports(load_planning())
+
+    for report in reports:
+        print(report)
+
+    return 1 if any(report.state != "waiting" for report in reports) else 0
+
+
 def _lint_python(*where: str, unsafe_fixes: bool = False) -> int:
     """Checks style and formatting with ruff."""
     if not _ruff:
@@ -502,6 +514,11 @@ def _check_command() -> None:
     is_flag=True,
 )
 @click.option(
+    "--external",
+    help="Check external tripwires against GitHub (not in --all)",
+    is_flag=True,
+)
+@click.option(
     "--bindings", help="Check Workflow values are bound as flow", is_flag=True
 )
 @click.option("--tests", help="Check the test suite's tier layout", is_flag=True)
@@ -558,6 +575,7 @@ def _lint_command(
     literals: bool = False,
     deps: bool = False,
     bounds: bool = False,
+    external: bool = False,
     bindings: bool = False,
     tests: bool = False,
     basenames: bool = False,
@@ -587,6 +605,7 @@ def _lint_command(
                 literals,
                 deps,
                 bounds,
+                external,
                 bindings,
                 tests,
                 basenames,
@@ -622,6 +641,7 @@ def _lint_command(
             (yaml or all_, partial(_lint_yaml, *where)),
             (all_, partial(run_import_checks, PACKAGE_DIR, *IMPORT_CHECKS)),
             (bounds, _lint_bounds),
+            (external, _lint_external),
             (dist, twine_check),
             (check_types, partial(_lint_types, *where)),
             (verify_types, partial(_verify_types, *where)),
