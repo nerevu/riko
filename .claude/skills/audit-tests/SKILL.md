@@ -307,7 +307,9 @@ Close with:
   cuts.
 - **Scope covered**, and anything skipped.
 - **Triage handoff**: each finding marked phase-owned (tripwire / gameplan row),
-  local, or needs a decision. Triage is always the next step (see **Next step**
+  local, or needs a decision. Phase-owned is provisional: a bug a commit
+  introduced is owned only under triage's ownership test, and is otherwise a
+  local repair even in an owned area. Triage is always the next step (see **Next step**
   below).
 - **Slice plan for the fix**: broken tests first, then layout moves, then
   dedup/folds, then rules or lints. Each slice is verified by a sorted collect-id

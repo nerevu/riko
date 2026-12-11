@@ -83,7 +83,11 @@ agent sees none of the conversation, so its brief carries:
   found" with the grep terms searched) → intended artifact → every caller,
   gate, skill, or check the repair shape would affect, from searches it ran →
   for a local repair, the introducing commit and whether it is past the merge
-  point;
+  point → for a proposed phase-owned finding, the introducing-commit check:
+  the reproducer's result, run through a stable entry point, on the tree just
+  before the commit where the behavior first went wrong, and at the release tag
+  (see the "Ownership test" in §3), and which of its conditions holds, so an
+  owned disposition never rests on a reproduction at HEAD alone;
 - that it is read-only: it proposes dispositions and never edits;
 - the search rules: run `owner_grep.py` once with every finding's terms
   before any other read (see "Find the owner"), and put independent reads
@@ -155,8 +159,11 @@ ships with an entry there plus a strict-xfail canary in
 - **Local repair** — no phase owns the behavior, or the owning phase has already landed:
   fix now at the root cause, add a regression test (a row in the subject's existing
   table when one has the same shape; see `tests/__init__.py`), add a `docs/CHANGES.rst`
-  line only if the defect shipped in the last release (CHANGES is written against that
-  release; a fix for a defect introduced since gets no bullet). No prose journaling.
+  line only if the defect shipped in the last release and v0.67.0 already had it
+  (CHANGES is written against that release; a fix for a defect introduced since gets no
+  bullet, and one that first shipped after v0.67.0 is covered by the general **Fixes**
+  bullet, per "2026-introduced defects share one bullet" in `_docs/INTERNALS.md`). Run
+  the trigger at both tags to decide. No prose journaling.
   Prove each new test fails on the old code with
   `python .claude/skills/triage/fail_first.py --ref <commit before the fix>` followed by
   `-- <test files> -k <selectors>` (it never touches the working tree); a test that
@@ -188,7 +195,8 @@ ships with an entry there plus a strict-xfail canary in
   - name the introducing commit in the disposition so `/land` targets it.
 
   Only a bug from a commit at or before the merge point gets a new fix commit with the
-  ref above, plus the CHANGES line when the bug shipped in the last release.
+  ref above, plus the CHANGES line when the bug shipped in the last release and
+  v0.67.0 already had it.
 
   Code that exists only in the uncommitted working tree is **in-flight**: the user's
   phase work, not yet committed. A fix there folds into that work, with no fixup,
@@ -196,9 +204,64 @@ ships with an entry there plus a strict-xfail canary in
   `bash .claude/skills/triage/inflight.sh FILE NAME...`. A name with `HEAD=0` and
   `added_lines` above 0 is in-flight.
 
-- **Phase-owned** — a pending phase's goal or exit criteria cover it: do NOT
-  fix. Leave a strict-xfail tripwire instead (below) and record the finding
-  against the owner in its gameplan if it isn't already captured there.
+- **Phase-owned** — a pending phase's goal or exit criteria cover it, and the
+  bug meets the ownership test below: do NOT fix. Leave a strict-xfail tripwire
+  instead (below) and record the finding against the owner in its gameplan if
+  it isn't already captured there.
+
+  **A commit that adds a path claims that path works.** The work that broke
+  the claim owns the fix, not whichever phase plans to redesign the area. Before
+  calling a finding owned, find the commit where the *behavior* first went
+  wrong:
+  - Run the reproducer on the tree just before the suspected commit
+    (`git archive <commit>^ riko | tar -x -C "$(mktemp -d)"`, imported first
+    on `sys.path`), and at the last release tag.
+  - Drive it through an entry point that exists on both trees: the public call,
+    or the stream a helper wraps. Never use the helper that implements the
+    behavior today. Helpers are often added to fix bugs, so "wrong since the
+    helper was added" proves nothing.
+  - When only one path misbehaves, name that path and the commit that added it.
+
+  A finding with no reproducer to run on the old tree can't be called owned yet.
+  Treat it as undiagnosed for this check, and say so.
+
+  **Ownership test.** Two cases are owned:
+  - Behavior that was wrong, or couldn't be reached, at the release and ever
+    since, with no single commit that introduced it.
+  - A bug a commit introduced, when at least one of these holds:
+    1. **"Correct" isn't defined yet.** No current contract, gameplan line, or
+       ruling says what the right behavior is, and deciding it is the phase's
+       job. If you can state the expected result from what's already written,
+       it isn't owned.
+    2. **Every correct fix is the phase's own design.** Any smaller fix would be
+       an interim implementation the phase throws away, or would build what its
+       exit criteria forbid (that is the "Contradicts the gameplan" case). A fix
+       whose behavior carries over into the phase's design isn't interim.
+    3. **The bug was a recorded, deliberate tradeoff.** The introducing commit
+       accepted the limitation knowingly, under a ruling or with a tripwire
+       left at the time. Cite the ruling and ask the user. If no tripwire was
+       left, that miss is part of the finding.
+
+  Otherwise the bug is a local repair, even though a phase owns the area: a
+  `fixup!` when the introducing commit is past the merge point, a new `[FIX]`
+  otherwise.
+
+  These reasons never make a bug owned:
+  - A planned redesign of the area.
+  - A tripwire being cheaper than the fix.
+  - "The phase is next anyway." That keeps the local fix small; it doesn't
+    remove it. If the phase slips, the bug ships.
+
+  Weigh release status:
+  - An unreleased introducing commit sets the highest bar for "owned", since the
+    bug would ship as a new defect.
+  - A bug the release already shipped can wait for a nearby phase more easily,
+    but it still needs 1, 2, or 3.
+
+  **Guard override:** for silent data corruption, an owned bug still gets a
+  refusal guard now when a cheap one exists (raise instead of writing bad data).
+  A guard survives the redesign, so it is never interim work. It ships with the
+  tripwire.
 
 - **Contradicts the gameplan** — the "obvious fix" builds something a phase's
   exit criteria prohibit (its DELETE list, or an explicit "no X" ruling):
@@ -213,10 +276,13 @@ handle each part under its own rule.
 Before writing any fix, test, or tripwire, write the proposed disposition
 for every finding as a list (not a table), one line per finding: finding →
 disposition → the gameplan line that decides it → the artifact you intend to
-produce. Write it as visible text before the questions, where it stays in
-the transcript once the dialog closes; a paraphrase or summary sentence does
-not count. This is a hard gate: if the list is not yet on screen, write it
-before calling AskUserQuestion, even when every finding looks obvious.
+produce → for an owned one, the introducing-commit check (the commit where the
+behavior first went wrong, or "wrong at the release and ever since") and the
+ownership condition that holds. Write it as visible text before the questions,
+where it stays in the transcript once the dialog closes; a paraphrase or
+summary sentence does not count. This is a hard gate: if the list is not yet
+on screen, write it before calling AskUserQuestion, even when every finding
+looks obvious.
 
 Below the list, for every finding with a choice to make (a shape, an owner, a
 split, a gameplan change), write a short block in this order:
