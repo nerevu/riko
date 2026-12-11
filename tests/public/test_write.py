@@ -391,6 +391,13 @@ class _UnseekableText(StringIO):
 # Formats appended onto a file whose last line has no line ending, and their options.
 UNTERMINATED_APPENDS = [
     pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
+    pytest.param(
+        "csv",
+        {"skip_header": True, "bom": True},
+        b"x\r\n0",
+        b"x\r\n0\n1\r\n",
+        id="csv-bom",
+    ),
     pytest.param("jsonl", {}, b'{"x": 0}', b'{"x": 0}\n{"x": 1}\n', id="jsonl"),
 ]
 

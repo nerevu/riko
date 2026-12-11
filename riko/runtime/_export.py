@@ -114,16 +114,26 @@ def _build_appended_rows(items: Items, path: Path, encoding: str) -> Items:
 
 
 def _build_content(
-    items: Items, fmt: Formats, encoding: str, **options: object
+    items: Items,
+    fmt: Formats,
+    encoding: str,
+    *,
+    is_append: bool = False,
+    **options: object,
 ) -> ConversionOutput:
-    """Builds the serialized content an export writes."""
+    """
+    Builds the serialized content an export writes.
+
+    Drops ``bom`` when the encoding writes its own, or when appending to a non-empty
+    file.
+    """
     marked = _build_encoder(encoding).encode("x")
     writes_bom = marked != _build_encoder(encoding, True).encode("x")
 
     if fmt in ENCODING_FORMATS:
         options["encoding"] = encoding
 
-    if options.get("bom") and writes_bom:
+    if options.get("bom") and (writes_bom or is_append):
         options["bom"] = False
 
     return serialize_items(items, fmt, **options)
@@ -394,23 +404,27 @@ def export(
         fmt = _require_export_format(typ)
         text_encoding = _resolve_option(encoding, ENCODING)
         writer_mode = _resolve_option(mode, "wb+")
+        is_append = False
 
         if isinstance(f, (str, PathLike)):
+            path = Path(f)
+            append_mode = "a" in writer_mode
+            is_append = append_mode and path.is_file() and path.stat().st_size > 0
+
             if not _WRITING_MODES.intersection(writer_mode):
                 msg = "Export mode {!r} neither truncates, creates, nor appends"
                 raise ValueError(msg.format(writer_mode))
-            elif "a" in writer_mode and fmt not in FILE_APPEND_FORMATS:
+            elif append_mode and fmt not in FILE_APPEND_FORMATS:
                 msg = "The {} format does not support append mode {!r}"
                 raise ValueError(msg.format(fmt, writer_mode))
-            elif (
-                fmt == Formats.CSV and "a" in writer_mode and options.get("skip_header")
-            ):
-                items = _build_appended_rows(items, Path(f), text_encoding)
+            elif fmt == Formats.CSV and append_mode and options.get("skip_header"):
+                items = _build_appended_rows(items, path, text_encoding)
 
-        content = _build_content(items, fmt, text_encoding, **options)
-        args = (f, content, writer_mode, text_encoding)
+        bargs = (items, fmt, text_encoding)
+        content = _build_content(*bargs, is_append=is_append, **options)
+        wargs = (f, content, writer_mode, text_encoding)
         result = _write_destination(
-            *args,
+            *wargs,
             chunksize=_resolve_option(chunksize, None),
             length=_resolve_option(length, 0),
             bar_len=_resolve_option(bar_len, 50),
