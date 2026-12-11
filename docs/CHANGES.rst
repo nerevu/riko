@@ -300,7 +300,6 @@ Fixes
   - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
   - ``rssitembuilder`` now supplies a default date instead of ``None`` when an item's
     ``pubDate`` reads a missing field.
-  - ``export`` now accurately returns the number of bytes written to a file.
 
 Dev
 ~~~
