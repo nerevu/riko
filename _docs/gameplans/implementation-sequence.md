@@ -2987,10 +2987,11 @@ lands as sub-slices, each leaving the suite green (user):
   `[one-task]` (the source's reads and close share one task) and `[deadline]` (a cancel
   scope the source opens around its reads interrupts a later read). Flips the
   split-source shutdown bound and `[asyncio-worker]` (reshaped to set an owner, since
-  that row builds no execution). `_close_failed_run`'s separate `fail_after` budget also
-  folds into the execution's one shared cleanup budget; it is not one of the three
-  unbounded shields. C5 also owns the all-branches cardinality latch (its tripwire is
-  under `strict` below).
+  that row builds no execution). `_close_shielded`'s separate `fail_after` budget, which
+  the close of an open run now shares with a failed build's, also folds into the
+  execution's one shared cleanup budget; it is not one of the three unbounded shields.
+  C5 also owns the all-branches cardinality latch (its tripwire is under `strict`
+  below).
 - **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
   borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
   mapped-node streaming in both colors. When C6 rewrites the async execution's

@@ -362,7 +362,9 @@ CLASS_HISTORY = {
             "auto_close wrappers kept pulling their source; a close-once guard, not a "
             "close call); <[CHANGE] Run resources and fan-in in one task> (12-09 "
             "stopping a pool stream cut its source's awaiting cleanup short; the close "
-            "ran inside the cancelled pool, not line-scannable)"
+            "ran inside the cancelled pool, not line-scannable); <[FIX] Shield and "
+            "bound an open run's close> (12-10 an async open block's close skipped the "
+            "shielded, bounded shutdown; a caller-task close, not line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
