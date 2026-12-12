@@ -211,7 +211,7 @@ def cast_literal(content: BasicValue | bool) -> BasicArg:
         'foo'
 
     """
-    if isinstance(content, (bool, int, float, Decimal)):
+    if not isinstance(content, str):
         parsed = content
     elif content.lower() in {"true", "false"}:
         parsed = loads(content.lower())

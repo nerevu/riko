@@ -281,8 +281,10 @@ Fixes
     terminal's next value instead of joining the reference itself as text.
   - ``typecast`` to ``int`` yields its default for ``"inf"`` and out-of-range values.
   - ``filter`` resolves relative dates like ``"today"`` per evaluation, so they advance.
-  - A ``sort`` rule without a ``type`` no longer raises ``TypeError`` when some items
-    lack the field and the rest hold dates.
+  - A ``sort`` rule without a ``type`` no longer raises when some items lack the field
+    and the rest hold dates.
+  - A ``bool`` ``sort`` rule over a nested value, e.g., a mapping, now sorts the value
+    by truthiness instead of raising ``AttributeError``.
   - ``join`` with ``join_key`` or ``other_join_key`` set to ``""`` matches items on
     their ``""`` field instead of raising ``IndexError``.
   - ``count`` and ``sum`` now honor a ``""`` group field instead of ignoring it.
