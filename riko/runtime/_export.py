@@ -412,8 +412,9 @@ def export(
             elif append_mode and fmt not in FILE_APPEND_FORMATS:
                 msg = "The {} format does not support append mode {!r}"
                 raise ValueError(msg.format(fmt, writer_mode))
-            elif fmt == Formats.CSV and append_mode and options.get("skip_header"):
+            elif fmt == Formats.CSV and is_append:
                 items = _build_appended_rows(items, path, text_encoding)
+                options["skip_header"] = True
 
         bargs = (items, fmt, text_encoding)
         content = _build_content(*bargs, is_append=is_append, **options)

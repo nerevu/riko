@@ -2058,7 +2058,8 @@ Invariants worth stating:
   `export` to a path does the same, comparing the tail with the newline in its
   `encoding` and writing it only before content (an empty append leaves the file alone);
   it refuses a `mode` that neither truncates, creates, nor appends (`r+b`). A
-  `skip_header` csv append writes rows in the file's header order and raises before
+  csv append to a non-empty file skips the header whether or not `skip_header` is set,
+  writes rows in the file's header order and raises before
   writing on a field the header lacks, reading a header that starts with a byte order
   mark. A binary `mode` encodes text once through one incremental encoder, and a text
   `mode` leaves encoding to the file handle; either skips the byte order mark on an
