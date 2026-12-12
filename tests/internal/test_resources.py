@@ -565,6 +565,70 @@ SEED_CONTEXT_RESOURCES = [
 ]
 
 
+def _build_exit_failing(tag: str) -> LifecycleFactory[str]:
+    def lifecycle() -> Generator[str]:
+        try:
+            yield tag
+        finally:
+            raise RuntimeError(f"{tag} exit failed")
+
+    return lifecycle
+
+
+def _pass_item(item: Item, a: str, b: str) -> Item:
+    return item
+
+
+def _fail_second_item(item: Item, a: str, b: str) -> Item:
+    if item.get("x") == 1:
+        raise ValueError("step failed")
+
+    return item
+
+
+def _build_exit_failing_pipeline(fn: Callable[..., Item]) -> Pipeline:
+    return (
+        Pipeline()
+        .map(fn, resources=("a", "b"))
+        .with_resource("a", _build_exit_failing("a"))
+        .with_resource("b", _build_exit_failing("b"))
+        .with_execution(executor="inline")
+    )
+
+
+def _read_run(pipeline: Pipeline, early: bool) -> None:
+    with pipeline.open(iter([{"x": 0}, {"x": 1}])) as run:
+        for _ in run:
+            if early:
+                break
+
+
+async def _aread_run(pipeline: Pipeline, early: bool) -> None:
+    async with pipeline.open(iter([{"x": 0}, {"x": 1}])) as run:
+        async for _ in run:
+            if early:
+                break
+
+
+def _get_context_chain(error: BaseException | None) -> list[str]:
+    chain = []
+
+    while error is not None:
+        chain.append(str(error) or type(error).__name__)
+        error = error.__context__
+
+    return chain
+
+
+# A run whose two resources both fail to exit: read to the end, left at the first item,
+# or stopped by a failing step. Each exit failure chains to the one before it.
+EXIT_FAILURE_CHAINS = [
+    pytest.param(_pass_item, False, [], id="exhausted"),
+    pytest.param(_pass_item, True, ["GeneratorExit"], id="early-break"),
+    pytest.param(_fail_second_item, False, ["step failed"], id="failing-step"),
+]
+
+
 class TestResourceAcquisition:
     def test_sync_cleanup_closes_a_dual_client_with_close(self) -> None:
         client = _DualClient()
@@ -819,6 +883,16 @@ class TestResourceAcquisition:
 
         notes = getattr(info.value, "__notes__", [])
         assert any("cleanup failed" in note for note in notes)
+
+    @pytest.mark.parametrize(("fn", "early", "tail"), EXIT_FAILURE_CHAINS)
+    def test_a_run_raises_every_failing_resource_exit_in_order(self, fn, early, tail):
+        pipeline = _build_exit_failing_pipeline(fn)
+
+        with pytest.raises(RuntimeError) as info:
+            _read_run(pipeline, early)
+
+        chain = _get_context_chain(info.value)
+        assert chain == ["a exit failed", "b exit failed", *tail]
 
     @skipif_sync
     @pytest.mark.parametrize("build", SYNC_HANGING_CLEANUPS)
@@ -1510,6 +1584,19 @@ class TestAsyncResourceAcquisition:
 
         notes = getattr(info.value, "__notes__", [])
         assert any("cleanup failed" in note for note in notes)
+
+    @pytest.mark.parametrize(("fn", "early", "tail"), EXIT_FAILURE_CHAINS)
+    @async_test
+    async def test_a_run_raises_every_failing_resource_exit_in_order(
+        self, fn, early, tail
+    ):
+        pipeline = _build_exit_failing_pipeline(fn)
+
+        with pytest.raises(RuntimeError) as info:
+            await _aread_run(pipeline, early)
+
+        chain = _get_context_chain(info.value)
+        assert chain == ["a exit failed", "b exit failed", *tail]
 
     @pytest.mark.xfail(
         strict=True,

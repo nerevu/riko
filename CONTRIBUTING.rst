@@ -353,7 +353,8 @@ doctests show real returned values.
 - Keep pipelines single-use and iterator semantics explicit.
 - Chain an error to the one it extends via ``raise NewError(...) from error``, or
   ``with_cause`` for an error raised later. Record a failure beside a primary error with
-  ``log_failures`` or ``raise_failures``. Don't manually set ``__cause__`` or call
+  ``log_failures`` or ``raise_failures``, and raise a stored failure later with
+  ``raise_stored`` so its context survives. Don't manually set ``__cause__`` or call
   ``add_note``.
 - Add type annotations for new public and extension-facing code.
 - Let ``ruff`` format code instead of hand-tuning style around the formatter.

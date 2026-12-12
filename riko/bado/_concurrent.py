@@ -47,7 +47,7 @@ from typing import TYPE_CHECKING, Literal, Self
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import CancelledCallError
 from riko.base._funcutils import call_if_distinct
-from riko.base._iterutils import maybe_closing, raise_failures
+from riko.base._iterutils import maybe_closing, raise_failures, raise_stored
 from riko.types._io import resolve_closer
 
 from ._aiterutils import as_async, async_flatten, maybe_aclosing
@@ -595,7 +595,7 @@ class HostedStream[T, S]:
     def _raise_held(self, kind: Literal["read", "close"]) -> None:
         """Raises the held ``kind`` failure once."""
         if (failure := self._failures.pop(kind, None)) is not None:
-            raise failure
+            raise_stored(failure)
 
     def __aiter__(self) -> Self:
         return self
