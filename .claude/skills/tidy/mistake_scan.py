@@ -580,7 +580,9 @@ CLASS_HISTORY = {
             "read as end of stream); <[FIX] Let lifecycles suppress open-block errors> "
             "(12-10 an open block's suppressing lifecycle could not suppress its "
             "error; not line-scannable); <[FIX] Raise on an append to an unreadable "
-            "file> (12-11 write-only append newline)"
+            "file> (12-11 write-only append newline); <[FIX] Keep every failing "
+            "resource exit in async runs> (12-11 async exit chain; found by "
+            "failure-propagation probe)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "

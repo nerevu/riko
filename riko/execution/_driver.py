@@ -33,7 +33,7 @@ from riko.bado._backend import (
 from riko.bado._util import HostedTask
 from riko.base._exceptions import PipelineError, PipelineStateError, get_exc_info
 from riko.base._funcutils import resolve_default
-from riko.base._iterutils import log_failures, with_cause
+from riko.base._iterutils import log_failures, raise_stored, with_cause
 
 from ._execution import Acquired, Acquisition, FailedAcquisition
 
@@ -261,7 +261,7 @@ class _LeafHost:
     def start_soon(self, context: Context, func: _Leaf) -> None:
         """Starts a leaf in ``context``, or queues it until the group is up."""
         if self.failure is not None:
-            raise self.failure
+            raise_stored(self.failure)
 
         if self._group is not None:
             context.run(self._group.start_soon, func)
@@ -376,7 +376,7 @@ class Driver:
     def _require_open(self, action: str) -> None:
         """Requires a driver that has neither failed nor begun to stop."""
         if self._failure is not None:
-            raise self._failure
+            raise_stored(self._failure)
 
         if self._exc_info is not None:
             raise _build_closing_error(action)
@@ -616,7 +616,7 @@ class Driver:
         if self._failure is None and late is not None:
             log_failures("the cancelled call", late, primary=closing)
 
-        raise resolve_default(self._failure, closing)
+        raise_stored(resolve_default(self._failure, closing))
 
     def guard(self) -> _Guard:
         """
@@ -704,6 +704,6 @@ class Driver:
         self.timed_out |= wait.cancelled_caught
 
         if self._failure is not None and not wait.cancelled_caught:
-            raise self._failure
+            raise_stored(self._failure)
 
         return self._suppressed and not wait.cancelled_caught
