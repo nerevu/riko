@@ -403,7 +403,9 @@ CLASS_HISTORY = {
             "(12-02 skip_if empty field); 59258c71 (12-02 empty subkey dynamic; "
             "`conf_is_dynamic` presence test, not a falsy test); 5eb6b6c5 (12-02 "
             "rssitembuilder pubDate read as None; setdefault keeps a present None); "
-            "72ca1a9a (12-03 empty assign fallback)"
+            "72ca1a9a (12-03 empty assign fallback); <[FIX] Read an empty field name "
+            'as a field> (12-12 a `field` of `""` read the whole item; a falsy test '
+            "inside an `and`, not line-scannable; found by truthiness probe)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (

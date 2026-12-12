@@ -1317,7 +1317,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
 
         if prepared.static_casted:
             field_func, pre_casted_extract, pre_casted_conf = prepared.static_casted
-            field = prepared.opts.get("field", "") if field is None else field
+            field = prepared.opts.get("field") if field is None else field
             parsed_field = get_field(input_, field=field)
             casted_field = field_func(parsed_field)
             orig_item = input_

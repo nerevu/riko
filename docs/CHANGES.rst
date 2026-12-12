@@ -275,6 +275,7 @@ Fixes
     - A dotted path (e.g., ``a.b``) now reads as missing when ``a`` holds text or a
       number, instead of returning ``a``'s value.
     - An ``assign`` of ``""`` names the field ``""`` instead of the module's name.
+    - A ``field`` of ``""`` reads the field ``""`` instead of the whole item.
 
   - A pipe with no module is now named after its function instead of crashing.
   - ``strconcat`` now resolves a ``terminal`` reference in a ``part`` list to that

@@ -253,14 +253,15 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
 
 
 def get_field(
-    item: ItemOrValue | None = None, field: str = "", **_: object
+    item: ItemOrValue | None = None, field: str | None = None, **_: object
 ) -> ItemValue:
     """
     Gets a configured field from an item.
 
     Keyword Args:
         item: Mapping, ``DotDict``, or scalar value to inspect.
-        field: Field name to read; an empty name returns ``item`` unchanged.
+        field: Field name to read (``""`` is a name like any other). ``None`` returns
+            ``item`` unchanged.
 
     Returns:
         The requested field value, ``None`` when a mapping lacks the field, or ``item``
@@ -272,6 +273,8 @@ def get_field(
         >>> get_field({"title": "hello"})
         {'title': 'hello'}
         >>> get_field({"title": "hello"}, "missing")
+        >>> get_field({"": "blank", "title": "hello"}, "")
+        'blank'
 
     """
-    return item.get(field) if field and is_mapping(item) else item
+    return item.get(field) if field is not None and is_mapping(item) else item
