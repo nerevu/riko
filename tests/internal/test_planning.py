@@ -1454,10 +1454,15 @@ FORWARD_TRACK_FIELDS = [
                 "ref": "R91.b",
                 "title": "Second slice",
                 "status": "next_up",
-                "detail": "",
+                "detail": "Prose.",
                 "card": "r91",
             },
-            {"ref": "M90", "title": "First release", "status": "pending", "detail": ""},
+            {
+                "ref": "M90",
+                "title": "First release",
+                "status": "pending",
+                "detail": "First release",
+            },
             {
                 "ref": "R92",
                 "title": "Side",
@@ -1645,6 +1650,18 @@ class TestBuildForwardTrack:
         assert isinstance(found, list)
         assert [card["ref"] for card in cards] == ["R91", "R90", "R100"]
         assert [phase["id"] for phase in found] == ["R90", "R91", "R100"]
+
+    def test_gate_lists_what_its_prerequisites_bring(self):
+        phases = {
+            "R90": {"area": "core", "slices": [{"id": "a"}, {"id": "b"}]},
+            "R91": {"area": "core", "blocked_by": ["R90"]},
+        }
+        plan = {"phases": phases, "milestones": {"M90": {"blocked_by": ["R91"]}}}
+        data = PlanningData.from_documents({"plan": plan}, {})
+        track = build_forward_track(data, _TRACK_SNAPSHOT, _TRACK_PAGE, [])
+        rows = _find(track, "milestones", "M90", "prerequisites")
+        assert isinstance(rows, list)
+        assert sorted(row["ref"] for row in rows) == ["R90.a", "R90.b", "R91"]
 
     def test_work_lists_ready_then_pending_then_done(self):
         slices = [

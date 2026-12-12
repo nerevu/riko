@@ -905,18 +905,27 @@ def _gen_prerequisites(
     data: PlanningData, node: Node, focus: str, **statuses: str
 ) -> Iterator[dict[str, object]]:
     """
-    Generates a milestone's prerequisites in order, each with its Markdown reason.
+    Generates a milestone's prerequisites in work order, each with its Markdown reason.
 
-    A prerequisite that is a planning phase the view shows takes that phase's status;
-    any other counts as next up while it is in progress, in design, the focus slice, or
-    one of the next slices. A prerequisite in an open planning phase names that phase's
-    card. The reason is its prose, or its title while it has none.
+    The prerequisites are everything the release needs that no earlier release brings:
+    its direct prerequisites plus each ref it gates through them. A container drops out
+    when its slices are listed. A prerequisite that is a planning phase the view shows
+    takes that phase's status; any other counts as next up while it is in progress, in
+    design, the focus slice, or one of the next slices. A prerequisite in an open
+    planning phase names that phase's card. The reason is the milestone's prose for a
+    direct prerequisite, or else the ref's goal sentence.
     """
-    for ref in node.blocked_by:
+    direct = set(node.blocked_by)
+    gated = [r for r in data.order if r in direct or data.get_gate(r) == node.id]
+    containers = {c for r in gated if (c := _get_container(data, r)) != r}
+
+    for ref in (r for r in gated if r not in containers):
         reason = data.reasons.get((node.id, ref))
         parts = () if reason is None else (reason.detail, reason.title)
-        detail = next((part for part in parts if part is not None and part != ""), "")
-        yield _build_gate_row(data, ref, focus, detail, **statuses)
+        found = (part for part in parts if part is not None and part != "")
+        yield _build_gate_row(
+            data, ref, focus, next(found, _get_detail(data, ref)), **statuses
+        )
 
 
 def _gen_followers(
