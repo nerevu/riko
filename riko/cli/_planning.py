@@ -906,8 +906,9 @@ class Node:
         """
         Gets its progress, reading its slices' hosts and prerequisites from ``lookup``.
 
-        A milestone is complete once landed and in progress once any of its own
-        prerequisites is complete; a planning phase combines its slices.
+        A milestone is complete once landed and in progress once any prerequisite in
+        ``lookup`` has started. A milestone's ``lookup`` holds no milestones, so only
+        its work prerequisites count. A planning phase combines its slices.
         """
         found = (lookup.get(ref) for ref in self.blocked_by)
         statuses = {progress.status for progress in gen_non_null(found)}
@@ -916,7 +917,7 @@ class Node:
             result = _combine(*(item.get_progress(lookup) for item in self.slices))
         elif self.landed is not None:
             result = Progress("complete", self.landed)
-        elif "complete" in statuses:
+        elif statuses & _STARTED:
             result = Progress("in_progress")
         else:
             result = Progress("planned")
@@ -1269,14 +1270,24 @@ class PlanningData:
     def _positions(self) -> Mapping[str, int]:
         return {ref: index for index, ref in enumerate(self.order)}
 
+    def _is_milestone(self, ref: str) -> bool:
+        """Checks whether a ref is a milestone."""
+        node = self.containers.get(ref)
+        return isinstance(node, Node) and node.kind == "milestone"
+
     @cached_property
     def _progress(self) -> Mapping[str, Progress]:
         progress: dict[str, Progress] = {}
+        work: dict[str, Progress] = {}
 
         for ref in self.order:
             owner = self.containers.get(ref)
             record = self.slices[ref] if owner is None else owner
-            progress[ref] = record.get_progress(progress)
+            is_milestone = self._is_milestone(ref)
+            progress[ref] = record.get_progress(work if is_milestone else progress)
+
+            if not is_milestone:
+                work[ref] = progress[ref]
 
         return progress
 
@@ -1357,11 +1368,6 @@ class PlanningData:
             if not item.lands_with and self._progress[item.ref].status not in _DONE
         }
         return {ref: leg for ref, leg in legs.items() if leg is not None}
-
-    def _is_milestone(self, ref: str) -> bool:
-        """Checks whether a ref is a milestone."""
-        node = self.containers.get(ref)
-        return isinstance(node, Node) and node.kind == "milestone"
 
     def _gen_accepted(self, *refs: str) -> Iterator[str]:
         """Generates the accepted milestones among refs."""

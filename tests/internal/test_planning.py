@@ -292,8 +292,15 @@ PLANNING_STATUSES = [
         {"X1": {"started": _DAY1}},
         {"MX": {"blocked_by": ["X1"]}},
         "MX",
-        "planned",
+        "in_progress",
         id="milestone-started-prerequisite",
+    ),
+    pytest.param(
+        {"X1": {"started": _DAY1}},
+        {"MX": {"blocked_by": ["X1"]}, "MY": {"blocked_by": ["MX"]}},
+        "MY",
+        "planned",
+        id="milestone-started-milestone-prerequisite",
     ),
     pytest.param(
         {"X1": _LANDED, "X2": {"blocked_by": ["X1"]}},
