@@ -767,9 +767,6 @@ class Fetch[B: (Literal[True], Literal[False])]:
     """
     Opens a url or file as an iterable byte or text stream.
 
-    A source that cannot be opened raises its error (e.g., a ``URLError`` wrapping a
-    missing file, or a ``requests`` error), as the asynchronous opener does.
-
     Args:
         url: The resource to open.
 
@@ -782,6 +779,10 @@ class Fetch[B: (Literal[True], Literal[False])]:
 
     Raises:
         TypeError: If ``url`` is empty.
+        URLError: If the source cannot be opened (``reason`` names the missing file).
+
+        requests.HTTPError: If the response reports a client or server error (4xx or 5xx
+            status).
 
     Examples:
         >>> from riko import get_path
