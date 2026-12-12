@@ -15,8 +15,6 @@ Examples:
 
 from __future__ import annotations
 
-import csv
-from contextlib import suppress
 from io import BytesIO, StringIO
 from itertools import chain
 from os import PathLike
@@ -28,7 +26,6 @@ from meza import io
 from riko.base._config import ENCODING
 from riko.base._sentinels import MISSING, MissingType
 from riko.definitions._targets import FILE_APPEND_FORMATS
-from riko.io._reencode import gen_without_bom
 from riko.io._serialization import (
     CONVERSION_FUNCS,
     ENCODING_FORMATS,
@@ -39,6 +36,7 @@ from riko.io._sync import (
     build_encoder,
     ends_with_newline,
     get_newline,
+    read_csv_header,
     resolve_append_encoding,
 )
 from riko.types._enums import Formats
@@ -90,14 +88,9 @@ def _build_appended_rows(items: Items, path: Path, encoding: str) -> Items:
         ValueError: If a record has a field the header lacks. Nothing is written then.
 
     """
-    records, header = list(items), []
+    records = list(items)
 
-    with suppress(FileNotFoundError):
-        if path.stat().st_size:
-            with path.open(encoding=encoding, newline="") as handle:
-                header = next(csv.reader(gen_without_bom(handle)), [])
-
-    if header:
+    if header := read_csv_header(path, encoding):
         if unknown := sorted(set(chain.from_iterable(records)).difference(header)):
             msg = f"Cannot append fields {unknown} to a csv file with {header=}"
             raise ValueError(msg)

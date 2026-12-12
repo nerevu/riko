@@ -2704,24 +2704,25 @@ migration also re-pairs the async write twins that drifted from their sync mirro
 `TestAsyncWriteExecution::test_whole_stream_writes_one_document` mirrors
 `TestWriteFramed::test_sink_writes_one_document` (all in `tests/internal/test_io.py`);
 give them mirrored names and classes then, not ahead of the migration (test audit
-2026-11-24). Appending to an existing CSV writes the new rows in the first new item's
-key order rather than the existing header's (`_gen_csv_records`; repo audit triage
-2026-11-27); whichever shape this phase picks writes appended rows in the existing
-header's column order. Tripwire:
-`tests/internal/test_io.py::TestCsv::test_append_follows_the_existing_header_order`.
-`export`'s destination path (`f`, `riko/runtime/_export.py`) folds into the write
-session here (or is dropped), so writing to a destination has one authority; until then
-`export` refuses an append `mode` for a whole-document format, mirroring `FileTarget`'s
-rule through the shared `FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`), and ends
-an unterminated last line before appending to a path through the write session's
-`ends_with_newline` probe (`riko/io/_sync.py`), which this phase folds as well. A
-`utf-16`/`utf-32` append to a path takes its byte order from the file's byte order mark
-through `resolve_append_encoding` (`riko/io/_sync.py`) before anything reads the
-encoding; when the session gains an encoding, its appends resolve through the same
-probe, so session appends keep a file's byte order too. `export`'s `mode` is an `open()`
-mode string until then (it refuses one that neither truncates, creates, nor appends,
-such as `r+b`); folding the path gives it the session's `WriteMode` vocabulary, and the
-probe and its `aends_with_newline` twin move with the accessor reshape above.
+2026-11-24). A CSV append writes its rows in the existing header's column order in both
+the session and `export`, which share `read_csv_header` (`riko/io/_sync.py`; landed
+2026-12-11 ahead of this phase, superseding the 2026-11-27 tripwire); whichever shape
+this phase picks keeps that, and the `Pipeline.write` rows of
+`tests/public/test_append_framing.py::TestAppendFraming` (strict xfail until write nodes
+execute) check it end to end. `export`'s destination path (`f`,
+`riko/runtime/_export.py`) folds into the write session here (or is dropped), so writing
+to a destination has one authority; until then `export` refuses an append `mode` for a
+whole-document format, mirroring `FileTarget`'s rule through the shared
+`FILE_APPEND_FORMATS` (`riko/definitions/_targets.py`), and ends an unterminated last
+line before appending to a path through the write session's `ends_with_newline` probe
+(`riko/io/_sync.py`), which this phase folds as well. A `utf-16`/`utf-32` append to a
+path takes its byte order from the file's byte order mark through
+`resolve_append_encoding` (`riko/io/_sync.py`) before anything reads the encoding; when
+the session gains an encoding, its appends resolve through the same probe, so session
+appends keep a file's byte order too. `export`'s `mode` is an `open()` mode string until
+then (it refuses one that neither truncates, creates, nor appends, such as `r+b`);
+folding the path gives it the session's `WriteMode` vocabulary, and the probe and its
+`aends_with_newline` twin move with the accessor reshape above.
 
 **R5C.add: Common effect runtime.** `WriteNode`/`ActionNode` execute through the common
 effect runtime and report `WriteResult`/`ActionResult` through `EventSink`.

@@ -20,6 +20,7 @@ Attributes:
 
 from __future__ import annotations
 
+import csv
 import typing
 from codecs import (
     BOM_UTF16_BE,
@@ -49,7 +50,7 @@ from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, is_missing_type
 from riko.types._io import resolve_user_agent
 
-from ._reencode import TextReencoder
+from ._reencode import TextReencoder, gen_without_bom
 
 if TYPE_CHECKING:
     from codecs import StreamReader
@@ -678,6 +679,36 @@ def resolve_append_encoding(path: Path, encoding: str = ENCODING) -> str:
 
     marked = (codec for mark, codec in orders.items() if head.startswith(mark))
     return next(marked, encoding)
+
+
+def read_csv_header(path: Path, encoding: str = ENCODING) -> tuple[str, ...]:
+    """
+    Reads the field names on ``path``'s first csv row.
+
+    Args:
+        path: The csv file to read.
+
+    Keyword Args:
+        encoding: The file's text encoding. A leading byte order mark is skipped.
+
+    Returns:
+        The header's field names, or an empty tuple when ``path`` is missing or empty.
+
+    Examples:
+        >>> with get_temp_path("items.csv") as temp_path:
+        ...     read_csv_header(temp_path)
+        ...     _ = temp_path.write_bytes("\\ufeffx,y\\r\\n".encode("utf-16-le"))
+        ...     read_csv_header(temp_path, "utf-16-le")
+        ()
+        ('x', 'y')
+
+    """
+    header: list[str] = []
+
+    with suppress(FileNotFoundError), path.open(encoding=encoding, newline="") as f:
+        header = next(csv.reader(gen_without_bom(f)), [])
+
+    return tuple(header)
 
 
 def ends_with_newline(path: Path, encoding: str = ENCODING) -> bool:

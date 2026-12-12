@@ -28,7 +28,7 @@ from riko.definitions._write import (
 )
 from riko.io._reencode import BytesReencoder, IterStringIO, Reencoder
 from riko.io._serialization import serialize_items
-from riko.io._sync import ends_with_newline
+from riko.io._sync import ends_with_newline, read_csv_header
 from riko.types._enums import FmtLike, Formats, StrLike
 
 if TYPE_CHECKING:
@@ -231,17 +231,19 @@ class _SyncFileWriteSession(_FileWriteSession):
 
         A framed format defers all destination I/O to :meth:`finalize`. So if aborted,
         the session never mutates the file. An incremental append inspects the existing
-        file's content and trailing newline once and tracks that state in memory rather
-        than re-reading the destination.
+        file's content, trailing newline, and csv header.
 
         """
+        if self.append_mode and self.csv_format:
+            self._fields = read_csv_header(self.path) or None
+
         if self._incremental:
             self._handle = self.path.open(self.file_mode)
 
     def _serialize(
         self, items: Items, validate: bool = False
     ) -> ConversionOutput | str:
-        if validate:
+        if validate or self._fields is not None:
             items = self._gen_csv_records(items)
 
         kwargs = {"skip_header": self.skip_header} if self.csv_format else {}
@@ -434,6 +436,9 @@ class _AsyncFileWriteSession(_FileWriteSession):
         return self._skip_header
 
     async def aacquire(self) -> None:
+        if self.append_mode and self.csv_format:
+            self._fields = await asyncify(read_csv_header, self.path) or None
+
         if self._incremental:
             self._ahandle = await async_open(self.path, self.file_mode)
 
@@ -442,7 +447,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
     ) -> ConversionOutput | str:
         collected = await alist(items)
 
-        if validate:
+        if validate or self._fields is not None:
             collected = self._gen_csv_records(collected)
 
         args = (serialize_items, collected, self.fmt)

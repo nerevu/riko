@@ -103,14 +103,6 @@ ATOMIC_PUBLICATION_PENDING = pytest.mark.xfail(
     reason="atomic replace-write publication is not yet implemented",
 )
 
-# An appended CSV row follows the existing header, not the new item's key order.
-CSV_HEADER_ORDER_PENDING = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="appending CSV rows in the existing header's column order is not yet "
-    "implemented",
-)
-
 FETCH_TIMEOUT_SCRIPT = """
 import json
 import sys
@@ -1195,7 +1187,6 @@ class TestCsv:
         with pytest.raises(ValueError, match="not in the CSV header"):
             list(write_through(rows, build_write(path), terminating=_never))
 
-    @CSV_HEADER_ORDER_PENDING
     def test_append_follows_the_existing_header_order(self, tmp_path):
         path = tmp_path / "out.csv"
         path.write_bytes(b"a,b\r\n1,2\r\n")
@@ -1488,6 +1479,13 @@ class TestAsyncWriteExecution:
         stream = awrite_through(as_async(rows), build_write(path), terminating=_never)
         _ = [item async for item in stream]
         assert path.read_bytes() == b"a,b\r\n1,2\r\n3,4\r\n"
+
+    @async_test
+    async def test_append_follows_the_existing_header_order(self, tmp_path):
+        path = tmp_path / "out.csv"
+        path.write_bytes(b"a,b\r\n1,2\r\n")
+        await _asink(as_async([{"b": 20, "a": 10}]), path, "append")
+        assert path.read_bytes() == b"a,b\r\n1,2\r\n10,20\r\n"
 
     @async_test
     async def test_graceful_close_finalizes_prefix(self, tmp_path):
