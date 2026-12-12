@@ -37,6 +37,7 @@ from urllib.parse import quote, urlparse
 
 from riko.base._dateutils import load_local_tz, tt_to_datetime
 from riko.base._funcutils import compose, noop
+from riko.base._iterutils import raise_translated
 from riko.base._logging import get_logger
 from riko.base.currencies import CURRENCY_CODES
 from riko.base.locations import LOCATIONS
@@ -332,7 +333,7 @@ def _resolve_date_text(value: str, *, try_local_tz: bool) -> date | None:
     return _date
 
 
-def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:  # noqa: C901
+def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None:
     """
     Normalizes a date-like value to a timezone-aware ``datetime``.
 
@@ -382,11 +383,10 @@ def cast_datetime(value: DateLike, *, try_local_tz: bool = False) -> dt | None: 
         else:
             msg = f"cast_datetime got a value that is not date-like: {value!r}"
             raise TypeError(msg)
-    except (OverflowError, OSError) as err:
-        if isinstance(err, OSError) and err.errno != EOVERFLOW:
-            raise
-
-        raise ValueError(f"cast_datetime got a date out of range: {value!r}") from err
+    except (OverflowError, OSError) as cause:
+        overflow = not isinstance(cause, OSError) or cause.errno == EOVERFLOW
+        msg = f"cast_datetime got a date out of range: {value!r}"
+        raise_translated(ValueError(msg) if overflow else None, cause)
 
     if _date is None:
         result = None

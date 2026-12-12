@@ -41,7 +41,12 @@ from typing import TYPE_CHECKING, Literal, Self
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import CancelledCallError
 from riko.base._funcutils import call_if_distinct
-from riko.base._iterutils import maybe_closing, raise_failures, raise_stored
+from riko.base._iterutils import (
+    maybe_closing,
+    raise_failures,
+    raise_stored,
+    raise_translated,
+)
 from riko.types._io import resolve_closer
 
 from ._aiterutils import as_async, async_flatten, maybe_aclosing
@@ -107,11 +112,9 @@ def _raising_own_cancellation() -> Generator[None]:
     """
     try:
         yield
-    except get_cancelled_exc_class() as cancelled:
-        if current_effective_deadline() == -inf:
-            raise
-
-        raise CancelledCallError from cancelled
+    except get_cancelled_exc_class() as cause:
+        requested = current_effective_deadline() == -inf
+        raise_translated(None if requested else CancelledCallError(), cause)
 
 
 async def send_each[T](

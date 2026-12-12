@@ -551,7 +551,9 @@ def with_cause[E: BaseException](error: E, cause: BaseException) -> E:
 
     Use this to store a new error in place of a caught one. E.g., if a read fails, and
     you want subsequent reads to raise a "stream closed" error caused by the failure.
-    Use ``raise error from cause`` instead if you don't need to store ``error``.
+
+    Use ``raise error from cause`` instead if you don't need to store ``error``. Use
+    ``raise_translated`` instead to only translate some caught errors.
 
     Args:
         error: The error to raise in ``cause``'s place.
@@ -584,7 +586,9 @@ def raise_stored(failure: BaseException) -> NoReturn:
     Use this to reraise a caught error while handling another error. E.g., if a read
     fails, and you want the next read to raise that same error from an ``except`` block.
     A plain ``raise`` would replace ``failure``'s context with the error being handled.
-    To instead raise failures from the current call, use ``raise_failures``.
+
+    Use ``raise_failures`` instead to raise failures from the current call, or
+    ``raise_translated`` to only translate some caught errors.
 
     Args:
         failure: The stored error to raise.
@@ -620,6 +624,51 @@ def raise_stored(failure: BaseException) -> NoReturn:
             failure.__context__ = context
 
 
+def raise_translated(error: BaseException | None, cause: BaseException) -> NoReturn:
+    """
+    Raises ``error`` from ``cause``, or ``cause`` itself if there is no ``error``.
+
+    Use this to translate only some of the errors an ``except`` block catches. E.g., if
+    a read fails, and you want a "stream closed" error only when the read overflowed,
+    while any other failure propagates as is.
+
+    Use ``raise error from cause`` instead to translate every caught error. To store
+    ``error`` and raise it later, use ``with_cause``. To reraise a stored error, use
+    ``raise_stored``. To raise failures from the current call, use ``raise_failures``.
+
+    Args:
+        error: The error to raise in ``cause``'s place, or ``None`` to raise ``cause``.
+        cause: The caught error that ``error`` translates.
+
+    Raises:
+        BaseException: ``error`` with ``cause`` as its ``__cause__``, else ``cause``.
+
+    Examples:
+        >>> try:
+        ...     try:
+        ...         raise OSError("read failed")
+        ...     except OSError as cause:
+        ...         raise_translated(RuntimeError("stream closed"), cause)
+        ... except RuntimeError as error:
+        ...     error.__cause__, error.__context__
+        (OSError('read failed'), OSError('read failed'))
+        >>>
+        >>> try:
+        ...     try:
+        ...         raise OSError("read failed")
+        ...     except OSError as cause:
+        ...         raise_translated(None, cause)
+        ... except OSError as error:
+        ...     error.__cause__, error.__context__
+        (None, None)
+
+    """
+    if error is None:
+        raise cause
+    else:
+        raise error from cause
+
+
 def log_failures(
     msg: str, *failures: BaseException, primary: BaseException | None = None
 ) -> None:
@@ -627,9 +676,10 @@ def log_failures(
     Logs ``failures`` and notes each on ``primary``, if given.
 
     Use this when ``primary`` must stay the raised error, or nothing should raise. E.g.,
-    if a read fails, and you want it raised even when the close after it fails. To raise
-    failures when there is no ``primary``, use ``raise_failures``. When a failure is why
-    an error is raised, use ``with_cause`` or ``raise ... from``.
+    if a read fails, and you want it raised even when the close after it fails.
+
+    To raise failures when there is no ``primary``, use ``raise_failures``. When a
+    failure is why an error is raised, use ``with_cause`` or ``raise ... from``.
 
     Args:
         msg: What caused ``failures``.
@@ -674,10 +724,11 @@ def raise_failures(
     Raises ``failures``, or logs and notes each on ``primary``, if given.
 
     Use this when failures must raise unless there is a ``primary``. E.g., if a close
-    fails, and you want it raised unless a read failed first. To never raise, use
-    ``log_failures``. To raise an error stored from an earlier call, use
-    ``raise_stored``. When a failure is why an error is raised, use ``with_cause`` or
-    ``raise ... from``.
+    fails, and you want it raised unless a read failed first.
+
+    To never raise, use ``log_failures``. To raise an error stored from an earlier call,
+    use ``raise_stored``. When a failure is why an error is raised, use ``with_cause``,
+    ``raise_translated``, or ``raise ... from``.
 
     Closing a generator discards its exception and notes, so a ``GeneratorExit`` doesn't
     count as ``primary``.

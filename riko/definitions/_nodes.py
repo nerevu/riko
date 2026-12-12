@@ -37,7 +37,7 @@ from attrs.validators import is_callable
 from riko.base._canonical import canonical_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import resolve_str
-from riko.base._guards import is_mapping, require_mapping
+from riko.base._guards import build_type_message, is_mapping, require_mapping
 from riko.base._iterutils import gen_non_null
 from riko.base._require_guards import (
     def_from_require,
@@ -210,8 +210,8 @@ def _require_version(value: object, what: str | None = "value", **_) -> Callable
     if value is None:
         raise TypeError(f"{what} must not be None")
     elif not (isinstance(value, MissingType) or is_non_null_hashable(value)):
-        msg = f"{what} must be a hashable scalar or a tuple of them, not "
-        raise TypeError(msg + type(value).__name__)
+        expected = "a hashable scalar or a tuple of them"
+        raise TypeError(build_type_message(what, expected, value))
 
     return value
 

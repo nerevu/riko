@@ -261,6 +261,26 @@ def is_subclass[T](candidate: object, cls: type[T]) -> TypeIs[type[T]]:
     return isinstance(candidate, type) and issubclass(candidate, cls)
 
 
+def build_type_message(what: str | None, expected: str, value: object) -> str:
+    """
+    Builds the message for a ``value`` whose type ``what`` does not allow.
+
+    Args:
+        what: The name of what ``value`` is.
+        expected: What ``what`` must be, e.g., ``"a mapping"``.
+        value: The value of the wrong type.
+
+    Returns:
+        Message naming the type of ``value``.
+
+    Examples:
+        >>> build_type_message("conf", "a mapping", 1)
+        'conf must be a mapping, not int'
+
+    """
+    return f"{what} must be {expected}, not {type(value).__name__}"
+
+
 @overload
 def require_mapping(
     value: Conf | None,
@@ -286,7 +306,7 @@ def require_mapping[K, V](
 ) -> Mapping[K, V]:
     """Narrows a value to a mapping or raises ``error`` as malformed structure."""
     if not is_mapping(value):
-        raise error(f"{what} must be a mapping, not {type(value).__name__}")
+        raise error(build_type_message(what, "a mapping", value))
 
     return value
 

@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 import networkx as nx
 from attrs import define, field
 
-from riko.base._guards import require_listlike, require_mapping
+from riko.base._guards import build_type_message, require_listlike, require_mapping
 from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import GAMEPLANS_DIR, SEQUENCE_PATH, TRACKER_PATH
 from riko.base._require_guards import (
@@ -251,9 +251,7 @@ def _require_date(table: Mapping[str, object], key: str, what: str) -> date | No
     value = table.get(key)
 
     if isinstance(value, datetime) or not (value is None or isinstance(value, date)):
-        raise PlanningError(
-            f"{what} {key!r} must be a date, not {type(value).__name__}"
-        )
+        raise PlanningError(build_type_message(f"{what} {key!r}", "a date", value))
 
     return value
 
