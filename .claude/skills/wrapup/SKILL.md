@@ -209,6 +209,9 @@ the skill snapshot in one response; when a TOML or lead-in changed, run
 `manage codegen --planning` in the step-4 Bash call before the lint. Each edit
 anchors on the exact lines the evidence batch showed; if an anchor is uncertain, widen
 the grep in step 1 rather than reading the file.
+For exact replacements in wrapped prose (an id or term renamed across a file), run
+`python .claude/skills/wrapup/wrap_subs.py FILE SPEC.py` with each replacement's
+expected count; it writes nothing when a count differs.
 
 ## 4. Gate (one Bash call)
 
@@ -247,6 +250,8 @@ response, for durable facts a fresh session needs: what landed and where,
 decisions with their why, open items with their owning gameplan. Update
 existing memories rather than duplicating; convert relative dates to absolute;
 don't record what the repo already documents.
+A rename across wrapped memory prose goes through `wrap_subs.py` (step 3) with
+expected counts, not one Edit per occurrence.
 
 Update the rolling handoff memory (`session-handoff.md`, indexed once in
 `MEMORY.md`). Several sessions may share it, so it holds **one section per
