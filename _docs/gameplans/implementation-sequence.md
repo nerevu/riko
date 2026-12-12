@@ -4321,6 +4321,7 @@ slice-shaped item rides a slice in the order; only tooling chores stay on
 | [inline-tables · Inline parametrize-table ceiling](#housekeeping-lanes) | user | next /land after the ceiling-holder tables are folded |  | Complete |
 | [announcement-post · M2 announcement post](#housekeeping-lanes) | user |  |  | Planned |
 | [docstring-ratchet · pydocstyle ratchet](#housekeeping-lanes) | user | the slice each rider lands with | R4E | In progress |
+| [bug-class-guards · Bug-class guards](#housekeeping-lanes) | user |  | R10.parity-batch, R4E | In progress |
 | [planning-data · Generated planning data](#housekeeping-lanes) | user |  |  | In progress |
 | [policy-ignore-audit · ruff policy-ignore audit](#housekeeping-lanes) |  |  | R10.parity-batch | Planned |
 | [skill-tooling · Skill tooling](#housekeeping-lanes) | the skill being touched | next /wrapup or /land touching those skills |  | In progress |
@@ -4674,6 +4675,81 @@ reports a complete container that still holds a deferred slice. The extensibilit
 took the preview, dry-run, node-lifecycle-events, and one-store-kind slices from
 prose-only `unscheduled` notes, and the docs lint now rejects such notes outside a
 deferred slice's lead-in.
+
+**bug-class-guards: Bug-class guards.** One public test per bug class in
+`mistake_scan.py`'s `CLASS_HISTORY`, sweeping the class's invariant across every entry
+point and both colors where an async one exists, and registered as the class's `guard:`.
+A guard is proven by failing at the parents of the class's past fixes
+(`fail_first.py --ref`, or `--probe` for trees older than the shared test helpers); a
+fix inside a guarded slice later means the guard had a hole, and its row is added.
+Guards alternate with the remaining planning-data TOML batches (user, 2026-12-12): one
+guard, then one batch, then the next guard, by two-way `scheduled_after` edges, so the
+R7 order the batches already alternate with is unchanged. Classes with no shared cause
+(`other`) or no runtime invariant (`find-slice`, `hand-parsed-format`, `inert-knob`) get
+no guard.
+
+**bug-class-guards.close: Module close guard.** `TestModuleClose`: every listed module's
+opened file or URL, embed, or second input closes on early close, unread close, and a
+mid-stream error.
+
+**bug-class-guards.failure-propagation: Failure-propagation guard.**
+`TestFailurePropagation`: every injected failure that fired is reachable from what the
+run raises, and nothing else is raised.
+
+**bug-class-guards.serializer-framing: Append-framing guard.** `TestAppendFraming`:
+split appends equal one whole write, including onto files another tool wrote.
+
+**bug-class-guards.mixed-input: Mixed-input guard.** `TestMixedInput`: mixed-type,
+empty, and wrong-shape values give a defined result or a `TypeError`.
+
+**bug-class-guards.last-wins: Last-wins guard.** `TestLastWins`: a second registration,
+key, alias, or schema under one name raises instead of replacing the first.
+
+**bug-class-guards.truthiness: Falsy-value guard.** `0`, `False`, and `""` in every
+optional conf field and item field are kept, never read as missing.
+
+**bug-class-guards.equivalent-spellings: Equivalent-spellings guard.** Case variants,
+dotted forms, and NewType twins of each key lookup, group, or count land on one entry.
+
+**bug-class-guards.decode: Chunked-decode guard.** A multibyte character or byte order
+mark split across chunk boundaries decodes the same as the unsplit text.
+
+**bug-class-guards.unbounded: Bounded-wait guard.** Each wait, read, and pool against a
+source that never answers ends within its bound.
+
+**bug-class-guards.frozen: Frozen-record guard.** Mutating a list, dict, or set a caller
+passed in leaves the record unchanged.
+
+**bug-class-guards.conflated-equality: Distinct-equality guard.** `1`/`True`/`1.0` and
+`0`/`False`/`-0.0` stay distinct through every equality, set, or key test over user
+values.
+
+**bug-class-guards.kwarg-shadow: Keyword-shadow guard.** A keyword named like each bound
+parameter passes through every `**kwargs` call path.
+
+**bug-class-guards.stopiter: Empty-source guard.** Every generator, reducer, and
+first-item consumer handles an empty source and a zero-width match.
+
+**bug-class-guards.timezones: Timezone guard.** Each date conversion keeps its instant
+and zone under two `TZ` values, across a DST change, and with an ambiguous abbreviation.
+
+**bug-class-guards.option-forwarding: Option-forwarding guard.** Each caller-supplied
+option reaches the call that consumes it unchanged.
+
+**bug-class-guards.hash-order: Hash-seed guard.** Output order is the same under two
+`PYTHONHASHSEED` values.
+
+**bug-class-guards.races: Concurrent-load guard.** Two concurrent loads or registrations
+publish one instance.
+
+**bug-class-guards.parity: Sync/async parity guard.** Each sync/async module twin gives
+the same output and raises on the same input; it lands with R10.parity-batch so it
+asserts the fetch error family R10 settles rather than today's backend errors.
+
+**bug-class-guards.bad-config: Malformed-setting guard.** Each `RIKO_*` variable and
+conf number set to a malformed, out-of-range, or infinite value warns and keeps its
+default; it lands with R4E, whose conf validator decides which conf values raise
+instead.
 
 ## 6. Next implementation slice
 

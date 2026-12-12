@@ -120,6 +120,8 @@ scheduled_after = ["M1"]
 flips = [
   "tests/public/test_mixed_input.py::TestMixedInput::test_wrong_rule_shapes_are_rejected",
   "tests/public/test_mixed_input.py::TestAsyncMixedInput::test_wrong_rule_shapes_are_rejected",
+  "tests/public/test_truthiness.py::TestTruthiness::test_a_typed_value_beside_an_empty_subkey_is_cast",
+  "tests/public/test_truthiness.py::TestAsyncTruthiness::test_a_typed_value_beside_an_empty_subkey_is_cast",
 ]
 decisions = [
   { id = "conf-reader" },
@@ -366,9 +368,12 @@ slices = [
   { id = "microsoft-tomls", scheduled_after = ["R7.definition"], started = 2026-12-01, landed = 2026-12-01 },
   { id = "issue-links", started = 2026-12-02, landed = 2026-12-02 },
   { id = "provider-tomls", scheduled_after = ["R4L.build"], started = 2026-12-04, landed = 2026-12-04 },
-  { id = "runtime-tomls", scheduled_after = ["R7.fan-in"] },
-  { id = "data-tomls", scheduled_after = ["R7.pubsub"] },
-  { id = "release-tomls", scheduled_after = ["R7.output-types"] },
+  { id = "runtime-tomls", scheduled_after = ["R7.fan-in", "bug-class-guards.truthiness"] },
+  { id = "data-tomls", scheduled_after = [
+    "R7.pubsub",
+    "bug-class-guards.equivalent-spellings",
+  ] },
+  { id = "release-tomls", scheduled_after = ["R7.output-types", "bug-class-guards.decode"] },
   { id = "timing" },
   { id = "phase-sizing", blocked_by = ["planning-data.timing"] },
   { id = "step-3", blocked_by = [
@@ -388,4 +393,28 @@ slices = [
   { id = "slicing-and-deferral", started = 2026-12-05 },
   { id = "gated-work", started = 2026-12-07 },
   { id = "external-waits", started = 2026-12-10 },
+]
+
+[lanes.bug-class-guards]
+owner = "user"
+slices = [
+  { id = "close", landed = 2026-12-09 },
+  { id = "failure-propagation", landed = 2026-12-11 },
+  { id = "serializer-framing", landed = 2026-12-11 },
+  { id = "mixed-input", landed = 2026-12-12 },
+  { id = "last-wins", landed = 2026-12-12 },
+  { id = "truthiness", started = 2026-12-12, landed = 2026-12-12 },
+  { id = "equivalent-spellings", scheduled_after = ["planning-data.runtime-tomls"] },
+  { id = "decode", scheduled_after = ["planning-data.data-tomls"] },
+  { id = "unbounded", scheduled_after = ["planning-data.release-tomls"] },
+  { id = "frozen", scheduled_after = ["bug-class-guards.unbounded"] },
+  { id = "conflated-equality", scheduled_after = ["bug-class-guards.frozen"] },
+  { id = "kwarg-shadow", scheduled_after = ["bug-class-guards.conflated-equality"] },
+  { id = "stopiter", scheduled_after = ["bug-class-guards.kwarg-shadow"] },
+  { id = "timezones", scheduled_after = ["bug-class-guards.stopiter"] },
+  { id = "option-forwarding", scheduled_after = ["bug-class-guards.timezones"] },
+  { id = "hash-order", scheduled_after = ["bug-class-guards.option-forwarding"] },
+  { id = "races", scheduled_after = ["bug-class-guards.hash-order"] },
+  { id = "parity", lands_with = ["R10.parity-batch"] },
+  { id = "bad-config", lands_with = ["R4E"] },
 ]
