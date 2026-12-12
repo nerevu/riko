@@ -91,7 +91,8 @@ def async_pipe(*args: Any, **kwargs: object) -> Stream:
     """
     Asynchronously merges multiple input streams together.
 
-    Lazy: streams are chained, not materialized.
+    Reads its input, and each async stream in ``others``, to the end before yielding
+    its first item.
 
     Args:
         items (Feed): The input stream.
