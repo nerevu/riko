@@ -205,6 +205,26 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko
 workaround.
 
+## anyio
+
+The async backend (`riko.bado`); the version is locked in `uv.lock`.
+
+### 1. `chain` leaves the iterable it is reading open when closed
+
+- **Defect:** `anyio.itertools.chain(...)` closes only its outer iterable on `aclose`,
+  an early exit, or a failure; the inner iterable it is reading stays open until garbage
+  collection (`anyio/itertools.py`, `Chain.from_iterable`).
+- **Workaround:** riko's own `async_chain` and `async_chain.from_iterable`
+  (`riko/bado/_aiterutils.py`) close the iterable being read and the outer iterable on
+  exit, instead of re-exporting anyio's `chain`.
+- **Canary:**
+  `tests/internal/test_upstream.py::TestAnyio::test_chain_aclose_closes_the_iterable_it_is_reading`.
+- **Delete on fix:** `async_chain`'s body; re-export anyio's `chain` from
+  `riko/bado/_backend.py` again; keep
+  `tests/internal/test_stream_helpers.py::TestAsyncMap::test_closing_a_chain_closes_the_iterable_it_is_reading`.
+- **Upstream branch/PR:** none yet.
+- **Upstream issue:** none filed yet.
+
 ## basedpyright
 
 The type gate (`manage lint --check-types`); the version is locked in `uv.lock`.

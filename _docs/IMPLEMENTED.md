@@ -528,6 +528,11 @@ adapter concern, not a core-runtime concern. That adapter design (asyncio-native
 libraries; the Twisted `asyncioreactor` escape hatch for server roles) is roadmap, in
 ROADMAP §23.
 
+`async_chain` (`riko/bado/_aiterutils.py`) is riko's own, not anyio's `chain`: closing
+it closes the iterable it is reading and its outer iterable (anyio's leaves the inner
+one to the async-generator finalizer; `_docs/gameplans/upstream-fixes.md` anyio 1).
+`async_chain.from_iterable` reads a lazy or async outer one element at a time.
+
 ## 24. Module discovery
 
 Module discovery is the derived catalog. `list_modules()` / `list_module_metadata()`

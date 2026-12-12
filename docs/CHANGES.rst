@@ -11,7 +11,8 @@ New
 
   - errors: ``RemovedOptionError``, ``InvalidPipelineError``, ``EmptyPipelineError``,
     ``UnsupportedTargetError``, and ``CancelledCallError``
-  - ``async_chain``, ``alist``, ``materialize``, and ``as_async(cooperative=…)``
+  - ``async_chain`` (and ``async_chain.from_iterable``), ``alist``, ``materialize``, and
+    ``as_async(cooperative=…)``
   - ``list_module_metadata``, ``get_temp_path``, ``async_get_temp_path``, and
     ``Formats.JSONL``
   - ``input_schemas`` and ``dependencies`` via ``describe_module``
