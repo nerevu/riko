@@ -1680,6 +1680,21 @@ class TestBuildForwardTrack:
             ("a", "complete"),
         ]
 
+    def test_work_lists_released_slices_first_within_a_status(self):
+        slices = [{"id": "a"}, {"id": "b"}, {"id": "c", "blocked_by": ["R90.b"]}]
+        phases = {"R90": {"area": "core", "slices": slices}}
+        milestones = {"M90": {"blocked_by": ["R90.c"]}}
+        plan = {"phases": phases, "milestones": milestones}
+        data = PlanningData.from_documents({"plan": plan}, {})
+        track = build_forward_track(data, _TRACK_SNAPSHOT, _TRACK_PAGE, [])
+        work = _find(track, "phases", "R90", "work")
+        assert isinstance(work, list)
+        assert [(item["id"], item["status"]) for item in work] == [
+            ("b", "next_up"),
+            ("a", "next_up"),
+            ("c", "planned"),
+        ]
+
     def test_area_cards_wrap_into_bands_by_area_width(self):
         slices = [{"id": "a"}]
         phases = {f"R{90 + n}": {"area": "wide", "slices": slices} for n in range(7)}

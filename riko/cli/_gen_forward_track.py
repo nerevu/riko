@@ -240,11 +240,11 @@ def _build_work_items(
     Each item takes its status from the planning data, the focus slice and the next
     slices count as next up, as does a slice that lands with one of them, and an item
     with a Markdown home also links to its paragraph and names where it sits. Items in
-    progress or next up come first, then planned and deferred ones, then complete ones,
-    each group in entry order.
+    progress or next up come first, then planned and deferred ones, then complete ones;
+    within each group, items a release needs come before the rest, each in entry order.
     """
     upcoming = frozenset((*data.next_slices, focus))
-    items: list[dict[str, object]] = []
+    items: list[tuple[bool, dict[str, object]]] = []
 
     for ref, key, label, tag in entries:
         found = _WORK_STATUSES.get(data.get_status(ref), "planned")
@@ -253,18 +253,20 @@ def _build_work_items(
         found_slice = data.slices.get(ref)
         hosts = () if found_slice is None else found_slice.lands_with
         is_next = ref in upcoming or not upcoming.isdisjoint(hosts)
-        items.append(
-            {
-                "id": _normalize_id(key),
-                **({} if tag is None else {"tag": tag}),
-                "title": label,
-                "status": "next_up" if is_next else found,
-                "body": _get_detail(data, ref),
-                **home,
-            }
-        )
+        item: dict[str, object] = {
+            "id": _normalize_id(key),
+            **({} if tag is None else {"tag": tag}),
+            "title": label,
+            "status": "next_up" if is_next else found,
+            "body": _get_detail(data, ref),
+            **home,
+        }
+        items.append((data.get_gate(ref) is None, item))
 
-    return sorted(items, key=lambda item: _WORK_ORDER.index(item["status"]))
+    ranked = sorted(
+        items, key=lambda pair: (_WORK_ORDER.index(pair[1]["status"]), pair[0])
+    )
+    return [item for _, item in ranked]
 
 
 def _build_dependency(
