@@ -466,16 +466,6 @@ class TestExportFormats:
         export([{"x": 1, "y": 2}], typ, str(path), **kwargs)
         assert path.read_text() == expected
 
-    def test_empty_geojson_is_a_featureless_collection(self, tmp_path):
-        path = tmp_path / "out.geojson"
-        export([], "geojson", str(path))
-        collection = json.loads(path.read_text())
-        assert collection["type"] == "FeatureCollection"
-        assert collection["features"] == []
-
-    def test_empty_csv_export_is_an_empty_buffer(self):
-        assert export([], "csv").getvalue() == ""
-
     def test_finance_targets_track_csv2ofx(self):
         """``ofx``/``qif`` formats appear only when the finance extra is present."""
         finance_targets = {"ofx", "qif"}

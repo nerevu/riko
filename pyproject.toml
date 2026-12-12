@@ -405,8 +405,8 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 270
-uncovered-lowered = 2026-12-11
+uncovered = 269
+uncovered-lowered = 2026-12-12
 
 [tool.riko.escapes]
 # `manage lint --escapes` ceilings: .basedpyright/baseline.json entries and

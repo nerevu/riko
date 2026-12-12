@@ -117,6 +117,10 @@ blocked_by = [
   "R4E.conf-validator",
 ]
 scheduled_after = ["M1"]
+flips = [
+  "tests/public/test_mixed_input.py::TestMixedInput::test_wrong_rule_shapes_are_rejected",
+  "tests/public/test_mixed_input.py::TestAsyncMixedInput::test_wrong_rule_shapes_are_rejected",
+]
 decisions = [
   { id = "conf-reader" },
   { id = "conf-immutability" },

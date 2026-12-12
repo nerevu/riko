@@ -409,6 +409,7 @@ CONCEPT_CLASSES = frozenset(
         "TestModuleClose",
         "TestAppendFraming",
         "TestFailurePropagation",
+        "TestMixedInput",
     }
 )
 

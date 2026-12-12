@@ -2084,6 +2084,12 @@ documents pays only if new node families
 raw-to-record pair; migration (`riko/definitions/_migrate.py`)
 and per-item coercion stay hand-written regardless.
 
+Tripwires: a direct call given a `rule` (or `urlbuilder` `param`) of the wrong shape,
+e.g., `"a"`, `1`, or `[["a", "b"]]`, fails mid-run with `AttributeError` today. The
+strict-xfail rows of `test_wrong_rule_shapes_are_rejected` in
+`tests/public/test_mixed_input.py` (`TestMixedInput` and `TestAsyncMixedInput`) flip
+when it raises `InvalidPipelineError` instead.
+
 **R4E.add: Conf validated at plan build.** Registered module conf is validated at plan
 build; the strict-xfail tripwire table
 `tests/public/test_workflow.py::TestValidate::test_invalid_conf_rejected_before_the_source_is_read`

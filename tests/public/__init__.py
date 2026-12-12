@@ -9,6 +9,7 @@ Index (file, then the subjects it owns, in file order):
     test_failure_propagation.py    FailurePropagation
     test_fetch_modules.py          FetchModules, Fetchdata, Feedautodiscovery,
                                    Fetchtext, Fetchtable, Xpathfetchpage
+    test_mixed_input.py            MixedInput
     test_module_close.py           ModuleClose
     test_modules.py                Input, Filter, Datebuilder, Itembuilder,
                                    Rssitembuilder, Rename, Regex, Subelement, Tokenizer,

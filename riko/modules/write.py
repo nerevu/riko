@@ -180,8 +180,9 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
-            extension names no known format.
+        ValueError: If ``fmt`` is not a known format, without ``fmt`` and a ``dest``
+            extension names no known format, or a later ``csv`` item has a field the
+            first item lacks.
 
     Notes:
         Warns and writes nothing when ``dest`` is unset or the converter produces no
@@ -238,8 +239,9 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
-            extension names no known format.
+        ValueError: If ``fmt`` is not a known format, without ``fmt`` and a ``dest``
+            extension names no known format, or a later ``csv`` item has a field the
+            first item lacks.
 
     Notes:
         Warns and writes nothing when ``dest`` is unset or the converter produces no

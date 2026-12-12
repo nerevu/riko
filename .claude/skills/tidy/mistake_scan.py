@@ -475,7 +475,13 @@ CLASS_HISTORY = {
             "lone surrogate); f08bf10d (12-07 self-referencing node conf hit "
             "RecursionError while freezing); <[FIX] Frame export appends in the file's "
             "encoding> (12-09 export mode that neither writes nor appends misreported "
-            "its count)"
+            "its count); <[FIX] Sort nested values by truthiness under bool> (12-12 a "
+            "bool sort rule over a nested value raised AttributeError; found by "
+            "mixed-input probe); <[FIX] Raise TypeError for non-str DotDict keys> "
+            "(12-12 DotDict non-str key or path raised AttributeError; found by "
+            "mixed-input probe); <[FIX] Raise TypeError for misshaped geojson/ofx/qif> "
+            "(12-12 geojson/ofx/qif export of wrong-shape records raised "
+            "KeyError/AttributeError; found by mixed-input probe)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -485,6 +491,19 @@ CLASS_HISTORY = {
             "a mixed str/int sort raising `TypeError`; DotDict `[]`/`in` one level "
             "past a scalar (pending its literal-access boundary); an unparseable date "
             "in an item's field fails a date rule silently (an out-of-range one warns)"
+        ),
+        (
+            "tests/public/test_mixed_input.py::TestMixedInput (partial: sort in each "
+            "rule type over mixed int and str, None and missing, bool and int, Decimal "
+            "and float, nested, and empty values; export to csv, json, jsonl, geojson, "
+            "ofx, and qif, and the write module, over empty, differing-key, "
+            "non-str-key, nested, None, and non-mapping records; rename, strreplace, "
+            "regex, and itembuilder rules and execution overrides that are empty, "
+            "None, or the wrong shape; both colors where an async entry point exists; "
+            "fail_first proves abffb987, while the other importable refs fix paths "
+            "outside these tables; 3a177544, e0f6e05b, f82af774, and 4f642c6d predate "
+            "the test helpers and cannot be proven, and f82af774's path is not "
+            "reachable from public input)"
         ),
     ),
     "decode": BugClass(

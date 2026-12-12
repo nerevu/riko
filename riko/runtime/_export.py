@@ -360,7 +360,8 @@ def export(
         ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format; or
             a destination path's ``mode`` neither truncates, creates, nor appends
             (e.g. "r+b"); or it appends a format other than ``csv``/``jsonl``; or it
-            appends a ``csv`` record with a field the file's header lacks.
+            appends a ``csv`` record with a field the file's header lacks; or a later
+            ``csv`` record has a field the first record lacks.
 
         TypeError: If a writer option is given without ``f``, or ``f`` (or any writer or
             converter option) is given with ``list``/``tuple``; or a record is not a

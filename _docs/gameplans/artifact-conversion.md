@@ -122,12 +122,17 @@ Open sub-decisions for the default:
   `o.csv` gives header `b,a`, and a later record with a new key raises
   `ValueError: dict contains fields not in fieldnames`, while JSON sorts keys. The
   default order stays open: git-tracked output diffs every line if upstream key order
-  changes.
+  changes. The `csv-differing-keys` rows of
+  `tests/public/test_mixed_input.py::TestMixedInput::test_export_gives_defined_text_or_an_error`
+  and of `test_write_module_gives_a_defined_file_or_an_error` (in `TestMixedInput` and
+  `TestAsyncMixedInput`) pin that `ValueError` until the rule is picked.
 * **Key collisions.** A literal `"a.b"` key and a nested `{"a": {"b": ...}}` flatten to
   the same column; the rule must raise or name which one wins. Current gap: meza's
   `records2csv` writes every container cell with `str()`, so CSV output holds a Python
   repr that cannot be read back (`"{'b': [1, 2]}"`), and set cells follow hash order.
-  The `json`/`jsonl` writer already encodes nested mappings and sorted sets.
+  The `json`/`jsonl` writer already encodes nested mappings and sorted sets. The
+  strict-xfail `csv-nested` rows of the same three tests expect the dotted-column
+  default (`{"a": {"b": 1}}` → `a.b` header, `1` cell) and flip when it lands.
 
 Arrow is an in-memory interchange type rather than an artifact format contract here;
 Arrow frame/table conversion is specified in `tabular-interop.md`. Arrow IPC/Feather, if
