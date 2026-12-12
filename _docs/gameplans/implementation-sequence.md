@@ -4545,13 +4545,17 @@ re-checks the landing dates dug from git with low confidence: R0 and R1 (2026-09
 R4B, P5, P7, P8, and P10, and v1-cutover's step slices (author dates from rebased
 commits).
 
-**planning-data.phase-sizing: Equal-effort phases.** Every open phase should take about
-the same effort, so each card on the progress view stands for a similar amount of work
-(user, 2026-11-27). A phase's size is the sum of its open slices' `estimate`, or its
-open slice count until estimates exist; `manage lint --docs` flags a phase outside
-0.5–2× the median, and `/wrapup` asks for a resize whenever the plan changed. A phase
-whose slices serve more than one release (R10 and R11 today) is split into one phase per
-release.
+**planning-data.phase-sizing: Equal-effort phases and slices.** Every open phase should
+take about the same effort, so each card on the progress view stands for a similar
+amount of work (user, 2026-11-27). A phase's size is the sum of its open slices'
+`estimate`, or its open slice count until estimates exist; `manage lint --docs` flags a
+phase outside 0.5–2× the median, and `/wrapup` asks for a resize whenever the plan
+changed. A phase whose slices serve more than one release (R10 and R11 today) is split
+into one phase per release. Slices get the same check (user, 2026-12-11): once slices
+carry an `estimate`, `manage lint --docs` flags an open slice outside 0.5–2× the median
+open-slice estimate, and `/wrapup` asks to split an oversized slice or fold an
+undersized one into a neighbor. Slice counts say nothing about slice size, so the slice
+check waits on estimates.
 
 **planning-data.step-2: Tripwire ownership and restatement lint.** Each strict xfail
 gets exactly one owning slice in TOML, and `manage lint --docs` rejects phase status or
