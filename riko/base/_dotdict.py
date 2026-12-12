@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from ._guards import is_known_sequence, is_mapping
+from ._guards import build_type_message, is_known_sequence, is_mapping
+from ._iterutils import raise_translated
 from ._logging import get_logger
 from ._sentinels import MISSING, MissingType, is_missing_type
 
@@ -382,18 +383,23 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
         """Builds a literal-keyed store from a mapping, keys object, or pairs."""
         store: dict[str, tuple[str, VT]]
 
-        if data is None:
-            store = {}
-        elif type(data) is dict:
-            store = {k.casefold(): (k, v) for k, v in data.items()}
-        elif isinstance(data, DotDict):
-            store = data._store.copy()
-        elif is_mapping(data):
-            store = {k.casefold(): (k, v) for k, v in data.items()}
-        elif isinstance(data, Iterable):
-            store = {k.casefold(): (k, v) for k, v in data}
-        else:
-            store = {k.casefold(): (k, data[k]) for k in data.keys()}  # noqa: SIM118
+        try:
+            if data is None:
+                store = {}
+            elif type(data) is dict:
+                store = {k.casefold(): (k, v) for k, v in data.items()}
+            elif isinstance(data, DotDict):
+                store = data._store.copy()
+            elif is_mapping(data):
+                store = {k.casefold(): (k, v) for k, v in data.items()}
+            elif isinstance(data, Iterable):
+                store = {k.casefold(): (k, v) for k, v in data}
+            else:
+                store = {k.casefold(): (k, data[k]) for k in data.keys()}  # noqa: SIM118
+        except AttributeError as cause:
+            msg = build_type_message("DotDict keys", "str", cause.obj)
+            error = TypeError(msg) if cause.name == "casefold" else None
+            raise_translated(error, cause)
 
         if kwargs:
             store.update({k.casefold(): (k, v) for k, v in kwargs.items()})
@@ -453,7 +459,11 @@ class DotDict[VT](CaseInsensitiveDict[VT]):
 
     def _write(self, path: str, value: VT | MissingType) -> None:
         """Sets or deletes the key ``path`` (literal takes precedence over dotted)."""
-        folded = path.casefold()
+        try:
+            folded = path.casefold()
+        except AttributeError as cause:
+            msg = build_type_message("DotDict paths", "str", cause.obj)
+            raise TypeError(msg) from cause
 
         if folded in self._store or "." not in path:
             if is_missing_type(value):
