@@ -207,7 +207,8 @@ slices = [
   { id = "walk-defects", lands_with = ["R7.fan-in"] },
   { id = "parity-batch", scheduled_after = ["M2"] },
   { id = "parser-protocol" },
-  { id = "cleanup", blocked_by = ["R8", "R9"] },
+  { id = "fetch-errors", scheduled_after = ["R10.parity-batch"] },
+  { id = "cleanup", blocked_by = ["R8", "R9", "R10.fetch-errors"] },
 ]
 
 [phases.R11]

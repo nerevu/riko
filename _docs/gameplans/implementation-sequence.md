@@ -3901,6 +3901,35 @@ conflict (`T201`/`T203`, `E731`, `D301`, `S404`/`S602`/`S603`), with per-file
 ignores where a tree legitimately needs one; `D203`/`D212` are pair-incompatible with
 the selected rules and stay, and `D401`/`D105`/`D107` stay ignored for good.
 
+**R10.fetch-errors: One fetch error family for both colors.** A source that cannot be
+opened raises a riko error whose type does not depend on the color. Today each color
+raises its backend's own error: a missing file is `URLError(reason=FileNotFoundError)`
+in sync and a bare `FileNotFoundError` in async, and an error status is a `requests`
+`HTTPError` in sync and an `httpx` `HTTPStatusError` in async (`Fetch` docstring;
+`tests/internal/test_io.py` pins the status split). It holds across every fetch-family
+pipe (`fetch`, `fetchdata`, `fetchpage`, `fetchtext`, `fetchsitefeed`, `fetchtable`,
+`csv`, `xpathfetchpage`, `exchangerate`). The family (user, 2026-12-12) keeps today's
+shared `OSError` base, so `except OSError` and `except FileNotFoundError` callers keep
+working:
+
+```text
+RikoError
+└── FetchError (also OSError)
+    ├── SourceNotFoundError (also FileNotFoundError)
+    └── FetchStatusError (.url, .status)
+```
+
+The backend error stays reachable as `__cause__`. The public tests that pin `OSError`
+(`tests/public/test_fetch_modules.py`, the `fetch` rows of
+`tests/public/test_failure_propagation.py`) tighten to the new types, and the sync
+`URLError` and async status rows in `tests/internal/test_io.py` move to them. The family
+lands before R10.cleanup merges each fetch pair into one body, so the merged body raises
+it once; streaming-fetch in `feed-native-streaming.md` rewrites the async opener and
+raises the same types when it lands after. Needs a CHANGES line (a new public error
+type) and an `riko` surface entry in `riko/base/_api_surface.py`. Until it lands, the
+2026-12-12 triage ruling stands: both colors raise their backend's error, and parity
+means both raise.
+
 **R10.parser-protocol: Extension parser-protocol freeze.** The `riko.ext`
 parser-protocol change (one selected input view, named inputs in their own mapping) must
 have its design and compatibility boundary frozen, since `riko-msp` targets it; only the
