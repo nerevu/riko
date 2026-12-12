@@ -30,14 +30,11 @@ from riko.types._workflow import Endpoint
 from riko.types.modules import WriteConf
 from tests import async_test, is_installed
 from tests._lifecycle import EXPECTED, HASHED, ITEMS, VALUE, tokenized
-from tests._targets import RecordStore
+from tests._targets import WRITE_NODE_PENDING, RecordStore
 
 if TYPE_CHECKING:
     from riko.types._streams import AsyncStream
 
-WRITE_NODE_PENDING = pytest.mark.xfail(
-    strict=True, raises=InvalidPipelineError, reason="write nodes do not execute yet"
-)
 
 JSON_BYTES = b'[{"x": 0}, {"x": 1}, {"x": 2}]'
 WRITE_ONLY_BYTES = b'{"x": 0}\n'
@@ -390,12 +387,6 @@ class _UnseekableText(StringIO):
         return False
 
 
-# A csv append to a non-empty file with and without the header skip asked for.
-CSV_APPEND_OPTIONS = [
-    pytest.param({"skip_header": True}, id="skip-header"),
-    pytest.param({}, id="default"),
-]
-
 # Formats appended onto a file whose last line has no line ending, and their options.
 UNTERMINATED_APPENDS = [
     pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
@@ -514,12 +505,6 @@ class TestExportFormats:
         else:
             assert not (finance_targets & targets)
 
-    def test_jsonl_append_keeps_one_record_per_line(self, tmp_path):
-        path = tmp_path / "out.jsonl"
-        export([{"x": 0}], "jsonl", str(path), mode="ab")
-        export([{"x": 1}], "jsonl", str(path), mode="ab")
-        assert path.read_bytes() == b'{"x": 0}\n{"x": 1}\n'
-
     @pytest.mark.parametrize(
         ("typ", "kwargs", "existing", "expected"), UNTERMINATED_APPENDS
     )
@@ -631,22 +616,11 @@ class TestExportFormats:
         assert data.startswith((BOM_UTF8, BOM_UTF16_LE, BOM_UTF16_BE))
         assert data.decode(decoder).splitlines() == ["x", *map(str, range(6))]
 
-    @pytest.mark.parametrize("options", CSV_APPEND_OPTIONS)
-    def test_csv_append_writes_in_the_files_column_order(self, tmp_path, options):
+    def test_csv_append_writes_in_the_files_column_order(self, tmp_path):
         path = tmp_path / "out.csv"
         export([{"a": 1, "b": 2}], "csv", str(path))
-        export([{"b": 20, "a": 10}], "csv", str(path), mode="ab", **options)
+        export([{"b": 20, "a": 10}], "csv", str(path), mode="ab", skip_header=True)
         assert path.read_bytes() == b"a,b\r\n1,2\r\n10,20\r\n"
-
-    @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le"])
-    def test_csv_append_reads_a_header_after_a_byte_order_mark(
-        self, tmp_path, encoding
-    ):
-        path = tmp_path / "out.csv"
-        export([{"x": 1}], "csv", str(path), encoding=encoding, bom=True)
-        kwargs = {"encoding": encoding, "mode": "ab", "skip_header": True}
-        export([{"x": 2}], "csv", str(path), **kwargs)
-        assert path.read_bytes() == "\ufeffx\r\n1\r\n2\r\n".encode(encoding)
 
     def test_csv_append_of_a_field_the_header_lacks_raises(self, tmp_path):
         path = tmp_path / "out.csv"

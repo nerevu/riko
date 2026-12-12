@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import os
 import signal
-from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
 from contextvars import ContextVar
 from math import inf, nan
@@ -200,10 +199,6 @@ class TestWithExecution:
             Pipeline.from_module("fetch").with_execution(**kwargs)
 
 
-def _exit_worker(item):
-    os._exit(1)
-
-
 def _wait_or_block(item):
     marker = Path(item["dir"], "blocked.pid")
 
@@ -318,15 +313,6 @@ class TestExecutionSettings:
         mapped = Pipeline().map(dict).with_resource("lock", unpicklable)
         pipeline = mapped.with_execution(executor="process", concurrency=2)
         assert sorted(pipeline(X_ROWS), key=itemgetter("x")) == list(X_ROWS)
-
-    @pytest.mark.slow
-    @pytest.mark.timeout(5)
-    def test_a_dead_worker_process_fails_the_run(self) -> None:
-        mapped = Pipeline().map(_exit_worker)
-        pipeline = mapped.with_execution(executor="process", concurrency=2)
-
-        with pytest.raises(BrokenProcessPool):
-            list(pipeline(X_ROWS))
 
     def test_a_none_shutdown_timeout_raises(self) -> None:
         # ``with_execution`` turns ``None`` into the default, so only direct

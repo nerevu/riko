@@ -407,6 +407,8 @@ CONCEPT_CLASSES = frozenset(
         "TestCapabilityFlags",
         "TestBareDecorator",
         "TestModuleClose",
+        "TestAppendFraming",
+        "TestFailurePropagation",
     }
 )
 

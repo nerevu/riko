@@ -695,11 +695,11 @@ semantics. Riko itself never suppresses an error on a resource's behalf. A simpl
 `cleanup=` callback cannot suppress the primary execution error.
 
 All required cleanup is attempted. When execution already failed or was cancelled, that
-primary outcome remains primary: each cleanup failure is noted on it and logged, and the
-primary is raised. With no primary outcome, a single cleanup failure is raised as is and
-several are raised together as an `ExceptionGroup`. One helper, `raise_failures`
-(`riko/base/_iterutils.py`), owns this rule for the execution shutdown, `auto_close`,
-`aauto_close`, and the splitter stream closes (triage 2026-11-25). At the
+primary outcome remains primary: each cleanup callback failure is noted on it and
+logged, and the primary is raised. With no primary outcome, a single cleanup failure is
+raised as is and several are raised together as an `ExceptionGroup`. One helper,
+`raise_failures` (`riko/base/_iterutils.py`), owns this rule for the execution shutdown,
+`auto_close`, `aauto_close`, and the splitter stream closes (triage 2026-11-25). At the
 `with pipeline.open(...)` boundary, a close that fails is raised in place of the block's
 own error, as plain Python context managers do.
 

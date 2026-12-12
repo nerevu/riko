@@ -595,7 +595,26 @@ CLASS_HISTORY = {
             "check the run raises the original error intact instead of hanging or "
             "replacing it"
         ),
-        _NONE_RECORDED,
+        (
+            "a source whose own close fails while its read failure unwinds (Python "
+            "chains the read failure as the close failure's context); independent "
+            "failures in concurrent tasks raised together as an ExceptionGroup; a "
+            "failure in work a concurrent run did ahead of the failure it raises "
+            "(discarded with the rest of its unread output); a `cleanup=` callback "
+            "that fails under the caller's cancellation, logged and noted on the "
+            "cancellation, which stays the outcome"
+        ),
+        (
+            "tests/public/test_failure_propagation.py::TestFailurePropagation "
+            "(partial: a failing seed, mapped call, tee branch merged by a union, seed "
+            "read behind a tee, source in a union of independent sources, resource "
+            "open, or resource cleanup, alone and paired with a failing cleanup or "
+            "seed close; two failing resource exits, alone and with a failing mapped "
+            "call; drained or closed early, inline, thread, and process, both colors; "
+            "a dead worker process; a mapped call cancelled from within; a caller's "
+            "cancellation; a tee's interrupted copy is unit-tested in "
+            "tests/internal/test_tee.py)"
+        ),
     ),
     "hash-order": BugClass(
         (
@@ -699,6 +718,15 @@ CLASS_HISTORY = {
             "check headers, separators, and terminators appear once where required"
         ),
         "an empty csv/jsonl/json export writing its empty document",
+        (
+            "tests/public/test_append_framing.py::TestAppendFraming (partial: export "
+            "and the write module, both colors; csv and jsonl in each utf-8/utf-16 "
+            "encoding and bom, binary and text, split appends against one whole write "
+            "and onto files another tool wrote, unterminated, lf/crlf, with or without "
+            "a mark, either utf-16 byte order, a reordered csv header; Pipeline.write "
+            "rows wait for write nodes to run; utf-32 files and session utf-16 appends "
+            "still need the probe)"
+        ),
     ),
     "colors": BugClass(
         (

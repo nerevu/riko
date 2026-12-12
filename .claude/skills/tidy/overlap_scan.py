@@ -1842,7 +1842,8 @@ def gen_foreign_subjects(file: TestFile, names: RikoNames, concepts: frozenset[s
         base = _LEADING_COLOR.sub("", subject)
         color = subject.removesuffix(base)
         known = names.starts_with_name(base, color)
-        if not known and cls.name not in concepts:
+        twin = cls.name.replace("TestAsync", "Test", 1)
+        if not known and cls.name not in concepts and twin not in concepts:
             yield f"{file.rel}:{cls.lineno} {cls.name}: {base} is not a riko name"
 
 
