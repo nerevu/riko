@@ -2,7 +2,8 @@
 """
 Splits a string into tokens.
 
-Each token is whitespace-stripped and yielded on its own.
+Each token is whitespace-stripped and yielded on its own. Blank tokens are
+dropped.
 
 Examples:
     Basic usage::
@@ -52,7 +53,7 @@ def parser(
     content: str, extraction: object, objconf: TokenizerObjconf, **kwargs: object
 ) -> Iterator[dict[str, str]]:
     """
-    Splits ``content`` on the configured delimiter.
+    Splits ``content`` on the configured delimiter and drops blank tokens.
 
     Args:
         content: The string to split.
@@ -73,7 +74,8 @@ def parser(
         {'token': 'Once'}
 
     """
-    splits = [s.strip() for s in content.split(objconf.delimiter) if s]
+    stripped = map(str.strip, content.split(objconf.delimiter))
+    splits = [token for token in stripped if token != ""]
     deduped = dict.fromkeys(splits) if objconf.dedupe else splits
     chunks = sorted(deduped, key=str.lower) if objconf.sort else deduped
     token_key = TOKEN_KEY if objconf.token_key is None else objconf.token_key

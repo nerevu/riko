@@ -596,7 +596,9 @@ CLASS_HISTORY = {
             "values); <[FIX] Match conf reference keys as prepare does> (12-09 planner "
             "reference keys casefolded while prepare lowercases); <[FIX] Store enum "
             "conf values by their value> (12-10 an enum member in conf unequal to its "
-            "serialized value)"
+            "serialized value); <[FIX] Drop whitespace-only tokens> (12-12 tokenizer "
+            "split `a,,b` and `a, ,b` differently; a blank token stripped after the "
+            "filter; found by truthiness probe)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "

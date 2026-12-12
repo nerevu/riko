@@ -290,6 +290,7 @@ Fixes
     their ``""`` field instead of raising ``IndexError``.
   - ``count`` and ``sum`` now honor a ``""`` group field instead of ignoring it.
   - ``subelement`` now honors a ``""`` group field instead of raising ``IndexError``.
+  - ``tokenizer`` skips whitespace-only tokens, e.g., ``"a, ,b"`` yields ``a``, ``b``.
   - ``count`` and ``sum`` warn and skip items without a value for their group field
     instead of grouping them with ``""``.
   - ``sum`` warns and skips a missing or non-numeric value instead of raising.
