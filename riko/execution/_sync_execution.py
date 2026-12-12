@@ -270,13 +270,13 @@ class _PortalLifecycle[T]:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool | None:
         scope = require_non_null(self._scope, "the lifecycle was never entered")
         scope.deadline = current_time() + self._timeout
-        suppressed = await exit_in_scope(scope, self._cm, exc_type, exc, traceback)
+        suppressed = await exit_in_scope(scope, self._cm, kind, error, traceback)
 
         if scope.cancelled_caught:
             msg = f"closing the lifecycle took longer than {self._timeout} seconds"
@@ -462,8 +462,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
     def _unwind(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         """
@@ -471,17 +471,17 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         Bounds each portal close on the stack by the global shutdown timeout. Logs and
         notes cleanup failures on the remaining error. If a context manager on the stack
-        raises, its error replaces ``exc``. Else if one returns true, the stack
-        suppresses ``exc``.
+        raises, its error replaces ``error``. Else if one returns true, the stack
+        suppresses ``error``.
 
         Returns:
-            Whether the ``exc`` was suppressed.
+            Whether the ``error`` was suppressed.
 
         Raises:
-            Exception: The cleanup failure, when there is only one and ``exc`` was
+            Exception: The cleanup failure, when there is only one and ``error`` was
                 suppressed, is ``None``, or is a ``GeneratorExit``.
 
-            ExceptionGroup: All cleanup failures, when there are several and ``exc``
+            ExceptionGroup: All cleanup failures, when there are several and ``error``
                 was suppressed, is ``None``, or is a ``GeneratorExit``.
 
         """
@@ -489,18 +489,18 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         msg, suppressed = SHUTDOWN_MSG, False
 
         try:
-            suppressed = self._stack.__exit__(exc_type, exc, traceback)
-        except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
-            raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
+            suppressed = self._stack.__exit__(kind, error, traceback)
+        except (BaseExceptionGroup, Exception) as exit_error:  # noqa: BLE001 (re-raised after noting)
+            raise_failures(msg, *self._cleanup_errors, primary=exit_error, reraise=True)
 
-        primary = None if suppressed else exc
+        primary = None if suppressed else error
         raise_failures(msg, *self._cleanup_errors, primary=primary)
         return suppressed
 
     def close(
         self,
-        exc_type: type[BaseException] | None = None,
-        exc: BaseException | None = None,
+        kind: type[BaseException] | None = None,
+        error: BaseException | None = None,
         traceback: TracebackType | None = None,
     ) -> bool:
         """
@@ -513,17 +513,17 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         if not self._closing:
             self._closing = True
-            suppressed = self._unwind(exc_type, exc, traceback)
+            suppressed = self._unwind(kind, error, traceback)
 
         return suppressed
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
-        return self.close(exc_type, exc, traceback)
+        return self.close(kind, error, traceback)
 
     async def _await_bounded[R](self, value: Awaitable[R]) -> R:
         """Awaits ``value`` within the shutdown timeout."""

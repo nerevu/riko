@@ -38,7 +38,6 @@ from ._resource_view import ResourceView
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Mapping
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
-    from types import TracebackType
 
     from anyio import CapacityLimiter as Limiter
     from anyio.from_thread import BlockingPortal
@@ -206,10 +205,7 @@ class _Reservation:
         return self
 
     def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
+        self, kind: type[BaseException] | None, error: BaseException | None, *_: object
     ) -> None:
         self.release()
 

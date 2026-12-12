@@ -229,6 +229,12 @@ new permanent bullet here.
   (`Pipeline.map(fn)`, `CallableNode.fn`); `call` is a pipe's or node's prepared call,
   its configuration and context already bound (`NodeCall`, `ItemCall`,
   `build_item_call`); `func` is any other callable (helpers, pools, parsers).
+- **Exception names.** `error` is the exception that is the outcome: raised,
+  propagated, or primary (`raise X from error`, `with_cause(error, cause)`). `failure`
+  is a secondary exception held back, noted beside a primary or stored to raise later
+  (`*failures`, `raise_stored(failure)`). `cause` is what an error translates. An
+  `__exit__`/`__aexit__` takes `(kind, error, *_)`, naming `traceback` only when
+  it passes it on; never `exc` or `err`.
 - **Coroutine prefix marks a sync twin.** Give an `async def` an `a`/`_a` prefix only
   when it has a sync counterpart of the same name (`run`/`arun`, `close`/`aclose`,
   `write`/`awrite`); sibling sync/async classes never share a method name across colors.

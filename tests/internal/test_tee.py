@@ -1183,8 +1183,8 @@ class TestAsyncTee:
             with reader:
                 try:
                     await anext(first)
-                except BaseException as exc:
-                    caught.append(exc)
+                except BaseException as error:
+                    caught.append(error)
                     raise
 
         with fail_after(1):

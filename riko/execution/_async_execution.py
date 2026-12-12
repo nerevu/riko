@@ -444,8 +444,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
     async def _aunwind(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         """
@@ -457,44 +457,44 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         close running on a worker after timeout.
 
         Returns:
-            Whether the ``exc`` was suppressed. This occurs if a context manager on the
-            stack raises, or returns true. A cancellation is never suppressed.
+            Whether the ``error`` was suppressed. This occurs if a context manager on
+            the stack raises, or returns true. A cancellation is never suppressed.
 
         Raises:
-            Exception: The cleanup failure, when there is only one and ``exc`` is
+            Exception: The cleanup failure, when there is only one and ``error`` is
                 suppressed, ``None``, or a ``GeneratorExit``.
 
-            ExceptionGroup: All cleanup failures, when there are several and ``exc`` is
-                suppressed, ``None``, or a ``GeneratorExit``.
+            ExceptionGroup: All cleanup failures, when there are several and ``error``
+                is suppressed, ``None``, or a ``GeneratorExit``.
 
         """
         suppressed, timeout, msg = False, self.settings.shutdown_timeout, SHUTDOWN_MSG
 
         try:
-            suppressed = await self._driver.stop(exc_type, exc, traceback)
-        except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
-            raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
+            suppressed = await self._driver.stop(kind, error, traceback)
+        except (BaseExceptionGroup, Exception) as exit_error:  # noqa: BLE001 (re-raised after noting)
+            raise_failures(msg, *self._cleanup_errors, primary=exit_error, reraise=True)
 
         if self._driver.timed_out:
             timeout_msg = f"{msg} took longer than {timeout} seconds"
             self._cleanup_errors.append(TimeoutError(timeout_msg))
 
-        suppressed &= not isinstance(exc, get_cancelled_exc_class())
-        primary = None if suppressed else exc
+        suppressed &= not isinstance(error, get_cancelled_exc_class())
+        primary = None if suppressed else error
         raise_failures(msg, *self._cleanup_errors, primary=primary)
         return suppressed
 
     async def _shutdown(
         self,
-        exc_type: type[BaseException] | None = None,
-        exc: BaseException | None = None,
+        kind: type[BaseException] | None = None,
+        error: BaseException | None = None,
         traceback: TracebackType | None = None,
     ) -> bool:
         suppressed = False
 
         if not self._closing:
             self._closing = True
-            suppressed = await self._aunwind(exc_type, exc, traceback)
+            suppressed = await self._aunwind(kind, error, traceback)
 
         return suppressed
 
@@ -509,11 +509,11 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
-        return await self._shutdown(exc_type, exc, traceback)
+        return await self._shutdown(kind, error, traceback)
 
     async def enter_async_context[R](self, cm: AbstractAsyncContextManager[R]) -> R:
         """

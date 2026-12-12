@@ -356,6 +356,10 @@ doctests show real returned values.
   ``log_failures`` or ``raise_failures``, and raise a stored failure later with
   ``raise_stored`` so its context survives. Don't manually set ``__cause__`` or call
   ``add_note``.
+- Name an exception ``error`` when it is the outcome (raised, propagated, or primary),
+  ``failure`` when it is held back (noted beside a primary or stored to raise later),
+  and ``cause`` when an error translates it. An ``__exit__`` takes
+  ``(kind, error, *_)``, naming ``traceback`` only when it passes it on.
 - Add type annotations for new public and extension-facing code.
 - Let ``ruff`` format code instead of hand-tuning style around the formatter.
 - Avoid unrelated formatting, renaming, or cleanup in a focused pull request.
