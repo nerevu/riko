@@ -322,10 +322,6 @@ class TestPipelineChaining:
         assert via_or == via_attr
         assert len(via_or) == 3
 
-    def test_duplicate_names_mint_unique_ids(self):
-        pipeline = Pipeline.from_module("sort").pipe("sort")
-        assert sorted(pipeline.workflow.nodes) == ["sort-1", "sort-2"]
-
     def test_or_composes_associatively(self):
         sort, reverse = Pipeline.from_module("sort"), Pipeline.from_module("reverse")
         left, right = (sort | reverse) | sort, sort | (reverse | sort)

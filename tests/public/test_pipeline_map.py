@@ -133,12 +133,7 @@ _MAP_NODE_NAMES = [
 ]
 
 
-_MAP_ERRORS = [
-    pytest.param({"resources": "db", "db": 1}, "share names", id="alias-collision"),
-    pytest.param({"obj": object()}, "JSON", id="non-json-kwarg"),
-    pytest.param({"context": 1}, "reserved names", id="context-kwarg"),
-    pytest.param({"item": 1}, "reserved names", id="item-kwarg"),
-]
+_MAP_ERRORS = [pytest.param({"obj": object()}, "JSON", id="non-json-kwarg")]
 
 
 _BAD_VERSIONS = [

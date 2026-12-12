@@ -447,7 +447,10 @@ CLASS_HISTORY = {
             "across a round trip; a dict merge order, not line-scannable); <[FIX] "
             "Reserve processor ports the call fills> (12-10 processor ports named test "
             "or inputs overwritten by the call, a wrapped plain pipe's port rejected "
-            "as a parser positional; not line-scannable)"
+            "as a parser positional; not line-scannable); <[FIX] Reject a second "
+            "schema for one input> (12-12 with_input_schemas kept the second of two "
+            "different schemas for one input; a dict merge, not line-scannable; found "
+            "by last-wins probe)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -458,7 +461,24 @@ CLASS_HISTORY = {
             "documents reject them); identical (name, value, distribution) entry "
             "points dedupe; a runtime `register` shadows an entry point, and "
             "`replace=True` is the explicit override; `CompositeStore` returns its "
-            "first hit; a wired `in:count` on an operator (only processors reserve it)"
+            "first hit; a wired `in:count` on an operator (only processors reserve "
+            "it); case-colliding conf keys outside a pipe definition merge to the last "
+            "key; a second `with_resource` under one name shadows the first; "
+            "`with_context` replaces the carried context; module names that differ in "
+            "case are distinct"
+        ),
+        (
+            "tests/public/test_last_wins.py::TestLastWins (partial: module, target, "
+            "and workflow-store registration twice and over a built-in; duplicate JSON "
+            "keys, node ids, and resources in a workflow document, pipe definition, "
+            "and bare DAG; alias, format, input-name, and input-schema clashes; "
+            "several wires into one port and processor ports the call fills, both "
+            "colors; resources, input schemas, and keyword arguments that clash across "
+            "a union, a map, or a repeated declaration; each safe shape asserted not "
+            "to raise, with its winner; entry points and CompositeStore are covered in "
+            "tests/internal/test_resolution.py; fail_first cannot import the tests at "
+            "e937e766, 39b93e99, 05fd5672, or 7ee178c7, and a plain --probe script "
+            "shows 7ee178c7's duplicate-key flip)"
         ),
     ),
     "mixed-input": BugClass(

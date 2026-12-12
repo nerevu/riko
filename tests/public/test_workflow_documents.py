@@ -41,8 +41,10 @@ from tests._workflows import (
     DAG_DIR,
     DOCUMENT,
     EDGE_FAMILY_MISMATCHES,
+    INPUT_MODULE,
     PIPE_DEF,
     RAW_WORKFLOW,
+    WRITE_NODE,
     build_edge,
     build_wire,
     gen_fixture_paths,
@@ -81,7 +83,6 @@ _SUBSCRIBED_NODES = freeze(
 )
 _PARSE_DAG = partial(Workflow.parse, shape="dag")
 _READ_NODE = {"id": "r", "name": "read", "family": "read", "backend": "file"}
-_WRITE_NODE = {"name": "write", "family": "write", "backend": "file"}
 _CHAINED = {"nodes": TWO_NODES, "edges": [build_edge("a", "b")]}
 _ERRORS = {"errors": {"node_id": "a", "port": "_OUTPUT2"}}
 _ROUTED = {"nodes": [{"id": "a", "name": "route"}], "outputs": _ERRORS}
@@ -98,7 +99,6 @@ _ENUM = {"type": "integer", "default": 1, "enum": (1, 2)}
 _EDGE_ALIASES = ("src", "tgt", "from", "to")
 _PIPE_DEF_TOKENS = ("_OUTPUT", "_INPUT", "wires", '"src"', '"tgt"', '"type":"output"')
 _FETCH = {"id": "a", "type": "fetch", "conf": {}}
-_INPUT = {"id": "i", "type": "input", "conf": {"name": "q", "default": "x"}}
 _WIRE = build_wire("_w1", "a", "_OUTPUT")
 _FETCHED = {"modules": [_FETCH, OUT_MODULE], "wires": [_WIRE]}
 _TYPED = {"type": "text", "value": "int"}
@@ -293,18 +293,6 @@ PARSE_REJECTIONS = [
     pytest.param(RAW_WORKFLOW, "v3", "Invalid shape", id="unknown-declared-shape"),
     pytest.param("{bad json", None, "malformed JSON", id="bad-json"),
     pytest.param(b"\xff", None, "malformed JSON", id="undecodable-bytes"),
-    pytest.param(
-        '{"nodes": [{"name": "fetch"}], "nodes": [{"name": "count"}]}',
-        None,
-        "duplicate key 'nodes'",
-        id="duplicate-top-level-key",
-    ),
-    pytest.param(
-        '{"nodes": [{"name": "fetch", "conf": {"url": "a", "url": "b"}}]}',
-        None,
-        "duplicate key 'url'",
-        id="duplicate-nested-key",
-    ),
     pytest.param({"nodes": []}, None, "no nodes", id="validates"),
     pytest.param(
         {"nodes": [{"name": "len", "family": "callable"}]},
@@ -548,7 +536,7 @@ TOP_LEVEL_RESOURCES = [
 FIXED_POINT_WORKFLOWS = [
     pytest.param(
         {
-            "nodes": [{"name": "fetch"}, _WRITE_NODE],
+            "nodes": [{"name": "fetch"}, WRITE_NODE],
             "edges": [build_edge("fetch-1", "write-1")],
         },
         id="write-chain",
@@ -569,12 +557,7 @@ FORMAT_SPELLINGS = [
 MALFORMED_NODES = [
     pytest.param({"name": "fetch", "resources": 5}, "'resources'", id="res"),
     pytest.param(
-        {**_WRITE_NODE, "keys": 5}, "WriteNode 'keys' must be a string", id="keys-type"
-    ),
-    pytest.param(
-        {**_WRITE_NODE, "keys": ["a", "a"]},
-        "duplicate WriteNode 'keys'",
-        id="keys-duplicate",
+        {**WRITE_NODE, "keys": 5}, "WriteNode 'keys' must be a string", id="keys-type"
     ),
     pytest.param(
         {"name": "w", "family": "write"},
@@ -589,7 +572,7 @@ MALFORMED_NODES = [
     ),
     pytest.param({"family": "module"}, "node 'name'", id="missing-name"),
     pytest.param(
-        {**_WRITE_NODE, "mode": "apend"}, "Invalid WriteMode", id="invalid-write-mode"
+        {**WRITE_NODE, "mode": "apend"}, "Invalid WriteMode", id="invalid-write-mode"
     ),
     pytest.param({**_READ_NODE, "fmt": "xml"}, "Invalid Formats", id="invalid-format"),
     pytest.param(
@@ -636,16 +619,6 @@ MALFORMED_GRAPHS = [
         "unknown Workflow key",
         id="unknown-top-level-field",
     ),
-    pytest.param(
-        {"nodes": [{"id": "a", "name": "fetch"}, {"id": "a", "name": "filter"}]},
-        "duplicate node id",
-        id="duplicate-ids",
-    ),
-    pytest.param(
-        {"nodes": {"a": {"id": "b", "name": "fetch"}}},
-        "conflicts",
-        id="mapping-key-conflicts-inner-id",
-    ),
     *(
         pytest.param(
             _CHAINED | {"edges": [build_edge("a", "b", **extra)]}, match, id=key
@@ -675,11 +648,6 @@ MALFORMED_GRAPHS = [
         {"nodes": _FETCH_NODES, "input_schemas": {1: "string"}},
         "input name must be of type str",
         id="non-string-input-name",
-    ),
-    pytest.param(
-        {"nodes": _FETCH_NODES, "resources": ["db", "db"]},
-        "duplicate Workflow 'resources'",
-        id="duplicate-resources",
     ),
 ]
 INVALID_PORTS = [
@@ -985,16 +953,6 @@ MALFORMED_MODULES = [
         id="missing-type",
     ),
     pytest.param(
-        {"id": "f", "type": "fetch", "conf": {"URL": "x", "url": "y"}},
-        "differ only in case",
-        id="case-colliding-conf-keys",
-    ),
-    pytest.param(
-        {"id": "f", "type": "fetch", "conf": {"url": {"VALUE": 1, "value": 2}}},
-        "differ only in case",
-        id="nested-case-colliding-conf-keys",
-    ),
-    pytest.param(
         {"id": "i", "type": "input", "conf": {"default": {1: "x"}}},
         "mapping key must be of type str",
         id="non-string-conf-key",
@@ -1033,19 +991,9 @@ MALFORMED_DOCUMENTS = [
         id="dag-unknown-key",
     ),
     pytest.param(
-        {"modules": [_INPUT, {**_INPUT, "id": "j", "conf": {"name": "q"}}, OUT_MODULE]},
-        "gives input 'q' two different schemas",
-        id="input-schema-clash",
-    ),
-    pytest.param(
-        {"modules": [{**_INPUT, "conf": {"type": {"x": 1}}}, OUT_MODULE]},
+        {"modules": [{**INPUT_MODULE, "conf": {"type": {"x": 1}}}, OUT_MODULE]},
         "input 'type' must be a string or a ConfArg",
         id="input-type-mapping",
-    ),
-    pytest.param(
-        {"modules": [{**_INPUT, "conf": {"name": "q", "input_key": "k"}}, OUT_MODULE]},
-        "conflicting input 'name'/'input_key'",
-        id="input-name-key-clash",
     ),
 ]
 MIGRATED_INPUTS = [
@@ -1114,7 +1062,7 @@ V1_TYPED_DEFAULTS = [
 
 def _build_input_workflow(conf: Mapping[str, object]) -> Workflow:
     """Builds the workflow of a pipe definition whose input module carries ``conf``."""
-    return Workflow.parse({"modules": [_INPUT | {"conf": conf}]})
+    return Workflow.parse({"modules": [INPUT_MODULE | {"conf": conf}]})
 
 
 class TestMigrate:

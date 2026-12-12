@@ -43,6 +43,8 @@ DAG_PATH = DAG_DIR / "pipe_forever.json"
 DAG = json.loads(DAG_PATH.read_text(encoding="utf-8"))
 DOCUMENT = json.loads(Workflow.parse(DAG).serialize())
 FIXTURE_DIRS = (TESTS_DIR / "workflows", EXAMPLES_DIR / "workflows")
+WRITE_NODE = {"name": "write", "family": "write", "backend": "file"}
+INPUT_MODULE = {"id": "i", "type": "input", "conf": {"name": "q", "default": "x"}}
 
 
 def gen_fixture_paths() -> Iterator[Path]:

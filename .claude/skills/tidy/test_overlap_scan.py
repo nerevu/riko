@@ -410,6 +410,7 @@ CONCEPT_CLASSES = frozenset(
         "TestAppendFraming",
         "TestFailurePropagation",
         "TestMixedInput",
+        "TestLastWins",
     }
 )
 
