@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from contextvars import Context
 
     from riko.types._wrappers import Func
 
@@ -49,7 +50,6 @@ except ImportError:
     Path: object = None
     Semaphore: type | None = None
     TimeoutException: type[Exception] | None = None
-    async_chain: Func[object] = lambda *_, **_kw: None
     async_open: Func[object] = lambda *_, **_kw: None
     async_sleep: Func[object] = lambda *_, **_kw: None
     asyncify: Func[object] = lambda *_, **_kw: None
@@ -100,7 +100,6 @@ else:
     from anyio import sleep as async_sleep
     from anyio.from_thread import BlockingPortal, start_blocking_portal
     from anyio.from_thread import run as run_from_thread
-    from anyio.itertools import chain as async_chain
     from anyio.lowlevel import checkpoint
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
@@ -112,6 +111,29 @@ is_sync: bool = backend == "empty"
 is_async: bool = not is_sync
 
 start_root_task = asyncio.create_task
+
+
+def get_task_context() -> Context:
+    """
+    Gets the context the current task runs in.
+
+    A context variable token can only be reset in the context that set it.
+
+    Examples:
+        >>> import asyncio
+        >>>
+        >>> async def same_context():
+        ...     return get_task_context() is get_task_context()
+        >>>
+        >>> asyncio.run(same_context())
+        True
+
+    """
+    if (task := asyncio.current_task()) is None:
+        raise RuntimeError("No task is running to get a context from")
+
+    return task.get_context()
+
 
 __all__ = [
     "AsyncClient",
@@ -129,7 +151,6 @@ __all__ = [
     "Path",
     "Semaphore",
     "TimeoutException",
-    "async_chain",
     "async_open",
     "async_sleep",
     "asyncify",
@@ -143,6 +164,7 @@ __all__ = [
     "gather_results",
     "get_cancelled_exc_class",
     "get_current_task",
+    "get_task_context",
     "is_async",
     "is_sync",
     "lowlevel",

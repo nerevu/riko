@@ -94,3 +94,10 @@ def test_usage_error(
 
     assert caught.value.code == 2
     assert fragment in capsys.readouterr().err
+
+
+def test_record_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("COVERAGE_CORE", raising=False)
+    config_file = Path(covdiff.__file__).with_suffix(".coveragerc")
+    config = coverage.Coverage(config_file=str(config_file)).config
+    assert (config.core, config.patch) == ("ctrace", [])

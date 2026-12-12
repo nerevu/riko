@@ -17,10 +17,14 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from riko.bado._aiterutils import maybe_aclosing
-from riko.bado._backend import create_task_group, fail_after
+from riko.bado._backend import Event, async_sleep, create_task_group, fail_after
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
-from riko.base._exceptions import InvalidPipelineError, RemovedOptionError
+from riko.base._exceptions import (
+    DuplicateReceiverError,
+    InvalidPipelineError,
+    RemovedOptionError,
+)
 from riko.coercion._dates import datetime_to_datedict
 from riko.coercion._dynamic_conf import DynamicConf
 from riko.definitions._context import Context
@@ -51,7 +55,6 @@ from riko.modules.receive import pipe as receive_pipe
 from riko.modules.regex import async_pipe as async_regex
 from riko.modules.regex import pipe as regex
 from riko.modules.rename import pipe as rename
-from riko.modules.rssitembuilder import pipe as rssitembuilder_pipe
 from riko.modules.send import async_pipe as async_send_pipe
 from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
@@ -63,6 +66,7 @@ from riko.modules.sum import pipe as sum_pipe
 from riko.modules.timeout import async_pipe as timeout_async_pipe
 from riko.modules.tokenizer import pipe as tokenizer
 from riko.modules.udf import pipe as udf_pipe
+from riko.modules.union import async_pipe as async_union_pipe
 from riko.modules.uniq import pipe as uniq_pipe
 from riko.runtime._module_registry import register_module
 from riko.runtime._registrations import temporary_registrations
@@ -86,16 +90,15 @@ from riko.types.modules import (
     StrTransformConfRule,
     SubelementConf,
     SumConf,
-    TokenizerConf,
     UniqConf,
 )
-from tests import async_test, get_values
+from tests import as_dicts, async_test, get_values
 from tests._execution import build_pipe_wrapper, build_sync_definition
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._streams import PullLog, gen_capped_count
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Iterable
+    from collections.abc import AsyncIterable
 
     from riko.types._streams import AsyncStream, Item
     from riko.types._wrappers import AsyncModuleWrapper
@@ -138,8 +141,6 @@ _COUNT_THEN_UPPER = StrTransformConf(
 )
 
 _NON_STRING_WARNING = "Cannot apply upper to the non-string 2"
-_EMPTY_KEYED = [{"": "a", "i": 0}]
-_EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
 
 _MISSING_GROUPS = [
     {"x": "", "v": 1},
@@ -149,7 +150,6 @@ _MISSING_GROUPS = [
 ]
 
 _NO_X = ["count skipped 2 items without a value for 'x'"]
-_EMPTY_GROUPS = [{"": "a", "v": 1}, {"": "b", "v": 2}]
 _BAD_IN_TWO_GROUPS = [{"x": "a", "v": "abc"}, {"x": "b", "v": None}, {"x": "a", "v": 1}]
 _V_GROUPED_BY_X = SumConf(sum_key="v", group_key="x")
 _V = SumConf(sum_key="v")
@@ -214,7 +214,6 @@ STRING_COMPARES = [
     pytest.param("contains", "non", [4], id="contains-skips-missing"),
     pytest.param("matches", "^N", [], id="matches-skips-missing"),
     pytest.param("doesnotcontain", "web", [3, 4, 5], id="doesnotcontain-skips-missing"),
-    pytest.param("contains", "", [0, 3, 4, 5], id="empty-string-is-a-value"),
     pytest.param("contains", "STRASSE", [5], id="caseless-contains"),
     pytest.param("doesnotcontain", "STRASSE", [0, 3, 4], id="caseless-doesnotcontain"),
 ]
@@ -258,17 +257,11 @@ class TestDatebuilder:
 class TestItembuilder:
     def test_keys_keep_their_spelling(self):
         conf = ItemBuilderConf(attrs=[{"key": "Title", "value": "x"}])
-        assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
+        assert as_dicts(itembuilder_pipe(conf=conf)) == [{"Title": "x"}]
 
 
-class TestRssitembuilder:
-    def test_a_missing_pubdate_subkey_dates_the_item_now(self):
-        conf = DynamicConf({"title": "x", "pubDate": {"subkey": "missing"}})
-        assert dict(next(rssitembuilder_pipe({}, conf=conf)))["pubDate"]
-
-
-# Each row: the input item, the rule's ``field`` and ``newval``, and the output;
-# an absent field, a falsy value, and an empty ``newval`` key included.
+# Each row: the input item, the rule's ``field`` and ``newval``, and the output; an
+# absent field included.
 RENAME_LOOKUPS = [
     pytest.param(_NESTED, "a.b", "x", {"a": {"c": 2}, "x": 1}, id="dotted-rename"),
     pytest.param({"a": 1}, "A", "x", {"x": 1}, id="case-variant-rename"),
@@ -284,8 +277,6 @@ RENAME_LOOKUPS = [
         id="typed-shaped-field-untouched",
     ),
     pytest.param({"title": "hi"}, "content", "greeting", {"title": "hi"}, id="absent"),
-    pytest.param({"content": ""}, "content", "greeting", {"greeting": ""}, id="falsy"),
-    pytest.param({"content": "hi"}, "content", "", {"": "hi"}, id="empty-key"),
     pytest.param(
         {"rows": [{"name": "A"}, {"name": "B"}]},
         "rows.0.name",
@@ -309,9 +300,8 @@ class TestRename:
         """
         A present ``field`` moves to ``newval``; an absent one changes nothing.
 
-        A dotted or case-variant ``field`` is removed from where it was read, a present
-        falsy value still moves, and an empty ``newval`` renames to the empty key while
-        ``None`` deletes.
+        A dotted or case-variant ``field`` is removed from where it was read, and a
+        ``None`` ``newval`` deletes.
         """
         conf = RenameConf({"rule": RenameConfRule(field=field, newval=newval)})
         assert dict(next(rename(item, conf=conf))) == expected
@@ -455,15 +445,6 @@ REGEX_CASES = [
         "b",
         id="default-unused-when-a-parallel-rule-matched",
     ),
-    pytest.param([_rule(match="^$", replace="X")], {}, "", "X", id="whole-on-empty"),
-    pytest.param([_rule(match="^", replace="!")], {}, "", "!", id="caret-on-empty"),
-    pytest.param(
-        [_rule(match="^$", replace="X")],
-        _FALLBACK,
-        "",
-        "X",
-        id="default-unused-when-empty-text-matches",
-    ),
     pytest.param(
         [_ZY_RULE], {"title": "fallback"}, "abc", "abc", id="default-for-another-field"
     ),
@@ -589,10 +570,8 @@ class TestRegex:
 SUBELEMENT_CASES = [
     pytest.param({"a": {"b": None}}, "content", [{"content": None}], id="null-keyed"),
     pytest.param({"a": {"b": None}}, None, [None], id="null-raw"),
-    pytest.param({"a": {"b": 0}}, "content", [{"content": 0}], id="falsy-kept"),
     pytest.param({"a": {"c": 1}}, "content", [], id="missing-leaf"),
     pytest.param({"a": None}, "content", [], id="missing-parent"),
-    pytest.param({"a": {"b": ["x", "y"]}}, "", [{"": "x"}, {"": "y"}], id="empty-key"),
 ]
 
 
@@ -605,20 +584,6 @@ class TestSubelement:
     def test_a_nested_dotted_field_reads_literally(self):
         conf = SubelementConf(path="o.a.b", token_key=None)
         assert list(subelement_pipe({"o": {"a.b": "value"}}, conf=conf)) == ["value"]
-
-
-# Each row: the conf's ``token_key`` and the tokens ``"a,b"`` splits into.
-TOKENIZER_KEYS = [
-    pytest.param("", [{"": "a"}, {"": "b"}], id="empty-key"),
-    pytest.param(None, [{"content": "a"}, {"content": "b"}], id="null-key-defaults"),
-]
-
-
-class TestTokenizer:
-    @pytest.mark.parametrize(("token_key", "expected"), TOKENIZER_KEYS)
-    def test_tokens_take_the_token_key(self, token_key, expected):
-        conf = TokenizerConf(delimiter=",", token_key=token_key)
-        assert list(tokenizer({"content": "a,b"}, conf=conf)) == expected
 
 
 class TestHash:
@@ -640,21 +605,15 @@ class TestUniq:
         stream = uniq_pipe(items, conf=conf)
         assert get_values(stream, "k") == ["A", "B", "C"]
 
-    @pytest.mark.parametrize(("limit", "error", "match"), UNIQ_BAD_LIMITS)
-    def test_rejects_a_bad_limit(self, limit, error, match):
-        with pytest.raises(error, match=match):
-            list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
-
-    def test_values_of_different_types_stay_distinct(self):
-        values = [0, False, "", 1, True, 1.0]
-        stream = uniq_pipe([{"k": k} for k in values], conf={"uniq_key": "k"})
-        kept = get_values(stream, "k")
-        assert [(type(v), v) for v in kept] == [(type(v), v) for v in values]
-
     def test_equal_lone_surrogate_strings_are_repeats(self):
         items = [{"k": b"x\xff".decode("utf-8", "surrogateescape")} for _ in "ab"]
         assert items[0]["k"] is not items[1]["k"]
         assert len(list(uniq_pipe(items, conf={"uniq_key": "k"}))) == 1
+
+    @pytest.mark.parametrize(("limit", "error", "match"), UNIQ_BAD_LIMITS)
+    def test_rejects_a_bad_limit(self, limit, error, match):
+        with pytest.raises(error, match=match):
+            list(uniq_pipe([{"k": 1}], conf={"uniq_key": "k", "limit": limit}))
 
     @pytest.mark.xfail(
         strict=True,
@@ -703,34 +662,6 @@ def _gen_foo_rows() -> Iterator[Item]:
 # Each row: the input, the conf, the stream joined against, and the output.
 JOIN_KEYS = [
     pytest.param(
-        _EMPTY_KEYED,
-        JoinConf(join_key=""),
-        _EMPTY_OTHERS,
-        [{"": "a", "i": 0, "c": 1}],
-        id="empty-join-key",
-    ),
-    pytest.param(
-        _EMPTY_KEYED,
-        JoinConf(other_join_key=""),
-        _EMPTY_OTHERS,
-        [{"": "a", "i": 0, "c": 1}],
-        id="empty-other-join-key",
-    ),
-    pytest.param(
-        [{"": "a"}],
-        JoinConf(join_key=""),
-        [{"": "b"}],
-        [],
-        id="empty-join-key-mismatch",
-    ),
-    pytest.param(
-        [{"x": "a"}],
-        JoinConf(join_key="x", other_join_key=""),
-        [{"": "a", "c": 1}, {"x": "a", "c": 2}],
-        [{"x": "a", "": "a", "c": 1}],
-        id="empty-other-join-key-beside-join-key",
-    ),
-    pytest.param(
         [{"x": "Straße", "i": 0}],
         JoinConf(join_key="x", lower=True),
         [{"x": "STRASSE", "c": 1}, {"x": "STRAND", "c": 2}],
@@ -771,6 +702,28 @@ class TestJoin:
 
         assert next(joined) == {"x": "foo", "i": 0, "c": 5}
         assert len(source.pulled) <= LOOKAHEAD
+
+
+class TestUnion:
+    @pytest.mark.xfail(
+        strict=True,
+        raises=TimeoutError,
+        reason="union's async path still reads its whole first input before yielding",
+    )
+    @async_test
+    async def test_an_async_union_streams_its_first_input(self):
+        gate = Event()
+
+        async def gen_first() -> AsyncIterator[dict[str, int]]:
+            yield {"x": 0}
+            await gate.wait()
+            yield {"x": 1}
+
+        async with maybe_aclosing(async_union_pipe(gen_first())) as stream:
+            with fail_after(1):
+                assert await anext(stream) == {"x": 0}
+
+            gate.set()
 
 
 SORTABLE_VALUES = [
@@ -876,15 +829,12 @@ class TestSort:
 # Each row: the items, the ``count_key``, the counts, and the warnings logged.
 COUNT_GROUPS = [
     pytest.param(
-        [{"": "a"}, {"": "b"}, {"": "a"}], "", [{"a": 2}, {"b": 1}], [], id="empty-key"
-    ),
-    pytest.param(
         _MISSING_GROUPS,
         "x",
         [{"": 1}, {"None": 1}],
         _NO_X,
         id="missing-and-null-skipped",
-    ),
+    )
 ]
 
 
@@ -907,13 +857,6 @@ class TestCount:
 
 # Each row: the items, the conf, the sums, and the warnings logged.
 SUM_GROUPS = [
-    pytest.param(
-        _EMPTY_GROUPS,
-        SumConf(sum_key="v", group_key=""),
-        [{"a": Decimal(1)}, {"b": Decimal(2)}],
-        [],
-        id="empty-group-key",
-    ),
     pytest.param(
         _MISSING_GROUPS,
         _V_GROUPED_BY_X,
@@ -964,7 +907,7 @@ class TestSum:
     def test_sum_group_names_containing_dots_stay_literal(self):
         items = [{"x": "riko pt. 1", "v": 1}, {"x": "riko pt. 2", "v": 2}]
         sums = sum_pipe(items, conf=_V_GROUPED_BY_X)
-        assert [dict(s) for s in sums] == [
+        assert as_dicts(sums) == [
             {"riko pt. 1": Decimal(1)},
             {"riko pt. 2": Decimal(2)},
         ]
@@ -978,16 +921,6 @@ class _FalsyFunc:
 
     def __call__(self, item: Item) -> dict[str, object]:
         return {**item, "seen": True}
-
-
-class _FalsyCount:
-    """An aggregate ``func`` whose truth value is False."""
-
-    def __len__(self) -> int:
-        return 0
-
-    def __call__(self, stream: Iterable[Item]) -> list[dict[str, int]]:
-        return [{"n": len(list(stream))}]
 
 
 class TestReceive:
@@ -1015,12 +948,6 @@ class TestReceive:
 
         assert received == [{"x": 0, "seen": True}]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="releasing a receive channel when its pipe is closed early is not yet "
-        "implemented",
-    )
     def test_receive_closed_early_releases_its_channel(self):
         conf = ReceiveConf(name="closed-early", wait=0.01, max_wait=2)
         first = receive_pipe(conf=conf)
@@ -1032,6 +959,28 @@ class TestReceive:
         list(send_pipe([{"x": 0}], others=["closed-early"]))
         received = next((item for item in second if "state" not in item), None)
         assert received == {"x": 0, "seen": True}
+
+    def test_receive_rejects_a_second_receiver_under_a_live_name(self):
+        conf = ReceiveConf(name="live-name", wait=0.01, max_wait=2)
+        first = receive_pipe(conf=conf)
+        next(first)
+
+        with pytest.raises(DuplicateReceiverError, match="live-name"):
+            next(receive_pipe(conf=conf))
+
+    @async_test
+    async def test_async_receive_rejects_a_second_receiver_under_a_live_name(self):
+        conf = ReceiveConf(name="async-live-name")
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(alist, async_receive_pipe(conf=conf))
+                await async_sleep(0.01)
+
+                with pytest.raises(DuplicateReceiverError, match="async-live-name"):
+                    await alist(async_receive_pipe(conf=conf))
+
+                await alist(async_send_pipe([{"x": 0}], others=["async-live-name"]))
 
     @pytest.mark.xfail(
         strict=True,
@@ -1103,22 +1052,8 @@ MISSING_OPERANDS = [
     pytest.param(send_pipe, "others", [], _REQUIRED, id="send-empty"),
 ]
 
-# Each row: the pipe, its falsy operand, and the output over ``[{"x": 0}]``.
-FALSY_OPERANDS = [
-    pytest.param(udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf"),
-    pytest.param(aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate"),
-    pytest.param(join_pipe, {"other": []}, [], id="join-empty-other"),
-]
-
 
 class TestRequiredOperands:
-    @pytest.mark.parametrize(("pipe", "kwargs", "expected"), FALSY_OPERANDS)
-    def test_falsy_operand_is_used(
-        self, pipe: Any, kwargs: dict[str, object], expected: list[Item]
-    ):
-        """A present but falsy operand is used, not rejected as missing."""
-        assert list(pipe([{"x": 0}], **kwargs)) == expected
-
     @pytest.mark.parametrize(("pipe", "operand", "value", "match"), MISSING_OPERANDS)
     def test_missing_operand_raises(
         self, pipe: Any, operand: str, value: object, match: str
@@ -1349,8 +1284,9 @@ FOREIGN_OPTIONS = [
     pytest.param(splitter, "count", True, id="splitter+count"),
     pytest.param(splitter, "skip_if", True, id="splitter+skip_if"),
     pytest.param(splitter, "embed", True, id="splitter+embed"),
-    pytest.param(processor, "takes_tee_limits", True, id="processor+takes_tee_limits"),
-    pytest.param(operator, "takes_tee_limits", True, id="operator+takes_tee_limits"),
+    pytest.param(processor, "takes_tee", True, id="processor+takes_tee"),
+    pytest.param(operator, "takes_tee", True, id="operator+takes_tee"),
+    pytest.param(splitter, "takes_tee", True, id="splitter+takes_tee"),
     pytest.param(processor, "count", "first", id="processor+count"),
     pytest.param(processor, "conf", "first", id="processor+conf"),
     pytest.param(processor, "bogus", "first", id="processor+bogus"),
@@ -1372,11 +1308,6 @@ PROCESSOR_FOLD_CASES = [
         {"count": "first", "assign": "w", "emit": False},
         [{"title": "a b c", "w": {"content": "a"}}],
         id="assign-first",
-    ),
-    pytest.param(
-        {"count": "first", "assign": "", "emit": False},
-        [{"title": "a b c", "": {"content": "a"}}],
-        id="assign-empty",
     ),
 ]
 

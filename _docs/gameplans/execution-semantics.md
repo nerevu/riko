@@ -332,7 +332,7 @@ primitives close every stream an execution builds, and nothing else does:
    build, closing `output` already closes upstream by construction, so the run's later
    closes are idempotent no-ops; the net matters for a failed build or an abandoned
    output. Only the run's registrars add to it (`_register_port`,
-   `build_envelope_stream`/`abuild_envelope_stream`, `_call_and_take`, and
+   `build_envelope_stream`/`abuild_envelope_stream`, `_RunStream.adopt`, and
    `_build_splitter_ports`/`_abuild_splitter_ports`): a value several ports read (a
    port's `Tee`/`AsyncTee` and its branches, a splitter's input tee and its readers) is
    owned by the run, while each reader closes only its own branch.
@@ -366,7 +366,7 @@ or, abandoned, at execution exit
 and a sync `loop` closes each embed's per-item results once it is done with them, an
 async-only embed's on the portal, or on the event loop when an async run hosts the sync
 `loop` on a worker thread
-(`tests/internal/test_loop.py::TestLoop::test_closing_the_loop_closes_the_running_child`,
+(`tests/public/test_module_close.py::TestModuleClose::test_a_module_closes_what_it_holds[loop-early]`,
 `tests/internal/test_execution_plan.py::TestAdaptEmbed::test_run_closes_an_async_only_embed_stream_once_the_loop_closes`,
 `tests/internal/test_execution_plan.py::TestAsyncAdaptEmbed::test_arun_closes_an_async_only_embed_stream_once_the_loop_closes`).
 Bare operator wrappers never close their caller's input (triage 2026-11-14): the wrapper
@@ -695,11 +695,11 @@ semantics. Riko itself never suppresses an error on a resource's behalf. A simpl
 `cleanup=` callback cannot suppress the primary execution error.
 
 All required cleanup is attempted. When execution already failed or was cancelled, that
-primary outcome remains primary: each cleanup failure is noted on it and logged, and the
-primary is raised. With no primary outcome, a single cleanup failure is raised as is and
-several are raised together as an `ExceptionGroup`. One helper, `raise_failures`
-(`riko/base/_iterutils.py`), owns this rule for the execution shutdown, `auto_close`,
-`aauto_close`, and the splitter stream closes (triage 2026-11-25). At the
+primary outcome remains primary: each cleanup callback failure is noted on it and
+logged, and the primary is raised. With no primary outcome, a single cleanup failure is
+raised as is and several are raised together as an `ExceptionGroup`. One helper,
+`raise_failures` (`riko/base/_iterutils.py`), owns this rule for the execution shutdown,
+`auto_close`, `aauto_close`, and the splitter stream closes (triage 2026-11-25). At the
 `with pipeline.open(...)` boundary, a close that fails is raised in place of the block's
 own error, as plain Python context managers do.
 
@@ -886,7 +886,7 @@ Async orchestration is execution-owned.
 Async subscriptions default to rendezvous behavior:
 
 ```python
-buffer_size = 0
+buffer = 0
 overflow = "block"
 ```
 
@@ -1631,9 +1631,13 @@ Final async execution uses structured concurrency:
 > shutdown budget. On early shutdown, the execution cancels the root's work before
 > waiting. Unowned tasks are forbidden.
 
-The root-task exception is part of the final contract; today's one root per active
-unordered stream is transitional, and R7.fan-in C4 consolidates them into one driver per
-execution.
+The root-task exception is part of the final contract. R7.fan-in C4 (2026-12-08/09)
+replaced the per-stream roots with one driver task per execution
+(`riko/execution/_driver.py`), which enters and exits the execution's async resources
+and hosts its leaf tasks: unordered map pools, concurrent fan-in pullers, and hosted tee
+reads. Its shutdown order is leaves first (cancelled and joined), then the run, stream,
+and seed closes, then the resources with the caller's exception, so no task is inside a
+stream while another task closes it.
 
 Ownership is what makes the rule enforceable rather than aspirational: group children
 share the owning cancellation scope, which cannot exit while a child is still running,
@@ -1668,11 +1672,13 @@ bare `break` out of the ordered (default) path is therefore safe but releases th
 only at garbage collection. An `ordered=False` concurrent map was the exception: its
 task group stayed open in the consumer's task across each `yield`, so a bare `break` out
 of it cancelled the caller (triage 2026-11-27). Resolved by R7.fan-in C3b (2026-12-07):
-each unordered map hosts its pool in a root task of its own (`_HostedFlatMap`,
+each unordered map hosted its pool in a root task of its own (`_HostedFlatMap`,
 `riko/bado/_concurrent.py`), so the `[asyncio-unordered]` row of the regression below
-passes. For either path, `async with pipeline.open() as stream` (R4C, shipped
-2026-10-24) is the prompt-release spelling, and a started run collected unclosed warns
-with a `ResourceWarning`. Regression:
+passes; since C4 stage 1 (2026-12-08) that pool runs in a task the execution's one
+driver task hosts (`riko/execution/_driver.py`). For either path,
+`async with pipeline.open() as stream` (R4C, shipped 2026-10-24) is the prompt-release
+spelling, and a started run collected unclosed warns with a `ResourceWarning`.
+Regression:
 `tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`.
 **R7 constraint:** when fan-out introduces execution-spawned tasks, their task group
 must not be entered in the consumer's task across a `yield` — host it in a dedicated
@@ -2053,7 +2059,7 @@ A Feed/stream's finiteness is independent of its iteration mechanism.
 The current sync backend may continue to use generator coroutines + bounded/deque
 buffering internally until R7 replaces the hub. The current async backend may continue
 to use AnyIO memory object streams, including zero-buffer rendezvous behavior; the
-public `buffer_size = 0` default matches that primitive deliberately, so backpressure is
+public `buffer = 0` default matches that primitive deliberately, so backpressure is
 structural rather than a configured number. Those mechanisms are implementation details
 behind the public `Publisher` / `Subscription` / `Channel` protocols.
 
@@ -2106,9 +2112,11 @@ windowed map holds no task group across its yields (each batch is gathered and j
 before it yields); since R7.fan-in C2 (2026-12-05) `async_map_stream(ordered=True)` runs
 those whole windows through the pool host on one worker. An ordered `async_flat_map`
 keeps the generator; an unordered one is `_HostedFlatMap`, hosted in its own root task
-since C3b (2026-12-07), and `_pool_stream` is gone. The reshape rides R7.fan-in, which
-also owns the sliding-window ordered port. It changes the STABLE `riko` surface, so its
-`docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it. Tripwire:
+since C3b (2026-12-07) and in a task of the execution's driver since C4 stage 1
+(2026-12-08), now built by `async_flat_map_unordered` with the driver's `start_soon`
+passed explicitly, and `_pool_stream` is gone. The reshape rides R7.fan-in; the
+sliding-window ordered port is R7.ordered-window. It changes the STABLE `riko` surface,
+so its `docs/CHANGES.rst` and `docs/MIGRATION.rst` entries land with it. Tripwire:
 `tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`
 (`[asyncio-merge]` flipped with C3a and `[asyncio-map]` with C2; `[asyncio-map-window]`
 stays a strict xfail for the sliding-window port, beside

@@ -15,9 +15,8 @@ from json import loads
 from math import inf
 from time import monotonic
 from types import FunctionType, ModuleType, SimpleNamespace
-from typing import TYPE_CHECKING, Annotated, Any, Literal, assert_type, cast
+from typing import TYPE_CHECKING, Annotated, Any, cast
 
-import attrs
 import pytest
 
 from riko.bado._aiterutils import maybe_aclosing
@@ -34,7 +33,10 @@ from riko.coercion import cast as cast_module
 from riko.coercion._configs import CsvObjconf, ExchangeRateObjconf
 from riko.coercion._objectify import objectify
 from riko.definitions._context import Context
+from riko.definitions._nodes import ModuleNode
+from riko.definitions._workflow_definition import Workflow
 from riko.definitions._wrapping import stamp_wrapper_meta
+from riko.execution._prepared import ExecutionPlan
 from riko.execution._resource_view import ResourceView
 from riko.modules import _inference, _metadata, csv, fetchpage, fetchtable
 from riko.modules import count as count_module
@@ -42,7 +44,6 @@ from riko.modules import exchangerate as exchangerate_module
 from riko.modules import filter as filter_module
 from riko.modules import truncate as truncate_module
 from riko.modules import uniq as uniq_module
-from riko.modules._assignment import gen_assignments
 from riko.modules._decorators import operator, processor, splitter
 from riko.modules._inference import (
     gen_operator_return_kinds,
@@ -50,7 +51,7 @@ from riko.modules._inference import (
     infer_return_kinds,
 )
 from riko.modules._metadata import get_module_metadata
-from riko.modules._prepare import build_conf, resolve_and_cast
+from riko.modules._prepare import build_conf
 from riko.modules.filter import pipe as filter_pipe
 from riko.modules.join import pipe as join
 from riko.modules.loop import pipe as loop
@@ -64,6 +65,7 @@ from riko.modules.truncate import async_pipe as async_truncate
 from riko.modules.union import async_pipe as async_union
 from riko.modules.union import pipe as union
 from riko.runtime._pubsub import async_hub, coroutine
+from riko.runtime._resolver import dispatcher
 from riko.runtime._workflow_pipes import workflow
 from riko.types._options import ItemDispatch, ValueDispatch
 from riko.types._wrappers import (
@@ -78,7 +80,6 @@ from riko.types._wrappers import (
     DeclaresIdentity,
     SyncOperatorParser,
     SyncProcessorParser,
-    SyncProcessorWrapper,
     SyncSplitterParser,
     require_async_wrapper,
     require_sync_wrapper,
@@ -92,7 +93,7 @@ from riko.types.modules import (
     OperatorReturnKind,
     SendConf,
 )
-from tests import ROUND_TRIPS, async_test, pickle_round_trip
+from tests import ROUND_TRIPS, as_dicts, async_test, pickle_round_trip
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._resources import Connection
 from tests._streams import AsyncPullLog, Closable, PullLog, gen_items
@@ -203,10 +204,6 @@ class TestBareDecorator:
         bare = await _drain(decorator(parser)(BARE_ROWS, **kwargs))
         assert bare == await _drain(decorator()(parser)(BARE_ROWS, **kwargs))
 
-    def test_bare_and_called_forms_type_check(self) -> None:
-        assert_type(processor(shout), SyncProcessorWrapper)
-        assert_type(processor(), processor[Literal[False]])
-
     @pytest.mark.parametrize("round_trip", ROUND_TRIPS)
     @pytest.mark.parametrize("decorator", DECORATORS)
     def test_default_instance_round_trips(self, decorator, round_trip) -> None:
@@ -266,14 +263,6 @@ class TestParserSignature:
         kinds = [p.kind for p in params]
         assert kinds.count(Parameter.POSITIONAL_ONLY) == PARSER_POSITIONALS
 
-    def test_fixed_arity_parser_is_a_type_error(self) -> None:
-        pipes = [
-            processor()(_fixed_processor),  # pyright: ignore[reportArgumentType, reportCallIssue]
-            operator()(_fixed_operator),  # pyright: ignore[reportArgumentType, reportCallIssue]
-            FIXED_SPLITTER(_fixed_splitter),  # pyright: ignore[reportArgumentType, reportCallIssue]
-        ]
-        assert all(map(callable, pipes))
-
     @pytest.mark.parametrize(("decorate", "parser", "source", "kwargs"), FIXED_ARITY)
     def test_fixed_arity_parser_fails_at_first_call(
         self, decorate, parser, source, kwargs
@@ -284,21 +273,7 @@ class TestParserSignature:
             next(pipe(source, **kwargs))
 
 
-class _FalsyRows:
-    """An iterable of rows whose truth value is ``False``."""
-
-    def __iter__(self) -> Stream:
-        return iter(FIXED_ROWS)
-
-    def __bool__(self) -> bool:
-        return False
-
-
 class TestNormalizeInput:
-    @pytest.mark.parametrize("decorator", [operator, splitter])
-    def test_reads_a_falsy_iterable(self, decorator) -> None:
-        assert list(decorator().normalize_input(_FalsyRows())) == FIXED_ROWS
-
     def test_processor_normalizes_a_none_input_to_an_empty_item(self):
         assert processor().normalize_input(None) == {}
 
@@ -1082,9 +1057,7 @@ class TestPrepare:
     )
     def test_dispatch_kind_follows_the_item_shape(self, item, kind):
         prepared = processor().prepare("m", conf={})
-        args = (item, prepared.opts)
-        kwargs = {"parsers": prepared.parsers, "casters": prepared.casters}
-        assert isinstance(resolve_and_cast(*args, **kwargs), kind)
+        assert isinstance(prepared.resolve_and_cast(item, {}), kind)
 
     @pytest.mark.parametrize(
         ("value", "expected"), [(0, [0]), (False, [False]), ("", [""]), (None, [])]
@@ -1099,6 +1072,13 @@ class TestPrepare:
         conf = cast("Conf", {"n": 1})
         pieces, _ = build_conf(conf, {}, {"extract": "N"})
         assert pieces == 1
+
+    @pytest.mark.parametrize(("key", "expected"), [("SUBKEY", False), ("ſubkey", True)])
+    def test_the_planner_matches_reference_keys_as_prepare_does(self, key, expected):
+        conf = cast("Conf", {"part": [{key: "x"}]})
+        node = ModuleNode(id="n", name="strconcat", conf=conf)
+        plan = ExecutionPlan.from_workflow(Workflow().with_nodes(node), dispatcher)
+        assert plan.is_self_starting_output() is expected
 
     def test_the_conf_parser_reads_uppercase_conf_keys(self):
         conf = cast("Conf", {"x": {"SUBKEY": "n"}, "Y": {"Type": "int", "Value": "2"}})
@@ -1163,13 +1143,6 @@ class TestPrepare:
         conf = cast("Conf", {"n": DotDict({"a": 1}), "t": (1, 2)})
         built = dict(processor().prepare("m", conf=conf).conf)
         assert (type(built["n"]), built) == (dict, {"n": {"a": 1}, "t": (1, 2)})
-
-    def test_prepared_module_is_frozen(self):
-        conf = cast("Conf", {"x": {"subkey": "y"}})
-        prepared = processor(ftype="text").prepare("m", conf=conf)
-
-        with pytest.raises(attrs.exceptions.FrozenInstanceError):
-            prepared.name = "other"  # pyright: ignore[reportAttributeAccessIssue]
 
     @pytest.mark.parametrize(("pipe", "option"), DECORATION_OPTION_CALLS)
     def test_prepare_rejects_a_decoration_option(self, pipe, option):
@@ -1279,7 +1252,7 @@ class TestCsvParser:
         path = tmp_path / "journeys.csv"
         path.write_text("Station,No. of Journeys\nA,3\n")
         rows = csv.pipe(conf=CsvConf(url=str(path)))
-        assert [dict(row) for row in rows] == [{"Station": "A", "No. of Journeys": "3"}]
+        assert as_dicts(rows) == [{"Station": "A", "No. of Journeys": "3"}]
 
     def test_csv_headerless_closes_original_source(self, monkeypatch):
         """
@@ -1653,17 +1626,3 @@ class TestAsyncTimeoutIterator:
         [item async for item in it]
         run_time = monotonic() - start
         assert run_time < 0.25
-
-
-# A processor's one-result stream and the item it assigns into ``y``.
-FIRST_RESULTS = [
-    pytest.param((), {"x": 1}, id="empty"),
-    pytest.param((None,), {"x": 1, "y": None}, id="none"),
-]
-
-
-class TestGenAssignments:
-    @pytest.mark.parametrize(("results", "expected"), FIRST_RESULTS)
-    def test_first_result_is_assigned_unless_absent(self, results, expected) -> None:
-        item, stream = DotDict({"x": 1}), iter(results)
-        assert list(gen_assignments(item, stream, assign="y", one=True)) == [expected]

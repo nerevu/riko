@@ -189,6 +189,7 @@ The common development commands are:
       as ``Any`` uses go. Ruff bans ``typing.cast`` in ``riko/``; a needed cast is
       written ``typing.cast(...)  # noqa: TID251``.
     - Checks the newest release with ``--bounds``.
+    - Checks the external tripwires the plan waits for with ``--external``.
 
 ``manage lint imports``
     - Checks internal import contracts.
@@ -350,6 +351,15 @@ doctests show real returned values.
 - Preserve sync and async output parity when a module exposes both ``pipe`` and
   ``async_pipe``.
 - Keep pipelines single-use and iterator semantics explicit.
+- Chain an error to the one it extends via ``raise NewError(...) from error``, or
+  ``with_cause`` for an error raised later. Record a failure beside a primary error with
+  ``log_failures`` or ``raise_failures``, and raise a stored failure later with
+  ``raise_stored`` so its context survives. Don't manually set ``__cause__`` or call
+  ``add_note``.
+- Name an exception ``error`` when it is the outcome (raised, propagated, or primary),
+  ``failure`` when it is held back (noted beside a primary or stored to raise later),
+  and ``cause`` when an error translates it. An ``__exit__`` takes
+  ``(kind, error, *_)``, naming ``traceback`` only when it passes it on.
 - Add type annotations for new public and extension-facing code.
 - Let ``ruff`` format code instead of hand-tuning style around the formatter.
 - Avoid unrelated formatting, renaming, or cleanup in a focused pull request.

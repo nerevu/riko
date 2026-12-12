@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from functools import partial
+from functools import partial, wraps
 from itertools import tee
 from threading import get_ident
-from typing import TYPE_CHECKING, Self, cast
+from time import sleep
+from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from riko.bado._backend import async_sleep, lowlevel
+from riko.bado._backend import Event, async_sleep, fail_after, lowlevel, run_from_thread
 from riko.bado.itertools import alist, as_async
 from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.definitions._context import Context
@@ -21,7 +22,7 @@ from riko.definitions._workflow_definition import Workflow
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
-from riko.modules._decorators import operator, splitter
+from riko.modules._decorators import operator, processor, splitter, takes_tee
 from riko.modules.split import async_pipe as async_split
 from riko.modules.split import pipe as split_pipe
 from riko.modules.union import async_pipe as async_union
@@ -52,6 +53,8 @@ from tests._execution import (
     SRC_NODE,
     UNION_NODE,
     AsyncPipeFunc,
+    AsyncRecordingBranch,
+    ClosingAsyncIterator,
     RecordingBranch,
     agen_source,
     arelay_pipe,
@@ -65,6 +68,7 @@ from tests._execution import (
     build_sync_definition,
     build_workflow,
     double,
+    failing_owner,
     mark_async_loopable,
     mark_loopable,
     module_workflow,
@@ -81,7 +85,7 @@ if TYPE_CHECKING:
 
     from riko.definitions._workflow_definition import DocumentLike
     from riko.types._streams import AsyncStream, Cascade, Item, Stream
-    from riko.types._wrappers import AsyncModuleWrapper
+    from riko.types._wrappers import AsyncModuleWrapper, Func
     from riko.types.modules import Conf
 
 _MERGE_NODE = ModuleNode(id="m", name="merge")
@@ -91,6 +95,7 @@ _DOUBLED = [{"x": 2}, {"x": 4}]
 _SOURCE_ROWS = [{"x": index} for index in range(3)]
 _ONE_ROW = _SOURCE_ROWS[:1]
 _STRICT_SETTINGS = ExecutionSettings(strict=True)
+_STRICT_FAN_IN_SETTINGS = ExecutionSettings(strict=True, concurrency=2)
 _CAPPED_SETTINGS = ExecutionSettings(overrides={"branch_buffer": 1})
 _CAPPED_STRICT_SETTINGS = ExecutionSettings(strict=True, overrides={"branch_buffer": 1})
 _OVERFLOW = r"fell more than 1 items behind.*RIKO_BRANCH_BUFFER"
@@ -132,7 +137,14 @@ def _lone_branch(stream: Stream, _: object, __: object, **___: object) -> Cascad
     return iter([stream])
 
 
+@takes_tee
+@splitter(objectify=False)
+def _lone_tee_branch(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+    return iter([stream])
+
+
 _SPLIT_PROBE = build_sync_definition(_lone_branch, name="probe")
+_TEE_SPLIT_PROBE = build_sync_definition(_lone_tee_branch, name="probe")
 
 
 @tag_source
@@ -170,6 +182,13 @@ def _short_branches(stream: Stream, _: object, __: object, **___: object) -> Cas
 
 
 @splitter(objectify=False)
+def _empty_sibling_branches(
+    stream: Stream, _: object, __: object, **___: object
+) -> Cascade:
+    return iter([iter(list(stream)), iter(())])
+
+
+@splitter(objectify=False)
 def _long_branches(stream: Stream, _: object, __: object, **___: object) -> Cascade:
     items = list(stream)
     return iter([iter(items), iter([*items, *items[-1:]])])
@@ -192,6 +211,7 @@ def _forwarding_branches(
 _LAZY_SPLIT = build_sync_definition(_lazy_branches, name="split")
 _SHORT_SPLIT = build_sync_definition(_short_branches, name="split")
 _LONG_SPLIT = build_sync_definition(_long_branches, name="split")
+_EMPTY_SIBLING_SPLIT = build_sync_definition(_empty_sibling_branches, name="split")
 _FORWARDING_SPLIT = build_sync_definition(_forwarding_branches, name="split")
 _SELECTED_BRANCH_FLOW = build_workflow(
     [SRC_NODE, SPLIT_NODE],
@@ -301,24 +321,6 @@ def _counted_branch_dispatcher(
     return (build_dispatcher(source, _PROBE, split_def, _UNION), branches)
 
 
-class _AsyncRecordingBranch(RecordingBranch):
-    """The async twin of ``RecordingBranch``."""
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> Item:
-        try:
-            item = self.__next__()
-        except StopIteration:
-            raise StopAsyncIteration from None
-
-        return item
-
-    async def aclose(self) -> None:
-        self.close()
-
-
 def _recording_split_dispatcher(
     events: list[str], *, native: bool
 ) -> ResolverDispatcher:
@@ -338,7 +340,7 @@ def _recording_split_dispatcher(
     async def asplit(stream, _: object, __: object, **___: object):
         items = await alist(stream)
         tags = ("b0", "b1")
-        return as_async([_AsyncRecordingBranch(items, events, tag) for tag in tags])
+        return as_async([AsyncRecordingBranch(items, events, tag) for tag in tags])
 
     if native:
         split_def = build_async_definition(asplit, name="split")
@@ -357,6 +359,114 @@ def _named_port_workflow(name: str = "part") -> Workflow:
     edge = StreamEdge(Endpoint("a", "out"), Endpoint("b", f"in:{name}"))
     return build_workflow([SRC_NODE, PROBE_NODE], edges=(edge,))
 
+
+def _build_plain_joiner(port: str) -> Func[Stream]:
+    def joiner(items, **kwargs):
+        yield from items
+        yield from kwargs.get(port) or ()
+
+    return joiner
+
+
+def _build_wrapped_joiner(port: str) -> Func[Stream]:
+    def joiner(items, side=None, **kwargs):
+        yield from items
+        yield from side or ()
+
+    @wraps(joiner)
+    def wrapper(*args, **kwargs):
+        return joiner(*args, **kwargs)
+
+    return wrapper
+
+
+def _build_operator_joiner(port: str) -> Func[Stream]:
+    @operator(objectify=False)
+    def joiner(stream, objconf, tuples, **kwargs):
+        yield from stream
+        yield from kwargs.get(port) or ()
+
+    return joiner
+
+
+def _build_splitter_joiner(port: str) -> Func[Cascade]:
+    @splitter(objectify=False)
+    def joiner(stream, objconf, tuples, **kwargs):
+        sides = [item["t"] for item in kwargs.get(port) or ()]
+        tagged = ({**item, "sides": sides} for item in stream)
+        return iter([tagged, iter(())])
+
+    return joiner
+
+
+def _build_processor_joiner(port: str) -> Func[object]:
+    @processor(objectify=False)
+    def joiner(item, objconf, tuples, **kwargs) -> Item:
+        return {**item, "side": next(iter(kwargs[port]))["t"]}
+
+    return joiner
+
+
+def _build_named_port_run(
+    build: Callable[[str], Func[object]], port: str, conf: Conf | None = None
+) -> tuple[Workflow, ResolverDispatcher]:
+    joiner = build_sync_definition(build(port), name="joiner")
+    dispatcher = build_dispatcher(_A_SRC, _SIDE, joiner)
+    j = ModuleNode(id="j", name="joiner", conf={} if conf is None else conf)
+    edges = (
+        StreamEdge(Endpoint("a", "out"), Endpoint("j", "in")),
+        StreamEdge(Endpoint("b", "out"), Endpoint("j", f"in:{port}")),
+    )
+    return build_workflow([_A_NODE, _SIDE_NODE, j], edges=edges), dispatcher
+
+
+_PLAIN_PORTS = ("side", "options", "wrapper", "values")
+_CASTER_ARGUMENTS = ("casters", "defaults", "module", "parsers")
+_STATIC_CONF: dict[str, object] = {}
+_DYNAMIC_CONF: dict[str, object] = {"x": {"subkey": "t"}}
+_DECORATED_PORTS = ("values", "self", "prepared", "input_")
+_SPLITTER_PORTS = (*_DECORATED_PORTS, "_", "opts")
+_JOINED = [{"t": "a"}, {"t": "side"}]
+_SIDE_TAGGED = [{"t": "a", "sides": ["side"]}]
+_WIRED = [{"t": "a", "side": "side"}]
+_CASTER_PORT_HOSTS = (
+    ("bare", _build_plain_joiner, _STATIC_CONF, _JOINED),
+    ("operator-static", _build_operator_joiner, _STATIC_CONF, _JOINED),
+    ("operator-dynamic", _build_operator_joiner, _DYNAMIC_CONF, _JOINED),
+    ("processor-dynamic", _build_processor_joiner, _DYNAMIC_CONF, _WIRED),
+)
+
+# A port may share a name with a parameter the decorators and the execution fill by
+# position, since the port's stream arrives by keyword.
+NAMED_PORTS = [
+    *(
+        pytest.param(_build_plain_joiner, port, _JOINED, id=port)
+        for port in _PLAIN_PORTS
+    ),
+    pytest.param(_build_wrapped_joiner, "side", _JOINED, id="wrapped-plain-side"),
+    *(
+        pytest.param(_build_operator_joiner, port, _JOINED, id=f"operator-{port}")
+        for port in _DECORATED_PORTS
+    ),
+    *(
+        pytest.param(_build_splitter_joiner, port, _SIDE_TAGGED, id=f"splitter-{port}")
+        for port in _SPLITTER_PORTS
+    ),
+    *(
+        pytest.param(_build_processor_joiner, port, _WIRED, id=f"processor-{port}")
+        for port in _DECORATED_PORTS
+    ),
+]
+
+# A port may share a name with an argument the pipe decorators pass their caster, which
+# takes it by position, whether the node's conf is static or resolved per item.
+CASTER_PORTS = [
+    *(
+        pytest.param(build, port, conf, expected, id=f"{kind}-{port}")
+        for kind, build, conf, expected in _CASTER_PORT_HOSTS
+        for port in _CASTER_ARGUMENTS
+    )
+]
 
 READERS = [
     pytest.param(_plain_reader, id="plain"),
@@ -411,17 +521,20 @@ RUN_REJECTIONS = [
             "field",
         )
     ),
-    pytest.param(
-        _named_port_workflow("count"),
-        (SRC_DEFINITION, PROCESSOR_PROBE),
-        _RESERVED,
-        id="in:count-processor",
+    *(
+        pytest.param(
+            _named_port_workflow(name),
+            (SRC_DEFINITION, PROCESSOR_PROBE),
+            _RESERVED,
+            id=f"in:{name}-processor",
+        )
+        for name in ("count", "test", "inputs")
     ),
     pytest.param(
         _named_port_workflow("tee_limits"),
-        (SRC_DEFINITION, _SPLIT_PROBE),
+        (SRC_DEFINITION, _TEE_SPLIT_PROBE),
         _RESERVED,
-        id="in:tee_limits-splitter",
+        id="in:tee_limits-tee-splitter",
     ),
     pytest.param(
         _named_port_workflow("source"),
@@ -489,11 +602,15 @@ ASYNC_SEEDS = [
 ]
 
 
+def _resource_plan(definition: ModuleDefinition) -> ExecutionPlan:
+    """Plans ``definition`` as one node whose ``slot`` binds resource ``primary``."""
+    node = ModuleNode(id="n", name=definition.name, resources={"slot": "primary"})
+    flow = build_workflow([node], resources=("primary",))
+    return ExecutionPlan.from_workflow(flow, dispatcher=build_dispatcher(definition))
+
+
 def _resource_reader_plan(reader=_decorated_reader):
-    dispatcher = build_dispatcher(build_sync_definition(reader, name="reader"))
-    nodes = [ModuleNode(id="n", name="reader", resources={"slot": "primary"})]
-    flow = build_workflow(nodes, resources=("primary",))
-    return ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+    return _resource_plan(build_sync_definition(reader, name="reader"))
 
 
 def _lifecycle(events: list[str]):
@@ -745,23 +862,19 @@ class TestPlanRun:
         assert seen["emit"] is True
         assert seen["conf"] == {}
 
-    @pytest.mark.parametrize("port", ["side", "options", "wrapper"])
-    def test_run_wires_a_named_input_port_as_a_kwarg(self, port) -> None:
-        def joiner(items, **kwargs):
-            yield from items
-            yield from kwargs.get(port) or ()
+    @pytest.mark.parametrize(("build", "port", "expected"), NAMED_PORTS)
+    def test_run_wires_a_named_input_port_as_a_kwarg(
+        self, build, port, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port)
+        assert run_plan(flow, dispatcher=dispatcher) == expected
 
-        dispatcher = build_dispatcher(
-            _A_SRC, _SIDE, build_sync_definition(joiner, name="joiner")
-        )
-        j = ModuleNode(id="j", name="joiner")
-        edges = (
-            StreamEdge(Endpoint("a", "out"), Endpoint("j", "in")),
-            StreamEdge(Endpoint("b", "out"), Endpoint("j", f"in:{port}")),
-        )
-        flow = build_workflow([_A_NODE, _SIDE_NODE, j], edges=edges)
-
-        assert run_plan(flow, dispatcher=dispatcher) == [{"t": "a"}, {"t": "side"}]
+    @pytest.mark.parametrize(("build", "port", "conf", "expected"), CASTER_PORTS)
+    def test_run_wires_a_port_named_for_a_caster_argument(
+        self, build, port, conf, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port, conf)
+        assert run_plan(flow, dispatcher=dispatcher) == expected
 
     def test_run_leaves_the_default_input_empty_with_only_indexed_ports_wired(
         self,
@@ -1193,6 +1306,15 @@ class TestPlanRun:
 
         assert len(branches.pulled) == pulled
 
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    def test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = run_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
     @pytest.mark.parametrize("pipe", LIST_RETURNS)
     def test_run_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
         plan = build_definition_plan(build_sync_definition(pipe))
@@ -1220,15 +1342,6 @@ class TestPlanRun:
         with pytest.raises(PipelineError, match=_OVERFLOW):
             run_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
 
-    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
-    def test_strict_run_ends_a_branch_its_buffer_behind_at_the_end_of_input(
-        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
-    ) -> None:
-        settings = _CAPPED_STRICT_SETTINGS
-        result = run_plan(flow, dispatcher=build(), settings=settings)
-
-        assert result == _ONE_ROW * 2
-
     @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
     def test_strict_run_rejects_a_split_branch_of_another_length(
         self, split: ModuleDefinition, word: str
@@ -1242,6 +1355,15 @@ class TestPlanRun:
     def test_run_rejects(self, flow, definitions, match) -> None:
         with pytest.raises(InvalidPipelineError, match=match):
             run_plan(flow, dispatcher=build_dispatcher(*definitions))
+
+    @pytest.mark.parametrize("name", ["tee_limits", "tee_start_soon"])
+    def test_plan_lets_a_splitter_without_tee_settings_read_a_tee_port(
+        self, name
+    ) -> None:
+        dispatcher = build_dispatcher(SRC_DEFINITION, _SPLIT_PROBE)
+        flow = _named_port_workflow(name)
+        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+        assert plan.validate() is None
 
     @pytest.mark.parametrize(
         ("flow", "definitions", "output", "seed", "match"), UNKNOWN_OUTPUTS
@@ -1312,7 +1434,95 @@ class TestPlanRun:
         assert events == []
 
 
+async def _set_event(event: Event) -> None:
+    event.set()
+
+
+def _fire_from_thread(fire: Event, log: list[str]) -> None:
+    """Fires the failing resource from a node thread, then keeps the thread busy."""
+    log.append("started")
+    run_from_thread(_set_event, fire)
+    sleep(0.05)
+    log.append("exited")
+
+
+def _build_split_site(fire: Event, released: Event, log: list[str]):
+    @splitter(objectify=False)
+    async def asplit(stream, _: object, __: object, **___: object):
+        async def cascade():
+            yield ClosingAsyncIterator(log)
+            log.append("started")
+            fire.set()
+
+            try:
+                await released.wait()
+            finally:
+                log.append("exited")
+
+            yield stream
+
+        return cascade()
+
+    return build_async_definition(asplit, name="probe"), [X_ROW]
+
+
+def _build_sync_split_site(fire: Event, _: Event, log: list[str]):
+    @splitter(objectify=False)
+    def split(stream: Stream, _: object, __: object, **___: object) -> Cascade:
+        _fire_from_thread(fire, log)
+        return iter([stream])
+
+    return build_sync_definition(split, name="probe"), [X_ROW]
+
+
+def _build_node_site(fire: Event, _: Event, log: list[str]):
+    def whole(stream: Stream, *_: object, **__: object) -> Stream:
+        _fire_from_thread(fire, log)
+        return iter(list(stream))
+
+    return build_sync_definition(whole, name="probe"), [X_ROW]
+
+
+def _build_seed_site(fire: Event, released: Event, log: list[str]):
+    async def seed():
+        log.append("started")
+        fire.set()
+
+        try:
+            await released.wait()
+        finally:
+            log.append("exited")
+
+        return X_ROW
+
+    return PASS_DEFINITION, [X_ROW, seed()]
+
+
+# User code an async run executes while it builds, with the seeds of its runs, and
+# what that code and the failing resource log. A splitter cancelled mid-take closes
+# the stream it already yielded.
+_GUARDED_LOG = ["started", "exited", "released"]
+BUILD_TIME_CALLS = [
+    pytest.param(
+        _build_split_site,
+        ["started", "exited", "closed", "released"],
+        id="async-splitter",
+    ),
+    pytest.param(_build_sync_split_site, _GUARDED_LOG, id="sync-splitter"),
+    pytest.param(_build_node_site, _GUARDED_LOG, id="sync-node"),
+    pytest.param(_build_seed_site, _GUARDED_LOG, id="awaitable-seed"),
+]
+
+
 class TestAsyncPlanRun:
+    @pytest.mark.parametrize(("build", "port", "expected"), NAMED_PORTS)
+    @async_test
+    async def test_arun_wires_a_named_input_port_as_a_kwarg(
+        self, build, port, expected
+    ) -> None:
+        flow, dispatcher = _build_named_port_run(build, port)
+        assert await arun_plan(flow, dispatcher=dispatcher) == expected
+
     @async_test
     async def test_arun_maps_a_callable_node_over_a_stream_beside_a_second_one(
         self,
@@ -1547,6 +1757,29 @@ class TestAsyncPlanRun:
             {"labeled": "c"},
         ]
 
+    @pytest.mark.parametrize(("build", "expected"), BUILD_TIME_CALLS)
+    @async_test
+    async def test_a_failing_resource_waits_for_a_call_its_run_makes_while_building(
+        self, build, expected, riko_warnings
+    ) -> None:
+        fire, released, log = Event(), Event(), []
+        definition, seeds = build(fire, released, log)
+        plan = _resource_plan(definition)
+        owner = partial(failing_owner, fire, released, log)
+        context = Context().with_resource("primary", owner)
+
+        async def run_each() -> None:
+            async with AsyncExecution(context) as execution:
+                for seed in seeds:
+                    await alist(await execution.arun(plan, seed=seed))
+
+        with fail_after(2), pytest.raises(ExceptionGroup) as info:
+            await run_each()
+
+        assert info.group_contains(RuntimeError, match="child failed")
+        assert log == expected
+        assert riko_warnings.records == []
+
     @async_test
     async def test_arun_module_reads_execution_resources(self) -> None:
         plan = _resource_reader_plan()
@@ -1668,6 +1901,16 @@ class TestAsyncPlanRun:
 
         assert len(branches.pulled) == pulled
 
+    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
+    @async_test
+    async def test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input(
+        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
+    ) -> None:
+        settings = _CAPPED_STRICT_SETTINGS
+        result = await arun_plan(flow, dispatcher=build(), settings=settings)
+
+        assert result == _ONE_ROW * 2
+
     @pytest.mark.parametrize("pipe", ASYNC_LIST_RETURNS)
     @async_test
     async def test_arun_rejects_a_pipe_that_returns_a_list(self, pipe) -> None:
@@ -1696,16 +1939,6 @@ class TestAsyncPlanRun:
         with pytest.raises(PipelineError, match=_OVERFLOW):
             await arun_plan(flow, dispatcher=build(), settings=_CAPPED_SETTINGS)
 
-    @pytest.mark.parametrize(("flow", "build"), EOF_LAGS)
-    @async_test
-    async def test_strict_arun_ends_a_branch_its_buffer_behind_at_the_end_of_input(
-        self, flow: Workflow, build: Callable[[], ResolverDispatcher]
-    ) -> None:
-        settings = _CAPPED_STRICT_SETTINGS
-        result = await arun_plan(flow, dispatcher=build(), settings=settings)
-
-        assert result == _ONE_ROW * 2
-
     @pytest.mark.parametrize(("split", "word"), BRANCH_MISCOUNTS)
     @async_test
     async def test_strict_arun_rejects_a_split_branch_of_another_length(
@@ -1717,3 +1950,29 @@ class TestAsyncPlanRun:
             await arun_plan(
                 _SPLIT_FLOW, dispatcher=dispatcher, settings=_STRICT_SETTINGS
             )
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason=(
+            "a strict splitter's count mismatch on one port does not yet fail its "
+            "sibling branches"
+        ),
+    )
+    @async_test
+    async def test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch(
+        self,
+    ) -> None:
+        dispatcher = _miscount_dispatcher(_EMPTY_SIBLING_SPLIT)
+        plan = ExecutionPlan.from_workflow(_SPLIT_FLOW, dispatcher=dispatcher)
+        items: list[object] = []
+
+        async def read() -> None:
+            async for item in await execution.arun(plan):
+                items.append(item)
+
+        async with AsyncExecution(settings=_STRICT_FAN_IN_SETTINGS) as execution:
+            with fail_after(1), pytest.raises(PipelineError, match="'out:1' yielded"):
+                await read()
+
+        assert len(items) < len(_SOURCE_ROWS)

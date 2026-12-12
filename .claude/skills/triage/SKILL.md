@@ -66,7 +66,7 @@ session, so this choice doesn't apply to them.
 The main loop does not run steps 1–2 itself: its context is several times
 larger than a fresh agent's, so every search turn there costs far more. Run
 `python ~/.claude/skills/land/require_agents.py` (on failure, stop and report
-its output), then launch one fresh `auditor` agent with `model: "opus"`. The
+its output), then launch one fresh `auditor` agent with `model: "fable"`. The
 agent sees none of the conversation, so its brief carries:
 
 - every finding written out in full: its title, the file:line evidence, the
@@ -83,7 +83,11 @@ agent sees none of the conversation, so its brief carries:
   found" with the grep terms searched) → intended artifact → every caller,
   gate, skill, or check the repair shape would affect, from searches it ran →
   for a local repair, the introducing commit and whether it is past the merge
-  point;
+  point → for a proposed phase-owned finding, the introducing-commit check:
+  the reproducer's result, run through a stable entry point, on the tree just
+  before the commit where the behavior first went wrong, and at the release tag
+  (see the "Ownership test" in §3), and which of its conditions holds, so an
+  owned disposition never rests on a reproduction at HEAD alone;
 - that it is read-only: it proposes dispositions and never edits;
 - the search rules: run `owner_grep.py` once with every finding's terms
   before any other read (see "Find the owner"), and put independent reads
@@ -155,36 +159,48 @@ ships with an entry there plus a strict-xfail canary in
 - **Local repair** — no phase owns the behavior, or the owning phase has already landed:
   fix now at the root cause, add a regression test (a row in the subject's existing
   table when one has the same shape; see `tests/__init__.py`), add a `docs/CHANGES.rst`
-  line only if the defect shipped in the last release (CHANGES is written against that
-  release; a fix for a defect introduced since gets no bullet). No prose journaling.
-  Prove each new test fails on the old code with
+  line only if the defect shipped in the last release and v0.67.0 already had it
+  (CHANGES is written against that release; a fix for a defect introduced since gets no
+  bullet, and one that first shipped after v0.67.0 is covered by the general **Fixes**
+  bullet, per "2026-introduced defects share one bullet" in `_docs/INTERNALS.md`). Run
+  the trigger at both tags to decide. No prose journaling. Prove each new test fails on
+  the old code with
   `python .claude/skills/triage/fail_first.py --ref <commit before the fix>` followed by
   `-- <test files> -k <selectors>` (it never touches the working tree); a test that
   passes there either guards something else or does not probe the bug. When the fix is
   uncommitted, pass `--old <path>=<pre-fix copy>` per fixed file instead of `--ref`: it
-  snapshots the working tree with those files swapped back. Name the fix's class from
-  `python .claude/skills/tidy/mistake_scan.py --classes`, add the fix's ref to that
-  class's `CLASS_HISTORY` refs (or add the class with a probe line), then run
-  `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from the
-  refs, where each item before a `;` in a dated group counts, so a note goes after the
-  `;`. An uncommitted fix's ref reads `uncommitted (MM-DD <what>)`, and /wrapup fills it
-  once the user commits: with the fix's subject ref (`<exact subject> (MM-DD <what>)`)
-  while it is unmerged, or with its hash once it is merged; never ask the user to. And
-  when the scanner has a rule for the class, add the pre-fix line as a row in
-  `.claude/skills/tidy/test_mistake_scan.py`.
+  snapshots the working tree with those files swapped back. When the old tree cannot
+  import today's tests, pass `--probe <script>` instead of test selectors: a plain
+  script that imports only `riko` and exits nonzero once the bug is fixed; it reports
+  caught when its exit status differs between the old tree and the working tree. Name
+  the fix's class from `python .claude/skills/tidy/mistake_scan.py --classes`, add the
+  fix's ref to that class's `CLASS_HISTORY` refs (or add the class with a probe line),
+  then run `mistake_scan.py --rewrap` and `ruff format` on it; the count is derived from
+  the refs, where each item before a `;` in a dated group counts, so a note goes after
+  the `;`. When an audit probe found the fix, the ref's note ends
+  `; found by <class> probe` (the class whose `probe:` surfaced it; the tag is not a
+  scanner-miss note, so a ruled class still needs one). An uncommitted fix's ref reads
+  `uncommitted (MM-DD <what>)`, and /wrapup fills it once the user commits: with the
+  fix's subject ref (`<exact subject> (MM-DD <what>)`) while it is unmerged, or with its
+  hash once it is merged; never ask the user to. When the class has a `guard:` and the
+  fix falls inside the slice it names, the guard had a hole: add the fix's case as a row
+  in that guard test. And when the scanner has a rule for the class, add the pre-fix
+  line as a row in `.claude/skills/tidy/test_mistake_scan.py`.
 
   **Find the commit that introduced the bug before placing the fix.** Use
   `git log -S`/`-G` on the broken line, or bisect with the regression test. When that
   commit is past the branch's merge point (the merge-base with `next` or `main`), the
   fix and its regression test become a `fixup!` of it, whether or not it was pushed:
-  - prove the test with `fail_first.py --ref <introducing commit>`;
+  - prove the test with `fail_first.py --ref <introducing commit>` (or `--probe` when
+    that tree cannot import the test);
   - add no `docs/CHANGES.rst` line and no `CLASS_HISTORY` ref, since the autosquash
     removes the bug from history and nothing would replay or resolve the ref;
   - still add the `test_mistake_scan.py` row when a scanner rule covers the shape;
   - name the introducing commit in the disposition so `/land` targets it.
 
   Only a bug from a commit at or before the merge point gets a new fix commit with the
-  ref above, plus the CHANGES line when the bug shipped in the last release.
+  ref above, plus the CHANGES line when the bug shipped in the last release and
+  v0.67.0 already had it.
 
   Code that exists only in the uncommitted working tree is **in-flight**: the user's
   phase work, not yet committed. A fix there folds into that work, with no fixup,
@@ -192,9 +208,64 @@ ships with an entry there plus a strict-xfail canary in
   `bash .claude/skills/triage/inflight.sh FILE NAME...`. A name with `HEAD=0` and
   `added_lines` above 0 is in-flight.
 
-- **Phase-owned** — a pending phase's goal or exit criteria cover it: do NOT
-  fix. Leave a strict-xfail tripwire instead (below) and record the finding
-  against the owner in its gameplan if it isn't already captured there.
+- **Phase-owned** — a pending phase's goal or exit criteria cover it, and the
+  bug meets the ownership test below: do NOT fix. Leave a strict-xfail tripwire
+  instead (below) and record the finding against the owner in its gameplan if
+  it isn't already captured there.
+
+  **A commit that adds a path claims that path works.** The work that broke
+  the claim owns the fix, not whichever phase plans to redesign the area. Before
+  calling a finding owned, find the commit where the *behavior* first went
+  wrong:
+  - Run the reproducer on the tree just before the suspected commit
+    (`git archive <commit>^ riko | tar -x -C "$(mktemp -d)"`, imported first
+    on `sys.path`), and at the last release tag.
+  - Drive it through an entry point that exists on both trees: the public call,
+    or the stream a helper wraps. Never use the helper that implements the
+    behavior today. Helpers are often added to fix bugs, so "wrong since the
+    helper was added" proves nothing.
+  - When only one path misbehaves, name that path and the commit that added it.
+
+  A finding with no reproducer to run on the old tree can't be called owned yet.
+  Treat it as undiagnosed for this check, and say so.
+
+  **Ownership test.** Two cases are owned:
+  - Behavior that was wrong, or couldn't be reached, at the release and ever
+    since, with no single commit that introduced it.
+  - A bug a commit introduced, when at least one of these holds:
+    1. **"Correct" isn't defined yet.** No current contract, gameplan line, or
+       ruling says what the right behavior is, and deciding it is the phase's
+       job. If you can state the expected result from what's already written,
+       it isn't owned.
+    2. **Every correct fix is the phase's own design.** Any smaller fix would be
+       an interim implementation the phase throws away, or would build what its
+       exit criteria forbid (that is the "Contradicts the gameplan" case). A fix
+       whose behavior carries over into the phase's design isn't interim.
+    3. **The bug was a recorded, deliberate tradeoff.** The introducing commit
+       accepted the limitation knowingly, under a ruling or with a tripwire
+       left at the time. Cite the ruling and ask the user. If no tripwire was
+       left, that miss is part of the finding.
+
+  Otherwise the bug is a local repair, even though a phase owns the area: a
+  `fixup!` when the introducing commit is past the merge point, a new `[FIX]`
+  otherwise.
+
+  These reasons never make a bug owned:
+  - A planned redesign of the area.
+  - A tripwire being cheaper than the fix.
+  - "The phase is next anyway." That keeps the local fix small; it doesn't
+    remove it. If the phase slips, the bug ships.
+
+  Weigh release status:
+  - An unreleased introducing commit sets the highest bar for "owned", since the
+    bug would ship as a new defect.
+  - A bug the release already shipped can wait for a nearby phase more easily,
+    but it still needs 1, 2, or 3.
+
+  **Guard override:** for silent data corruption, an owned bug still gets a
+  refusal guard now when a cheap one exists (raise instead of writing bad data).
+  A guard survives the redesign, so it is never interim work. It ships with the
+  tripwire.
 
 - **Contradicts the gameplan** — the "obvious fix" builds something a phase's
   exit criteria prohibit (its DELETE list, or an explicit "no X" ruling):
@@ -209,10 +280,33 @@ handle each part under its own rule.
 Before writing any fix, test, or tripwire, write the proposed disposition
 for every finding as a list (not a table), one line per finding: finding →
 disposition → the gameplan line that decides it → the artifact you intend to
-produce. Write it as visible text before the questions, where it stays in
-the transcript once the dialog closes; a paraphrase or summary sentence does
-not count. This is a hard gate: if the list is not yet on screen, write it
-before calling AskUserQuestion, even when every finding looks obvious.
+produce → for an owned one, the introducing-commit check (the commit where the
+behavior first went wrong, or "wrong at the release and ever since") and the
+ownership condition that holds. Write it as visible text before the questions,
+where it stays in the transcript once the dialog closes; a paraphrase or
+summary sentence does not count. This is a hard gate: if the list is not yet
+on screen, write it before calling AskUserQuestion, even when every finding
+looks obvious.
+
+Below the list, for every finding with a choice to make (a shape, an owner, a
+split, a gameplan change), write a short block in this order:
+
+1. **Principle:** the rule the fix must follow, named by what owns the concern
+   ("a run owns its resources, and shutdown ends active work before closing
+   them"; "planner and executor share one reference grammar"). Cite the
+   gameplan or CLAUDE.md line when one states it.
+2. **Ideal:** the shape that meets that principle fully, in one or two
+   sentences, with its concrete location.
+3. Why each other shape falls short of the principle, in one clause each
+   (it keeps work running against a failed resource; it only hides the
+   symptom). Cost belongs here too, but as a consequence, not the deciding
+   reason.
+
+The ideal is the recommendation. When a cheaper shape seems better, say why the
+ideal does not fit here (it contradicts a gameplan line, or the principle does
+not apply), rather than ranking options by cost alone. The user decides by
+design ownership; a list framed only as tradeoffs draws "what's ideal?" and
+costs a round.
 
 Before a repair shape is offered, the search agent checks what else consumes
 the thing it changes: every caller, gate, skill, or check that reads it. The
@@ -223,19 +317,19 @@ answered, the main loop stops before applying anything (or before continuing,
 if it already has), states the cost, and asks again. Never report it
 afterwards as a side note.
 
-Then confirm through AskUserQuestion with **one question per finding**, up to
-4 per call (send further calls for more findings). The dialog hides text
-written in the same turn and its preview box truncates, so each question must
-carry its own disposition: the question names the finding and the proposed
-action, the first option is that action marked "(Recommended)", and the other
-options are real alternatives (a different shape, defer, skip), each with what
-it buys and costs in its description. Keep any `preview` to a two-line
-summary. Do nothing until every question is answered. Never word a question
-as "above" or "as laid out".
+Then confirm through AskUserQuestion with **one question per finding**, up to 4 per call
+(send further calls for more findings). The dialog hides text written in the same turn
+and its preview box truncates, so each question must carry its own disposition: the
+question names the finding and the proposed action, the first option is the ideal shape
+marked "(Recommended)", with a description that opens with its principle ("Principle: …
+Ideal: …"), and the other options are real alternatives (a different shape, defer,
+skip), each with the principle it falls short of and what it buys and costs in its
+description. Keep any `preview` to a two-line summary. Do nothing until every question
+is answered. Never word a question as "above" or "as laid out".
 
 Some findings need more than a confirmation. Ask a dedicated question, with
-options that state what each buys, costs, and forecloses and a recommendation
-listed first, when:
+the ideal shape and its principle listed first as the recommendation and
+options that state what each buys, costs, and forecloses, when:
 
 - ownership is genuinely ambiguous — two phases could plausibly own it, or no
   gameplan text settles it and the choice between local repair and tripwire

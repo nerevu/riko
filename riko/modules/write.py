@@ -28,13 +28,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from meza import io
-
+from riko.bado._util import asyncify
 from riko.bado.itertools import alist
 from riko.base._logging import get_logger
 from riko.definitions._targets import resolve_format
-from riko.io._async import async_write
-from riko.io._serialization import serialize_items
+from riko.runtime._export import export
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import operator
@@ -44,7 +42,7 @@ if TYPE_CHECKING:
 
     from riko.coercion._configs import WriteObjconf
     from riko.types._streams import Feed, Items, Stream
-    from riko.types._wrappers import ConversionOutput, PipeTuples
+    from riko.types._wrappers import PipeTuples
 
 logger: Logger = get_logger(__name__)
 
@@ -52,15 +50,14 @@ OPTS: DecorationOptions = DecorationOptions()
 DEFAULTS: Defaults = Defaults({"fmt": None, "mode": "wb+"})
 
 
-def _prepare_content(items: Items, objconf: WriteObjconf) -> ConversionOutput | None:
-    content, fmt = None, resolve_format(objconf.dest, objconf.fmt)
+def _write_items(items: Items, objconf: WriteObjconf) -> None:
+    """Writes ``items`` to ``objconf.dest``."""
+    fmt = resolve_format(objconf.dest, objconf.fmt)
 
-    if not objconf.dest:
-        logger.warning("The destination is not set. Skipping writing.")
+    if objconf.dest:
+        export(items, fmt, str(objconf.dest), mode=objconf.mode)
     else:
-        content = serialize_items(items, fmt)
-
-    return content
+        logger.warning("The destination is not set. Skipping writing.")
 
 
 async def async_parser(
@@ -104,8 +101,7 @@ async def async_parser(
     """
     items = await alist(stream)
 
-    if (content := _prepare_content(items, objconf)) is not None:
-        await async_write(objconf.dest, content, mode=objconf.mode)
+    await asyncify(_write_items, items, objconf)
 
     return iter(items)
 
@@ -146,8 +142,7 @@ def parser(
     """
     items = list(stream)
 
-    if (content := _prepare_content(items, objconf)) is not None:
-        io.write(objconf.dest, content, mode=objconf.mode)
+    _write_items(items, objconf)
 
     return iter(items)
 
@@ -185,8 +180,9 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
-            extension names no known format.
+        ValueError: If ``fmt`` is not a known format, without ``fmt`` and a ``dest``
+            extension names no known format, or a later ``csv`` item has a field the
+            first item lacks.
 
     Notes:
         Warns and writes nothing when ``dest`` is unset or the converter produces no
@@ -243,8 +239,9 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
         - ``{<assign>: Item}`` when ``emit`` is False
 
     Raises:
-        ValueError: If ``fmt`` is not a known format, or without ``fmt`` if a ``dest``
-            extension names no known format.
+        ValueError: If ``fmt`` is not a known format, without ``fmt`` and a ``dest``
+            extension names no known format, or a later ``csv`` item has a field the
+            first item lacks.
 
     Notes:
         Warns and writes nothing when ``dest`` is unset or the converter produces no

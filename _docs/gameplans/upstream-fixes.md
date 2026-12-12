@@ -152,10 +152,78 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   newline it adds before appending.
 - **Upstream branch/PR:** none yet.
 
+### 10. `write` and `records2csv` repeat a byte order mark
+
+- **Defect:** `meza.io.write` encodes each chunk on its own, so an encoding with a byte
+  order mark (`utf-16`, `utf-8-sig`) writes one per chunk. `records2csv(bom=True)` adds
+  a mark character even when the encoding writes its own, so the file starts with two.
+- **Workaround:** in a binary `mode`, `_write_destination` (`riko/runtime/_export.py`)
+  encodes a path's content once before meza chunks it. A text `mode` passes the text
+  through, so the file handle's own encoder writes one mark (see entry 11 for why bytes
+  cannot go to a text handle). `export` drops `bom` when the encoding writes its own
+  mark.
+- **Canaries:**
+  `tests/internal/test_upstream.py::TestMeza::test_chunked_write_has_one_byte_order_mark`
+  and
+  `tests/internal/test_upstream.py::TestMeza::test_records2csv_leaves_the_mark_to_an_encoding_that_writes_one`.
+- **Delete on fix:** the binary-mode one-time encoding in `_write_destination` (keep
+  the mark it leaves off an append) and the encoding's `bom` drop in `export` (keep the
+  drop on an append to a non-empty file).
+- **Upstream branch/PR:** none yet.
+
+### 11. `write` splits a multibyte character written to a text-mode file
+
+- **Defect:** given bytes content and a text `mode`, `meza.io.write` decodes each chunk
+  on its own, so a chunk that ends inside a multibyte character fails, and its error
+  handling surfaces an unrelated `UnsupportedOperation`.
+- **Workaround:** `_write_destination` (`riko/runtime/_export.py`) encodes a path's
+  content to bytes only in a binary `mode`; a text `mode` gets text.
+- **Canary:**
+  `tests/internal/test_upstream.py::TestMeza::test_chunked_bytes_write_to_a_text_file_keeps_multibyte_characters`.
+- **Delete on fix:** nothing; passing text to a text-mode handle stays correct.
+- **Upstream branch/PR:** none yet.
+
+### 12. `detect_encoding` reports no byte order
+
+- **Gap:** `meza.io.detect_encoding` passes chardet's result through, which names a
+  marked file `UTF-16` or `UTF-32` without its byte order, and guesses an unmarked
+  short file (`x\x00\n\x00` reads as `ascii`). Reading needs no more, since those
+  decoders read the mark themselves, but continuing a file needs the order: riko reads
+  the mark itself in `resolve_append_encoding` (`riko/io/_sync.py`). An enhancement
+  would check the first bytes against the `codecs.BOM_*` marks before chardet runs and
+  report the order-explicit codec (`utf-16-be`), and stop reading once a mark settles
+  it. riko could then resolve an append's encoding through meza, and would gain a
+  detector for reads that arrive without an `encoding`; riko calls `detect_encoding`
+  nowhere today, and chardet would become a direct dependency.
+- **Canary:** none; this is a feature meza lacks, not a defect.
+- **Delete on fix:** `resolve_append_encoding`'s mark table, once meza reports the
+  order and the `meza>=` floor reaches that release.
+- **Upstream branch/PR:** none yet.
+
 ## mezmorize
 
 Cache behavior that belongs in mezmorize is owned by `cache.md`; no current riko
 workaround.
+
+## anyio
+
+The async backend (`riko.bado`); the version is locked in `uv.lock`.
+
+### 1. `chain` leaves the iterable it is reading open when closed
+
+- **Defect:** `anyio.itertools.chain(...)` closes only its outer iterable on `aclose`,
+  an early exit, or a failure; the inner iterable it is reading stays open until garbage
+  collection (`anyio/itertools.py`, `Chain.from_iterable`).
+- **Workaround:** riko's own `async_chain` and `async_chain.from_iterable`
+  (`riko/bado/_aiterutils.py`) close the iterable being read and the outer iterable on
+  exit, instead of re-exporting anyio's `chain`.
+- **Canary:**
+  `tests/internal/test_upstream.py::TestAnyio::test_chain_aclose_closes_the_iterable_it_is_reading`.
+- **Delete on fix:** `async_chain`'s body; re-export anyio's `chain` from
+  `riko/bado/_backend.py` again; keep
+  `tests/internal/test_stream_helpers.py::TestAsyncMap::test_closing_a_chain_closes_the_iterable_it_is_reading`.
+- **Upstream branch/PR:** none yet.
+- **Upstream issue:** none filed yet.
 
 ## basedpyright
 

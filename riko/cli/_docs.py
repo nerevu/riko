@@ -120,8 +120,8 @@ _TEST_CITATION = re.compile(
 )
 
 _SYMBOL_CITATION = re.compile(
-    r"`(?:(?:(?P<path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)::)?"
-    r"(?P<cls>Test\w+)(?:::(?P<method>test_\w+))?"
+    r"`(?:(?P<path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)::)?"
+    r"(?:(?P<cls>Test\w+)(?:::(?P<method>test_\w+))?"
     r"|(?P<bare>test_\w+)(?=(?:\[[^\]`]*\])?`))"
     r"(?:(?:\[[^\]`]*\])?`\s+in\s+"
     r"`(?P<in_path>(?:tests/)?(?:public|internal|functional)/test_\w+\.py)`)?"
@@ -400,10 +400,11 @@ def gen_stale_test_symbol_citations(
     """
     Finds test-class and test-method citations in ``text`` that name nothing current.
 
-    A citation is ``path::Class``, ``path::Class::test``, ``Class::test``, or a bare
-    ``test`` name (a ``[param-id]`` suffix allowed), where ``path`` is a
-    ``tests/<tier>/test_<name>.py`` file (the ``tests/`` prefix may be omitted). A bare
-    name is current when a test of that name or a test file of that basename exists.
+    A citation is ``path::Class``, ``path::Class::test``, ``path::test``,
+    ``Class::test``, or a bare ``test`` name (a ``[param-id]`` suffix allowed), where
+    ``path`` is a ``tests/<tier>/test_<name>.py`` file (the ``tests/`` prefix may be
+    omitted). A bare name is current when a test of that name or a test file of that
+    basename exists; ``path::test`` must name a test in that file.
     A citation followed by `` in `path` `` must name a symbol in that file. A citation
     whose file is missing is left to the test-file check, and a sentence that records
     history (deleted, retired, removed, dropped, merged, superseded) is not checked.

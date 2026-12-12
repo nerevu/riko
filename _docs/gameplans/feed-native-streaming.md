@@ -327,7 +327,17 @@ switches `uniq`'s `limit` window from the last `limit` yielded keys to the last 
 seen keys, so a suppressed repeat refreshes its key. That changes v0.77.3 behavior and
 needs a CHANGES line when it lands. Its tripwire is
 `tests/public/test_modules.py::TestUniq::test_a_suppressed_repeat_keeps_its_key_in_the_window`
-(strict xfail), which flips when the rewrite lands.
+(strict xfail), which flips when the rewrite lands. Union's async path still reads its
+whole first input before yielding, and drains a secondary input before yielding it;
+their tripwires are
+`tests/public/test_modules.py::TestUnion::test_an_async_union_streams_its_first_input`
+and
+`tests/internal/test_modules.py::TestAsyncOperatorLaziness::test_async_union_yields_before_draining_a_secondary_input`
+(strict xfails), which flip when the rewrite lands. Closing or failing a union never
+closes an `others` stream the caller still holds; its `union` rows in
+`tests/public/test_module_close.py::TestModuleClose::test_a_module_closes_what_it_holds`
+and `…::test_an_async_module_closes_what_it_holds` (strict xfail, triage 2026-12-09)
+flip when the rewrite closes the inputs it stops reading.
 
 Earlier notes call it S1.
 
@@ -377,7 +387,10 @@ the handle, which the lazy async I/O lifetime invariant already requires. The ha
 return type is stable API, so the change needs a CHANGES line when it lands.
 
 **legacy-seams: Other eligible modules and legacy-seam minimization.** The other
-eligible modules migrate and the legacy seam shrinks.
+eligible modules migrate and the legacy seam shrinks. Closing or failing a `join` never
+closes the `other` stream the caller still holds; the `join` rows of the module close
+tests that lazy-operators cites (strict xfail, triage 2026-12-09) flip when `join`
+migrates.
 
 Earlier notes call it S7.
 
@@ -398,9 +411,10 @@ processor chains to (R5A allows them about 25 % while the table carries them).
 Design note for lazy-operators (traced 2026-11-13): a `value_of` accessor threaded
 through the operator decorator's `setup` alone does not reach envelope-native operators.
 An envelope would cross five seams: `normalize_input`/`anormalize_input` (`_wrap_item`
-would wrap it as `{"content": envelope}`), `setup` → `resolve_and_cast` (per-item conf
-reads the item's fields), every built-in pass-through parser and its async twin, the
-`loop_embed_*` path, and `process` → `build_assignment` (`DotDict.dictize`, `islice`).
+would wrap it as `{"content": envelope}`), `setup` → `PreparedModule.resolve_and_cast`
+(per-item conf reads the item's fields), every built-in pass-through parser and its
+async twin, the `loop_embed_*` path, and `process` → `build_assignment`
+(`DotDict.dictize`, `islice`).
 `ItemDispatch(item, casted)` is the natural carrier at `setup`; the parsers and
 `build_assignment` are the real cost. The lazy-operators slice plugs in at the execution
 call site (a node whose interface takes envelopes natively skips `NodeProvenance`), so

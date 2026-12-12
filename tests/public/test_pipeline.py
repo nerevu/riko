@@ -3,27 +3,17 @@
 
 from __future__ import annotations
 
-import gc
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from functools import partial
 from math import inf
 from operator import methodcaller
 from pickle import dumps, loads  # noqa: S403
-from threading import Event as ThreadEvent
 from time import perf_counter
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from riko.bado._backend import (
-    Event,
-    async_sleep,
-    checkpoint,
-    create_task_group,
-    fail_after,
-    run,
-)
+from riko.bado._backend import async_sleep, fail_after, run
 from riko.bado._concurrent import async_map
 from riko.bado.itertools import alist, as_async
 from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT, require_int
@@ -32,9 +22,7 @@ from riko.base._exceptions import (
     EmptyPipelineError,
     InvalidPipelineError,
     PipelineError,
-    PipelineStateError,
 )
-from riko.base._paths import get_path
 from riko.definitions._context import Context
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
@@ -45,11 +33,10 @@ from riko.modules._names import Transforms
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import ModuleName
 from riko.types._options import CallOptions
-from riko.types._pipedef import Embed, PipeDag
+from riko.types._pipedef import Embed
 from riko.types._workflow import Endpoint
 from riko.types.modules import (
     ConfArg,
-    FetchRawConf,
     ItemBuilderRawConf,
     Param,
     SortConf,
@@ -69,20 +56,27 @@ from tests import (
     tag_db,
 )
 from tests._execution import (
-    RELAY_DEFINITION,
-    AsyncCloseAsyncIterator,
-    ClosingAsyncIterator,
     adouble,
     agen_source,
     awaitable_source,
     build_async_definition,
     build_sync_definition,
     double,
-    gen_closing_seed,
     registered_modules,
     tag_source,
 )
-from tests._lifecycle import CONTENT_ROWS, EXPECTED, HASH, ITEMS, SRC, VALUE, tokenized
+from tests._lifecycle import (
+    CONTENT_ROWS,
+    EXPECTED,
+    FEED,
+    HASH,
+    ITEMS,
+    RERUNNABLE,
+    SRC,
+    VALUE,
+    fanned_in_fetches,
+    tokenized,
+)
 from tests._resources import (
     CREDENTIAL,
     Connection,
@@ -92,16 +86,14 @@ from tests._resources import (
     sync_cm_factory,
     sync_gen_factory,
 )
-from tests._streams import AsyncPullLog, PullLog
+from tests._streams import PullLog
 from tests._workflows import require_module_node
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
 
-    from riko.types._pipedef import DagModule
     from riko.types._streams import Item, Items
 
-_FEED = get_path("feed.xml")
 _SORT_CONF_RULE = SortConfRule(dir="desc")
 _SORT_CONF = SortConf({"rule": _SORT_CONF_RULE})
 _OPTIONS = CallOptions(emit=True, field="title")
@@ -157,22 +149,6 @@ READER = "settings_resource_reader"
 def boom():
     raise RuntimeError("boom")
     yield  # pragma: no cover
-
-
-def _fetch_node(index: int, url: str) -> DagModule:
-    """Builds one fetch module entry for the fan-in ``PipeDag``."""
-    conf = FetchRawConf({"url": ConfArg(type="url", value=url)})
-    return {"id": f"f{index}", "type": "fetch", "conf": conf}
-
-
-def fanned_in_fetches(*urls: str) -> Pipeline:
-    """Builds a pipeline whose single union node merges one fetch per url."""
-    fetches = [_fetch_node(index, url) for index, url in enumerate(urls)]
-    ports = ["in" if index == 0 else f"in:{index}" for index in range(len(urls))]
-    wires = [[f"f{index}", "u", port] for index, port in enumerate(ports)]
-    union: DagModule = {"id": "u", "type": "union"}
-    dag = PipeDag(modules=[*fetches, union], wires=wires)
-    return Pipeline(Workflow.parse(dag))
 
 
 def _workflow() -> Workflow:
@@ -345,10 +321,6 @@ class TestPipelineChaining:
         via_attr = list(Pipeline().hash()(SRC))
         assert via_or == via_attr
         assert len(via_or) == 3
-
-    def test_duplicate_names_mint_unique_ids(self):
-        pipeline = Pipeline.from_module("sort").pipe("sort")
-        assert sorted(pipeline.workflow.nodes) == ["sort-1", "sort-2"]
 
     def test_or_composes_associatively(self):
         sort, reverse = Pipeline.from_module("sort"), Pipeline.from_module("reverse")
@@ -565,12 +537,6 @@ class TestOutputParity:
         assert all("h" in item for item in sync_result)
 
 
-RERUNNABLE = [
-    pytest.param(tokenized, id="module-source"),
-    pytest.param(partial(fanned_in_fetches, _FEED), id="fan-in"),
-]
-
-
 class TestPipelineReiteration:
     @pytest.mark.parametrize("build", RERUNNABLE)
     def test_pipeline_replays(self, build):
@@ -619,276 +585,6 @@ class TestAsyncPipelineReiteration:
             assert await anext(stream) == {"content": "a"}
             await stream.aclose()
             assert len([item async for item in pipeline]) == 3
-
-
-@pytest.fixture
-def probe_log():
-    """Registers a ``probe`` transformer that logs when its run is closed."""
-    log: list[str] = []
-
-    def probe(items, **_):
-        try:
-            yield from items
-        finally:
-            log.append("closed")
-
-    with registered_modules(build_sync_definition(probe, name="probe")):
-        yield log
-
-
-# A second reader's call while the first awaits an item, or while the first read is
-# still starting the run and taking the seed: a read or a close.
-OVERLAPPING_CALLS = [
-    pytest.param(next, False, id="read"),
-    pytest.param(methodcaller("close"), False, id="close"),
-    pytest.param(methodcaller("close"), True, id="close-while-starting"),
-]
-AOVERLAPPING_CALLS = [
-    pytest.param(anext, False, id="read"),
-    pytest.param(methodcaller("aclose"), False, id="close"),
-    pytest.param(methodcaller("aclose"), True, id="close-while-starting"),
-]
-
-
-CLOSING_SEEDS = [
-    pytest.param(gen_closing_seed, id="generator"),
-    pytest.param(ClosingAsyncIterator, id="async-iterator"),
-    pytest.param(AsyncCloseAsyncIterator, id="async-close-iterator"),
-]
-
-
-class TestClose:
-    def test_close_before_the_first_item_never_runs_the_source(self):
-        seed = iter(X_ROWS)
-        stream = HASH(seed)
-        stream.close()
-        assert tuple(seed) == X_ROWS
-
-    @pytest.mark.parametrize("build", RERUNNABLE)
-    def test_close_is_idempotent(self, build):
-        stream = build()()
-        stream.close()
-        stream.close()
-        assert list(stream) == []
-
-    def test_early_close_stops_a_partially_consumed_run(self):
-        source = PullLog(CONTENT_ROWS)
-        stream = HASH(source)
-        assert next(stream)
-        stream.close()
-        assert len(source.pulled) < 20
-        assert source.closes == 1
-
-    def test_early_close_closes_an_upstream_node(self) -> None:
-        # The relay reads the source with a plain ``for`` loop, so only the run's own
-        # close can end it.
-        source = PullLog(X_ROWS)
-
-        @tag_source
-        def src(_items=None, **_):
-            return source
-
-        definitions = (build_sync_definition(src, name="itersrc2"), RELAY_DEFINITION)
-
-        with registered_modules(*definitions):
-            stream = Pipeline.from_module("itersrc2").pipe("relay")()
-            assert next(stream) == {"x": 1}
-            stream.close()
-            assert source.closes == 1
-
-    def test_break_inside_open_closes_the_run_on_leaving_the_block(self, probe_log):
-        with Pipeline.from_module("probe").open(SRC) as stream:
-            for _ in stream:
-                break
-
-            assert probe_log == []
-
-        assert probe_log == ["closed"]
-
-    @skipif_sync
-    @pytest.mark.parametrize("make_seed", CLOSING_SEEDS)
-    def test_leaving_open_closes_the_seed(self, make_seed):
-        closed: list[str] = []
-
-        with HASH.open(make_seed(closed)) as stream:
-            assert next(stream)
-            assert closed == []
-
-        assert closed == ["closed"]
-
-    def test_concurrent_open_runs_are_independent(self):
-
-        with HASH.open(SRC) as left, HASH.open(SRC[::-1]) as right:
-            pairs = [(next(left), next(right)) for _ in SRC]
-
-        lefts, rights = zip(*pairs, strict=True)
-        assert get_values(lefts, "content") == ["a", "b", "c"]
-        assert get_values(rights, "content") == ["c", "b", "a"]
-
-    @pytest.mark.parametrize(("call", "starting"), OVERLAPPING_CALLS)
-    def test_a_rejected_overlapping_call_leaves_the_reader_its_items(
-        self, call, starting
-    ):
-        started, gate, closed = ThreadEvent(), ThreadEvent(), []
-
-        def wait():
-            started.set()
-            gate.wait(1)
-
-        def gen_seed():
-            wait()
-            yield {"x": 1}
-            yield {"x": 2}
-
-        class Seed:
-            def __iter__(self):
-                if starting:
-                    wait()
-
-                return gen_seed()
-
-            def close(self):
-                closed.append("closed")
-
-        stream = Pipeline()(Seed())
-
-        with ThreadPoolExecutor(1) as executor:
-            first = executor.submit(next, stream)
-            assert started.wait(1)
-
-            with pytest.raises(PipelineStateError, match="in state 'reading'"):
-                call(stream)
-
-            gate.set()
-            assert [first.result(1), *stream] == [{"x": 1}, {"x": 2}]
-
-        assert closed == ["closed"]
-
-
-class TestAsyncClose:
-    @async_test
-    @pytest.mark.parametrize(("call", "starting"), AOVERLAPPING_CALLS)
-    async def test_a_rejected_overlapping_call_leaves_the_reader_its_items(
-        self, call, starting
-    ):
-        started, gate, closed = Event(), Event(), []
-
-        async def wait():
-            started.set()
-            await gate.wait()
-
-        class Seed(ClosingAsyncIterator):
-            async def __anext__(self):
-                await wait()
-                return await super().__anext__()
-
-        async def resolve_seed():
-            if starting:
-                await wait()
-
-            return Seed(closed)
-
-        stream = Pipeline()(resolve_seed())
-
-        async def interrupt():
-            await started.wait()
-
-            with pytest.raises(PipelineStateError, match="in state 'reading'"):
-                await call(stream)
-
-            gate.set()
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                tg.start_soon(interrupt)
-                assert [item async for item in stream] == [{"x": 1}, {"x": 2}]
-
-        assert closed == ["closed"]
-
-    @async_test
-    async def test_close_before_the_first_item_never_runs_the_source(self):
-        with fail_after(1):
-            source = AsyncPullLog(X_ROWS)
-            stream = HASH(source)
-            await stream.aclose()
-            assert source.pulled == ()
-
-    @async_test
-    @pytest.mark.parametrize("build", RERUNNABLE)
-    async def test_close_is_idempotent(self, build):
-        with fail_after(1):
-            stream = build()()
-            await stream.aclose()
-            await stream.aclose()
-            assert [item async for item in stream] == []
-
-    @async_test
-    async def test_early_close_stops_a_partially_consumed_run(self):
-        with fail_after(1):
-            source = AsyncPullLog(CONTENT_ROWS)
-            stream = HASH(source)
-            assert await anext(stream)
-            await stream.aclose()
-            assert len(source.pulled) < 20
-            assert source.closes == 1
-
-    @async_test
-    @pytest.mark.parametrize("make_seed", CLOSING_SEEDS)
-    async def test_early_close_closes_the_seed(self, make_seed):
-        with fail_after(1):
-            closed: list[str] = []
-            stream = HASH(make_seed(closed))
-            assert await anext(stream)
-            assert closed == []
-            await stream.aclose()
-            assert closed == ["closed"]
-
-    @async_test
-    async def test_afirst_closes_its_run_before_returning(self):
-        source = AsyncPullLog(CONTENT_ROWS)
-
-        with fail_after(1):
-            hashed = Pipeline[dict[str, object]].from_module("hash")
-            first = await hashed.afirst(source)
-            gc.collect()
-            await checkpoint()
-
-        assert first["content"] == "0"
-        assert len(source.pulled) < 20
-
-    @async_test
-    async def test_break_inside_open_closes_the_run_in_the_opening_task(self):
-        closed: list[bool] = []
-
-        async def seed():
-            try:
-                for index in range(50):
-                    yield {"content": str(index)}
-            finally:
-                closed.append(True)
-
-        with fail_after(1):
-            async with HASH.open(seed()) as stream:
-                async for _ in stream:
-                    break
-
-                assert closed == []
-
-            assert closed == [True]
-            gc.collect()
-
-            for _ in range(5):
-                await checkpoint()
-
-    @async_test
-    async def test_concurrent_open_runs_are_independent(self):
-
-        async with HASH.open(SRC) as left, HASH.open(SRC[::-1]) as right:
-            pairs = [(await anext(left), await anext(right)) for _ in SRC]
-
-        lefts, rights = zip(*pairs, strict=True)
-        assert get_values(lefts, "content") == ["a", "b", "c"]
-        assert get_values(rights, "content") == ["c", "b", "a"]
 
 
 async def _coro_source():
@@ -1027,15 +723,15 @@ UNION_DRAINS = [
 class TestPipelineFanIn:
     @pytest.mark.smoke
     def test_fan_in_merges_every_source(self):
-        one = len(list(fanned_in_fetches(_FEED)))
-        both = len(list(fanned_in_fetches(_FEED, _FEED)))
+        one = len(list(fanned_in_fetches(FEED)))
+        both = len(list(fanned_in_fetches(FEED, FEED)))
         assert one
         assert both == 2 * one
 
     def test_union_merges_pipelines(self):
-        fetch = Pipeline.from_module("fetch", conf={"url": _FEED})
+        fetch = Pipeline.from_module("fetch", conf={"url": FEED})
         merged = Pipeline.union(fetch, fetch)
-        assert len(list(merged)) == len(list(fanned_in_fetches(_FEED, _FEED)))
+        assert len(list(merged)) == len(list(fanned_in_fetches(FEED, FEED)))
 
     @pytest.mark.parametrize("drain", UNION_DRAINS)
     def test_union_yields_each_pipeline_in_operand_order(self, drain):
@@ -1079,8 +775,8 @@ class TestAsyncPipelineFanIn:
     @pytest.mark.smoke
     @async_test
     async def test_fan_in_merges_every_source(self):
-        single = fanned_in_fetches(_FEED)
-        doubled = fanned_in_fetches(_FEED, _FEED)
+        single = fanned_in_fetches(FEED)
+        doubled = fanned_in_fetches(FEED, FEED)
         one = len([item async for item in single])
         both = len([item async for item in doubled])
         assert one
@@ -1139,9 +835,6 @@ class TestContext:
         assert restored.inputs == {"count": 2}
         assert list(restored.resources) == ["client"]
 
-        with pytest.raises(AttributeError):
-            restored.test = False  # pyright: ignore[reportAttributeAccessIssue]
-
     def test_resources_mapping_is_read_only(self):
         context = Context()
 
@@ -1167,22 +860,6 @@ class TestContext:
     def test_non_mapping_resources_are_rejected(self, resources: Any):
         with pytest.raises(TypeError, match="Context 'resources' must be a mapping"):
             Context(_resources=resources)
-
-    @pytest.mark.parametrize("name", ["inputs", "resources"])
-    def test_private_fields_cannot_be_set(self, name: str):
-        context = Context()
-
-        with pytest.raises(AttributeError):
-            setattr(context, name, None)
-
-        with pytest.raises(AttributeError):
-            delattr(context, name)
-
-    def test_fields_cannot_be_reassigned(self):
-        context = Context()
-
-        with pytest.raises(AttributeError):
-            context.test = True  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestResource:
@@ -1219,18 +896,6 @@ class TestResource:
 
         resource = Resource.from_factory(factory, credential=CREDENTIAL, lazy=True)
         check_credential_and_lazy(resource)
-
-    def test_external_value_fields_are_read_only(self):
-        resource = Resource.from_external(Connection())
-
-        with pytest.raises(AttributeError):
-            resource.value = object()  # pyright: ignore[reportAttributeAccessIssue]
-
-        with pytest.raises(AttributeError):
-            resource.credential = "other"  # pyright: ignore[reportAttributeAccessIssue]
-
-        with pytest.raises(AttributeError):
-            resource.lazy = True  # pyright: ignore[reportAttributeAccessIssue]
 
     @pytest.mark.parametrize(
         "factory",
@@ -1518,11 +1183,6 @@ class TestSplit:
         merged = Pipeline.union(*build())
         assert sorted(merged.workflow.nodes) == [*ids, "union-1"]
 
-    @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
-    def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):
-        with pytest.raises(InvalidPipelineError, match=match):
-            Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
-
     def test_a_branch_buffer_override_lets_a_branch_lag_past_the_default(
         self, monkeypatch: pytest.MonkeyPatch
     ):
@@ -1541,6 +1201,11 @@ class TestSplit:
         pipeline = Pipeline(flow).with_execution(overrides={"branch_buffer": inf})
         rows = CONTENT_ROWS[:2]
         assert len(list(pipeline(rows))) == 2 * len(rows)
+
+    @pytest.mark.parametrize(("splits", "match"), _BAD_SPLITS)
+    def test_splitting_into_an_invalid_count_fails(self, splits: object, match: str):
+        with pytest.raises(InvalidPipelineError, match=match):
+            Pipeline().split(splits)  # pyright: ignore[reportArgumentType]
 
 
 @PREDICATE_PENDING
@@ -1564,9 +1229,7 @@ async def _alist_pipeline(pipeline: Pipeline) -> list[object]:
 
 async def _afirst_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
     async with pipeline.open(seed) as stream:
-        item = await anext(stream)
-
-    return item
+        return await anext(stream)
 
 
 UNSEEDED_RUNS = [

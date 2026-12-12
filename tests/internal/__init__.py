@@ -6,12 +6,12 @@ Provides internal tests: mechanics, drift guards, and failure modes.
 Index (file, then the subjects it owns, in file order):
 
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
-                              LintCommand, CoverageRatchet, CeilingRatchet,
-                              ConsoleScripts, BasenameLint, HelperLint, OwnershipLint,
-                              DepsLint, UpgradeHookPins, BoundsLint, GenPypiTags,
-                              CanonicalImportLint, RelativeImportLint,
-                              ImportArchitectureLint, RequireWorkflow, RunTarget,
-                              ReadDocument, ResolveLogLevel
+                              LintCommand, QualifiedAnyLint, CoverageRatchet,
+                              CeilingRatchet, ConsoleScripts, BasenameLint, HelperLint,
+                              OwnershipLint, DepsLint, UpgradeHookPins, BoundsLint,
+                              ExternalLint, GenPypiTags, CanonicalImportLint,
+                              RelativeImportLint, ImportArchitectureLint,
+                              RequireWorkflow, RunTarget, ReadDocument, ResolveLogLevel
     test_codegen.py           WorkflowModule, CompileWorkflow, Pythonise,
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowProbes,
@@ -24,14 +24,16 @@ Index (file, then the subjects it owns, in file order):
     test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
                               UnscheduledLint, RstLint, BindingLint, TermLint,
                               LiteralLint
+    test_driver.py            Driver, Entry, LeafHost
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
                               PreparedCall, PreparedNode
-    test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss, Fetch,
-                              AsyncUrlOpen, Reencode, ExportConverters, ChunkContent,
-                              CapabilityFlags, ConverterPath, Csv, WriteJsonl,
-                              WriteFramed, SessionLifecycle, WriteExecution, WriteSink
+    test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss,
+                              AugmentEntries, ResolveDate, Fetch, AsyncUrlOpen,
+                              Reencode, ExportConverters, ChunkContent, CapabilityFlags,
+                              ConverterPath, Csv, WriteJsonl, WriteFramed,
+                              SessionLifecycle, WriteExecution, WriteSink
     test_loop.py              Loop
     test_modules.py           BareDecorator, ParserSignature, NormalizeInput, Splitter,
                               AsyncOperatorLaziness, OperatorInputClose,
@@ -39,7 +41,7 @@ Index (file, then the subjects it owns, in file order):
                               WrapperMeta, AsyncProcessor, AsyncOperator, Prepare,
                               Objectify, GetString, CsvParser, Filter, ExchangeRate,
                               AsyncSend, AsyncReceive, ReceiverQueue,
-                              AsyncTimeoutIterator, GenAssignments
+                              AsyncTimeoutIterator
     test_parsing.py           DotDict, GetSkip, ResolveConf, Any2dict, XmlParser
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun
@@ -54,19 +56,18 @@ Index (file, then the subjects it owns, in file order):
     test_resources.py         ResourceAcquisition, ResourceView
     test_seed_closes.py       SeedClose
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
-                              AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults,
-                              AsyncRunner
+                              AsyncMapStream, AsyncFlatMap, FanIn, AsyncMerge,
+                              GatherResults, AsyncRunner
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
-    test_upstream.py          Meza
+    test_upstream.py          Meza, Anyio
     test_values.py            CanonicalBytes, Digest, IdentityAccumulator, Metadata,
                               ItemEnvelope, FeedResult, ReprCache, CastDatetime,
                               CastValue, OverloadTypes, ResolveCastType, DefItemgetter,
                               Fromdict, ParseDateString, ResolveAwareDatetime,
-                              DatetimeToDatedict, AugmentEntries, ResolveDate,
-                              GenNonNull, Graph, WorkflowIndex, LoadSettings,
-                              IsinstanceStrict, GetSyncCloser, GetAsyncCloser,
-                              RequireGuards, RequireFromForm, RequireEnum,
-                              NormalizeStrs, FieldNames, TypedDictKeys, Logging,
-                              RikoError
+                              DatetimeToDatedict, GenNonNull, Graph, WorkflowIndex,
+                              LoadSettings, IsinstanceStrict, GetSyncCloser,
+                              GetAsyncCloser, RequireGuards, RequireFromForm,
+                              RequireEnum, NormalizeStrs, FieldNames, TypedDictKeys,
+                              Logging, RikoError
 """

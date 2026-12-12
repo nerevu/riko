@@ -5,34 +5,38 @@ Provides public API tests: tests that use only supported names.
 
 Index (file, then the subjects it owns, in file order):
 
-    test_callable_nodes.py        PipelineMap
-    test_fetch_modules.py         FetchModules, Fetchdata, Feedautodiscovery, Fetchtext,
-                                  Fetchtable, Xpathfetchpage
-    test_modules.py               Input, Filter, Datebuilder, Itembuilder,
-                                  Rssitembuilder, Rename, Regex, Subelement, Tokenizer,
-                                  Hash, Uniq, Slugify, Strtransform, Join, Sort, Count,
-                                  Sum, Receive, Send, AsyncAggregate, Udf,
-                                  RequiredOperands, ListModules, ModuleMetadata,
-                                  Processor, AsyncOperator, EnumMemberName,
-                                  GenerateModuleNames
-    test_pipeline.py              PipelineConstruction, PipelineChaining,
-                                  ModuleNameEnum, PipelineIteration, OutputParity,
-                                  PipelineReiteration, Close, AsyncSourceAdapter,
-                                  AsyncMap, PipelineFanIn, Context, Resource,
-                                  PipelineEnvironmentBinding, WorkflowInputs,
-                                  PipelineSubscriptions, Split,
-                                  PipelineConditionalNodes, PipelineSeeding
-    test_pipeline_execution.py    WithExecution, ExecutionSettings,
-                                  AsyncBoundedParallel, AsyncPipelineFanInParallel,
-                                  WithResource
-    test_pipeline_stream.py       PipelineStream
-    test_workflow.py              Workflow, NodeFamily, Nodes, ResourceBinding,
-                                  CallableNode, RequireRunnableOnly, Validate,
-                                  CompileWorkflow, WorkflowFixtures
-    test_workflow_documents.py    WorkflowParse, PipeDag, NormalizeWorkflow, Migrate,
-                                  Serialize
-    test_write.py                 Write, PipelineWriteDefinition, PipelineWrite,
-                                  Formats, ExportFormats, ExportPipeline, ExportFinance,
-                                  AsyncWriteIterables, GetTempPath, WriteMode,
-                                  WriteCapabilities, FileTarget
+    test_append_framing.py         AppendFraming
+    test_failure_propagation.py    FailurePropagation
+    test_fetch_modules.py          FetchModules, Fetchdata, Feedautodiscovery,
+                                   Fetchtext, Fetchtable, Xpathfetchpage
+    test_last_wins.py              LastWins
+    test_mixed_input.py            MixedInput
+    test_module_close.py           ModuleClose
+    test_modules.py                Input, Filter, Datebuilder, Itembuilder, Rename,
+                                   Regex, Subelement, Hash, Uniq, Slugify, Strtransform,
+                                   Join, Union, Sort, Count, Sum, Receive, Send,
+                                   AsyncAggregate, Udf, RequiredOperands, ListModules,
+                                   ModuleMetadata, Processor, AsyncOperator,
+                                   EnumMemberName, GenerateModuleNames
+    test_pipeline.py               PipelineConstruction, PipelineChaining,
+                                   ModuleNameEnum, PipelineIteration, OutputParity,
+                                   PipelineReiteration, AsyncSourceAdapter, AsyncMap,
+                                   PipelineFanIn, Context, Resource,
+                                   PipelineEnvironmentBinding, WorkflowInputs,
+                                   PipelineSubscriptions, Split,
+                                   PipelineConditionalNodes, PipelineSeeding
+    test_pipeline_execution.py     WithExecution, ExecutionSettings,
+                                   AsyncBoundedParallel, AsyncPipelineFanInParallel
+    test_pipeline_map.py           PipelineMap
+    test_pipeline_stream.py        PipelineStream, Close, WithResource
+    test_truthiness.py             Truthiness
+    test_workflow.py               Workflow, NodeFamily, Nodes, ResourceBinding,
+                                   CallableNode, RequireRunnableOnly, Validate,
+                                   CompileWorkflow
+    test_workflow_documents.py     WorkflowParse, WorkflowFixtures, PipeDag,
+                                   NormalizeWorkflow, Migrate, Serialize
+    test_write.py                  Write, PipelineWriteDefinition, PipelineWrite,
+                                   Formats, ExportFormats, ExportPipeline,
+                                   ExportFinance, AsyncWriteIterables, GetTempPath,
+                                   WriteMode, WriteCapabilities, FileTarget
 """

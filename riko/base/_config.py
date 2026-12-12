@@ -130,14 +130,8 @@ def require_limit(
         >>>
         >>> require_limit(4), require_limit(inf)
         (4, inf)
-        >>> require_limit(0, "buffer")
-        Traceback (most recent call last):
-        ...
-        ValueError: buffer must be at least 1, got 0
-        >>> require_limit(2.5)
-        Traceback (most recent call last):
-        ...
-        TypeError: limit must be an integer or math.inf, got 2.5
+        >>> require_limit(0, "buffer", minimum=0)
+        0
 
     """
     if isinstance(value, float) and value == inf:

@@ -9,10 +9,10 @@ the wrapper or adapter that closes a stream once it ends. Three rules hold:
 - no ``_Owned`` wrapper: a foreign closable becomes a close-once value only through
   ``auto_close``/``aauto_close``;
 - ``add`` on a run (``run.add``, or ``self.add`` inside ``_RunStream``) only inside the
-  run's registrars (``_register_port``, ``build_envelope_stream``,
-  ``abuild_envelope_stream``, ``_call_and_take``), the splitter builders that register
-  the values several ports read (``_build_splitter_ports``, ``_abuild_splitter_ports``),
-  or ``_RunStream`` itself;
+  run's registrars (``_register_port``, ``_register_fan_in``,
+  ``build_envelope_stream``, ``abuild_envelope_stream``), the
+  splitter builders that register the values several ports read
+  (``_build_splitter_ports``, ``_abuild_splitter_ports``), or ``_RunStream`` itself;
 - a stream factory's result (``amap``, ``aislice``, ``async_iter``, ``as_async``,
   ``to_async``, ``to_sync``, the unwrap and envelope adapters) reaches an owner in the
   function that builds it: it is an owner's argument, returned or yielded, used as a
@@ -24,6 +24,8 @@ the wrapper or adapter that closes a stream once it ends. Three rules hold:
   reverse, ``_resolve_node_inputs`` hands its roots to the node's readers,
   ``map_inputs`` hands each stream to the reader it builds, and
   ``take_streams``/``_atake_streams`` close a splitter's streams after taking them.
+  A run's ``add`` owns what it is given, and any ``self.add`` counts as one.
+  ``_GuardedStream`` closes the consumer stream whose reads it guards.
   The node builders (``_build_envelope_stream``, ``_build_splitter_ports``,
   ``_run_async_node``, and their async twins) own the input stream they are given. A
   name packed into a tuple or list that is later splatted into one of those counts as
@@ -57,9 +59,9 @@ _RUN_NAMES = frozenset({"run", "_run"})
 _REGISTRARS = frozenset(
     {
         "_register_port",
+        "_register_fan_in",
         "build_envelope_stream",
         "abuild_envelope_stream",
-        "_call_and_take",
         "_build_splitter_ports",
         "_abuild_splitter_ports",
         _RUN_STREAM,
@@ -101,6 +103,7 @@ _OWNERS = _FACTORIES | {
     "map_inputs",
     "take_streams",
     "_atake_streams",
+    "_GuardedStream",
 }
 
 _BUILDERS = frozenset(
@@ -184,7 +187,7 @@ def _is_owner(call: ast.Call) -> bool:
     run_add = (
         isinstance(func, ast.Attribute)
         and func.attr == "add"
-        and _is_run(func.value, False)
+        and _is_run(func.value, in_run_stream=True)
     )
     return run_add or _get_callee(call) in _OWNERS
 

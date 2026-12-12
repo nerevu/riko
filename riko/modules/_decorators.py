@@ -64,7 +64,6 @@ from riko.types._options import (
     ContextOverrides,
     DecorationOptions,
     Defaults,
-    ItemDispatch,
     OperatorDecorationOptions,
     ProcessorDecorationOptions,
     RawCallOptions,
@@ -82,7 +81,12 @@ from riko.types._streams import (
     Stream,
     StreamOrValueStream,
 )
-from riko.types._wrappers import Func, PreparedCall
+from riko.types._wrappers import (
+    PARSER_POSITIONALS,
+    Func,
+    PreparedCall,
+    ProcessorInjections,
+)
 from riko.types.modules import Conf, OperatorReturnKind, require_conf
 
 from ._assignment import build_assignment, gen_assignments
@@ -94,7 +98,7 @@ from ._derive import (
 )
 from ._inference import FIX_HINT, has_unreadable_source, infer_return_kinds
 from ._loop import loop_embed_async, loop_embed_sync
-from ._prepare import PreparedModule, resolve_and_cast
+from ._prepare import PreparedModule
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Generator, Iterable
@@ -125,7 +129,6 @@ if TYPE_CHECKING:
         AwaitableProcessorParser,
         AwaitableSplitterParser,
         ExtraName,
-        ItemDispatcher,
         ModuleParser,
         ModuleWrapper,
         OperatorParser,
@@ -399,6 +402,7 @@ class Module[B: bool]:
             pollable=self.pollable,
             loopable=loopable,
             is_async=is_async,
+            parser_positionals=PARSER_POSITIONALS,
             sequential_inputs=has_sequential_inputs(builtin_name),
             prepare=partial(self.prepare_call, wrapper),
         )
@@ -665,7 +669,7 @@ def _aprocess_stream[T](
         Each result of every item, in stream order.
 
     """
-    return async_flat_map(wrapper, items, ordered=True)
+    return async_flat_map(wrapper, items)
 
 
 async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
@@ -739,45 +743,6 @@ def _wrap_item(item: ItemOrValue, copy: bool = True) -> Item:
         wrapped = DotDict(item if is_mapping(item) else {"content": item})
 
     return wrapped
-
-
-def _build_dispatcher[T, E](
-    prepared: PreparedModule[T, E],
-    defaults: Defaults,
-    field: str | None,
-    module: str = "",
-) -> ItemDispatcher[T, E]:
-    """
-    Builds a dispatcher that resolves and casts one item's field and conf.
-
-    Args:
-        prepared: The immutable per-call state from ``prepare``.
-        defaults: The module's default conf.
-        field: Optional field whose value replaces each item.
-
-    Keyword Args:
-        module: The module name, used in error messages (default: "").
-
-    Returns:
-        A callable taking an item, its options, and extra parser keyword arguments.
-
-    """
-
-    def dispatch(
-        item: Item, opts: DecorationOptions, **kwargs: object
-    ) -> ItemDispatch[ItemOrValue, E]:
-        return resolve_and_cast(
-            item,
-            opts,
-            parsers=prepared.parsers,
-            casters=prepared.casters,
-            defaults=defaults,
-            field=field,
-            module=module,
-            **kwargs,
-        )
-
-    return typing.cast("ItemDispatcher[T, E]", dispatch)  # noqa: TID251
 
 
 # Declared covariant: inferred variance turns invariant on Python 3.13+, where the
@@ -854,6 +819,7 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
 
     def __call__(
         self,
+        /,
         item: ProcessorWrapperInput | None = None,
         context: Context | None = None,
         **extra: object,
@@ -884,8 +850,10 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
             built = module.process(*args, emit=True, skip=True)
         else:
             _context = _resolve_context(context)
-            pkwargs = {"inputs": _context.inputs, "count": count, **extra}
-            pkwargs["test"] = _context.test
+            injected = ProcessorInjections(
+                inputs=_context.inputs, count=count, test=_context.test
+            )
+            pkwargs = {**injected, **extra, "test": injected["test"]}
             built = _ProcessorCall(input_, casted, pkwargs, count)
 
         return built
@@ -979,6 +947,7 @@ class _PreparedOperator(_PreparedCall["operator[bool]"]):
 
     def __call__(
         self,
+        /,
         item: AsyncOperatorWrapperInput | None = None,
         context: Context | None = None,
         **extra: object,
@@ -1119,6 +1088,7 @@ class _PreparedSplitter(_PreparedCall["splitter[bool]"]):
 
     def __call__(
         self,
+        /,
         item: SplitterWrapperInput | None = None,
         context: Context | None = None,
         **extra: object,
@@ -1321,6 +1291,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[I, E],
         input_: DotDict[RikoValue],
+        /,
         field: str | None = None,
         **kwargs: object,
     ) -> tuple[ItemOrValue, Casted[I, E] | Casted[ItemOrValue, E], bool]:
@@ -1346,22 +1317,13 @@ class processor[B: bool](Module[B]):  # noqa: N801
 
         if prepared.static_casted:
             field_func, pre_casted_extract, pre_casted_conf = prepared.static_casted
-            field = prepared.opts.get("field", "") if field is None else field
+            field = prepared.opts.get("field") if field is None else field
             parsed_field = get_field(input_, field=field)
             casted_field = field_func(parsed_field)
             orig_item = input_
             casted = Casted(casted_field, pre_casted_extract, pre_casted_conf)
         else:
-            args = (input_, prepared.opts)
-            orig_item, casted = resolve_and_cast(
-                *args,
-                parsers=prepared.parsers,
-                casters=prepared.casters,
-                defaults=self.defaults,
-                field=field,
-                module=prepared.name,
-                **kwargs,
-            )
+            orig_item, casted = prepared.resolve_and_cast(input_, kwargs, field=field)
 
         return orig_item, casted, skip
 
@@ -1681,6 +1643,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[SyncPipeTuples, Stream, Casted[Item, E] | Casted[T, E]]: ...
@@ -1689,6 +1652,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: AsyncStream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[AsyncPipeTuples, AsyncStream, Casted[Item, E] | Casted[T, E]]: ...
@@ -1697,6 +1661,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream | AsyncStream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[PipeTuples, Stream | AsyncStream, Casted[Item, E] | Casted[T, E]]: ...
@@ -1704,6 +1669,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream | AsyncStream,
+        /,
         field: str | None = None,
         **kwargs: object,
     ) -> tuple[PipeTuples, Stream | AsyncStream, Casted[Item, E] | Casted[T, E]]:
@@ -1741,9 +1707,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
                 tuples = ((item, objconf) for item in input_)
         else:
             # Parses conf that can vary per item. Can't handle secondary input streams
-            dispatcher = _build_dispatcher(
-                prepared, self.defaults, field, module=prepared.name
-            )
+            dispatch = prepared.resolve_and_cast
 
             # - operators can't skip items
             # - purposely setting both tuples and orig_stream to maps of the same
@@ -1751,15 +1715,15 @@ class operator[B: bool](Module[B]):  # noqa: N801
             # - `tuples` is an iterator of tuples of the item and full objconf
             # - orig_stream parses conf that doesn't vary per item; may hold input
             if isinstance(input_, AsyncIterator):
-                adispatches = (dispatcher(item, prepared.opts) async for item in input_)
+                adispatches = (dispatch(item, {}, field) async for item in input_)
                 tuples = ((d.item, d.casted.conf) async for d in adispatches)
                 orig_stream = (d.item async for d in adispatches)
             else:
-                dispatches = (dispatcher(item, prepared.opts) for item in input_)
+                dispatches = (dispatch(item, {}, field) for item in input_)
                 tuples = ((d.item, d.casted.conf) for d in dispatches)
                 orig_stream = (d.item for d in dispatches)
 
-            casted = dispatcher(DotDict(), prepared.opts, **kwargs).casted
+            casted = dispatch(DotDict(), kwargs, field).casted
 
         return (tuples, orig_stream, casted)
 
@@ -1987,9 +1951,6 @@ class splitter[B: bool](Module[B]):  # noqa: N801
 
             assign (str): Field the streams are assigned to (default: the module name).
 
-            takes_tee_limits (bool): Passes a run's branch buffer and ``strict`` setting
-                to the pipe as its ``tee_limits`` keyword argument (default: False).
-
         Raises:
             TypeError: When an option the splitter does not read is passed, such as the
                 processor/operator-only ``pollable``, ``emit``, or ``skip_if``, or the
@@ -2049,6 +2010,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[SyncPipeTuples, Stream, Casted[T, E]]: ...
@@ -2057,6 +2019,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: AsyncStream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[AsyncPipeTuples, AsyncStream, Casted[T, E]]: ...
@@ -2065,6 +2028,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream | AsyncStream,
+        /,
         field: str | None = ...,
         **kwargs: object,
     ) -> tuple[PipeTuples, Stream | AsyncStream, Casted[T, E]]: ...
@@ -2072,6 +2036,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         self,
         prepared: PreparedModule[T, E],
         input_: Stream | AsyncStream,
+        /,
         field: str | None = None,
         **kwargs: object,
     ) -> tuple[PipeTuples, Stream | AsyncStream, Casted[T, E]]:
@@ -2099,8 +2064,8 @@ class splitter[B: bool](Module[B]):  # noqa: N801
             The per-item tuples, the original stream, and the cast extraction/conf.
 
         """
-        dispatcher = _build_dispatcher(prepared, self.defaults, field)
-        casted = dispatcher(DotDict(), prepared.opts, **kwargs).casted
+        dispatch = prepared.resolve_and_cast
+        casted = dispatch(DotDict(), kwargs, field).casted
 
         if isinstance(input_, AsyncIterator):
             # TODO: dispatch each async item like the sync branch (owned by the planned
@@ -2108,7 +2073,7 @@ class splitter[B: bool](Module[B]):  # noqa: N801
             tuples = ((item, casted.conf) async for item in input_)
             orig_stream = input_
         else:
-            dispatches = (dispatcher(item, prepared.opts) for item in input_)
+            dispatches = (dispatch(item, {}, field) for item in input_)
             tuples = ((d.item, d.casted.conf) for d in dispatches)
             orig_stream = (d.item for d in dispatches)
 
@@ -2175,5 +2140,22 @@ class splitter[B: bool](Module[B]):  # noqa: N801
         _wrapper = wraps(pipe)(async_wrapper if is_async else sync_wrapper)
         wrapper = typing.cast("SplitterWrapper", _wrapper)  # noqa: TID251
         self._set_wrapper_metadata(wrapper, pipe, is_async)
-        vars(wrapper)["takes_tee_limits"] = self._opts.get("takes_tee_limits", False)
         return wrapper
+
+
+def takes_tee[W: SyncSplitterWrapper | AsyncSplitterWrapper](wrapper: W) -> W:
+    """
+    Marks a built-in splitter as taking a run's tee settings.
+
+    A run passes a marked splitter its tee settings as ``tee_limits`` and
+    ``tee_start_soon``.
+
+    Args:
+        wrapper: A ``splitter`` pipe callable.
+
+    Returns:
+        A marked version of the same ``splitter``.
+
+    """
+    vars(wrapper)["takes_tee"] = True
+    return wrapper

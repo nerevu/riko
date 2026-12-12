@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from collections import namedtuple
 from dataclasses import make_dataclass
 from io import BytesIO, StringIO
 from json import dumps
 from operator import itemgetter, methodcaller
+from time import gmtime
 from typing import cast
 
 import pytest
@@ -149,6 +151,10 @@ DOTDICT_PATH_READS = [
     pytest.param({"o": {"a.b": 1}}, "o.a.b", 1, id="nested-literal-key-first"),
     pytest.param({"o": {"9" * 5000: 1}}, "o." + "9" * 5000, 1, id="long-digit-key"),
     pytest.param({"o": ["x"]}, "o." + "9" * 5000, MISSING, id="long-digit-index"),
+    pytest.param({"2020": "x"}, "2020", "x", id="numeric-string-key-literal"),
+    pytest.param({"Straße": 1}, "STRASSE", 1, id="caseless-key"),
+    pytest.param({"a": {"b": 1}}, "a.b.z", MISSING, id="no-read-through-nested-scalar"),
+    pytest.param({"a": 1}, "a.b", MISSING, id="no-read-through-scalar"),
 ]
 
 
@@ -226,6 +232,9 @@ class TestDotDict:
 
         if expected is not MISSING:
             assert d[path] == expected
+        else:
+            with pytest.raises(KeyError):
+                d[path]
 
     @pytest.mark.parametrize(("source", "path", "value", "expected"), DOTDICT_SETS)
     def test_set(self, source, path, value, expected):
@@ -304,25 +313,9 @@ class TestDotDict:
     def test_dot_only_key_keeps_the_empty_key(self):
         assert DotDict({"": 1, ".": 2}).asdict() == {"": 1, ".": 2}
 
-    def test_get_does_not_read_through_a_scalar(self):
-        assert DotDict({"a": {"b": 1}}).get("a.b.z", MISSING) is MISSING
-
-    def test_contains_does_not_read_through_a_scalar(self):
-        assert "a.b" not in DotDict({"a": 1})
-
-    def test_numeric_string_key_reads_literally(self):
-        assert DotDict({"2020": "x"}).get("2020") == "x"
-
-    def test_key_lookup_is_caseless(self):
-        assert DotDict({"Straße": 1}).get("STRASSE") == 1
-
     def test_del_missing_key_raises(self):
         with pytest.raises(KeyError):
             del DotDict({"a": {"b": 1}})["a.b"]
-
-    def test_getitem_does_not_read_through_a_scalar(self):
-        with pytest.raises(KeyError):
-            DotDict({"a": 1})["a.b"]
 
 
 GET_SKIPS = [
@@ -334,14 +327,7 @@ GET_SKIPS = [
         False,
         id="field-follows-presence-not-text",
     ),
-    pytest.param({"field": "content"}, {"content": 0}, False, id="field-falsy-value"),
     pytest.param({"field": "content", "include": True}, SKIP_ITEM, True, id="include"),
-    pytest.param(
-        {"field": "content", "include": True},
-        {"content": ""},
-        True,
-        id="include-falsy-value",
-    ),
     pytest.param({"field": "content", "text": None}, SKIP_ITEM, False, id="null-text"),
     pytest.param({"field": "content", "text": 0}, SKIP_ITEM, False, id="zero-text"),
     pytest.param({"field": "content", "text": ""}, SKIP_ITEM, True, id="empty-text"),
@@ -353,13 +339,6 @@ GET_SKIPS = [
         SKIP_ITEM,
         True,
         id="include-no-match",
-    ),
-    pytest.param({"field": ""}, {"x": 1}, True, id="empty-field-missing"),
-    pytest.param(
-        {"field": "", "text": "some"},
-        {"": "Some content"},
-        True,
-        id="empty-field-text-match",
     ),
 ]
 
@@ -467,6 +446,8 @@ EMPTY_SUBKEY_CONFS = [
     pytest.param({"s": {"type": "text", "subkey": ""}}, id="nested-empty-subkey"),
 ]
 
+_EPOCH = gmtime(0)
+_Pair = namedtuple("_Pair", "left right")
 NORMALIZED_CONFS = [
     pytest.param(
         {"Type": "module", "Value": [{"Key": 1}]},
@@ -475,6 +456,10 @@ NORMALIZED_CONFS = [
     ),
     pytest.param({"a": (1, {"B": 2})}, {"a": [1, {"b": 2}]}, id="tuple-becomes-list"),
     pytest.param({"Title": 1, "TITLE": 2}, {"title": 2}, id="later-key-wins"),
+    pytest.param({"d": _EPOCH}, {"d": _EPOCH}, id="struct-time-kept"),
+    pytest.param(
+        {"p": _Pair({"A": 1}, 2)}, {"p": [{"a": 1}, 2]}, id="named-tuple-becomes-list"
+    ),
 ]
 
 

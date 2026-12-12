@@ -2,7 +2,11 @@
 """
 Provides the riko test suite and its shared helpers.
 
-Placing a test takes two lookups.
+Placing a test takes two lookups. A case that asserts only what the type checker
+reports is not a pytest test: it goes in ``typing/valid`` when the checker accepts it
+(an ``assert_type`` call) or in ``typing/invalid`` when it rejects it (read the value
+on its own line, then assign it on a line carrying a rule-scoped pyright ignore).
+Pytest never collects that folder.
 
 1. Tier, first match wins: ``functional`` when the test runs a CLI command, an
    ``examples`` pipeline, or a stored fixture workflow end to end; ``public`` when
@@ -25,18 +29,20 @@ end through ``Pipeline``) needs no lower-level twin unless that twin checks
 something the other cannot reach.
 
 Inside a file, every test belongs to a ``Test<Subject>`` class (its async twin,
-``TestAsync<Subject>``, follows it). Fifteen classes are named for a concept that spans
-several riko names instead: ``TestOverloadTypes``, ``TestTimeouts``,
+``TestAsync<Subject>``, follows it). Twenty-one classes are named for a concept that
+spans several riko names instead: ``TestOverloadTypes``, ``TestTimeouts``,
 ``TestWorkflowFields``, ``TestWorkflowFixtures``, ``TestRequireGuards``,
 ``TestAsyncOperatorLaziness``, ``TestSyncPipeAsyncInput``, ``TestImportSurface``,
 ``TestConfigCodegen``, ``TestMeza``, ``TestExamplePipelines``, ``TestConsoleScripts``,
-``TestDoctestSkips``, ``TestCapabilityFlags``, and ``TestBareDecorator``; every other
-class takes a riko name. Helpers sit directly above the one class that uses them, at the
-top of the file when several classes do, or in a ``tests/_*.py`` module when several
-files do. Module-level constants are the exception: every one except a ``pytest.param``
-table sits at the top of the file, private names first, with any helper a constant needs
-above them. Code repeated inline three or more times becomes one such helper. Within a
-class, behavior tests come first, then rejection tables, then strict-xfail tripwires. A
+``TestDoctestSkips``, ``TestCapabilityFlags``, ``TestBareDecorator``,
+``TestModuleClose``, ``TestAppendFraming``, ``TestFailurePropagation``,
+``TestMixedInput``, ``TestLastWins``, and ``TestTruthiness``; every other class takes a
+riko name. Helpers sit directly above the one class that uses them, at the top of the
+file when several classes do, or in a ``tests/_*.py`` module when several files do.
+Module-level constants are the exception: every one except a ``pytest.param`` table sits
+at the top of the file, private names first, with any helper a constant needs above
+them. Code repeated inline three or more times becomes one such helper. Within a class,
+behavior tests come first, then rejection tables, then strict-xfail tripwires. A
 regression test goes in its subject's class; a tripwire goes where the real test will
 live once it flips. A strict xfail names the exception it fails with today in
 ``raises=``, so a setup error cannot satisfy it.
@@ -85,11 +91,13 @@ Files start coarse. ``manage lint --tests`` fails a file longer than the longest
 recorded in ``pyproject.toml``, a ceiling that ratchets down to 2000 lines as files
 split. Before splitting one past about 2000 lines, move out what
 belongs elsewhere and trim its overlaps; if it is still over, move its largest
-subject row, with the rows that share its concept, into a file named for that
-concept (``test_write.py`` came out of ``test_pipeline.py``). Merge one under
-about 300 lines back into its neighbor. A split or merge ends with an overlap
-check across the files it touched and their tier: each moved test asserts the
-subject its new row names, no test repeats another's input and outcome (in either
+subject row, with the rows that share its concept, into the tier file that already
+owns that concept when the two stay under 2000 lines together, or else into a file
+named for that concept (``test_write.py`` came out of ``test_pipeline.py``); the tidy
+``move_tests.py --plan-split`` lists the candidate files. Merge one under about 300
+lines into the neighbor ``manage lint --tests`` names. A split or merge ends with
+an overlap check across the files it touched and their tier: each moved test asserts
+the subject its new row names, no test repeats another's input and outcome (in either
 file, the other tiers, or a doctest), no class left behind belongs with the moved
 row, and every helper sits where the helper rule above puts it now that its users
 changed.
@@ -137,6 +145,25 @@ FAN_IN_MODULES = freeze(
 
 FAN_IN_DAG = freeze({"modules": FAN_IN_MODULES, "wires": FAN_IN_WIRES})
 
+TRANSACTIONS = (
+    {
+        "Account": "Checking",
+        "Date": "2024-01-01",
+        "Amount": "100.00",
+        "Description": "Acme",
+        "Reference": "Widget",
+        "Row": "1",
+    },
+    {
+        "Account": "Checking",
+        "Date": "2024-01-02",
+        "Amount": "-50.00",
+        "Description": "Store",
+        "Reference": "Refund",
+        "Row": "2",
+    },
+)
+
 
 def pickle_round_trip[T](value: T) -> T:
     """Rebuilds ``value`` from its pickled bytes."""
@@ -160,6 +187,11 @@ def async_test(f):
     return f
 
 
+def strict_xfail(raises: type[BaseException], reason: str) -> pytest.MarkDecorator:
+    """Builds a strict xfail mark that expects ``raises`` for the pending ``reason``."""
+    return pytest.mark.xfail(strict=True, raises=raises, reason=reason)
+
+
 def is_installed(module: str) -> bool:
     """Check whether *module* is importable in this environment."""
     return find_spec(module) is not None
@@ -168,6 +200,11 @@ def is_installed(module: str) -> bool:
 def get_values(stream: Iterable[Mapping[str, Any]], key: str) -> list[Any]:
     """Gets each item's ``key`` value from ``stream``, ``None`` where it is absent."""
     return [item.get(key) for item in stream]
+
+
+def as_dicts(items: Iterable[Item]) -> list[dict[str, object]]:
+    """Gets a plain ``dict`` copy of each of ``items``, in order."""
+    return [dict(item) for item in items]
 
 
 def get_envelope_values[T](envelopes: Iterable[_ItemEnvelope[T]]) -> list[T]:
@@ -183,9 +220,7 @@ def tag_db(item: Item, db: int) -> dict[str, object]:
 def first_in_open(pipeline: Pipeline, seed: Items | None = None) -> object:
     """Gets the first item of a ``pipeline.open(seed)`` run, leaving it early."""
     with pipeline.open(seed) as stream:
-        item = next(stream)
-
-    return item
+        return next(stream)
 
 
 def run_python(

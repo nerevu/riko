@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Never, Self
 from attrs import define, field
 
 from riko.bado._aiterutils import maybe_aclosing
-from riko.base._exceptions import PipelineStateError
+from riko.base._exceptions import PipelineStateError, get_exc_info
 from riko.base._iterutils import maybe_closing, warn_unclosed
 from riko.execution._async_execution import (
     AsyncExecution,
@@ -364,7 +364,7 @@ class _PipelineStream[T]:
         except BaseException as error:
             self._state = _RunState.CLOSED
 
-            if stack.__exit__(type(error), error, error.__traceback__):
+            if stack.__exit__(*get_exc_info(error)):
                 raise StopIteration from None
 
             raise
@@ -372,10 +372,16 @@ class _PipelineStream[T]:
         self._state = _RunState.OPEN
         return item
 
-    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
-        """Closes the run and exits its execution with the block's error."""
-        stack, state = self._stack, self._state
-        error = GeneratorExit() if error is None else error
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> bool:
+        """
+        Closes the run and exits its execution with the block's error.
+
+        Returns:
+            Whether the execution suppressed the block's error.
+
+        """
+        stack, state, suppressed = self._stack, self._state, False
+        given, error = error, GeneratorExit() if error is None else error
 
         if isinstance(stack, AsyncExitStack) and state is not _RunState.CLOSED:
             action = "synchronously close"
@@ -385,13 +391,15 @@ class _PipelineStream[T]:
 
         try:
             if isinstance(stack, ExitStack):
-                stack.__exit__(type(error), error, error.__traceback__)
+                suppressed = bool(stack.__exit__(*get_exc_info(error)))
         finally:
             self._state = _RunState.CLOSED
 
         if state is _RunState.PENDING:
             with closing_unread_seed(self.seed):
                 pass
+
+        return given is not None and suppressed
 
     def close(self) -> None:
         """
@@ -455,7 +463,7 @@ class _PipelineStream[T]:
         except BaseException as error:
             self._state = _RunState.CLOSED
 
-            if await stack.__aexit__(type(error), error, error.__traceback__):
+            if await stack.__aexit__(*get_exc_info(error)):
                 raise StopAsyncIteration from None
 
             raise
@@ -465,26 +473,34 @@ class _PipelineStream[T]:
 
     async def __aexit__(
         self, kind: object, error: BaseException | None, *_: object
-    ) -> None:
-        """Closes the run and exits its execution with the block's error."""
-        stack, state = self._stack, self._state
-        error = GeneratorExit() if error is None else error
-        exc = (type(error), error, error.__traceback__)
+    ) -> bool:
+        """
+        Closes the run and exits its execution with the block's error.
+
+        Returns:
+            Whether the execution suppressed the block's error.
+
+        """
+        stack, state, suppressed = self._stack, self._state, False
+        given, error = error, GeneratorExit() if error is None else error
+        exc_info = get_exc_info(error)
 
         if state is _RunState.READING:
             raise PipelineStateError("reading", "close", subject=_SUBJ)
 
         try:
             if isinstance(stack, AsyncExitStack):
-                await stack.__aexit__(*exc)
+                suppressed = bool(await stack.__aexit__(*exc_info))
             elif isinstance(stack, ExitStack):
-                stack.__exit__(*exc)
+                suppressed = bool(stack.__exit__(*exc_info))
         finally:
             self._state = _RunState.CLOSED
 
         if state is _RunState.PENDING:
             async with closing_unread_seed(self.seed, is_async=True):
                 pass
+
+        return given is not None and suppressed
 
     async def aclose(self) -> None:
         """
@@ -569,9 +585,9 @@ class _PipelineRun[T]:
         """
         return self.stream.start()
 
-    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> None:
-        """Closes the run, passing on the block's error."""
-        self.stream.__exit__(kind, error)
+    def __exit__(self, kind: object, error: BaseException | None, *_: object) -> bool:
+        """Closes the run with the block's error."""
+        return self.stream.__exit__(kind, error)
 
     async def __aenter__(self) -> AsyncStreamOf[T]:
         """
@@ -589,9 +605,9 @@ class _PipelineRun[T]:
 
     async def __aexit__(
         self, kind: object, error: BaseException | None, *_: object
-    ) -> None:
-        """Closes the run, passing on the block's error."""
-        await self.stream.__aexit__(kind, error)
+    ) -> bool:
+        """Closes the run with the block's error."""
+        return await self.stream.__aexit__(kind, error)
 
 
 __all__ = ["arun_pipeline", "run_pipeline"]

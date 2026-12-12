@@ -92,26 +92,30 @@ at call sites.
   read `<ref> · <title>` (a phase's work items are its slices and riders; a rider takes
   the ref of the slice it rides and keeps its own tag) and carry the optional `planUrl`
   and `location` (`implementation-sequence.md › R7 › R7.fan-in`); they list ready items
-  first, then planned and deferred, then complete, and a rider counts as next up with
-  its host. A phase's exit criteria are not work items: they are its "Closes when" list,
-  read from its last three lead-ins and met when the phase lands. Scheduled work is
-  whatever an accepted milestone needs: `PlanningData.get_gate` follows only
-  prerequisites (`blocked_by`, a container waiting on its slices, a rider shipping with
-  its host), while `get_leg` also follows chosen orders and only ranks the ready queue.
-  Open phases and plans with gated slices (`PlanningData.gated_slices`) become `areas`:
-  one card per phase, and one `kind: "plan"` card per gated plan placed by the plan
-  TOML's top-level `area` (a gated plan without one is a planning problem), whose `work`
-  is every slice of its plan no phase carries, tagged with its gate or `No release yet`.
-  A card lists its open milestones and the other-area cards it really `needs`. An area's
-  cards run next up first; each connected group is placed by `_place` on a grid of real
-  in-area `edges`, and the groups pack into bands five columns wide in the `wide` area
-  and two in any other; `areaEdges` are the cross-area dependencies, transitively
-  reduced. Each milestone lists its `prerequisites` ready, then pending, then landed,
-  and carries its gate `lane` (0 for the longest chain of gates, then one lane per gate
-  that branches fork from) and the gate it comes `after`; only a gate that follows the
-  one above it gets a connector. `plans` is the shelf of plans with no card: each plan
-  file without a gated slice whose slices do not all land with a phase, its title from
-  the Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
+  first, then planned and deferred, then complete (within each group, slices a release
+  needs come first), and a rider counts as next up with its host. A phase's exit
+  criteria are not work items: they are its "Closes when" list, read from its last three
+  lead-ins and met when the phase lands. Scheduled work is whatever an accepted
+  milestone needs: `PlanningData.get_gate` follows only prerequisites (`blocked_by`, a
+  container waiting on its slices, a rider shipping with its host), while `get_leg` also
+  follows chosen orders and only ranks the ready queue. Open phases and plans with gated
+  slices (`PlanningData.gated_slices`) become `areas`: one card per phase, and one
+  `kind: "plan"` card per gated plan placed by the plan TOML's top-level `area` (a gated
+  plan without one is a planning problem), whose `work` is every slice of its plan no
+  phase carries, tagged with its gate, `After <release>` for one that follows a release
+  (`PlanningData.following_slices`: it waits on an accepted milestone, none waits on it,
+  and the latest such milestone wins), or no tag. A card lists its open milestones and
+  the other-area cards it really `needs`. An area's cards run next up first; each
+  connected group is placed by `_place` on a grid of real in-area `edges`, and the
+  groups pack into bands five columns wide in the `wide` area and two in any other;
+  `areaEdges` are the cross-area dependencies, transitively reduced. Each milestone
+  lists its `prerequisites` ready, then pending, then landed, the open work it `enables`
+  (the following slices it is the latest release of, never counted in its gate), and
+  carries its gate `lane` (0 for the longest chain of gates, then one lane per gate that
+  branches fork from) and the gate it comes `after`; only a gate that follows the one
+  above it gets a connector. `plans` is the shelf of plans with no card: each plan file
+  without a gated slice whose slices do not all land with a phase, its title from the
+  Markdown H1, and each such slice's status (`ready`, `waiting`, `in_progress`,
   `complete`, `deferred`), `needs` (its unfinished blockers, a slice of its own plan by
   label), and row and column from `_place_shelf`, which centers each parent over the
   children only it leads to. The page opens each plan on its first slices and reveals
@@ -123,10 +127,13 @@ at call sites.
   (by number), History, Scheduled work (area boxes on a grid of equal columns, the n-th
   area of each column sharing a row, a `wide` bottom area on its own full-width row,
   cards on a CSS grid, elbow connectors drawn by the script, dashed cards for plans)
-  beside Release gates (one lane box per gate lane, each gate showing three rows before
-  a "Show N more" toggle), then the full-width plans shelf (one disclosure row per
-  plan), and a dialog per phase and per plan card. It refuses (exit 1, no file) when the
-  view fails its checks. Claude republishes the page to the progress-view artifact
+  beside Release gates (one lane box per gate lane, a disclosure open by default whose
+  closed heading shows its gates' badges, each gate listing everything its release needs
+  that no earlier release brings, not just its direct `blocked_by`, and showing three
+  rows before a "Show N more" toggle and an "Enables" line, its dialog listing them in
+  full), then the full-width plans shelf (one disclosure row per plan), and a dialog per
+  phase and per plan card. It refuses (exit 1, no file) when the view fails its checks.
+  Claude republishes the page to the progress-view artifact
   (<https://claude.ai/artifact/Gy1JHYcXhr1EaTdmjEzdYM>) on request.
 - **Marked blocks** — `riko/cli/_gen_blocks.py` is the shared helper behind the
   verb, API-surface, and planning generators: it builds the block patterns
@@ -156,6 +163,14 @@ declares `input_schemas=`/`dependencies=`, and
 metadata `describe_module` reads equals its sibling `Workflow`'s. There is no generator
 behind them — edit them by hand, and add one only for a config shape the surviving
 probes do not already reach.
+
+Type-only cases live in `tests/typing/{valid,invalid}/`, which the type checker reads
+and pytest never collects. A rejected line in `invalid/` carries a rule-scoped
+`# pyright: ignore[rule]`, and because `reportUnnecessaryTypeIgnoreComment` is an
+error, the type check fails once pyright stops rejecting it. `manage lint --tests`
+(`riko/cli/_lint_typing.py`) guards the markers (every `invalid/` `check_*` function
+has a rule-scoped ignore, no `valid/` file has any, no ignore omits its rule) and the
+baseline (no `tests/typing/` file in `.basedpyright/baseline.json`).
 
 The compiler implementation lives under `riko/runtime/`; workflow loading lives under
 `riko/definitions/`:
@@ -278,6 +293,20 @@ sync when source is moved between package groups.
   `--daily` skips when `.cache/last-upgrade` holds today's date, which
   only a successful full upgrade and sync writes.
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.
+- **External tripwires.** `manage lint --external` (`riko/cli/_lint_external.py`;
+  explicit, never in `--all`) asks GitHub through `gh` about each slice's `waits_for`
+  entries and each lane's `watch`, skipping complete and deferred slices. It prints one
+  line per tripwire: state, tripwire, the slice ref or lane id it blocks, and evidence.
+  `waiting` passes; `tripped` (issue closed as completed, repository exists, or lag
+  reached `days`), `dropped` (issue closed for another reason), and `unknown` (missing
+  issue, version file, or bundled tag: fix the plan's data) exit 1. Offline, signed out,
+  or on any `gh` transport failure it warns and passes; a missing `gh` raises. A watch
+  reads the upstream version the downstream's latest release bundles (the JSON `version`
+  in `version_file` at that tag) and measures the age of the oldest newer upstream
+  release, ignoring drafts and prereleases. A tripped or dropped wait means: delete the
+  entry and re-plan the slice (an issue closed as completed may only have been folded
+  into another, so go and look). A tripped watch means: reconsider the switch's timing,
+  then raise or remove the watch.
 - **Test layout lint.** Each `tests/<tier>/__init__.py` is generated whole by
   `manage codegen --tests` (`riko/cli/_gen_tier_index.py`) from the files'
   `Test<Subject>` classes. `manage lint --tests` fails when the file differs from its
@@ -345,16 +374,17 @@ sync when source is moved between package groups.
   use, counts as a non-function caller. A same-named attribute or string in *another*
   module does not count. `KEPT_HELPERS` in the same file is the keep-list of
   `(repo-relative path, qualified name)` helpers that stay by ruling (holds or sits
-  inside a try/except, passed by reference, `cached_property`, recursive, per-item
-  closing generator, or a sync/async twin); kept helpers are neither counted nor
-  printed, and an entry that is no longer a single-use helper fails the lint as stale.
-  It counts the remaining distinct single-use helpers `B` against
+  inside a try/except, passed by reference, `cached_property`, per-item closing
+  generator, or a sync/async twin); a function that calls itself counts as its own
+  caller, so a recursive one is never single-use and needs no entry; kept helpers are
+  neither counted nor printed, and an entry that is no longer a single-use helper fails
+  the lint as stale. It counts the remaining distinct single-use helpers `B` against
   `[tool.riko.helpers] chains` through the same ratchet and prints the chains only when
   the count exceeds the ceiling.
 - **Ownership lint.** `manage lint --ownership` (`riko/cli/_lint_ownership.py`, part of
   `lint --all`) checks that every stream the execution layer (`riko/execution/*.py`)
   builds reaches an owner: no `_Owned` wrapper; a run's `add` only inside its registrars
-  (`_register_port`, `build_envelope_stream`/`abuild_envelope_stream`, `_call_and_take`,
+  (`_register_port`, `build_envelope_stream`/`abuild_envelope_stream`,
   `_build_splitter_ports`/`_abuild_splitter_ports`, `_RunStream`);
   and a stream factory's result (`amap`, `async_iter`, `as_async`, `to_async`,
   `to_sync`, the unwrap and envelope adapters) is an owner's argument, returned or
@@ -500,6 +530,15 @@ sync when source is moved between package groups.
   keep their own bullets. The general bullet names
   classes of fixes (async runs, dates, …) but no release and no individual fix; a new
   2026-origin fix whose class is missing extends the list.
+- **Declined migration lines.** These changes get no `docs/CHANGES.rst` or
+  `docs/MIGRATION.rst` line:
+  - `async_map(content=)` → `source` and `async_write(filepath=)` → `dest`: positional
+    parameters renamed, so positional calls are unaffected.
+  - `riko.ext.protocols` and `riko.types.DynamicConf`: both first shipped after v0.67.0
+    and are superseded within the unreleased rewrite (`DynamicConf` is exported from
+    `riko.ext`).
+  - `riko.bado.itertools.async_map`: an unlisted module with no guarantee per
+    `docs/MIGRATION.rst`; the name lives on `riko` and `riko.bado`.
 - **Summary-first bullets.** Bullets that share a shape fold into one leading bullet
   whose items are nested sub-bullets: "Added to ``riko``: …", "Added to
   ``riko.ext``: …", and "Added module options: …" under **New**; "Invalid input now

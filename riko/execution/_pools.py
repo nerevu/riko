@@ -22,7 +22,6 @@ from riko.base._dateutils import Deadline
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator
-    from types import TracebackType
 
     from riko.types._wrappers import Func
 
@@ -31,6 +30,7 @@ type AnyPool = Executor
 __all__ = ["AnyPool"]
 
 
+# Python 3.14: replace with `pool.map(func, source, buffersize=window)`
 def _map_ordered[T, R](
     pool: AnyPool, func: Callable[[T], R], source: Iterable[T], window: int
 ) -> Iterator[R]:
@@ -97,12 +97,9 @@ class _PoolLifetime:
         return self
 
     def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
+        self, kind: type[BaseException] | None, error: BaseException | None, *_: object
     ) -> None:
-        if exc_type is None and not self.abandoned and not self._active:
+        if kind is None and not self.abandoned and not self._active:
             self.close()
         else:
             self.terminate()
@@ -116,6 +113,7 @@ class _PoolLifetime:
         pool = self.pool
         isprocess = isinstance(pool, ProcessPoolExecutor)
         # `cancel_futures` drops only queued work, so busy processes are stopped below
+        # Python 3.14: `pool.terminate_workers()` replaces the `_processes` walk
         processes = pool._processes if isprocess else None
         workers = [] if processes is None else list(processes.values())
         pool.shutdown(wait=not isprocess, cancel_futures=True)

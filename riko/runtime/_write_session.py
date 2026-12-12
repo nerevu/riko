@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import asynccontextmanager, contextmanager, suppress
 from enum import Enum, auto
 from io import StringIO
 from pathlib import Path
@@ -28,7 +28,7 @@ from riko.definitions._write import (
 )
 from riko.io._reencode import BytesReencoder, IterStringIO, Reencoder
 from riko.io._serialization import serialize_items
-from riko.io._sync import ends_with_newline
+from riko.io._sync import ends_with_newline, read_csv_header
 from riko.types._enums import FmtLike, Formats, StrLike
 
 if TYPE_CHECKING:
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
         Stream,
     )
     from riko.types._wrappers import ConversionOutput, Func
+
+_NEWLINE = b"\n"
 
 
 class _SessionState(Enum):
@@ -229,17 +231,19 @@ class _SyncFileWriteSession(_FileWriteSession):
 
         A framed format defers all destination I/O to :meth:`finalize`. So if aborted,
         the session never mutates the file. An incremental append inspects the existing
-        file's content and trailing newline once and tracks that state in memory rather
-        than re-reading the destination.
+        file's content, trailing newline, and csv header.
 
         """
+        if self.append_mode and self.csv_format:
+            self._fields = read_csv_header(self.path) or None
+
         if self._incremental:
             self._handle = self.path.open(self.file_mode)
 
     def _serialize(
         self, items: Items, validate: bool = False
     ) -> ConversionOutput | str:
-        if validate:
+        if validate or self._fields is not None:
             items = self._gen_csv_records(items)
 
         kwargs = {"skip_header": self.skip_header} if self.csv_format else {}
@@ -253,7 +257,7 @@ class _SyncFileWriteSession(_FileWriteSession):
     def _write_content(self, content: ConversionOutput | str) -> None:
         if content and self._handle is not None:
             if self.needs_newline:
-                self._written += self._handle.write(b"\n")
+                self._written += self._handle.write(_NEWLINE)
 
             self._written += self._handle.write(_cast_bytes(content))
 
@@ -385,13 +389,13 @@ class _AsyncFileWriteSession(_FileWriteSession):
 
     async def aends_with_newline(self) -> bool:
         """Whether ``path``'s final byte is a newline."""
-        try:
+        result = False
+
+        with suppress(FileNotFoundError):
             async with await async_open(self.path, "rb") as f:
-                await f.seek(-1, 2)
-                ending = await f.read(1)
-                result = ending == b"\n"
-        except OSError:
-            result = False
+                offset = await f.seek(0, 2) - len(_NEWLINE)
+                await f.seek(max(offset, 0))
+                result = await f.read() == _NEWLINE
 
         return result
 
@@ -432,6 +436,9 @@ class _AsyncFileWriteSession(_FileWriteSession):
         return self._skip_header
 
     async def aacquire(self) -> None:
+        if self.append_mode and self.csv_format:
+            self._fields = await asyncify(read_csv_header, self.path) or None
+
         if self._incremental:
             self._ahandle = await async_open(self.path, self.file_mode)
 
@@ -440,7 +447,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
     ) -> ConversionOutput | str:
         collected = await alist(items)
 
-        if validate:
+        if validate or self._fields is not None:
             collected = self._gen_csv_records(collected)
 
         args = (serialize_items, collected, self.fmt)
@@ -459,7 +466,7 @@ class _AsyncFileWriteSession(_FileWriteSession):
     async def _awrite_content(self, content: ConversionOutput | str) -> None:
         if content and self._ahandle is not None:
             if await self.aneeds_newline:
-                self._written += await self._ahandle.write(b"\n")
+                self._written += await self._ahandle.write(_NEWLINE)
 
             self._written += await self._ahandle.write(_cast_bytes(content))
 

@@ -81,7 +81,11 @@ from riko.types._workflow import (
     parse_port,
 )
 
-from ._inputs import CompiledInputSchemas, input_schemas_converter
+from ._inputs import (
+    CompiledInputSchemas,
+    input_schemas_converter,
+    validate_shared_schemas,
+)
 from ._nodes import (
     CallableNode,
     ModuleNode,
@@ -707,20 +711,6 @@ class Workflow:
 
         return free_ids
 
-    def _validate_shared_schemas(self, other: Workflow) -> None:
-        """Validates that ``other`` gives each input it shares the same schema."""
-        schemas = other.input_schemas.items()
-        mine = self.input_schemas
-        clash = [
-            k
-            for k, v in schemas
-            if k in mine and canonical_key(mine[k]) != canonical_key(v)
-        ]
-
-        if clash:
-            msg = f"workflows give input(s) different schemas: {sorted(clash)}"
-            raise InvalidPipelineError(msg)
-
     def with_workflow(self, other: Workflow) -> Self:
         """
         Builds a workflow that runs ``other`` after this workflow.
@@ -777,7 +767,7 @@ class Workflow:
         else:
             wiring = [StreamEdge(tail, Endpoint(heads[0], "in"))]
 
-        self._validate_shared_schemas(other)
+        validate_shared_schemas(self.input_schemas, other.input_schemas)
 
         nodes = [evolve(node, id=free_ids[node.id]) for node in other.nodes.values()]
         edges = [
@@ -811,7 +801,7 @@ class Workflow:
             msg = f"both workflows define workflow output(s): {sorted(clashing)}"
             raise InvalidPipelineError(msg)
 
-        self._validate_shared_schemas(other)
+        validate_shared_schemas(self.input_schemas, other.input_schemas)
         nodes = [
             evolve(node, id=free_ids[node.id])
             for node in other.nodes.values()

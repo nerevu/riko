@@ -20,8 +20,18 @@ Attributes:
 
 from __future__ import annotations
 
+import csv
 import typing
-from contextlib import ExitStack, contextmanager
+from codecs import (
+    BOM_UTF16_BE,
+    BOM_UTF16_LE,
+    BOM_UTF32_BE,
+    BOM_UTF32_LE,
+    IncrementalEncoder,
+    getincrementalencoder,
+    lookup,
+)
+from contextlib import ExitStack, contextmanager, suppress
 from functools import partial, wraps
 from io import BytesIO, RawIOBase, StringIO
 from pathlib import Path
@@ -40,7 +50,7 @@ from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, is_missing_type
 from riko.types._io import resolve_user_agent
 
-from ._reencode import TextReencoder
+from ._reencode import TextReencoder, gen_without_bom
 
 if TYPE_CHECKING:
     from codecs import StreamReader
@@ -63,6 +73,11 @@ if TYPE_CHECKING:
         Opener,
         StringFileLike,
     )
+
+_BYTE_ORDER_CODECS = {
+    "utf-16": {BOM_UTF16_BE: "utf-16-be", BOM_UTF16_LE: "utf-16-le"},
+    "utf-32": {BOM_UTF32_BE: "utf-32-be", BOM_UTF32_LE: "utf-32-le"},
+}
 
 
 def ext_from_content_type(content_type: str | None) -> str | None:
@@ -603,25 +618,120 @@ def get_temp_file() -> IO[bytes]:
     return NamedTemporaryFile(delete=True, delete_on_close=False)
 
 
-def ends_with_newline(path: Path) -> bool:
+def build_encoder(encoding: str, *, is_append: bool = False) -> IncrementalEncoder:
     """
-    Whether ``path``'s final byte is a newline.
+    Builds an encoder that writes ``encoding``'s byte order mark unless appending.
+
+    Examples:
+        >>> build_encoder("utf-16-le").encode("")
+        b''
+        >>> build_encoder("utf-8-sig").encode("")
+        b'\\xef\\xbb\\xbf'
+        >>> build_encoder("utf-8-sig", is_append=True).encode("x")
+        b'x'
+
+    """
+    encoder = getincrementalencoder(encoding)()
+
+    if is_append:
+        encoder.setstate(0)
+
+    return encoder
+
+
+def get_newline(encoding: str = ENCODING) -> bytes:
+    """
+    Gets the newline encoded in ``encoding``.
+
+    Examples:
+        >>> get_newline("utf-16-be")
+        b'\\x00\\n'
+        >>> get_newline("utf-8-sig")
+        b'\\n'
+
+    """
+    return build_encoder(encoding, is_append=True).encode("\n", final=True)
+
+
+def resolve_append_encoding(path: Path, encoding: str = ENCODING) -> str:
+    """
+    Resolves the codec that continues ``path`` from its byte order mark.
+
+    A ``utf-16`` or ``utf-32`` ``encoding`` resolves to the big- or little-endian codec
+    ``path``'s mark names; without a mark, or for any other ``encoding``, it returns
+    ``encoding`` unchanged.
+
+    Examples:
+        >>> with get_temp_path("items.jsonl") as temp_path:
+        ...     _ = temp_path.write_bytes("x\\n".encode("utf-16-be"))
+        ...     resolve_append_encoding(temp_path, "utf-16")
+        ...     _ = temp_path.write_bytes("\\ufeffx\\n".encode("utf-16-be"))
+        ...     resolve_append_encoding(temp_path, "utf-16")
+        'utf-16'
+        'utf-16-be'
+
+    """
+    head = b""
+
+    if orders := _BYTE_ORDER_CODECS.get(lookup(encoding).name, {}):
+        with path.open("rb") as handle:
+            head = handle.read(4)
+
+    marked = (codec for mark, codec in orders.items() if head.startswith(mark))
+    return next(marked, encoding)
+
+
+def read_csv_header(path: Path, encoding: str = ENCODING) -> tuple[str, ...]:
+    """
+    Reads the field names on ``path``'s first csv row.
+
+    Args:
+        path: The csv file to read.
+
+    Keyword Args:
+        encoding: The file's text encoding. A leading byte order mark is skipped.
+
+    Returns:
+        The header's field names, or an empty tuple when ``path`` is missing or empty.
+
+    Examples:
+        >>> with get_temp_path("items.csv") as temp_path:
+        ...     read_csv_header(temp_path)
+        ...     _ = temp_path.write_bytes("\\ufeffx,y\\r\\n".encode("utf-16-le"))
+        ...     read_csv_header(temp_path, "utf-16-le")
+        ()
+        ('x', 'y')
+
+    """
+    header: list[str] = []
+
+    with suppress(FileNotFoundError), path.open(encoding=encoding, newline="") as f:
+        header = next(csv.reader(gen_without_bom(f)), [])
+
+    return tuple(header)
+
+
+def ends_with_newline(path: Path, encoding: str = ENCODING) -> bool:
+    """
+    Whether ``path`` ends with the newline encoded in ``encoding``.
 
     A missing or empty file has no final newline.
 
     Examples:
         >>> with get_temp_path("items.jsonl") as temp_path:
-        ...     _ = temp_path.write_bytes(b'{"x": 0}')
+        ...     _ = temp_path.write_bytes('{"x": 0}\\n'.encode("utf-16-le"))
         ...     ends_with_newline(temp_path)
+        ...     ends_with_newline(temp_path, "utf-16-le")
         False
+        True
 
     """
-    try:
-        with path.open("rb") as f:
-            f.seek(-1, 2)
-            result = f.read(1) == b"\n"
-    except OSError:
-        result = False
+    newline, result = get_newline(encoding), False
+
+    with suppress(FileNotFoundError), path.open("rb") as f:
+        offset = f.seek(0, 2) - len(newline)
+        f.seek(max(offset, 0))
+        result = f.read() == newline
 
     return result
 
@@ -657,9 +767,6 @@ class Fetch[B: (Literal[True], Literal[False])]:
     """
     Opens a url or file as an iterable byte or text stream.
 
-    A source that cannot be opened raises its error (e.g., a ``URLError`` wrapping a
-    missing file, or a ``requests`` error), as the asynchronous opener does.
-
     Args:
         url: The resource to open.
 
@@ -672,6 +779,10 @@ class Fetch[B: (Literal[True], Literal[False])]:
 
     Raises:
         TypeError: If ``url`` is empty.
+        URLError: If the source cannot be opened (``reason`` names the missing file).
+
+        requests.HTTPError: If the response reports a client or server error (4xx or 5xx
+            status).
 
     Examples:
         >>> from riko import get_path

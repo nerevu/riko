@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from time import struct_time
 from typing import (
     TYPE_CHECKING,
     Final,
@@ -15,8 +16,12 @@ from typing import (
 )
 
 from attrs import define, field
+from requests.structures import CaseInsensitiveDict
 
 from riko.base._config import BUILTIN_PROVIDER, SINK_NAMES, Limit
+from riko.base._funcutils import map_keys, map_values
+from riko.base._guards import is_dataclass_inst, is_known_sequence, is_mapping
+from riko.base._recordutils import normalize_keys, serialize_dataclass
 from riko.base._require_guards import require_from_form
 from riko.base._strutils import replacer
 
@@ -1040,6 +1045,71 @@ require_conf: TypeRequire[object, Conf] = require_from_form(Conf)
 
 def is_type_value(val: Mapping[str, object]) -> TypeGuard[ConfArg]:
     return len(val) == 2 and "type" in val and "value" in val
+
+
+def has_conf_case_variants(value: object) -> bool:
+    """
+    Reports whether any mapping in ``value`` has keys that lowercase alike.
+
+    Skips a type/value argument's literal ``value``, as ``normalize_conf_case`` does.
+
+    Examples:
+        >>> has_conf_case_variants({"a": [{"B": 1, "b": 2}]})
+        True
+        >>> has_conf_case_variants({"Type": "text", "Value": {"A": 1, "a": 2}})
+        False
+
+    """
+    if is_mapping(value):
+        lowered = normalize_keys(value)
+        found = len(lowered) < len(value)
+
+        if not (found or is_type_value(lowered)):
+            found = any(map(has_conf_case_variants, lowered.values()))
+    elif is_known_sequence(value) and not isinstance(value, struct_time):
+        found = any(map(has_conf_case_variants, value))
+    else:
+        found = False
+
+    return found
+
+
+def normalize_conf_case(value: object, *, lower: bool = False) -> object:
+    """
+    Normalizes each mapping in a conf value, at any depth, to one key per lowercase key.
+
+    Keeps the last key per lowercase spelling since a conf is read case-insensitively.
+    Keeps a type/value argument's literal ``value`` as given. Dataclasses become
+    mappings, and lists and tuples, except ``struct_time``, become lists.
+
+    Keyword Args:
+        lower: Whether to lowercase keys before normalizing (default: False).
+
+    Examples:
+        >>> conf = {"n": {"Type": "text", "Value": {"A": 1, "a": 2}}, "N": 3, "x": (4,)}
+        >>> normalize_conf_case(conf)
+        {'N': 3, 'x': [4]}
+        >>> normalize_conf_case({"Type": "text", "Value": {"A": 1, "a": 2}}, lower=True)
+        {'type': 'text', 'value': {'A': 1, 'a': 2}}
+
+    """
+    if is_dataclass_inst(value):
+        serialized = serialize_dataclass(value, compact=False)
+        normalized: object = normalize_conf_case(serialized, lower=lower)
+    elif is_mapping(value):
+        folded = CaseInsensitiveDict(map_keys(str, value))
+        lowered = dict(folded.lower_items() if lower else folded.items())
+
+        if is_type_value(folded):
+            normalized = lowered
+        else:
+            normalized = map_values(normalize_conf_case, lowered, lower=lower)
+    elif is_known_sequence(value) and not isinstance(value, struct_time):
+        normalized = [normalize_conf_case(item, lower=lower) for item in value]
+    else:
+        normalized = value
+
+    return normalized
 
 
 def is_terminal_ref(

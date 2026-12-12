@@ -48,8 +48,11 @@ type ItemValue = ItemOrValue | list[ItemOrValue]
 type ItemLike = Item | Mapping[str, ItemValue]
 type ItemValueLike = ItemLike | ItemValue
 
+# Python 3.13: inline type-parameter defaults (`[T_co = Item]`) replace this TypeVar
 T_co = TypeVar("T_co", covariant=True, default=Item)
 
+# Python 3.13: alias defaults (`type Stream[T = Item] = Iterator[T]`) fold each `*Of`
+# alias into its `Item` twin, here and in the async block
 # Sync
 type StreamOf[T] = Iterator[T]
 type Stream = StreamOf[Item]
@@ -63,7 +66,14 @@ type ValueStream = StreamOf[RikoValue]
 type StreamOrValueStream = StreamOf[ItemOrValue]
 type ItemGenerator = Generator[Item, None]
 
+
 # Async
+class ClosableAsyncStream[T](AsyncIterator[T], Protocol):
+    """An async iterator that a caller can close before it is exhausted."""
+
+    def aclose(self) -> Awaitable[None]: ...
+
+
 type AsyncStreamOf[T] = AsyncIterator[T]
 type AsyncStream = AsyncStreamOf[Item]
 type AsyncCascadeOf[T] = AsyncStreamOf[AsyncStreamOf[T]]
@@ -238,7 +248,8 @@ class PipelineRun(Protocol[T_co]):
 
     ``pipeline.open(items)`` returns a run: ``with`` yields a synchronous iterator and
     ``async with`` an asynchronous one. Leaving the block (by exhaustion, ``break``, or
-    an exception) closes the run in the task that opened it.
+    an exception) closes the run in the task that opened it. A resource's lifecycle may
+    suppress the block's exception.
     """
 
     def __enter__(self) -> Iterator[T_co]: ...
@@ -248,7 +259,7 @@ class PipelineRun(Protocol[T_co]):
         error: BaseException | None,
         traceback: TracebackType | None,
         /,
-    ) -> None: ...
+    ) -> bool: ...
     async def __aenter__(self) -> AsyncStreamOf[T_co]: ...
     async def __aexit__(
         self,
@@ -256,4 +267,4 @@ class PipelineRun(Protocol[T_co]):
         error: BaseException | None,
         traceback: TracebackType | None,
         /,
-    ) -> None: ...
+    ) -> bool: ...

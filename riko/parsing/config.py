@@ -19,23 +19,25 @@ from __future__ import annotations
 
 import re
 import typing
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from time import struct_time
+from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING, NewType
 
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._funcutils import map_values
-from riko.base._guards import is_dataclass_inst, is_mapping
+from riko.base._guards import is_mapping, require_mapping
 from riko.base._iterutils import gen_nested_mappings
 from riko.base._logging import get_logger
-from riko.base._recordutils import serialize_dataclass
 from riko.base._require_guards import require_instance
 from riko.base._strutils import replacer
 from riko.coercion._sequences import listize
 from riko.coercion.cast import cast_value, resolve_cast_type
 from riko.types._enums import CastType
-from riko.types.modules import TERMINAL_KEY, is_terminal_ref, is_type_value
+from riko.types.modules import (
+    TERMINAL_KEY,
+    is_terminal_ref,
+    is_type_value,
+    normalize_conf_case,
+)
 
 if TYPE_CHECKING:
     from logging import Logger
@@ -61,35 +63,20 @@ def _get_subkey(conf: Mapping[str, object]) -> str | None:
     return subkey if isinstance(subkey, str) and subkey != "" else None
 
 
-def _normalize(value: object) -> object:
-    """Normalizes a nested configuration value, recursing into mappings and lists."""
-    if is_dataclass_inst(value):
-        normalized = normalize_conf(serialize_dataclass(value, compact=False))
-    elif is_mapping(value):
-        normalized = normalize_conf(value)
-    elif isinstance(value, (str, struct_time)) or not isinstance(value, Sequence):
-        normalized = value
-    else:
-        normalized = [_normalize(c) for c in value]
-
-    return normalized
-
-
 def normalize_conf(conf: Mapping[str, object]) -> NormalizedConf:
     """
     Normalizes configuration into the form ``resolve_conf`` reads.
 
-    Serializes dataclasses, lowercases mapping keys (the last colliding key, if any,
-    wins), and turns sequences into lists.
+    Serializes dataclasses, lowercases keys (the last key wins), and turns sequences
+    into lists.
 
     Examples:
         >>> normalize_conf({"URL": {"Type": "text", "Value": {"Key": 1}}, "N": (1,)})
         {'url': {'type': 'text', 'value': {'Key': 1}}, 'n': [1]}
 
     """
-    lowered = {str(k).lower(): v for k, v in conf.items()}
-    is_arg = is_type_value(lowered)
-    return NormalizedConf(lowered if is_arg else map_values(_normalize, lowered))
+    normalized = require_mapping(normalize_conf_case(conf, lower=True))
+    return NormalizedConf(normalized)
 
 
 def conf_is_dynamic(conf: NormalizedConf, **terminals: object) -> bool:
@@ -266,14 +253,15 @@ def get_skip(item: ItemOrValue, skip_if: SkipIf | None = None, **_: object) -> b
 
 
 def get_field(
-    item: ItemOrValue | None = None, field: str = "", **_: object
+    item: ItemOrValue | None = None, field: str | None = None, **_: object
 ) -> ItemValue:
     """
     Gets a configured field from an item.
 
     Keyword Args:
         item: Mapping, ``DotDict``, or scalar value to inspect.
-        field: Field name to read; an empty name returns ``item`` unchanged.
+        field: Field name to read (``""`` is a name like any other). ``None`` returns
+            ``item`` unchanged.
 
     Returns:
         The requested field value, ``None`` when a mapping lacks the field, or ``item``
@@ -285,6 +273,8 @@ def get_field(
         >>> get_field({"title": "hello"})
         {'title': 'hello'}
         >>> get_field({"title": "hello"}, "missing")
+        >>> get_field({"": "blank", "title": "hello"}, "")
+        'blank'
 
     """
-    return item.get(field) if field and is_mapping(item) else item
+    return item.get(field) if field is not None and is_mapping(item) else item

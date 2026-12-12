@@ -33,6 +33,7 @@ from riko.base._exceptions import (
     InvalidPipelineError,
     PipelineError,
     PipelineStateError,
+    get_exc_info,
 )
 from riko.base._funcutils import call_if_distinct, compose, compose_inner, map_values
 from riko.base._guards import (
@@ -70,11 +71,11 @@ from ._execution import (
     BRANCH_COUNT_MSG,
     DEFAULT_ENVELOPES,
     SHUTDOWN_MSG,
+    Acquired,
     Acquisition,
+    FailedAcquisition,
     SyncExecSteps,
-    _Acquired,  # pyright: ignore[reportPrivateUsage]
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
-    _FailedAcquisition,  # pyright: ignore[reportPrivateUsage]
     closing_unread_seed,
 )
 from ._pools import _PoolLifetime, flat_map  # pyright: ignore[reportPrivateUsage]
@@ -86,7 +87,7 @@ from ._prepared import (
     PreparedSplitter,
 )
 from ._provenance import NodeProvenance, gen_result_envelopes
-from ._resource_acquisition import build_context_manager, call_factory
+from ._resource_acquisition import build_context_manager, call_factory, exit_in_scope
 
 if TYPE_CHECKING:
     from collections import Counter
@@ -131,9 +132,7 @@ def _gen_envelopes[T](
 
 
 async def _call_on_loop[R](
-    func: Callable[..., R | Awaitable[R]],
-    args: tuple[object, ...],
-    kwargs: dict[str, object],
+    func: Func[R | Awaitable[R]], args: tuple[object, ...], kwargs: dict[str, object]
 ) -> R:
     """
     Calls ``func`` on the running event loop and awaits an awaitable result.
@@ -245,11 +244,11 @@ class _PortalLifecycle[T]:
     """
     Enters an async lifecycle's context manager for a sync execution.
 
-    The portal runs its entry and exit in one task. The exit is bounded by the shutdown
-    timeout, whose expiry is recorded. The bound goes on a cancel scope entered before
-    the context manager. A manager that holds a cancel scope or task group open exits
-    inside the scope it entered. The async execution has no twin. It bounds its whole
-    unwind once instead.
+    Runs its entry and exit in one task. Bounds exit by the shutdown timeout. The bound
+    goes on a cancel scope entered before the context manager. A context manager that
+    holds a cancel scope (or task group) open exits inside the scope it entered. The
+    async execution's driver shields and bounds each resource's exit against one
+    deadline for its whole unwind.
     """
 
     _cm: AbstractAsyncContextManager[T]
@@ -264,28 +263,20 @@ class _PortalLifecycle[T]:
         try:
             value = await self._cm.__aenter__()
         except BaseException as error:
-            scope.__exit__(type(error), error, error.__traceback__)
+            scope.__exit__(*get_exc_info(error))
             raise
 
         return value
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool | None:
-        suppressed = False
         scope = require_non_null(self._scope, "the lifecycle was never entered")
         scope.deadline = current_time() + self._timeout
-
-        try:
-            suppressed = await self._cm.__aexit__(exc_type, exc, traceback)
-        except BaseException as error:
-            if not scope.__exit__(type(error), error, error.__traceback__):
-                raise
-        else:
-            scope.__exit__(None, None, None)
+        suppressed = await exit_in_scope(scope, self._cm, kind, error, traceback)
 
         if scope.cancelled_caught:
             msg = f"closing the lifecycle took longer than {self._timeout} seconds"
@@ -471,8 +462,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
     def _unwind(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         """
@@ -480,17 +471,17 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         Bounds each portal close on the stack by the global shutdown timeout. Logs and
         notes cleanup failures on the remaining error. If a context manager on the stack
-        raises, its error replaces ``exc``. Else if one returns true, the stack
-        suppresses ``exc``.
+        raises, its error replaces ``error``. Else if one returns true, the stack
+        suppresses ``error``.
 
         Returns:
-            Whether the ``exc`` was suppressed.
+            Whether the ``error`` was suppressed.
 
         Raises:
-            Exception: The cleanup failure, when there is only one and ``exc`` was
+            Exception: The cleanup failure, when there is only one and ``error`` was
                 suppressed, is ``None``, or is a ``GeneratorExit``.
 
-            ExceptionGroup: All cleanup failures, when there are several and ``exc``
+            ExceptionGroup: All cleanup failures, when there are several and ``error``
                 was suppressed, is ``None``, or is a ``GeneratorExit``.
 
         """
@@ -498,18 +489,18 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         msg, suppressed = SHUTDOWN_MSG, False
 
         try:
-            suppressed = self._stack.__exit__(exc_type, exc, traceback)
-        except (BaseExceptionGroup, Exception) as error:  # noqa: BLE001 (re-raised after noting)
-            raise_failures(msg, *self._cleanup_errors, primary=error, reraise=True)
+            suppressed = self._stack.__exit__(kind, error, traceback)
+        except (BaseExceptionGroup, Exception) as exit_error:  # noqa: BLE001 (re-raised after noting)
+            raise_failures(msg, *self._cleanup_errors, primary=exit_error, reraise=True)
 
-        primary = None if suppressed else exc
+        primary = None if suppressed else error
         raise_failures(msg, *self._cleanup_errors, primary=primary)
         return suppressed
 
     def close(
         self,
-        exc_type: type[BaseException] | None = None,
-        exc: BaseException | None = None,
+        kind: type[BaseException] | None = None,
+        error: BaseException | None = None,
         traceback: TracebackType | None = None,
     ) -> bool:
         """
@@ -522,17 +513,17 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         if not self._closing:
             self._closing = True
-            suppressed = self._unwind(exc_type, exc, traceback)
+            suppressed = self._unwind(kind, error, traceback)
 
         return suppressed
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
-        return self.close(exc_type, exc, traceback)
+        return self.close(kind, error, traceback)
 
     async def _await_bounded[R](self, value: Awaitable[R]) -> R:
         """Awaits ``value`` within the shutdown timeout."""
@@ -661,9 +652,9 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         try:
             value = self._open(resource._plan)  # pyright: ignore[reportPrivateUsage]
         except Exception as error:  # noqa: BLE001
-            entry: Acquisition[R] = _FailedAcquisition(error)
+            entry: Acquisition[R] = FailedAcquisition(error)
         else:
-            entry = _Acquired(value)
+            entry = Acquired(value)
 
         return entry
 

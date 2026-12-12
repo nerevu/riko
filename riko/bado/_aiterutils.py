@@ -3,9 +3,9 @@
 Provides the async stream adapters and close-on-finish wrapper shared across ``bado``.
 
 ``async_iter`` and ``as_async`` adapt a sync or async iterable to an async stream,
-``async_flatten`` flattens async batches, ``aauto_close`` closes open handles once
-iteration ends, and ``maybe_aclosing`` closes a closable stream on leaving an
-``async with`` block.
+``async_flatten`` flattens async batches, ``async_chain`` chains iterables,
+``aauto_close`` closes open handles once iteration ends, and ``maybe_aclosing`` closes
+a closable stream on leaving an ``async with`` block.
 
 Examples:
     Basic usage::
@@ -23,7 +23,6 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
-from contextlib import aclosing
 from itertools import chain
 from types import AsyncGeneratorType, GeneratorType
 from typing import TYPE_CHECKING, Self
@@ -32,7 +31,7 @@ from riko.base._iterutils import (
     auto_close,
     gen_non_null,
     has_open_resource,
-    log_failure,
+    log_failures,
     maybe_closing,
     raise_failures,
     unique_everseen,
@@ -40,7 +39,7 @@ from riko.base._iterutils import (
 )
 from riko.types._io import resolve_closer
 
-from ._backend import CancelScope, async_sleep
+from ._backend import CancelScope, async_sleep, get_cancelled_exc_class
 from ._util import maybe_async
 
 if TYPE_CHECKING:
@@ -151,11 +150,68 @@ async def async_flatten[T](
         [1, 2, 3]
 
     """
-    async with aclosing(source):
+    async with maybe_aclosing(source):
         async for batch in source:
             with maybe_closing(batch):
                 for item in batch:
                     yield item
+
+
+class _AsyncChain:
+    """
+    Chains sync or async iterables into one async stream.
+
+    The async twin of ``itertools.chain``, with its ``from_iterable`` constructor. Reads
+    the outer iterable one element at a time, so it may be endless or async. Closes the
+    iterable being read and the outer iterable when the chain is exhausted, closed
+    early, or fails. Leaves iterables it never reached open.
+
+    Examples:
+        Chain iterables::
+
+            >>> from riko import alist, run
+            >>>
+            >>> run(alist, async_chain([1, 2], as_async([3])))
+            [1, 2, 3]
+
+        Chain the iterables an iterable yields::
+
+            >>> run(alist, async_chain.from_iterable(as_async([[1], [2, 3]])))
+            [1, 2, 3]
+
+    """
+
+    def __call__[T](self, *iterables: AnyIterable[T]) -> AsyncGenerator[T]:
+        """
+        Chains ``iterables`` into one async stream.
+
+        Args:
+            iterables: The sync or async iterables to read.
+
+        Returns:
+            An async stream of each item of every iterable.
+
+        """
+        return self.from_iterable(iterables)
+
+    async def from_iterable[T](
+        self, iterables: AnyIterable[AnyIterable[T]]
+    ) -> AsyncGenerator[T]:
+        """
+        Chains the iterables a sync or async iterable yields into one async stream.
+
+        Args:
+            iterables: The sync or async iterable of iterables to read.
+
+        Yields:
+            Each item of every iterable.
+
+        """
+        async with maybe_aclosing(as_async(iterables)) as outer:
+            async for iterable in outer:
+                async with maybe_aclosing(as_async(iterable)) as stream:
+                    async for item in stream:
+                        yield item
 
 
 class aauto_close[T]:  # noqa: N801
@@ -254,7 +310,7 @@ class aauto_close[T]:  # noqa: N801
                 with CancelScope(shield=True):
                     await self.aclose()
             except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failure(primary, failure, "closing the stream")
+                log_failures("closing the stream", failure, primary=primary)
 
             raise
 
@@ -328,6 +384,8 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
 
     Raises:
         Exception: Whatever a failing block raises, with the close failure noted on it.
+            The close failure itself, when the block ends without an error or is
+            cancelled, since a cancellation's scope would discard the note.
 
     Examples:
         >>> from riko import run
@@ -363,4 +421,9 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
             try:
                 await maybe_async(closer)
             except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-                raise_failures("closing the stream", failure, primary=error)
+                cancelled = isinstance(error, get_cancelled_exc_class())
+                primary = None if cancelled else error
+                raise_failures("closing the stream", failure, primary=primary)
+
+
+async_chain: _AsyncChain = _AsyncChain()

@@ -4,8 +4,10 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import tempfile
+from codecs import BOM_UTF8, BOM_UTF16_BE, BOM_UTF16_LE
 from io import BytesIO, StringIO
 from typing import TYPE_CHECKING, cast
 
@@ -26,37 +28,16 @@ from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Formats
 from riko.types._workflow import Endpoint
 from riko.types.modules import WriteConf
-from tests import async_test, is_installed
+from tests import TRANSACTIONS, async_test, is_installed
 from tests._lifecycle import EXPECTED, HASHED, ITEMS, VALUE, tokenized
-from tests._targets import RecordStore
+from tests._targets import WRITE_NODE_PENDING, RecordStore
 
 if TYPE_CHECKING:
     from riko.types._streams import AsyncStream
 
-WRITE_NODE_PENDING = pytest.mark.xfail(
-    strict=True, raises=InvalidPipelineError, reason="write nodes do not execute yet"
-)
 
 JSON_BYTES = b'[{"x": 0}, {"x": 1}, {"x": 2}]'
-
-TRANSACTIONS = [
-    {
-        "Account": "Checking",
-        "Date": "2024-01-01",
-        "Amount": "100.00",
-        "Description": "Acme",
-        "Reference": "Widget",
-        "Row": "1",
-    },
-    {
-        "Account": "Checking",
-        "Date": "2024-01-02",
-        "Amount": "-50.00",
-        "Description": "Store",
-        "Reference": "Refund",
-        "Row": "2",
-    },
-]
+WRITE_ONLY_BYTES = b'{"x": 0}\n'
 
 
 PARITY_WRITES = [
@@ -390,15 +371,84 @@ class _UnseekableText(StringIO):
 # Formats appended onto a file whose last line has no line ending, and their options.
 UNTERMINATED_APPENDS = [
     pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
+    pytest.param(
+        "csv",
+        {"skip_header": True, "bom": True},
+        b"x\r\n0",
+        b"x\r\n0\n1\r\n",
+        id="csv-bom",
+    ),
     pytest.param("jsonl", {}, b'{"x": 0}', b'{"x": 0}\n{"x": 1}\n', id="jsonl"),
 ]
 
 
+_APPEND_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-8-sig", "utf-16")
+
+# A jsonl append in each encoding to a file whose last line ends with or lacks a
+# newline, and an empty append, which leaves an unterminated file unchanged.
+ENCODED_APPENDS = [
+    *(
+        pytest.param(enc, tail, [{"x": 1}], id=f"{enc}-{name}")
+        for enc in _APPEND_ENCODINGS
+        for tail, name in (("\n", "terminated"), ("", "unterminated"))
+    ),
+    pytest.param("utf-8", "", [], id="empty"),
+]
+
+_MARKED_FORMATS = (
+    ("jsonl", {}, '{"x": 0}', '{"x": 0}\n{"x": 1}\n'),
+    ("csv", {"skip_header": True}, "x\r\n0\r\n", "x\r\n0\r\n1\r\n"),
+)
+
+# A ``utf-16``/``utf-32`` append to a file whose byte order mark names either order,
+# in a binary and a text mode.
+MARKED_APPENDS = [
+    pytest.param(family, order, mode, *case, id=f"{family}-{order}-{mode}-{case[0]}")
+    for family in ("utf-16", "utf-32")
+    for order in ("be", "le")
+    for mode in ("ab", "a")
+    for case in _MARKED_FORMATS
+]
+
+TEXT_CHUNKS = {"mode": "w", "chunksize": 4}
+
+# CSV writes whose encoding or ``bom`` option adds a byte order mark, chunked or not.
+BOM_WRITES = [
+    pytest.param("utf-16", "utf-16", {"bom": True}, id="utf-16-bom"),
+    pytest.param("utf-8", "utf-8-sig", {"bom": True}, id="utf-8-bom"),
+    pytest.param("utf-16", "utf-16", {"chunksize": 4}, id="utf-16-chunked"),
+    pytest.param("utf-8-sig", "utf-8-sig", {"chunksize": 4}, id="utf-8-sig-chunked"),
+    pytest.param("utf-16", "utf-16", {"mode": "w"}, id="utf-16-text"),
+    pytest.param("utf-16", "utf-16", TEXT_CHUNKS, id="utf-16-text-chunked"),
+    pytest.param("utf-8-sig", "utf-8-sig", {"mode": "w"}, id="utf-8-sig-text"),
+    pytest.param("utf-8-sig", "utf-8-sig", TEXT_CHUNKS, id="utf-8-sig-text-chunked"),
+]
+
+ACCENTED = [{"x": "\u00e9"}]
+
 # Writes whose written byte count differs from their character or chunk count.
 BYTE_COUNTS = [
     pytest.param([{"x": 1}], {"chunksize": 8}, id="short-last-chunk"),
-    pytest.param([{"x": "\u00e9"}], {}, id="multibyte"),
+    pytest.param(ACCENTED, {}, id="multibyte"),
+    pytest.param(ACCENTED, {"mode": "w", "chunksize": 1}, id="text-chunked"),
+    pytest.param(ACCENTED, {"mode": "w+", "chunksize": 1}, id="text-update-chunked"),
+    pytest.param(
+        ACCENTED, {"mode": "w+", "encoding": "utf-16"}, id="utf-16-text-update"
+    ),
 ]
+
+
+@pytest.fixture
+def write_only_jsonl(tmp_path):
+    """A jsonl file its owner may write but not read."""
+    if os.geteuid() == 0:
+        pytest.skip("root ignores file permissions")
+
+    path = tmp_path / "out.jsonl"
+    path.write_bytes(WRITE_ONLY_BYTES)
+    path.chmod(0o200)
+    yield path
+    path.chmod(0o600)
 
 
 class TestExportFormats:
@@ -416,16 +466,6 @@ class TestExportFormats:
         export([{"x": 1, "y": 2}], typ, str(path), **kwargs)
         assert path.read_text() == expected
 
-    def test_empty_geojson_is_a_featureless_collection(self, tmp_path):
-        path = tmp_path / "out.geojson"
-        export([], "geojson", str(path))
-        collection = json.loads(path.read_text())
-        assert collection["type"] == "FeatureCollection"
-        assert collection["features"] == []
-
-    def test_empty_csv_export_is_an_empty_buffer(self):
-        assert export([], "csv").getvalue() == ""
-
     def test_finance_targets_track_csv2ofx(self):
         """``ofx``/``qif`` formats appear only when the finance extra is present."""
         finance_targets = {"ofx", "qif"}
@@ -435,12 +475,6 @@ class TestExportFormats:
             assert finance_targets <= targets
         else:
             assert not (finance_targets & targets)
-
-    def test_jsonl_append_keeps_one_record_per_line(self, tmp_path):
-        path = tmp_path / "out.jsonl"
-        export([{"x": 0}], "jsonl", str(path), mode="ab")
-        export([{"x": 1}], "jsonl", str(path), mode="ab")
-        assert path.read_bytes() == b'{"x": 0}\n{"x": 1}\n'
 
     @pytest.mark.parametrize(
         ("typ", "kwargs", "existing", "expected"), UNTERMINATED_APPENDS
@@ -452,6 +486,61 @@ class TestExportFormats:
         path.write_bytes(existing)
         export([{"x": 1}], typ, str(path), mode="ab", **kwargs)
         assert path.read_bytes() == expected
+
+    @pytest.mark.parametrize(("encoding", "tail", "items"), ENCODED_APPENDS)
+    def test_append_starts_a_new_line_in_the_files_encoding(
+        self, tmp_path, encoding, tail, items
+    ):
+        path = tmp_path / "out.jsonl"
+        existing = f'{{"x": 0}}{tail}'.encode(encoding)
+        path.write_bytes(existing)
+        records = ['{"x": 0}', *(f'{{"x": {item["x"]}}}' for item in items)]
+        expected = "".join(f"{r}\n" for r in records) if items else f'{{"x": 0}}{tail}'
+        count = export(items, "jsonl", str(path), mode="ab", encoding=encoding)
+        assert path.read_bytes() == expected.encode(encoding)
+        assert path.read_bytes().decode(encoding).splitlines() == records
+        assert count == path.stat().st_size - len(existing)
+
+    def test_append_to_an_unreadable_file_raises(self, write_only_jsonl):
+        with pytest.raises(PermissionError):
+            export([{"x": 1}], "jsonl", str(write_only_jsonl), mode="ab")
+
+        write_only_jsonl.chmod(0o600)
+        assert write_only_jsonl.read_bytes() == WRITE_ONLY_BYTES
+
+    @pytest.mark.parametrize(
+        ("family", "order", "mode", "typ", "kwargs", "existing", "expected"),
+        MARKED_APPENDS,
+    )
+    def test_append_continues_the_files_byte_order(
+        self, tmp_path, family, order, mode, typ, kwargs, existing, expected
+    ):
+        path = tmp_path / f"out.{typ}"
+        codec = f"{family}-{order}"
+        seed = f"\ufeff{existing}".encode(codec)
+        path.write_bytes(seed)
+        count = export([{"x": 1}], typ, str(path), mode=mode, encoding=family, **kwargs)
+        assert path.read_bytes() == f"\ufeff{expected}".encode(codec)
+        assert count == path.stat().st_size - len(seed)
+
+    def test_an_empty_append_never_reads_the_file(self, write_only_jsonl):
+        assert export([], "jsonl", str(write_only_jsonl), mode="ab") == 0
+        write_only_jsonl.chmod(0o600)
+        assert write_only_jsonl.read_bytes() == WRITE_ONLY_BYTES
+
+    def test_a_mode_that_neither_truncates_creates_nor_appends_raises(self, tmp_path):
+        path = tmp_path / "out.json"
+        path.write_bytes(b" " * 8)
+
+        with pytest.raises(ValueError, match="neither truncates, creates, nor appends"):
+            export([{"x": 1}], "json", str(path), mode="r+b")
+
+        assert path.read_bytes() == b" " * 8
+
+    def test_an_open_file_ignores_the_mode_a_path_would_open_in(self):
+        f = StringIO()
+        assert export([{"x": 1}], "csv", f, mode="r+") == 6
+        assert f.getvalue() == "x\r\n1\r\n"
 
     def test_indented_jsonl_raises_before_writing(self, tmp_path):
         path = tmp_path / "out.jsonl"
@@ -465,6 +554,7 @@ class TestExportFormats:
     def test_returns_the_bytes_written(self, tmp_path, items, kwargs):
         path = tmp_path / "out.json"
         assert export(items, "json", str(path), **kwargs) == path.stat().st_size
+        assert json.loads(path.read_text(kwargs.get("encoding", "utf-8"))) == items
 
     def test_an_unseekable_file_returns_the_writers_count(self):
         f = _UnseekableText()
@@ -487,10 +577,30 @@ class TestExportFormats:
 
         assert not path.exists()
 
-    def test_csv_bom_is_written_in_the_given_encoding(self, tmp_path):
+    @pytest.mark.parametrize(("encoding", "decoder", "options"), BOM_WRITES)
+    def test_a_csv_has_one_byte_order_mark(self, tmp_path, encoding, decoder, options):
+        """Decoding strips the one leading mark, so the header reads plain ``x``."""
         path = tmp_path / "out.csv"
-        export([{"x": 1}], "csv", str(path), encoding="utf-16", bom=True)
-        assert path.read_bytes().startswith("\ufeff".encode("utf-16"))
+        records = [{"x": i} for i in range(6)]
+        export(records, "csv", str(path), encoding=encoding, **options)
+        data = path.read_bytes()
+        assert data.startswith((BOM_UTF8, BOM_UTF16_LE, BOM_UTF16_BE))
+        assert data.decode(decoder).splitlines() == ["x", *map(str, range(6))]
+
+    def test_csv_append_writes_in_the_files_column_order(self, tmp_path):
+        path = tmp_path / "out.csv"
+        export([{"a": 1, "b": 2}], "csv", str(path))
+        export([{"b": 20, "a": 10}], "csv", str(path), mode="ab", skip_header=True)
+        assert path.read_bytes() == b"a,b\r\n1,2\r\n10,20\r\n"
+
+    def test_csv_append_of_a_field_the_header_lacks_raises(self, tmp_path):
+        path = tmp_path / "out.csv"
+        export([{"a": 1}], "csv", str(path))
+
+        with pytest.raises(ValueError, match=r"Cannot append fields \['c'\]"):
+            export([{"c": 5}], "csv", str(path), mode="ab", skip_header=True)
+
+        assert path.read_bytes() == b"a\r\n1\r\n"
 
     @pytest.mark.parametrize(("typ", "kwargs"), WRITER_OPTIONS)
     def test_writer_option_without_a_destination_raises(self, typ, kwargs):
@@ -539,6 +649,16 @@ class TestExportFinance:
         text = "".join(export(TRANSACTIONS, fmt))
         assert text.startswith(prefix)
         assert text.count(fragment) == count
+
+    @pytest.mark.parametrize(("fmt", "prefix", "fragment", "count"), FINANCE_EXPORTS)
+    def test_export_writes_transactions_to_a_file(
+        self, tmp_path, fmt, prefix, fragment, count
+    ):
+        path = tmp_path / f"out.{fmt}"
+        written = export(TRANSACTIONS, fmt, path)
+        text = path.read_text()
+        assert (text.startswith(prefix), text.count(fragment)) == (True, count)
+        assert written == path.stat().st_size
 
 
 ASYNC_WRITE_ITERABLES = [

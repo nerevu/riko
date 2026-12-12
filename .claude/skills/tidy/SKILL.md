@@ -34,7 +34,8 @@ files left out. Untracked files are inside the diff. Then, each under its own
 `--- <name>` header (with its exit code when non-zero), the outputs of the checks §1 and
 §3 open with, run side by side over that diff: `lint` (§3's lint selectors),
 `neighborhood` (the touched neighborhood below, with two lines of context around each
-reference), `mistake_scan`, `reuse_scan`, and `reuse_shapes` (§3's leads); plus
+reference), `mistake_scan`, `helper_order`, `reuse_scan`, and `reuse_shapes` (§3's
+leads); plus
 `heading_drift` when the scope touches Markdown, `changelog_widows` when it touches
 `docs/CHANGES.rst` (check 6), and `overlap_scan --files` over each touched
 `tests/<tier>/test_*.py` (check 9). Never rerun any of them by hand on the same tree.
@@ -128,6 +129,11 @@ safe gets a trailing `# mistake-ok: RMnnn` only when it would recur on every
 edit of that line; otherwise just drop it. `mistake_scan.py --classes` prints
 each class's rules or audit probe and the shapes ruled safe; /triage adds a
 fix's ref to its class when it lands (the count is derived from the refs).
+
+The `helper_order` section (also in `--leads`) lists each private helper an added line
+uses above its own definition (module function, or method of the same class), against
+the ruling that a helper sits above its callers. Move the helper up; a call cycle
+always leaves one edge, so leave that one.
 
 The `reuse_scan` section (also in `--leads`) lists code that restates an existing
 helper's body instead of calling it, in both directions: added lines checked against
@@ -287,20 +293,23 @@ neighborhood it affects:
    `--delete`/`--drop-row` for trims, `--place` to put helpers above their user,
    `--place-leads FILE...` to apply every `placement` lead (a twin pair's helper goes
    above the sync class), `--with-helpers` so a moved method carries the helpers only it
-   used, `--plan-split` for each class's footprint before a split; moves repoint doc
-   citations), and find a test's current home with `overlap_scan.py --where NAME`.
-   Usage: `move_tests.py DEST SPEC... [--before CLASS] [--rename NEW]` (plus
-   `--with-helpers`, `--dry-run`), `SPEC` being `path::Class` or `path::Class::method`
-   and `DEST` a path (classes) or `path::Class` (methods); `--rename` with `DEST` equal
-   to the spec's file renames the class in place; the mode flags above replace `DEST`
+   used, `--plan-split` for each class's footprint before a split, with up to three
+   destination files that share its riko imports and their before → after sizes,
+   `--plan-concept REGEX FILE` for the same plan over the tests whose names match; moves
+   repoint doc citations), and find a test's current home with
+   `overlap_scan.py --where NAME`. Usage:
+   `move_tests.py DEST SPEC... [--before CLASS] [--rename NEW]` (plus `--with-helpers`,
+   `--dry-run`), `SPEC` being `path::Class` or `path::Class::method` and `DEST` a path
+   (classes) or `path::Class` (methods); `--rename` with `DEST` equal to the spec's file
+   renames the class in place; the mode flags above replace `DEST`
    (`--check`/`--sort`/`--delete SPEC...`, `--merge DEST_CLASS SPEC...`,
    `--drop-row path::TABLE ID...`, `--place path::NAME... --above NAME`,
-   `--plan-split FILE`). Module constants that a move strands below code go back to the
-   top with `python .claude/skills/tidy/lift_constants.py FILE [FILE ...] [--dry-run]`
-   (logger, then `type` aliases, then constants private first, each helper a constant
-   calls just above it; it reports what it cannot move). After editing any of these
-   scripts, run the smoke tests:
-   `uv run --active --no-sync pytest .claude/skills/tidy/ --no-cov`.
+   `--plan-split FILE`, `--plan-concept REGEX FILE`). Module constants that a move
+   strands below code go back to the top with
+   `python .claude/skills/tidy/lift_constants.py FILE [FILE ...] [--dry-run]` (logger,
+   then `type` aliases, then constants private first, each helper a constant calls just
+   above it; it reports what it cannot move). After editing any of these scripts, run
+   the smoke tests: `uv run --active --no-sync pytest .claude/skills/tidy/ --no-cov`.
 
 Verify every finding against the code before acting on it; drop what you
 cannot substantiate.
@@ -313,7 +322,11 @@ Sort each verified finding into one bucket:
   stale reference, a duplicate row, a docstring naming the wrong type, a dead
   default): fix it now.
 - **Phase-owned** — a pending gameplan phase owns the behavior: do not fix;
-  hand it to `/triage` (tripwire + gameplan note).
+  hand it to `/triage` (tripwire + gameplan note). A bug a commit introduced is
+  owned only under triage's ownership test (the correct behavior isn't defined
+  yet, every correct fix is the phase's own design, or it was a recorded
+  tradeoff). Otherwise it's a local repair, even in an owned area. Triage runs
+  that test, so mark the route as provisional.
 - **Judgment** — a rename of a public or released name, a new reserved term,
   a behavior change, deleting something that may be used: ask with one
   batched AskUserQuestion (lists, not tables), recommendation first, each

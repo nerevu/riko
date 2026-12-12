@@ -33,7 +33,7 @@ from typing_extensions import TypeForm
 
 from ._exceptions import InvalidPipelineError
 from ._funcutils import resolve_default
-from ._guards import is_callable, is_mapping, require_mapping
+from ._guards import build_type_message, is_callable, is_mapping, require_mapping
 from ._iterutils import gen_instances, sort_stably
 from ._recordutils import field_names, required_attrs_keys
 from ._typing import gen_union_members
@@ -683,8 +683,7 @@ def require_instance[T](
 
     """
     if not isinstance(value, cls):
-        msg = f"{what} must be of type {cls.__name__}, not {type(value).__name__}"
-        raise error(msg)
+        raise error(build_type_message(what, f"of type {cls.__name__}", value))
 
     return value
 
@@ -761,7 +760,7 @@ require_str = partial(require_instance, str)
 
 
 @overload
-def require_callable[F: Callable[..., object]](
+def require_callable[F: Func[object]](
     value: F | None,
     what: str | None = "value",
     *,
@@ -811,7 +810,7 @@ def require_callable(
 
     """
     if not is_callable(value):
-        raise error(f"{what} must be callable, not {type(value).__name__}")
+        raise error(build_type_message(what, "callable", value))
 
     return value
 
@@ -890,7 +889,7 @@ def _build_union_check(
         member_or_shape = is_member(value) or isinstance(value, shapes)
 
         if not (member_or_shape or (is_mappable and is_mapping(value))):
-            raise error(f"{what} must be {expected}, not {type(value).__name__}")
+            raise error(build_type_message(what, expected, value))
 
         return value
 
@@ -1249,9 +1248,7 @@ def require_arg[T](value: T | None, name: str, module: str, strict: bool = False
     return value
 
 
-def require_callable_arg[F: Callable[..., object]](
-    value: F | None, name: str, module: str
-) -> F:
+def require_callable_arg[F: Func[object]](value: F | None, name: str, module: str) -> F:
     """
     Requires a module's keyword argument to be given and callable.
 

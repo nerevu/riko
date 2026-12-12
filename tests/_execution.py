@@ -3,10 +3,11 @@
 
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from inspect import isasyncgenfunction, iscoroutinefunction
 from typing import TYPE_CHECKING, Self, cast
 
+from riko.bado._backend import create_task_group
 from riko.bado.itertools import as_async
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import ModuleNode, StreamEdge
@@ -30,9 +31,11 @@ if TYPE_CHECKING:
         AsyncIterator,
         Awaitable,
         Generator,
+        Iterable,
         Sequence,
     )
 
+    from riko.bado._backend import Event
     from riko.definitions._settings import ExecutionSettings
     from riko.definitions._workflow_definition import Outputs
     from riko.types._frozendict import FrozenDict
@@ -95,6 +98,7 @@ def tag_source[F: Func[object]](fn: F) -> F:
         is_async=getattr(
             fn, "is_async", iscoroutinefunction(fn) or isasyncgenfunction(fn)
         ),
+        parser_positionals=getattr(fn, "parser_positionals", 1),
         sequential_inputs=getattr(fn, "sequential_inputs", False),
         prepare=getattr(fn, "prepare", None),
     )
@@ -342,7 +346,7 @@ arelay_pipe = cast("AsyncModuleWrapper", _arelay)
 class RecordingBranch:
     """A split branch that records when it is first read and each time it closes."""
 
-    def __init__(self, items: list[Item], events: list[str], tag: str) -> None:
+    def __init__(self, items: Iterable[Item], events: list[str], tag: str) -> None:
         self.items, self.events, self.tag = iter(items), events, tag
         self.started = False
 
@@ -358,6 +362,24 @@ class RecordingBranch:
 
     def close(self) -> None:
         self.events.append(f"{self.tag}-close")
+
+
+class AsyncRecordingBranch(RecordingBranch):
+    """The async twin of ``RecordingBranch``."""
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> Item:
+        try:
+            item = self.__next__()
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+        return item
+
+    async def aclose(self) -> None:
+        self.close()
 
 
 class ClosingAsyncIterator:
@@ -398,6 +420,32 @@ class AsyncCloseAsyncIterator:
 
     async def close(self) -> None:
         self.closed.append("closed")
+
+
+@asynccontextmanager
+async def failing_owner(
+    fire: Event, released: Event | None = None, log: list[str] | None = None
+) -> AsyncGenerator[str]:
+    """
+    Holds a task group whose child fails once ``fire`` is set.
+
+    On release it appends ``"released"`` to ``log`` and sets ``released``.
+    """
+
+    async def child():
+        await fire.wait()
+        raise RuntimeError("child failed")
+
+    try:
+        async with create_task_group() as group:
+            group.start_soon(child)
+            yield "svc"
+    finally:
+        if log is not None:
+            log.append("released")
+
+        if released is not None:
+            released.set()
 
 
 def build_async_definition(

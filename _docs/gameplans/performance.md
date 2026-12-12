@@ -37,7 +37,7 @@
 ## 2. The benchmark harness (`riko/cli/benchmark.py`)
 
 `benchmark` is a shipped console script (`pyproject.toml` `[project.scripts]`); its
-labels are asserted by `tests/functional/test_script.py::test_benchmark`.
+labels are asserted by `tests/functional/test_script.py::TestBenchmark::test_benchmark`.
 
 ### 2.1 What it measures today
 

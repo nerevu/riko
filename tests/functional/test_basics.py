@@ -55,8 +55,6 @@ KAZEEKI1_CONTENT = (
 )
 
 KAZEEKI2_EXAMPLE = {
-    "author": None,
-    "dc:creator": None,
     "k:author": "Need to fix Ionic Rss Reader Application - oDesk",
     "k:budget_raw": "0 - 10 EUR",
     "k:client_location": " Israel",
@@ -68,6 +66,8 @@ KAZEEKI2_EXAMPLE = {
     "k:tags": "Web-Development,Web-Programming",
     "k:work_location": "unknown",
 }
+
+KAZEEKI2_ABSENT = ("author", "dc:creator")
 
 KAZEEKI2_CONTENT = (
     "<p>Hello, I need to fix an application",
@@ -132,10 +132,14 @@ ASSIGNED = [{"title": "a b c", "tokens": {"content": c}} for c in "abc"]
 EMBEDDED = [{"title": "hello", "strconcat": "hello!"}]
 
 
-def _assert_kazeeki(item: Mapping, example: Mapping, content: tuple[str, str]) -> None:
+def _assert_kazeeki(
+    item: Mapping, example: Mapping, content: tuple[str, str], absent: tuple[str, ...]
+) -> None:
     for key, expected in example.items():
-        got = item.get(key)
+        got = item[key]
         assert got == expected, f"Expected {expected} for key {key}, but got {got}"
+
+    assert [key for key in absent if key in item] == []
 
     start, end = content
     assert item["k:content"].startswith(start)
@@ -239,8 +243,15 @@ FIRST_TITLE_PREFIXES = [
     ),
 ]
 KAZEEKI = [
-    pytest.param("kazeeki1", 5, KAZEEKI1_EXAMPLE, KAZEEKI1_CONTENT, id="fetchdata"),
-    pytest.param("kazeeki2", 1, KAZEEKI2_EXAMPLE, KAZEEKI2_CONTENT, id="itembuilder"),
+    pytest.param("kazeeki1", 5, KAZEEKI1_EXAMPLE, KAZEEKI1_CONTENT, (), id="fetchdata"),
+    pytest.param(
+        "kazeeki2",
+        1,
+        KAZEEKI2_EXAMPLE,
+        KAZEEKI2_CONTENT,
+        KAZEEKI2_ABSENT,
+        id="itembuilder",
+    ),
 ]
 WHOLE_STREAMS = [
     pytest.param(
@@ -328,25 +339,25 @@ class TestStoredWorkflows:
 
         assert self._run_example(pipe_name) == expected
 
-    @pytest.mark.parametrize(("name", "count", "example", "content"), KAZEEKI)
-    def test_kazeeki(self, name, count, example, content):
+    @pytest.mark.parametrize(("name", "count", "example", "content", "absent"), KAZEEKI)
+    def test_kazeeki(self, name, count, example, content, absent):
         """Loads a kazeeki simple test workflow and checks its first item."""
         items = self._run_example(f"pipe_{name}")
         _check_results(items, count, 0)
         item = items[0]
         assert is_mapping(item)
-        _assert_kazeeki(item, example, content)
+        _assert_kazeeki(item, example, content, absent)
 
     @async_test
-    @pytest.mark.parametrize(("name", "count", "example", "content"), KAZEEKI)
-    async def test_async_kazeeki(self, name, count, example, content):
+    @pytest.mark.parametrize(("name", "count", "example", "content", "absent"), KAZEEKI)
+    async def test_async_kazeeki(self, name, count, example, content, absent):
         """Loads an async kazeeki simple test workflow and checks its first item."""
         stream = self._async_run_example(f"pipe_async_{name}")
         items = [item async for item in stream]
         _check_results(items, count, 0)
         item = items[0]
         assert is_mapping(item)
-        _assert_kazeeki(item, example, content)
+        _assert_kazeeki(item, example, content, absent)
 
     def test_fetchsitefeed(self):
         """Loads a workflow containing a fetchsitefeed module."""

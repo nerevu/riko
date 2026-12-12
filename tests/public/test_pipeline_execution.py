@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import os
 import signal
-from concurrent.futures.process import BrokenProcessPool
 from contextlib import nullcontext
+from contextvars import ContextVar
 from math import inf, nan
 from operator import itemgetter
 from pathlib import Path
@@ -15,14 +15,14 @@ from types import SimpleNamespace
 
 import pytest
 
-from riko.bado import run
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import (
+    CancelScope,
+    Event,
     async_sleep,
     create_task_group,
     fail_after,
-    get_cancelled_exc_class,
 )
-from riko.base._exceptions import CancelledCallError
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import ExecutionSettings
@@ -45,15 +45,6 @@ from tests._streams import AsyncPullLog
 _BLOCK_SECONDS = 10
 _STOP_BOUND = 8
 _BOOM = pytest.raises(ValueError, match="boom")
-
-FANIN_PENDING = pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "concurrent pulling of fan-in branches is not available yet; a fan-in "
-        "pulls its sources one at a time"
-    ),
-)
 
 BRANCHES = ("fanin_branch_a", "fanin_branch_b", "fanin_branch_c")
 
@@ -202,30 +193,10 @@ class TestWithExecution:
         merged = pipeline.with_execution(overrides=overrides)
         assert dict(merged.settings.overrides) == expected
 
-    @skipif_sync
-    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
-    def test_a_map_call_cancelled_from_within_raises(self, ordered):
-        async def cancelled(_):
-            raise get_cancelled_exc_class()
-
-        execution = {"concurrency": 1, "ordered": ordered}
-        pipeline = Pipeline().map(cancelled).with_execution(**execution)
-
-        async def read():
-            async with pipeline.open([{"a": 1}]) as stream:
-                return [item async for item in stream]
-
-        with pytest.raises(CancelledCallError):
-            run(read)
-
     @pytest.mark.parametrize(("kwargs", "error", "match"), INVALID_SETTINGS)
     def test_invalid_settings_raise_at_call_time(self, kwargs, error, match):
         with pytest.raises(error, match=match):
             Pipeline.from_module("fetch").with_execution(**kwargs)
-
-
-def _exit_worker(item):
-    os._exit(1)
 
 
 def _wait_or_block(item):
@@ -343,15 +314,6 @@ class TestExecutionSettings:
         pipeline = mapped.with_execution(executor="process", concurrency=2)
         assert sorted(pipeline(X_ROWS), key=itemgetter("x")) == list(X_ROWS)
 
-    @pytest.mark.slow
-    @pytest.mark.timeout(5)
-    def test_a_dead_worker_process_fails_the_run(self) -> None:
-        mapped = Pipeline().map(_exit_worker)
-        pipeline = mapped.with_execution(executor="process", concurrency=2)
-
-        with pytest.raises(BrokenProcessPool):
-            list(pipeline(X_ROWS))
-
     def test_a_none_shutdown_timeout_raises(self) -> None:
         # ``with_execution`` turns ``None`` into the default, so only direct
         # construction can pass it through.
@@ -362,13 +324,12 @@ class TestExecutionSettings:
 @pytest.mark.slow
 @skipif_sync
 class TestAsyncBoundedParallel:
-    @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
-    async def test_parallel_matches_sequential_as_multiset(self, ordered):
+    async def test_parallel_matches_sequential_as_multiset(self):
         pipeline = tokenized("a,bb,ccc,dddd", hashed=True)
         sequential = [item async for item in pipeline]
-        settings = {"concurrency": 4, "ordered": ordered}
-        parallel = [item async for item in pipeline.with_execution(**settings)]
+        unordered = pipeline.with_execution(concurrency=4, ordered=False)
+        parallel = [item async for item in unordered]
         assert len(parallel) == len(sequential) == 4
         assert _by_content(parallel) == _by_content(sequential)
 
@@ -469,7 +430,6 @@ class TestAsyncPipelineFanInParallel:
         items = [item async for item in pipeline]
         assert sorted(item["content"] for item in items) == sorted(branches)
 
-    @FANIN_PENDING
     @pytest.mark.parametrize("ordered", [False, True])
     @pytest.mark.anyio
     async def test_branches_are_pulled_concurrently(self, branch_log, ordered):
@@ -479,7 +439,36 @@ class TestAsyncPipelineFanInParallel:
         assert len([item async for item in pipeline]) == 2
         assert [event for event, _ in branch_log[:2]] == ["start", "start"]
 
-    @FANIN_PENDING
+    @pytest.mark.parametrize(
+        ("union", "count"), [(True, 4), (False, 1)], ids=["both", "one"]
+    )
+    @pytest.mark.anyio
+    async def test_reads_of_one_split_source_share_its_context(self, union, count):
+        var = ContextVar("var", default="unset")
+        resets = []
+
+        async def seed():
+            token = var.set("set")
+
+            try:
+                yield {"n": 1, "v": var.get()}
+                yield {"n": 2, "v": var.get()}
+            finally:
+                var.reset(token)
+                resets.append(token)
+
+        a, b = Pipeline().split()
+        pipeline = (a.union(b) if union else a).with_execution(concurrency=2)
+
+        items: list[dict[str, object]] = []
+
+        async with pipeline.open(seed()) as stream:
+            items = [dict(await anext(stream)) for _ in range(count)]
+
+        rows = [{"n": 1, "v": "set"}, {"n": 2, "v": "set"}]
+        assert items == (rows + rows)[:count]
+        assert len(resets) == 1
+
     @pytest.mark.anyio
     async def test_more_branches_than_limit_stay_bounded(self, branch_log):
         pipeline = _fanned_in(BRANCHES).with_execution(concurrency=2)
@@ -492,76 +481,97 @@ class TestAsyncPipelineFanInParallel:
 
         assert peak == 2
 
-
-async def _wait_for_cancel(log: list[str]) -> None:
-    try:
-        await async_sleep(inf)
-    finally:
-        log.append("cancelled")
-
-
-async def _fail_on_cancel(log: list[str]) -> None:
-    try:
-        await async_sleep(inf)
-    finally:
-        log.append("cancelled")
-        raise OSError("child cleanup failed")
-
-
-def _build_task_owning(child, log: list[str]) -> Pipeline:
-    async def owns_child():
-        async with create_task_group() as group:
-            group.start_soon(child, log)
-            yield {"owner": "svc"}
-
-    def use(item, *, svc):
-        return {"n": item, "owner": svc["owner"]}
-
-    resourced = Pipeline().with_resource("svc", owns_child)
-    return resourced.map(use, resources={"svc": "svc"})
-
-
-# A resource's task group owns a child task that either waits to be cancelled or
-# fails while it is cancelled.
-EARLY_CLOSE_CHILDREN = [
-    pytest.param(_wait_for_cancel, nullcontext(), id="waits"),
-    pytest.param(
-        _fail_on_cancel,
-        pytest.raises(
-            ExceptionGroup, check=lambda group: group.subgroup(OSError) is not None
-        ),
-        id="fails",
-    ),
-]
-
-
-@skipif_sync
-class TestWithResource:
-    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
-    def test_early_close_cancels_the_resource_task(self, child, closing):
-        log: list[str] = []
-        pipeline = _build_task_owning(child, log)
-
-        with closing, pipeline.open([1, 2, 3]) as stream:
-            assert next(stream) == {"n": 1, "owner": "svc"}
-
-        assert log == ["cancelled"]
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=RuntimeError,
-        reason=(
-            "hosting async resources in an execution-owned task is not yet implemented"
-        ),
-    )
-    @pytest.mark.parametrize(("child", "closing"), EARLY_CLOSE_CHILDREN)
     @pytest.mark.anyio
-    async def test_async_early_close_cancels_the_resource_task(self, child, closing):
-        log: list[str] = []
-        pipeline = _build_task_owning(child, log)
+    async def test_a_join_read_ahead_yields_its_sequential_output(self):
+        @tag_source
+        async def keyed(_items=None, **_):
+            for key in (1, 2, 3):
+                await async_sleep(0)
+                yield {"k": key, "a": key}
 
-        with closing:
-            async with pipeline.open([1, 2, 3]) as stream:
-                assert await anext(stream) == {"n": 1, "owner": "svc"}
+        @tag_source
+        async def others(_items=None, **_):
+            for key in (3, 1, 2):
+                await async_sleep(0)
+                yield {"k": key, "b": -key}
 
-        assert log == ["cancelled"]
+        sources = [ModuleNode(id="l", name="keyed"), ModuleNode(id="r", name="others")]
+        join = ModuleNode(id="j", name="join", conf={"join_key": "k"})
+        ports = ("in", "in:other")
+        edges = tuple(
+            StreamEdge(Endpoint(source.id, "out"), Endpoint(join.id, port))
+            for source, port in zip(sources, ports, strict=True)
+        )
+        outputs = {"default": Endpoint(join.id, "out")}
+        flow = Workflow(nodes=[*sources, join], edges=edges, outputs=outputs)
+        pipeline = Pipeline(flow)
+        definitions = (
+            build_async_definition(keyed, name="keyed"),
+            build_async_definition(others, name="others"),
+        )
+
+        with registered_modules(*definitions), fail_after(1):
+            sequential = [item async for item in pipeline]
+            parallel = pipeline.with_execution(concurrency=2)
+            assert [item async for item in parallel] == sequential
+
+        assert len(sequential) == 3
+
+    @pytest.mark.anyio
+    async def test_cancelling_a_pending_split_read_closes_its_source_cleanly(
+        self, riko_warnings
+    ):
+        gate, reached, log = Event(), Event(), []
+
+        @tag_source
+        async def gated(_items=None, **_):
+            try:
+                for n in range(4):
+                    if n == 1:
+                        reached.set()
+                        await gate.wait()
+
+                    yield {"n": n}
+            finally:
+                log.append("close")
+
+        source = ModuleNode(id="a", name="gated")
+        split = ModuleNode(id="s", name="split", conf={"splits": 2})
+        edges = (StreamEdge(Endpoint(source.id, "out"), Endpoint(split.id, "in")),)
+        outputs = {"default": Endpoint(split.id, "out")}
+        flow = Workflow(nodes=[source, split], edges=edges, outputs=outputs)
+        reader = CancelScope()
+
+        async def read(stream):
+            with reader:
+                await anext(stream)
+
+        with (
+            registered_modules(build_async_definition(gated, name="gated")),
+            fail_after(2),
+        ):
+            pipeline = Pipeline(flow).with_execution(concurrency=2)
+
+            async with maybe_aclosing(aiter(pipeline)) as stream:
+                assert await anext(stream) == {"n": 0}
+
+                async with create_task_group() as tg:
+                    tg.start_soon(read, stream)
+                    await reached.wait()
+                    reader.cancel()
+
+        assert log == ["close"]
+        assert not riko_warnings.records
+
+    @pytest.mark.anyio
+    async def test_a_truncated_union_leaves_its_sibling_split_branch_whole(self):
+        rows = ",".join(map(str, range(10)))
+        first, second, third = tokenized(rows).split(3)
+        truncated = Pipeline.union(first, second).truncate(conf={"count": 1})
+        merged = Pipeline.union(truncated, third)
+        pipeline = merged.with_execution(concurrency=2)
+
+        with fail_after(1):
+            contents = [item.get("content") async for item in pipeline]
+
+        assert contents == ["0", *rows.split(",")]

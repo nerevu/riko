@@ -59,7 +59,8 @@ Do not add site-specific domain types to Riko core.
 
 ### `nerevu/riko-site`
 
-Create this as a separate distributable package.
+Create this as a separate distributable package, published to PyPI as a 0.x release
+so a consuming site repository pins a released version.
 
 Python package:
 
@@ -1505,6 +1506,8 @@ Provide an optional Jinja-based static renderer consuming the same `SiteSpec`.
 * Use Jinja component templates.
 * Keep it optional.
 * Do not make Staticjinja a dependency of direct htpy rendering.
+* If Phase 14 picks this adapter for template packages, add a small GrapesJS Jinja
+  exporter covering only the subset the first templates need.
 
 #### Tests
 
@@ -1514,6 +1517,224 @@ Provide an optional Jinja-based static renderer consuming the same `SiteSpec`.
 * Assets.
 * Draft labels.
 * Manifest parity with the htpy renderer.
+
+### Phase 13: Astro data adapter
+
+> **Provenance.** Proposed by the MissionOps website brief
+> (`_docs/briefs/MissionOps-sites.md`), with migration constraints from the MissionOps
+> Sites architecture brief (`_docs/briefs/MissionOps-sites-architecture.md`); the
+> commercial context is [commercialization.md](commercialization.md) "MissionOps
+> website".
+
+#### Goal
+
+Supply a validated `SiteSpec` to an Astro site that owns layouts, presentation, asset
+processing, and static HTML generation. Riko does not generate Astro source code or
+implement frontend compilation, and Astro does not become the canonical site model.
+
+#### Context
+
+The consuming site launches first as Astro-native: Astro reads Git-backed editorial
+Markdown/YAML directly. Its shared components already accept normalized,
+provider-independent properties rather than Astro collection entry types. This phase
+moves loading, normalization, cross-reference validation, route compilation, and
+publication filtering into `riko-site`; the components and rendering stay in Astro.
+
+#### Requirements
+
+* Assemble the **complete** `SiteSpec`: editor-owned content and operational data both
+  flow through Riko. A partial `SiteSpec` merged with Astro-loaded content is out of
+  scope, because route ownership, publication filtering, ordering, and references would
+  then have two assemblers.
+* Keep the authoring schema, the canonical `SiteSpec`, and the component property
+  contract distinct; the adapter maps `SiteSpec` onto the existing component properties.
+* Preserve the site's stable record ids, URLs, and editorial files unchanged.
+* One writer per field: generated records and enrichment never overwrite editor-owned
+  content (same rule as Phase 10).
+* Exclude drafts and rejected records from production output (Phase 4 approvals).
+* Final serialization uses the Phase 2 canonical JSON and schema.
+* Markdown bodies cross the boundary as raw Markdown, and Astro renders them as it did
+  before the migration. `riko-site` renders no editorial HTML for this adapter, so the
+  sanitizer applies only to HTML that arrives from a source.
+* Media stay repository-relative paths in `SiteSpec`; the site resolves them through
+  Astro's asset pipeline. `riko-site` emits no final asset URLs here.
+* Astro generates every page from the `SiteSpec` compiled route list and keeps no
+  routing of its own; the URLs equal the pre-migration URLs.
+* `riko-site` writes canonical `SiteSpec` JSON only. The mapping onto component
+  properties is TypeScript in the shared site package.
+* Page enablement is site configuration that `riko-site` reads as input, so the
+  compiled route list already omits disabled pages. Appearance configuration (template,
+  theme, palette, typography, component variants, section order and visibility) stays
+  in the site repository and never enters `SiteSpec` for this adapter; changing it
+  never alters record ids, URLs, or records. Phase 14's template-package path puts
+  resolved template and component references in `SiteSpec`, and its proof decides the
+  production rule.
+* An editor-owned record's publication state comes from its authoring field.
+  Hash-bound approvals (Phase 4) apply only to generated and AI-produced content, so an
+  editorial change never waits on the approval store.
+* Exception to the §7 rule that framework adapters wait for the compatibility
+  exporter: this phase writes canonical JSON without the export-target registry, so it
+  waits only for Phases 2–4, and its migration-parity tests are its stability proof.
+
+#### Prerequisites outside `riko-site`
+
+* A source module that reads Git-backed Markdown with front matter and YAML files.
+  None exists in Riko today; per §11.1 it belongs to a connector, not `riko-site`.
+* An events source (for example an iCal feed reader); none exists today.
+
+#### Tests
+
+* Migration parity: equivalent Astro-native content and `SiteSpec` inputs produce
+  equivalent published routes and component properties.
+* Editor-owned content survives a regeneration unchanged.
+* An edited editor-owned record stays published without an approval entry, while a
+  changed generated record returns to draft.
+* Draft and rejected records are absent from production output.
+* Broken cross-references fail before Astro builds.
+
+### Phase 14: Template package proof
+
+> **Provenance.** Proposed by the riko-site supplement brief
+> (`_docs/briefs/riko-site-supplement-brief.md`), which supplements this plan and the
+> MissionOps briefs; the commercial context is
+> [commercialization.md](commercialization.md) "MissionOps website". Its GrapesJS
+> capability claims (HTML import, Symbols, Data Sources, template exporters) are the
+> brief's and are what the proof verifies; GrapesJS Studio SDK license terms are
+> unvalidated. Its tools addendum
+> (`_docs/briefs/riko-site-supplement-tools-addendum.md`) records the other editors,
+> binding references, and renderers screened, with sources.
+
+#### Goal
+
+Prove that an imported static HTML template, curated into a versioned template package,
+can be built into a complete configurable site from a validated `SiteSpec`. The proof is
+separate from the MissionOps Stage 1 Astro launch, which stays independent of
+unreleased Riko features, and from Phase 13. Its results choose the production
+rendering path for template packages.
+
+#### Ownership
+
+| Owner | Responsibility |
+| --- | --- |
+| Internal template tool | Imports source files into GrapesJS, curates components and permitted options, exports a catalog release. Not part of `riko-site`. |
+| GrapesJS | Visual layout, component tree, styling, nesting, editable props, linked instances, design preview. |
+| MissionOps configurator | Browses approved templates, saves the template selection and allowed overrides, requests a preview, submits a publish. |
+| Editorial CMS and operational systems | Organization copy, media, and operational records. |
+| Riko | Acquires, normalizes, joins, and validates source records. |
+| `riko-site` | Assembles the complete `SiteSpec`, resolves references, compiles routes, applies publication rules, hands the result to the selected renderer. |
+| Renderer and site CI | Render the templates with the supplied records, emit HTML and assets, deploy a successful build. |
+
+The operator workflow (import a static template, curate the page tree into reusable
+components and linked instances, declare stable page, slot, and variant ids and exposed
+props, bind presentation fields to named collections, then review against the imported
+reference and release an immutable version) lives in the internal tool. Its repository
+is not yet named.
+
+#### Reference tools
+
+GrapesJS Studio SDK is the only tool the proof builds on. The others set the bar or
+stay as alternatives:
+
+* **Verify in GrapesJS:** the save-as-component and library workflow in the chosen SDK
+  configuration. GrapesJS core exposes Symbols only through an API, so promoting a
+  subtree to a linked instance may need a small UI in the internal tool.
+* **Layout controls:** Pinegrow's component promotion and editable areas are the bar;
+  Pingendo's page → section → column → element navigation is preserved.
+* **Source and record preview:** Webstudio's field picker and preview against a real
+  record slug are the bar; Softr and Typedream show how few steps a table pick and a
+  list-and-detail setup can take.
+* **Three views:** like the Astro Component Starter, the internal tool shows the
+  composed layout, its structured representation, and copyable code.
+* **Generator input precedent:** TeleportHQ's `ProjectUIDL` is the closest precedent
+  for separating the editable design from the generated site; use it to judge the
+  template package's shape.
+* **Alternatives, not used here:** Bootstrap Studio or Pinegrow for preparing plain
+  markup; CloudCannon, TinaCMS, or sitereal for Git-backed editing of an Astro site.
+  Netlify Visual Editor reaches end of life on February 8, 2027.
+
+The proof uses one representative source fixture. MissionOps owns the allowed catalog
+choices and per-site configuration; `riko-site` owns collection contents, publication
+approvals, and compiled routes.
+
+#### Artifacts
+
+* **Editable project JSON:** GrapesJS's native document; reopened to revise the design.
+* **Versioned template package:** catalog metadata, page templates and route
+  declarations, named slots and variants, allowed settings and defaults, binding
+  requirements, and the HTML templates and assets the build needs.
+* **Per-site configuration:** template id and pinned version, global choices, and
+  page-specific overrides, stored in the organization's site repository beside its
+  authored content.
+* **`SiteSpec` and rendered output:** `SiteSpec` references template and component ids
+  and carries the compiled routes and publishable data; the renderer records what
+  shipped through the existing build-manifest contract.
+
+#### Requirements
+
+* Feed the package's page and component references, the site configuration, authored
+  content, and normalized records into the Phase 2–3 assembly flow, using `SiteArtifact`
+  and `SiteSpec` at their established boundaries. Template id and version references
+  are a requirement of this proof, not of the shared domain types.
+* Resolve configuration in a fixed order: template defaults, then site-wide choices
+  where a page exposes that setting, then explicit page overrides. Removing an override
+  restores inheritance. Validate variant ids and settings against the pinned package.
+* Resolve routes once in `riko-site`, detail URLs generated from collections included;
+  templates receive resolved URLs and normalized props.
+* Keep bindings narrow: a template may repeat approved records and choose how to show an
+  optional field; Riko decides which records qualify, how sources reconcile, and which
+  generated content needs approval. Validate bindings against the named collection and
+  its fields before rendering, and report errors naming the template, component, and
+  binding.
+* Build the full-site preview from the same assembly and renderer used to publish, and
+  promote that build on publish. Scheduled or event-triggered source changes run
+  through the same publication rules and renderer; a failed build leaves the last
+  successful deployment live.
+* Keep template-engine syntax at the renderer boundary. The export proof uses Studio
+  SDK's Handlebars exporter to show loops and field references survive export; if
+  production uses Phase 12, a small Jinja exporter covers the subset the first templates
+  need.
+* Customers get no page builder: self-service covers the published template and its
+  exposed settings only.
+
+#### Scope
+
+One representative static template with a home page and an events page: the navigation
+promoted to a linked component, two hero variants curated from the template, and a
+repeatable event card assembled from smaller elements, seeded with a few event records
+(one missing an optional field). The events collection comes from a spreadsheet or
+calendar fixture.
+
+#### Acceptance
+
+* The exported project reopens with the nested component tree intact, and editing the
+  shared navigation once updates both pages.
+* The rendered site keeps the source template's responsive layout and the interactions
+  used in the proof; internal links and local assets resolve on both pages.
+* The configurator shows the authorized variants; a site default and a page override
+  both render, and resetting the override restores the default.
+* Binding-preserving export renders the event list from real records, with a graceful
+  fallback for the missing optional field.
+* A source record change updates the next build without the visual editor; a draft
+  record stays out of production; a failed build leaves the current deployment live.
+* The site rebuilds from the pinned package, saved settings, and inputs alone; an
+  invalid variant, missing required binding, or route collision gives an actionable
+  error.
+
+The review records what GrapesJS preserves across import and export, what needed manual
+curation, and which renderer path the proof supports, and decides whether a second
+template family is ready to onboard.
+
+#### Decisions the proof settles
+
+* The production rendering path for template packages (Handlebars, Phase 12 Jinja, or
+  Astro), and whether it replaces Phase 13 as the MissionOps Stage 2 adapter. The
+  choice stays open until one imported template is configured and rebuilt with changed
+  source records.
+* Whether template and variant selection enter `SiteSpec` in production. Phase 13 keeps
+  appearance configuration out of `SiteSpec`; this proof puts resolved template and
+  component references in it.
+* The per-site configuration schema: the supplement's `defaults`/`pages` shape and the
+  architecture brief's `site.yml`/`appearance.yml` split are both illustrative.
 
 ---
 
@@ -1738,7 +1959,8 @@ site build; they are not renderers or `SiteSpec` components.
 
 Do not implement these during the initial sequence:
 
-* a visual page builder;
+* a visual page builder (Phase 14's GrapesJS curation lives in an internal operator
+  tool outside `riko-site`, and customers only choose exposed template settings);
 * true Mithril DOM hydration;
 * a two-way Riko/Lektor field synchronization engine;
 * client-side AI execution;
@@ -1776,6 +1998,7 @@ Use small, reviewable pull requests.
 10. `lektor-exporter`
 11. `pelican-exporter`
 12. `staticjinja-exporter`
+13. `astro-data-adapter`
 
 ### `wei-app`
 
@@ -1785,6 +2008,86 @@ Use small, reviewable pull requests.
 4. `mithril-island-loader`
 
 Do not combine unrelated core refactors with renderer work.
+
+### Planning slices
+
+<!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
+| Slice | Lands with | Status |
+| --- | --- | --- |
+| [baseline · Baseline and architecture records](#planning-slices) |  | Planned |
+| [export-target-registry · Export-target registry and entry points](#planning-slices) |  | Planned |
+| [site-domain-types · Site domain types](#planning-slices) |  | Planned |
+| [site-assembly-and-schema · Site assembly, serialization, and schema](#planning-slices) |  | Planned |
+| [site-modules · Named site modules and review](#planning-slices) |  | Planned |
+| [approval-store · JSON approval store](#planning-slices) |  | Planned |
+| [mithril-wei-renderer · `wei-app` compatibility exporter](#planning-slices) |  | Planned |
+| [htpy-renderer · Direct htpy renderer](#planning-slices) |  | Planned |
+| [mithril-islands · Mithril island activation](#planning-slices) |  | Planned |
+| [django-adapter · Django adapter](#planning-slices) |  | Planned |
+| [asgi-adapters · Starlette and FastAPI adapters](#planning-slices) |  | Planned |
+| [lektor-exporter · Lektor exporter](#planning-slices) |  | Planned |
+| [pelican-exporter · Pelican exporter](#planning-slices) |  | Planned |
+| [staticjinja-exporter · Staticjinja adapter](#planning-slices) |  | Planned |
+| [astro-data-adapter · Astro data adapter](#planning-slices) |  | Planned |
+| [template-package-proof · Template package proof](#planning-slices) |  | Planned |
+<!-- /planning-slices -->
+
+**baseline: Baseline and architecture records.** Phase 0: current export behavior and
+`wei-app` compatibility fixtures recorded, and the architecture records written, with
+no runtime change.
+
+**export-target-registry: Export-target registry and entry points.** Phase 1, the only
+Riko core work: a generic `ExportRegistry` over the shipped conversion functions plus
+lazy `riko.export_targets` entry-point discovery, covering the first two Riko pull
+requests.
+
+**site-domain-types: Site domain types.** The `SiteArtifact`, `SiteSpec`, component,
+query, materialization, and publication types from Phase 2.
+
+**site-assembly-and-schema: Site assembly, serialization, and schema.** The rest of
+Phase 2: site assembly, deterministic canonical JSON, the `site-spec-v1.json` schema,
+and route and query validation.
+
+**site-modules: Named site modules and review.** Phase 3: `sitestructure`,
+`siteartifact`, `sitespec`, `siteroutes`, and `review`, registered through the shipped
+`riko.modules` entry-point group.
+
+**approval-store: JSON approval store.** Phase 4: Git-managed review decisions bound to
+content hashes, with drafts and rejected records excluded from production output.
+
+**mithril-wei-renderer: `wei-app` compatibility exporter.** Phase 5: `pages.json`,
+collection, manifest, and blog snapshot output for the existing `wei-app`.
+
+**htpy-renderer: Direct htpy renderer.** Phase 6: static HTML from `SiteSpec` through
+pure htpy components and the sanitizer protocol.
+
+**mithril-islands: Mithril island activation.** Phase 7: island manifests and a loader
+for client-side components on htpy pages.
+
+**django-adapter: Django adapter.** Phase 8.
+
+**asgi-adapters: Starlette and FastAPI adapters.** Phase 9.
+
+**lektor-exporter: Lektor exporter.** Phase 10: record-level hybrid ownership with
+sidecar enrichment.
+
+**pelican-exporter: Pelican exporter.** Phase 11.
+
+**staticjinja-exporter: Staticjinja adapter.** Phase 12.
+
+**astro-data-adapter: Astro data adapter.** Phase 13: the complete
+`SiteSpec`, editorial content included, supplied to an Astro site that keeps its
+components and URLs. It is the one framework adapter that does not wait for the
+`wei-app` compatibility exporter: it writes the Phase 2 canonical JSON rather than
+going through the export-target registry, and its migration-parity tests stand in for
+the compatibility exporter as the stability proof.
+
+**template-package-proof: Template package proof.** Phase 14: one imported static
+template curated in GrapesJS into a versioned package, configured per site, and built
+from a complete `SiteSpec` with an events collection, proving the template-package path
+and choosing its production renderer. It waits on the named site modules and the
+approval store (draft exclusion) and gates no release; the internal template tool and
+the configurator are built outside `riko-site`.
 
 ---
 

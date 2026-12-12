@@ -423,6 +423,10 @@ def async_url_open(
     Raises:
         TypeError: If ``url`` is empty.
         RuntimeError: For a handle re-entered before the previous ``async with`` exits.
+        FileNotFoundError: If ``url`` is a local path that does not exist.
+
+        httpx.HTTPStatusError: If the response reports a client or server error (4xx or
+            5xx status).
 
     Examples:
         >>> from riko import get_path, run
@@ -483,6 +487,10 @@ async def async_url_read(
 
     Raises:
         TypeError: If ``url`` is empty.
+        FileNotFoundError: If ``url`` is a local path that does not exist.
+
+        httpx.HTTPStatusError: If the response reports a client or server error (4xx or
+            5xx status).
 
     Examples:
         >>> from riko import get_path, run

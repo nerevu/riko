@@ -118,7 +118,8 @@ execution, and verification remain separate.
 Built primarily from Core, `riko-site`, Connect/providers, artifacts, and optional AI
 enrichment. Candidate outcomes include managed data-driven websites, public
 program/resource directories, automated publishing, document/data experiences, and
-integrated reporting.
+integrated reporting. It spans both the templated MissionOps website (§7) and
+content-driven custom client websites on an extensible CMS such as Payload.
 
 These names are working strategy labels, not package names or Core API commitments.
 
@@ -234,46 +235,247 @@ competing Riko products. BYOD-heavy organizations may remain on Google Workspace
 lightweight Microsoft configuration; organization-owned-device maturity can trigger
 stronger endpoint-management options later.
 
-### Tier 1 — Essential: "Keep us running"
+### Packages
 
-For very small organizations that primarily need a competent administrator and basic
-governance. Typical scope:
+MissionOps is sold as three packages for organizations with one to five users. The
+MissionOps Sites architecture brief (`_docs/briefs/MissionOps-sites-architecture.md`)
+holds the current prices; this plan records only what each package includes.
 
-* Microsoft 365 or Google Workspace administration;
-* accounts, aliases, groups, and routine access changes;
-* MFA/security baseline and admin-role review;
-* basic shared-drive/site organization guidance;
-* routine technical support and basic AI/Gemini/Copilot use guidance;
-* periodic account/security review.
+| Service | Essential | Standard | Premium |
+| --- | --- | --- | --- |
+| Cloud security and backup | Yes | Yes | Yes |
+| Workspace management | Yes | Yes | Yes |
+| Remote support | Yes | Yes | Yes |
+| Reporting and analytics | Yes | Yes | Yes |
+| Volunteer management | | Yes | Yes |
+| AI adoption and optimization | | Yes | Yes |
+| Workflow automation | | Yes | Yes |
+| Donor management | | | Yes |
+| Application integration | | | Yes |
 
-### Tier 2 — Operations: "Help us operate better"
-
-For organizations ready to structure board/staff collaboration and automate routine
-work. Typical scope adds:
-
-* shared-drive/folder architecture and board/committee collaboration structure;
-* shared calendars, role-based groups, and governance conventions;
-* practical BYOD guidance;
-* onboarding/offboarding workflows;
-* approved AI-assisted board/operations workflows;
-* lightweight contact/volunteer forms and basic automations;
-* periodic technology/operations review.
-
-### Tier 3 — MissionOps: "Run our digital operations"
-
-For organizations that want one partner to operate the connected digital environment.
-Typical scope adds:
-
-* managed website support and data-driven publishing where appropriate;
-* donor and volunteer system integrations;
-* website forms/workflows;
-* organizational reporting/dashboarding;
-* cross-system integrations and a maintained catalog of standard automations;
-* recurring operational review and technology roadmap.
+The managed website is a separate add-on available with every package (below). The
+package sets Nerevu's ongoing operational responsibilities, not what the website can do:
+Standard adds ongoing POINT administration, and Premium adds ongoing Givebutter
+administration and cross-application integration.
 
 Large website redesigns, major migrations, custom applications, substantial data
 remediation, and bespoke integrations remain project work rather than being silently
-absorbed into a recurring tier.
+absorbed into a recurring package.
+
+### MissionOps website
+
+> **Provenance.** Folded from the MissionOps Sites briefs in `_docs/briefs/`:
+> `MissionOps-sites-architecture.md` (product, commercial model, and architecture),
+> `MissionOps-sites-differentiation.md` (competitive strategy), and
+> `MissionOps-sites.md` (the Stage 1 site and its Riko migration seam), plus
+> `riko-site-supplement-brief.md` (the template-package proof) with its tools
+> addendum `riko-site-supplement-tools-addendum.md`. They also carry
+> the site repository's implementation detail. Their tool choices are proposed
+> defaults; template licensing, provider licensing, and API access are unvalidated.
+
+**MissionOps Sites** is a managed nonprofit website service between DIY builders
+(Squarespace, Wix) and web design agencies. Positioning: *configured by you, built and
+managed by us.* A prospect picks a professionally designed template, configures it, and
+buys a package; Nerevu prepares the content, applies the branding, provisions the
+operational platforms, deploys, and maintains the site. It targets organizations
+starting without established digital infrastructure, so the site is the entry point into
+MissionOps, not a standalone build. It is a configurable managed service, not a
+general-purpose builder: no blank-canvas pages, drag-and-drop layouts, client-designed
+components, proprietary donor or volunteer platforms, or per-client application servers.
+
+**Commercial model.** The website is a flat-priced recurring add-on, identical across
+packages, plus a one-time standard setup fee waived with an annual commitment. Essential
+can be bought directly; Standard and Premium lead to an engagement request; existing
+clients can add the website alone. Standard setup covers the template license,
+configuration and implementation, existing branding, guided content preparation, basic
+POINT and Givebutter provisioning, standard integrations, CMS setup, and domain,
+hosting, and deployment. Website conversion, full copywriting, photography, brand
+identity, extensive migration, custom design, custom components, custom integrations,
+and managed content updates are billed separately, and the setup-fee waiver never covers
+them. Standard configuration is included; custom work is billable. Prices are not yet
+set and are never hard-coded.
+
+**Customer journey.** Browse the template catalog, configure it, preview it on desktop,
+tablet, and mobile, then continue to the package selector with the website add-on
+preselected; the template, its version, and the configuration carry into checkout or the
+engagement request. After launch the client gets the editorial CMS, an integrated visual
+configurator for standard design changes, the operational platforms, preview and publish
+controls, and ongoing support.
+
+**Templates.** Third-party designs (ThemeForest HTML/Figma, Webflow, and similar
+catalogs) are converted progressively, starting with a small diverse set, by
+*faithful adaptation*: the visual identity, typography, colors, and compositions
+survive, while the implementation moves onto shared Astro foundations with better
+accessibility and responsiveness. Conversion is semi-automated (Claude-assisted, tested,
+human visual review) and produces a versioned template package with its layouts,
+components, variants, tokens, theme presets, configuration options, demo content,
+license provenance, tests, and visual baselines. Every template supports one standard
+nonprofit page set (Home, About, Programs, People, Events, News, Volunteer, Donate,
+Contact) over one shared content model. A third-party template's components stay in that
+template; only Nerevu-original components and open-source primitives are shared across
+templates. License negotiation is handled outside this plan, but catalog publication and
+client deployments wait on confirmed rights. An alternative path for the SiteSpec-driven
+stage is under proof: an internal operator imports a static HTML template into GrapesJS,
+curates it into a versioned package of slots, variants, and bindings, and `riko-site`
+builds the configured site from it (`riko-site.md` Phase 14, the
+`template-package-proof` slice). Stage 1 stays on Astro either way.
+
+**Configurator.** A constrained configurator reads each template package's declared
+capabilities rather than hard-coding options: themes, palettes, font pairings, section
+variants, section order and visibility, and enabled pages, with site-wide defaults and
+page-level overrides only; individual records carry content, never design. The public
+configurator uses fictional content, needs no account, and is a sales and requirements
+tool; the post-launch configurator reuses it on the client's real content with drafts,
+preview, publication, and rollback. The public preview, the post-launch preview, and the
+production site share one rendering implementation, and equivalent output for the same
+configuration and content is the critical acceptance criterion. Changing appearance
+never alters record ids, URLs, editorial records, or operational data. Page enablement
+is site configuration (`site.yml`) that Stage 2's `riko-site` reads, so the `SiteSpec`
+route list already omits disabled pages; on the Astro path, theme, variants, and section
+order are appearance configuration (`appearance.yml`) that only Astro reads.
+
+**Stack and stages.** Proposed defaults: Astro renders, Mithril drives the
+configurator, TypeScript and Vite throughout, design tokens as CSS custom properties,
+Pages CMS or Sveltia CMS (decided by `cms-evaluation` below) over Git-managed
+Markdown/YAML/JSON, POINT for volunteers, Givebutter for donors and fundraising, static
+hosting, and CI builds. The component foundation, preview mechanism, hosting, and
+checkout provider are still to be evaluated. Static-first, with no per-client
+application server or CMS database. The offering is staged so revenue never waits on
+unreleased Riko work:
+
+```text
+Stage 1  connected website   Astro reads the CMS content directly; native
+                             POINT/Givebutter widgets; no Riko dependency
+Stage 2  automated website   Riko assembles the complete SiteSpec from editorial
+                             content and operational data; Astro renders it
+Stage 3  intelligent website provider API adapters, cross-platform impact reporting,
+                             approved AI-assisted content, interactive directories
+```
+
+Stage 1 establishes only record identity and semantic content conventions compatible
+with riko-site (stable ids, record types, references, publication state, route
+conventions, ownership, provider-independent component properties). It does not
+reproduce SiteSpec. Stage 2 replaces the data-loading and assembly layer without
+changing editor content, URLs, CMS configuration, appearance configuration, or
+presentation components; the technical contract is `riko-site.md` (Astro data adapter
+phase) and its release is M10 in `implementation-sequence.md`.
+
+**Ownership and operations.** Each client has an independent repository that depends on
+its selected template and pinned shared packages, never the whole catalog or per-client
+component forks. Clients own their content, media, and delivered implementation, subject
+to template licenses; Nerevu owns its shared libraries, original designs, configurator,
+and tooling. On cancellation the client receives enough source, configuration, content,
+assets, and rights to run the site independently, so handoff never depends on a
+subscriber-only package registry. Publishing is draft, preview, then explicit publish,
+keeping the last good site on failure and supporting rollback; managed updates ship
+compatible fixes and options but need approval for significant visual changes.
+Recurring service covers hosting, CMS and configurator access, maintenance, standard
+integrations, scheduled synchronization, automated publishing, and shared template
+updates.
+
+**Client experience and positioning.** The Git-backed CMS (Pages CMS or Sveltia) is
+already the user-friendly facade over Git: clients fill in forms and publish, never
+touching repositories, commits, Astro, or deployment. Nerevu builds no further editorial
+interface over it. The one client-facing addition is the constrained appearance
+configurator above, which edits supported design options, not content. Beyond that, once
+clients regularly use several applications, a branded launchpad may link the CMS,
+configurator, POINT, Givebutter, reporting, workspace, and support, with no backend of
+its own; a unified administration interface across those systems is deferred. The
+`MissionOps-sites.md` brief's "Client editing experience" section holds the intended
+flows, which still need validating with a real nontechnical user.
+
+The contrast with a content-driven custom client website, backed by an extensible CMS
+such as Payload (blocks, drafts and versions, live preview wired to Astro, custom
+collections and relationships, users and permissions), is editorial freedom, not ease
+of use:
+
+| | MissionOps | Custom client website |
+| --- | --- | --- |
+| Selling | Managed digital operations | Custom digital platform |
+| Design | Licensed templates; client picks supported variants | Bespoke; client arranges available blocks |
+| CMS | Lightweight editorial interface, predefined forms | Extensible application backend |
+| Client autonomy | Content plus supported design configuration | Content and application-level |
+| Operational data | Standardized: POINT, Givebutter | Client-specific collections |
+| Publishing latency | Build and deploy time | Immediate with SSR; rebuild with SSG |
+| Maintenance | Nerevu | Nerevu or the client's technical team |
+| Revenue | Primarily recurring | Primarily project plus maintenance |
+| Scalability | High | Moderate |
+
+MissionOps deliberately restricts what clients manage; the custom website gives them
+more autonomy. Custom client websites belong to Digital Experience Automation project
+work (§4), not a MissionOps package.
+
+**Competitive strategy.** Wired Impact is the benchmark for managed nonprofit websites;
+Firespring and NonprofitWebsites are the other direct competitors, and DIY builders,
+WordPress, freelancers, agencies, and AI site generators compete indirectly. AI is
+making initial site creation cheap, so MissionOps differentiates on what happens before
+and after generation: configure and preview before buying, professional templates
+without bespoke design cost, connected nonprofit operations, a site kept current by
+operational data, client ownership and portability, controlled flexibility, and
+transparent purchasing. It competes on total first-year cost against managed providers,
+never on subscription price against DIY builders, and accepts weaker design freedom,
+marketing depth, and bespoke flexibility rather than chasing parity. Templates attract
+customers; managed services retain them; operational integration and automation make the
+offering defensible. Unreleased automated publishing is never marketed as existing. The
+differentiation brief holds the competitor table, pricing benchmarks, trade-offs, and
+messaging.
+
+**Unresolved decisions.** Checkout must validate pricing and configuration server-side
+and verify payment before provisioning, which sits awkwardly with static-first and no
+application server; the checkout provider decides how. Also open: the component
+foundation, the preview mechanism (which Astro components can re-render in the
+browser), how each CMS candidate hosts the post-launch configurator, template licensing
+and GrapesJS Studio SDK license terms, and the Stage 2 renderer for template packages
+(Astro, Handlebars, or Jinja), which the template-package proof decides.
+
+**Site-repository plan.** The architecture brief's evaluation slices (component
+foundation, template conversion, configuration contract, shared rendering, CMS,
+publishing, commercial funnel, provisioning, package management, Riko integration) and
+its seven phases (technical foundation, public configurator, commercial funnel, managed
+delivery, client administration, operational scaling, data-driven publishing) are the
+`missionops-sites` repository's own plan. Only the two slices below are tracked here,
+because Riko's M10 depends on them; the catalog, configurator, funnel, and provisioning
+stay off the M10 path.
+
+#### Planning slices
+
+<!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
+| Slice | Lands with | Status |
+| --- | --- | --- |
+| [cms-evaluation · MissionOps CMS evaluation](#planning-slices) |  | Planned |
+| [missionops-site · MissionOps connected website](#planning-slices) |  | Planned |
+<!-- /planning-slices -->
+
+**cms-evaluation: MissionOps CMS evaluation.** A one-working-day timebox that picks the
+default editorial interface for Stage 1: Pages CMS or Sveltia CMS (with Sveltia CMS
+Additions), each configured against the same minimal Astro site and shared Markdown/YAML
+schemas. Its first criterion is whether a nontechnical nonprofit executive director can
+manage the website without understanding or encountering Git concepts, tested with an
+actual nontechnical user. It also compares client experience (including whether the
+editor lives at the organization's own `/admin` URL), administration, security,
+editorial workflow (drafts, preview, and explicit publication rather than publishing on
+every save, which counts against Pages CMS's save-to-branch model), integration with the
+post-launch configurator (directly, or the smallest authenticated integration), content
+portability (stable ids and riko-site compatibility), operating costs at 1, 10, and 50
+sites, and maintainability, and delivers both configurations, an evaluation matrix, the
+recommendation, and a migration path between the two. Pages CMS stays the default
+unless Sveltia's benefits justify its extra authentication infrastructure. It needs no
+Riko work and gates no Riko release. The `MissionOps-sites.md` brief's "CMS evaluation"
+section holds the full scope, constraints, and exit criteria.
+
+**missionops-site: MissionOps connected website.** Stage 1, built in the
+`missionops-sites` repository with no Riko work: the shared Astro components and the
+first converted template package, validated content collections over the shared
+nonprofit content model, the chosen CMS's configuration, native POINT and Givebutter
+widgets, static hosting and deployment, per-organization branding, and onboarding
+documentation, proven by one production client site. Its content schemas fix the stable
+record ids, record types, references, publication field, and URL rules, and its shared
+components fix the normalized property interfaces. The template catalog, configurator,
+commercial funnel, and provisioning automation are outside it. It waits on
+`cms-evaluation` because the CMS choice shapes its configuration and onboarding. The
+`MissionOps-sites.md` brief's "Initial Acceptance Criteria" section is its exit.
+`riko-site.astro-data-adapter` waits on it: the adapter maps `SiteSpec` onto those
+interfaces, and its migration-parity tests compare against this site.
 
 ## 8. Nonprofit data and automation opportunities
 
@@ -316,6 +518,14 @@ documentation and upgrade path
 real customer/internal operating evidence
 supportable observability and failure handling
 ```
+
+MissionOps Sites proves its differentiators commercially through funnel conversion
+(catalog visitor to configuration, configuration to package selector, selector to
+purchase), delivery efficiency (template conversion hours, implementation hours, time
+from purchase to launch, monthly support hours per client), and economics and retention
+(first-year contribution margin under the setup-fee waiver, website add-on attachment,
+package upgrades, client retention, automated content adoption). Baselines come from the
+first client engagements before any numeric target is set.
 
 A hosted control plane additionally needs tenancy isolation, identity/access management,
 evidence retention policy, runner security, billing/entitlement design, and operational

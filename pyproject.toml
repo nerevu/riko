@@ -166,7 +166,7 @@ extend-select = [
     "S",    # flake8-bandit
     "T20",  # flake8-print
     "TC",   # flake8-typing-imports
-    "TID251",  # banned-api: typing.cast (see banned-api below)
+    "TID251",  # banned-api: typing.cast, contextlib closers (see banned-api below)
     "TID252",  # relative-imports: no parent-relative imports
     "UP",   # pyupgrade
     "W",    # pycodestyle warnings
@@ -216,6 +216,8 @@ max-returns = 1
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "typing.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
 "typing_extensions.cast".msg = "Narrow the value instead; keep a needed cast as `typing.cast(...)  # noqa: TID251`."
+"contextlib.aclosing".msg = "A close failure would replace the error already raised; use `maybe_aclosing` (`riko.bado._aiterutils`), which notes it."
+"contextlib.closing".msg = "A close failure would replace the error already raised; use `maybe_closing` (`riko.base._iterutils`), which notes it."
 
 [tool.ruff.lint.isort]
 known-first-party = ["riko"]
@@ -229,7 +231,7 @@ split-on-trailing-comma = false
     "S101",   # Use of `assert` detected
     "S102",   # Use of `exec` detected
     "RUF029",  # unused-async
-    "TID251",  # typing.cast is banned in riko/ only
+    "TID251",  # banned APIs (typing.cast, contextlib closers) apply to riko/ only
 ]
 
 "riko/**/*" = [
@@ -240,7 +242,7 @@ split-on-trailing-comma = false
     "D101",   # undocumented-public-class (the docs standard covers riko/ only)
     "D102",   # undocumented-public-method
     "D103",   # undocumented-public-function
-    "TID251",  # typing.cast is banned in riko/ only
+    "TID251",  # banned APIs (typing.cast, contextlib closers) apply to riko/ only
 ]
 
 "conftest.py" = [
@@ -403,26 +405,26 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 283
-uncovered-lowered = 2026-12-08
+uncovered = 267
+uncovered-lowered = 2026-12-12
 
 [tool.riko.escapes]
 # `manage lint --escapes` ceilings: .basedpyright/baseline.json entries and
 # `# noqa: TID251` casts in riko/
 any = 121
 any-lowered = 2026-12-02
-casts = 54
-casts-lowered = 2026-12-02
+casts = 51
+casts-lowered = 2026-12-12
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling
-chains = 6
-chains-lowered = 2026-12-01
+chains = 4
+chains-lowered = 2026-12-10
 
 [tool.riko.modules]
 # `manage lint --module-lines` ceiling: the longest package module's line count
-lines = 2179
-lines-lowered = 2026-12-04
+lines = 2161
+lines-lowered = 2026-12-10
 
 [tool.riko.tests]
 # `manage lint --tests` ceiling: the longest tier test file's line count

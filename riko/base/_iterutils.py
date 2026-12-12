@@ -545,27 +545,162 @@ def fan_out[T](func: Callable[[T], T], item: T, *keys: int) -> Iterator[tuple[in
             raise PipelineError(msg.format(name, key)) from error
 
 
-def log_failure(error: BaseException | None, failure: BaseException, msg: str) -> None:
+def with_cause[E: BaseException](error: E, cause: BaseException) -> E:
     """
-    Logs a failure and notes it on the error it accompanies when there is one.
+    Sets ``cause`` as the reason ``error`` is raised.
+
+    Use this to store a new error in place of a caught one. E.g., if a read fails, and
+    you want subsequent reads to raise a "stream closed" error caused by the failure.
+
+    Use ``raise error from cause`` instead if you don't need to store ``error``. Use
+    ``raise_translated`` instead to only translate some caught errors.
 
     Args:
-        error: The error initially raised, if any.
-        failure: The last error raised.
-        msg: What caused ``failure``.
+        error: The error to raise in ``cause``'s place.
+        cause: The error that ``error`` translates.
+
+    Returns:
+        ``error``, with ``cause`` as its ``__cause__``.
 
     Examples:
-        >>> error = ValueError("read failed")
-        >>> log_failure(error, OSError("close failed"), "closing the source")
-        >>> error.__notes__
-        ["closing the source also failed: OSError('close failed')"]
+        >>> try:
+        ...     raise OSError("read failed")
+        ... except OSError as cause:
+        ...     stored = with_cause(RuntimeError("stream closed"), cause)
+        >>>
+        >>> try:
+        ...     raise stored
+        ... except RuntimeError as error:
+        ...     error.__cause__, error.__context__
+        (OSError('read failed'), None)
+
+    """
+    error.__cause__ = cause
+    return error
+
+
+def raise_stored(failure: BaseException) -> NoReturn:
+    """
+    Raises a stored ``failure`` with the context it was stored with.
+
+    Use this to reraise a caught error while handling another error. E.g., if a read
+    fails, and you want the next read to raise that same error from an ``except`` block.
+    A plain ``raise`` would replace ``failure``'s context with the error being handled.
+
+    Use ``raise_failures`` instead to raise failures from the current call, or
+    ``raise_translated`` to only translate some caught errors.
+
+    Args:
+        failure: The stored error to raise.
+
+    Raises:
+        BaseException: ``failure`` with its context intact.
+
+    Examples:
+        >>> try:
+        ...     raise TimeoutError("connection timed out")
+        ... except TimeoutError:
+        ...     try:
+        ...         raise OSError("read failed")
+        ...     except OSError as failure:
+        ...         stored = failure
+        >>>
+        >>> try:
+        ...     try:
+        ...         raise ValueError("bad item")
+        ...     except ValueError:
+        ...         raise_stored(stored)
+        ... except OSError as error:
+        ...     error.__cause__, error.__context__
+        (None, TimeoutError('connection timed out'))
+
+    """
+    context = failure.__context__
+
+    try:
+        raise failure
+    finally:
+        if context is not None:
+            failure.__context__ = context
+
+
+def raise_translated(error: BaseException | None, cause: BaseException) -> NoReturn:
+    """
+    Raises ``error`` from ``cause``, or ``cause`` itself if there is no ``error``.
+
+    Use this to translate only some of the errors an ``except`` block catches. E.g., if
+    a read fails, and you want a "stream closed" error only when the read overflowed,
+    while any other failure propagates as is.
+
+    Use ``raise error from cause`` instead to translate every caught error. To store
+    ``error`` and raise it later, use ``with_cause``. To reraise a stored error, use
+    ``raise_stored``. To raise failures from the current call, use ``raise_failures``.
+
+    Args:
+        error: The error to raise in ``cause``'s place, or ``None`` to raise ``cause``.
+        cause: The caught error that ``error`` translates.
+
+    Raises:
+        BaseException: ``error`` with ``cause`` as its ``__cause__``, else ``cause``.
+
+    Examples:
+        >>> try:
+        ...     try:
+        ...         raise OSError("read failed")
+        ...     except OSError as cause:
+        ...         raise_translated(RuntimeError("stream closed"), cause)
+        ... except RuntimeError as error:
+        ...     error.__cause__, error.__context__
+        (OSError('read failed'), OSError('read failed'))
+        >>>
+        >>> try:
+        ...     try:
+        ...         raise OSError("read failed")
+        ...     except OSError as cause:
+        ...         raise_translated(None, cause)
+        ... except OSError as error:
+        ...     error.__cause__, error.__context__
+        (None, None)
 
     """
     if error is None:
-        logger.warning(f"{msg} failed", exc_info=failure)
+        raise cause
     else:
-        error.add_note(f"{msg} also failed: {failure!r}")
-        logger.warning(" ".join(error.__notes__), exc_info=failure)
+        raise error from cause
+
+
+def log_failures(
+    msg: str, *failures: BaseException, primary: BaseException | None = None
+) -> None:
+    """
+    Logs ``failures`` and notes each on ``primary``, if given.
+
+    Use this when ``primary`` must stay the raised error, or nothing should raise. E.g.,
+    if a read fails, and you want it raised even when the close after it fails.
+
+    To raise failures when there is no ``primary``, use ``raise_failures``. When a
+    failure is why an error is raised, use ``with_cause`` or ``raise ... from``.
+
+    Args:
+        msg: What caused ``failures``.
+        failures: The raised errors.
+
+    Keyword Args:
+        primary: The error that stays primary, if any.
+
+    Examples:
+        >>> error = OSError("read failed")
+        >>> log_failures("closing", OSError("close failed"), primary=error)
+        >>> error.__notes__
+        ["closing also failed: OSError('close failed')"]
+
+    """
+    for failure in failures:
+        if primary is None:
+            logger.warning(f"{msg} failed", exc_info=failure)
+        else:
+            primary.add_note(f"{msg} also failed: {failure!r}")
+            logger.warning(" ".join(primary.__notes__), exc_info=failure)
 
 
 @overload
@@ -586,47 +721,57 @@ def raise_failures(
     reraise: bool = False,
 ) -> None:
     """
-    Notes and logs failures on the primary error when there is one, else raises them.
+    Raises ``failures``, or logs and notes each on ``primary``, if given.
 
-    A ``GeneratorExit`` primary counts as none, since closing a generator discards it
-    and every note with it.
+    Use this when failures must raise unless there is a ``primary``. E.g., if a close
+    fails, and you want it raised unless a read failed first.
+
+    To never raise, use ``log_failures``. To raise an error stored from an earlier call,
+    use ``raise_stored``. When a failure is why an error is raised, use ``with_cause``,
+    ``raise_translated``, or ``raise ... from``.
+
+    Closing a generator discards its exception and notes, so a ``GeneratorExit`` doesn't
+    count as ``primary``.
 
     Args:
         msg: What caused ``failures``.
         failures: The raised errors.
 
     Keyword Args:
-        primary: The main error, if any.
+        primary: The error that stays primary, if any.
         reraise: Whether to raise ``primary`` after noting failures (default: False).
 
     Raises:
         BaseException: ``primary``, when ``reraise`` is True.
-        Exception: Failure, when there is only one and no ``primary``.
-        ExceptionGroup: All failures, when there are multiple and no ``primary``.
+        Exception: The failure, when there is one and no ``primary``.
+        ExceptionGroup: The failures, when there are several and no ``primary``.
 
     Examples:
-        >>> failures = [OSError("a"), OSError("b")]
-        >>> error = ValueError("read failed")
-        >>> raise_failures("closing the stream", *failures, primary=error)
-        >>> len(error.__notes__)
-        2
+        >>> failures = [OSError("flush failed"), OSError("close failed")]
+        >>> error = OSError("read failed")
+        >>> raise_failures("closing", *failures, primary=error)
+        >>> for note in error.__notes__:
+        ...     print(note)
+        closing also failed: OSError('flush failed')
+        closing also failed: OSError('close failed')
         >>> try:
-        ...     raise_failures("closing the stream", *failures)
+        ...     raise_failures("closing", *failures)
         ... except ExceptionGroup as group:
-        ...     print(group.message, group.exceptions)
-        multiple errors closing the stream (OSError('a'), OSError('b'))
+        ...     print(group.message)
+        ...     group.exceptions
+        multiple errors closing
+        (OSError('flush failed'), OSError('close failed'))
 
     """
     if primary is not None and not isinstance(primary, GeneratorExit):
-        for failure in failures:
-            log_failure(primary, failure, msg)
+        log_failures(msg, *failures, primary=primary)
     elif len(failures) == 1:
         raise failures[0]
     elif failures:
         raise ExceptionGroup(f"multiple errors {msg}", failures)
 
     if reraise and primary is not None:
-        raise primary
+        raise_stored(primary)
 
 
 def has_open_resource(values: Iterable[object], *ignored: type) -> bool:
@@ -796,7 +941,7 @@ class auto_close[T]:  # noqa: N801
             try:
                 self.close()
             except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failure(primary, failure, "closing the stream")
+                log_failures("closing the stream", failure, primary=primary)
 
             raise
 

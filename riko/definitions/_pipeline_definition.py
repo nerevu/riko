@@ -41,6 +41,7 @@ from riko.types._streams import Item, T_co
 from riko.types._workflow import OUT, Endpoint
 
 from ._context import Context
+from ._inputs import input_schemas_converter, validate_shared_schemas
 from ._module_definition import get_callable_name
 from ._nodes import CallableNode, ModuleNode, WriteNode
 from ._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
@@ -481,15 +482,15 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
         match the ``InputSchema``).
 
         Keyword Args:
-            schemas: Each input's schema, keyed by input name. They replace existing
-                input schemas.
+            schemas: Each input's schema, keyed by input name. They add to the
+                existing input schemas. You can give an input the schema it already has.
 
         Returns:
             A new pipeline whose workflow gives its inputs the schemas.
 
         Raises:
             InvalidPipelineError: If an input's schema is neither a mapping nor
-                JSON-native.
+                JSON-native, or differs from the schema the input already has.
 
         Examples:
             >>> conf = {"url": {"input": "feed"}}
@@ -500,6 +501,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
         """
         flow = self.workflow
+        validate_shared_schemas(flow.input_schemas, input_schemas_converter(schemas))
         merged: InputSchemas = {**flow.input_schemas, **schemas}
         return evolve(self, workflow=evolve(flow, input_schemas=merged))
 

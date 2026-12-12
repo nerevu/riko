@@ -289,6 +289,8 @@ IN_PATH_CITATIONS = [
     pytest.param("TestAlpha::test_one` in `public/test_beta.py", True, id="moved"),
     pytest.param("test_one` in `public/test_beta.py", True, id="bare-moved"),
     pytest.param("test_two` in `public/test_alpha.py", True, id="bare-gone"),
+    pytest.param("public/test_alpha.py::test_top", False, id="classless"),
+    pytest.param("tests/public/test_alpha.py::test_two", True, id="classless-gone"),
 ]
 
 
@@ -835,9 +837,31 @@ class TestTermLint:
         found = [(issue.lineno, issue.found) for issue in gen_phrase_issues(source)]
         assert found == [(3, "sub-pipeline")]
 
+    def test_lint_exits_by_whether_issues_were_found(
+        self, tmp_path: Path, capsys
+    ) -> None:
+        clean, flagged = tmp_path / "CLEAN.rst", tmp_path / "GUIDE.rst"
+        clean.write_text("Nothing to see.\n", encoding="utf-8")
+        flagged.write_text("Run a sub-pipeline.\n", encoding="utf-8")
+
+        assert _lint._lint_terms(str(clean)) == 0
+        assert _lint._lint_terms(str(flagged)) == 1
+        assert "GUIDE.rst" in capsys.readouterr().out
+
 
 class TestLiteralLint:
     """The inline-literal quoting lint check."""
+
+    def test_lint_exits_by_whether_issues_were_found(
+        self, tmp_path: Path, capsys
+    ) -> None:
+        clean, flagged = tmp_path / "CLEAN.rst", tmp_path / "GUIDE.rst"
+        clean.write_text("Nothing to see.\n", encoding="utf-8")
+        flagged.write_text("Pass ``'list'``.\n", encoding="utf-8")
+
+        assert _lint._lint_literals(str(clean)) == 0
+        assert _lint._lint_literals(str(flagged)) == 1
+        assert "GUIDE.rst" in capsys.readouterr().out
 
     def test_python_strings_and_comments_are_checked_but_code_is_not(
         self, tmp_path: Path

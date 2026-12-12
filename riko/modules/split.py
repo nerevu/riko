@@ -36,18 +36,19 @@ from riko.base._logging import get_logger
 from riko.base._tee import Tee, TeeLimits
 from riko.types._options import DecorationOptions, Defaults
 
-from ._decorators import splitter
+from ._decorators import splitter, takes_tee
 
 if TYPE_CHECKING:
     from logging import Logger
 
+    from riko.bado._concurrent import StartSoon
     from riko.coercion._configs import SplitObjconf
     from riko.types._streams import AsyncCascade, Cascade, Feed, Stream
     from riko.types._wrappers import PipeTuples
 
 logger: Logger = get_logger(__name__)
 
-OPTS: DecorationOptions = DecorationOptions(takes_tee_limits=True)
+OPTS: DecorationOptions = DecorationOptions()
 DEFAULTS: Defaults = {"splits": 2, "isolate": True}
 
 
@@ -57,6 +58,7 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
     tuples: PipeTuples,
     *,
     tee_limits: TeeLimits | None = None,
+    tee_start_soon: StartSoon | None = None,
     **kwargs: object,
 ) -> AsyncCascade:
     """
@@ -77,6 +79,11 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
             checks the source for another item before failing (see ``TeeLimits``). A
             pipeline run passes its ``branch_buffer`` override and ``strict`` setting.
             Default: None, i.e., ``RIKO_BRANCH_BUFFER`` items, not strict.
+
+        tee_start_soon: Reads the source in its own task so that a branch cancelled
+            mid-read doesn't disturb its siblings. A pipeline run that reads inputs
+            concurrently passes its own. Default: None, i.e., the branch that needs the
+            item reads it.
 
     Returns:
         An async iterator over the branches. Each is an async stream of the input.
@@ -103,7 +110,8 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
     """
     buffer = settings.branch_buffer
     limits = TeeLimits(buffer=buffer) if tee_limits is None else tee_limits
-    tee = AsyncTee(as_async(stream), isolate=bool(objconf.isolate), limits=limits)
+    isolate, source = bool(objconf.isolate), as_async(stream)
+    tee = AsyncTee(source, isolate=isolate, limits=limits, start_soon=tee_start_soon)
     branches = tuple(tee.branch() for _ in range(int(objconf.splits)))
     return as_async(branches)
 
@@ -158,6 +166,7 @@ def parser(
     return iter(tuple(tee.branch() for _ in range(int(objconf.splits))))
 
 
+@takes_tee
 @splitter(DEFAULTS, is_async=True, **OPTS)
 async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
     """
@@ -204,6 +213,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> AsyncCascade:
     return await async_parser(*args, **kwargs)
 
 
+@takes_tee
 @splitter(DEFAULTS, **OPTS)
 def pipe(*args: Any, **kwargs: object) -> Cascade:
     """

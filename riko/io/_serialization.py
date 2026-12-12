@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Final
 from meza import convert as cv
 from meza import fntools as ft
 
+from riko.base._funcutils import compose_inner
 from riko.base._guards import require_mapping
-from riko.base._iterutils import sort_stably
+from riko.base._iterutils import raise_translated, sort_stably
 from riko.base._typing import require_enum
 from riko.types._enums import Formats
 from riko.types._frozendict import thaw
@@ -28,18 +29,19 @@ else:
     from csv2ofx.utils import gen_data
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
 
     from riko.types._streams import Items
     from riko.types._wrappers import ConversionFunc, ConversionOutput
+
+_SHAPED_FORMATS = frozenset({Formats.GEOJSON, Formats.OFX, Formats.QIF})
+_FINANCE_MSG = "The {} converter is unavailable. Install riko with the 'finance' extra."
 
 
 def records2ofx(items: Items, **_: object) -> Iterable[str]:
     """Serializes items as OFX. Registered only with the ``finance`` extra."""
     if not (OFX and gen_data):
-        raise RuntimeError(
-            "The ofx converter is unavailable. Install riko with the 'finance' extra."
-        )
+        raise RuntimeError(_FINANCE_MSG.format("ofx"))
 
     ofx = OFX(mapping)
     groups = ofx.gen_groups(items)
@@ -52,9 +54,7 @@ def records2ofx(items: Items, **_: object) -> Iterable[str]:
 def records2qif(items: Items, **_: object) -> Iterable[str]:
     """Serializes items as QIF. Registered only with the ``finance`` extra."""
     if not (QIF and gen_data):
-        raise RuntimeError(
-            "The qif converter is unavailable. Install riko with the 'finance' extra."
-        )
+        raise RuntimeError(_FINANCE_MSG.format("qif"))
 
     qif = QIF(mapping)
     groups = qif.gen_groups(items)
@@ -62,6 +62,44 @@ def records2qif(items: Items, **_: object) -> Iterable[str]:
     cleaned_trxns = qif.clean_trxns(trxns)
     data = gen_data(cleaned_trxns)
     return chain(qif.gen_body(data), qif.footer())
+
+
+def _build_shape_error(fmt: Formats, cause: KeyError | AttributeError) -> TypeError:
+    """Builds the error for items that lack a field the ``fmt`` converter reads."""
+    msg = "Items do not fit the {} format: a field is missing or the wrong type ({!r})"
+    return TypeError(msg.format(fmt, cause))
+
+
+class _RecordedItems[T]:
+    """Iterates items and records the exception their source raises."""
+
+    def __init__(self, items: Iterable[T]) -> None:
+        self.items = items
+        self.failure: BaseException | None = None
+
+    def __iter__(self) -> Iterator[T]:
+        try:
+            yield from self.items
+        except BaseException as error:
+            self.failure = error
+            raise
+
+    def build_error(
+        self, fmt: Formats, cause: KeyError | AttributeError
+    ) -> TypeError | None:
+        """Builds a shape ``TypeError``, or ``None`` if the source raised ``cause``."""
+        shaped = fmt in _SHAPED_FORMATS and cause is not self.failure
+        return _build_shape_error(fmt, cause) if shaped else None
+
+
+def _gen_shape_checked[T](
+    fmt: Formats, lines: Iterable[str], recorded: _RecordedItems[T]
+) -> Iterator[str]:
+    """Generates ``lines`` and raises a missing-field error as ``TypeError``."""
+    try:
+        yield from lines
+    except (KeyError, AttributeError) as cause:
+        raise_translated(recorded.build_error(fmt, cause), cause)
 
 
 class _SortedSetEncoder(ft.CustomEncoder):
@@ -227,6 +265,10 @@ def serialize_items(items: Items, fmt: Formats, **kwargs: object) -> ConversionO
     Raises:
         ValueError: If no converter is registered for ``fmt``.
 
+        TypeError: If an item is not a mapping, or lacks a field ``fmt`` needs (e.g.
+            ``type`` for ``geojson``). Raises when read for ``ofx``/``qif``, else when
+            building the output.
+
     Examples:
         >>> from json import loads
         >>> from riko import Formats
@@ -238,19 +280,26 @@ def serialize_items(items: Items, fmt: Formats, **kwargs: object) -> ConversionO
 
     """
     convert = _require_converter(fmt)
-    thawed = (
-        thaw(require_mapping(item, what="item", error=TypeError)) for item in items
-    )
+    thaw_mappings = compose_inner(thaw, require_mapping, what="item", error=TypeError)
+    thawed = map(thaw_mappings, items)
     first = next(thawed, None)
 
     if first is None and fmt == Formats.GEOJSON:
         result = build_empty_geojson(**kwargs)
     else:
         stream = thawed if first is None else chain([first], thawed)
+        recorded = _RecordedItems(stream)
 
         try:
-            result = convert(stream, **kwargs)
+            converted = convert(iter(recorded), **kwargs)
         except StopIteration:
-            result = StringIO()
+            converted = StringIO()
+        except (KeyError, AttributeError) as cause:
+            raise_translated(recorded.build_error(fmt, cause), cause)
+
+        if isinstance(converted, StringIO) or fmt not in _SHAPED_FORMATS:
+            result = converted
+        else:
+            result = _gen_shape_checked(fmt, converted, recorded)
 
     return result

@@ -32,6 +32,7 @@ from attrs import define, field
 from fastjsonschema import JsonSchemaDefinitionException, JsonSchemaValueException
 from fastjsonschema import compile as fjs_compile
 
+from riko.base._canonical import canonical_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
 from riko.base._guards import is_known_sequence, is_mapping, require_mapping
@@ -101,6 +102,28 @@ def _input_schemas_freezer(value: InputSchemasLike) -> FrozenInputSchemas:
 input_schemas_converter = mapping_converter(
     _input_schemas_freezer, InputSchemasLike, what="Workflow 'input_schemas'"
 )
+
+
+def validate_shared_schemas(
+    schemas: FrozenInputSchemas, others: FrozenInputSchemas
+) -> None:
+    """
+    Validates that ``others`` gives each shared input the schema ``schemas`` has.
+
+    Args:
+        schemas: The input schemas already declared, keyed by input name.
+        others: The input schemas to add, keyed by input name.
+
+    Raises:
+        InvalidPipelineError: If a common input gets different schemas.
+
+    """
+    common = set(others).intersection(schemas)
+    clash = [k for k in common if canonical_key(schemas[k]) != canonical_key(others[k])]
+
+    if clash:
+        msg = f"workflows give input(s) different schemas: {sorted(clash)}"
+        raise InvalidPipelineError(msg)
 
 
 def _admit_null(raw: object) -> object:

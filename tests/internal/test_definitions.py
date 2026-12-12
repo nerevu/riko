@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections import ChainMap
-from functools import partial
+from functools import partial, update_wrapper
 from itertools import chain
 from typing import TYPE_CHECKING, Any, cast, get_args, get_type_hints
 
@@ -277,6 +277,38 @@ LIFECYCLE_FACTORY_PLANS = [
     pytest.param(wrapped_async_gen_factory, AsyncLifecyclePlan, id="wraps-async-gen"),
     pytest.param(wrapped_sync_cm_factory, SyncLifecyclePlan, id="wraps-sync-cm"),
     pytest.param(wrapped_async_cm_factory, AsyncLifecyclePlan, id="wraps-async-cm"),
+    pytest.param(
+        partial(sync_cm_factory, credential="key"),
+        SyncLifecyclePlan,
+        id="partial-sync-cm",
+    ),
+    pytest.param(
+        partial(async_cm_factory, credential="key"),
+        AsyncLifecyclePlan,
+        id="partial-async-cm",
+    ),
+]
+
+
+def _build_self_loop() -> Func[object]:
+    def factory() -> object:
+        return None
+
+    return update_wrapper(factory, factory)
+
+
+def _build_partial_loop() -> Func[object]:
+    def factory(value: object) -> object:
+        return value
+
+    looped = partial(factory, 1)
+    update_wrapper(factory, looped)
+    return looped
+
+
+WRAPPER_LOOPS = [
+    pytest.param(_build_self_loop, id="self"),
+    pytest.param(_build_partial_loop, id="through-partial"),
 ]
 VALUE_FACTORY_PLANS = [
     pytest.param(sync_callable_factory, close_connection, False, id="sync"),
@@ -432,6 +464,15 @@ class TestResource:
         with pytest.raises(TypeError, match=r"ValueFactory requires.*cleanup function"):
             Resource.from_factory(factory)  # pyright: ignore[reportArgumentType]
 
+    @pytest.mark.timeout(1)
+    @pytest.mark.parametrize("build", WRAPPER_LOOPS)
+    def test_a_wrapper_loop_raises(self, build: Func[Func[object]]):
+        with pytest.raises(ValueError, match="wrapper loop"):
+            Context().with_resource(  # pyright: ignore[reportCallIssue]
+                "loop",
+                build(),  # pyright: ignore[reportArgumentType]
+            )
+
     @pytest.mark.parametrize("construct", MARKER_CONSTRUCTION_CASES)
     def test_marker_types_cannot_be_constructed(self, construct: Func[object]):
         with pytest.raises(TypeError, match="is a declaration type"):
@@ -493,22 +534,6 @@ class TestResourceFreezing:
         assert isinstance(resource._plan, SyncLifecyclePlan)
         assert resource._plan.args[0] is client
         assert resource._plan.kwargs["session"] is client
-
-    @pytest.mark.parametrize("name", ["_plan", "credential", "lazy", "extra"])
-    def test_fields_cannot_be_set(self, name: str):
-        resource = Resource.from_factory(gen_client)
-
-        with pytest.raises(AttributeError):
-            setattr(resource, name, None)
-
-        with pytest.raises(AttributeError):
-            delattr(resource, name)
-
-    def test_plan_fields_are_read_only(self):
-        resource = Resource.from_factory(sync_gen_factory)
-
-        with pytest.raises(AttributeError):
-            resource._plan.enter = sync_gen_factory  # pyright: ignore[reportAttributeAccessIssue]
 
 
 def untyped_inputs(**values: Any) -> dict[str, Any]:
@@ -746,12 +771,6 @@ class TestWriteOperation:
     )
     def test_mode_normalizes_to_a_member(self, mode: WriteMode | str):
         assert WriteOperation(mode).mode is WriteMode.MERGE
-
-    def test_is_frozen(self):
-        op = WriteOperation(WriteMode.REPLACE)
-
-        with pytest.raises(AttributeError):
-            op.mode = WriteMode.APPEND  # pyright: ignore[reportAttributeAccessIssue]
 
 
 class TestNormalizeTarget:

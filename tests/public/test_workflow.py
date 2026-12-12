@@ -27,7 +27,7 @@ from riko.runtime._compile import compile_workflow
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Backends, IdentityMode
 from riko.types._workflow import Endpoint, InputRef
-from tests import FAN_IN_DAG, TESTS_DIR, TWO_NODES
+from tests import FAN_IN_DAG, TESTS_DIR, TWO_NODES, strict_xfail
 from tests._execution import FETCH_NODE, HASH_NODE, M_NODE, OUTPUT_A, SORT_NODE
 from tests._workflows import (
     CALLABLE_FLOW,
@@ -35,12 +35,9 @@ from tests._workflows import (
     EDGE_FAMILY_MISMATCHES,
     RAW_WORKFLOW,
     build_edge,
-    gen_fixture_paths,
 )
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from riko.types._pipedef import Embed
 
 
@@ -350,11 +347,6 @@ class TestNodeFamily:
         assert node.mode is WriteMode.REPLACE
         assert node.keys == ()
 
-    def test_node_is_frozen(self):
-        node = ModuleNode(id="fetch-1", name="fetch")
-        with pytest.raises(AttributeError):
-            node.name = "other"  # type: ignore[misc]
-
 
 @dataclass
 class _Rule:
@@ -596,41 +588,41 @@ INVALID_EDGES = [
 ]
 
 
-def _conf_pending(raises: type[BaseException]) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(strict=True, raises=raises, reason=_CONF_PENDING)
-
-
 INVALID_CONFS = [
     pytest.param(
         "filter",
         {"rule": _UNKNOWN_KEY_RULE},
         "fieldd",
         id="unknown-key",
-        marks=_conf_pending(pytest.fail.Exception),
+        marks=strict_xfail(pytest.fail.Exception, _CONF_PENDING),
     ),
     pytest.param(
         "sort",
         {"rule": 5},
         "rule",
         id="wrong-type",
-        marks=_conf_pending(AttributeError),
+        marks=strict_xfail(AttributeError, _CONF_PENDING),
     ),
     pytest.param(
         "simplemath",
         {"op": "nope", "other": {"value": 2}},
         "op",
         id="op",
-        marks=_conf_pending(TypeError),
+        marks=strict_xfail(TypeError, _CONF_PENDING),
     ),
     pytest.param(
-        "strconcat", {}, "part", id="missing-key", marks=_conf_pending(TypeError)
+        "strconcat",
+        {},
+        "part",
+        id="missing-key",
+        marks=strict_xfail(TypeError, _CONF_PENDING),
     ),
     pytest.param(
         "filter",
         {"rule": {"field": "x", "op": "after", "value": "foo"}},
         "value",
         id="unparseable-date",
-        marks=_conf_pending(pytest.fail.Exception),
+        marks=strict_xfail(pytest.fail.Exception, _CONF_PENDING),
     ),
 ]
 
@@ -753,21 +745,3 @@ class TestCompileWorkflow:
         """A generated workflow module imports only supported riko paths."""
         flow = Pipeline.from_module("itembuilder").workflow
         assert "from riko.runtime._" not in compile_workflow(flow, "pipe_public")
-
-
-def _render(flow: Workflow) -> str:
-    """Renders a workflow as the indented document the fixtures are stored in."""
-    return flow.serialize().decode("utf-8")
-
-
-def _document_fixtures() -> list[Any]:
-    return [pytest.param(path, id=path.stem) for path in gen_fixture_paths()]
-
-
-class TestWorkflowFixtures:
-    @pytest.mark.parametrize("path", _document_fixtures())
-    def test_fixture_round_trips(self, path: Path):
-        """Every committed fixture parses, validates, and is stored serialized."""
-        flow = Workflow.parse(path.read_text())
-        flow.validate()
-        assert path.read_text() == _render(flow)

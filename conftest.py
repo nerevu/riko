@@ -42,6 +42,7 @@ _SKIP_LXML = pytest.mark.skip(reason="lxml not installed")
 QUIET_LEAKS = pytest.mark.filterwarnings("ignore::ResourceWarning")
 WORKFLOW_DIR = TESTS_DIR / "workflows"
 RUN_CALL = re.compile(r"(?<!def )(?<![\w.])run\(")
+collect_ignore_glob = ["tests/typing/*"]
 
 pytest_plugins = [
     "pytester",

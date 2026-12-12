@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 from typing import TYPE_CHECKING, overload
 
 from attrs import define
 
+from riko.bado._util import asyncify
 from riko.base._funcutils import map_values
 from riko.types._frozendict import thaw
 
@@ -14,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
+
+    from anyio import CancelScope
 
     from riko.types._resource import (
         AsyncLifecyclePlan,
@@ -27,25 +31,52 @@ def _call_thawed[R](func: Func[R], *args: object, **kwargs: object) -> R:
     return func(*map(thaw, args), **map_values(thaw, kwargs))
 
 
-def _require_only_close(group: BaseExceptionGroup, exc: BaseException | None) -> None:
+def _require_only_close(group: BaseExceptionGroup, error: BaseException | None) -> None:
     """
-    Requires that ``group`` only wraps the early close ``exc``.
+    Requires that ``group`` only wraps the early close ``error``.
 
     A task group wraps the ``GeneratorExit`` thrown into it in a group. Only that exact
-    ``exc`` instance counts as the close, and only when ``exc`` is a ``GeneratorExit``.
-    Any other leaf, including a ``GeneratorExit`` the resource raised itself, stays.
-    When nothing else is left, the exit stack goes on with the original close.
+    ``error`` instance counts as the close, and only when ``error`` is a
+    ``GeneratorExit``. Any other leaf, including a ``GeneratorExit`` the resource raised
+    itself, stays. When nothing else is left, the exit stack goes on with the original
+    close.
 
     Raises:
         BaseExceptionGroup: ``group`` when it doesn't hold the close; else what it holds
             beyond the close, with ``group`` as its context.
 
     """
-    if isinstance(exc, GeneratorExit):
-        if (rest := group.split(lambda leaf: leaf is exc)[1]) is not None:
+    if isinstance(error, GeneratorExit):
+        if (rest := group.split(lambda leaf: leaf is error)[1]) is not None:
             raise rest
     else:
         raise group
+
+
+async def exit_in_scope[T](
+    scope: CancelScope,
+    cm: AbstractAsyncContextManager[T],
+    kind: type[BaseException] | None,
+    error: BaseException | None,
+    traceback: TracebackType | None,
+) -> bool:
+    """
+    Exits ``cm``, then the cancel scope entered before it.
+
+    Replaces ``scope``'s cancellation with the exception ``cm`` raised on exit, e.g., a
+    deadline set on it.
+
+    Returns:
+        Whether ``cm`` suppressed ``error``.
+
+    """
+    suppressed = False
+
+    with ExitStack() as stack:
+        stack.push(scope.__exit__)
+        suppressed = bool(await cm.__aexit__(kind, error, traceback))
+
+    return suppressed
 
 
 @define(eq=False)
@@ -74,16 +105,16 @@ class PassingClose[T]:
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         suppressed = False
 
         try:
-            suppressed = bool(self._cm.__exit__(exc_type, exc, traceback))
+            suppressed = bool(self._cm.__exit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, exc)
+            _require_only_close(group, error)
 
         return suppressed
 
@@ -117,18 +148,55 @@ class AsyncPassingClose[T]:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         suppressed = False
 
         try:
-            suppressed = bool(await self._cm.__aexit__(exc_type, exc, traceback))
+            suppressed = bool(await self._cm.__aexit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, exc)
+            _require_only_close(group, error)
 
         return suppressed
+
+
+@define(eq=False)
+class WorkerLifecycle[T]:
+    """
+    Enters a sync lifecycle's context manager for an async execution.
+
+    Runs both its blocking entry and exit on a worker thread. The sync execution enters
+    a sync lifecycle directly.
+
+    Examples:
+        >>> from contextlib import nullcontext
+        >>> from riko.bado import run
+        >>>
+        >>> async def enter():
+        ...     async with WorkerLifecycle(nullcontext("value")) as value:
+        ...         return value
+        >>>
+        >>> run(enter)
+        'value'
+
+    """
+
+    _cm: AbstractContextManager[T]
+
+    async def __aenter__(self) -> T:
+        return await asyncify(self._cm.__enter__)
+
+    async def __aexit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> bool:
+        runner = asyncify.using(abandon_on_cancel=True)
+        _exit = runner.partial(self._cm.__exit__)
+        return bool(await _exit(kind, error, traceback))
 
 
 def call_factory[T](plan: ValueFactoryPlan[T]) -> T | Awaitable[T]:
@@ -187,4 +255,10 @@ def build_context_manager[T](
     return _call_thawed(plan.enter, *plan.args, **plan.kwargs)
 
 
-__all__ = ["AsyncPassingClose", "PassingClose", "build_context_manager", "call_factory"]
+__all__ = [
+    "AsyncPassingClose",
+    "PassingClose",
+    "WorkerLifecycle",
+    "build_context_manager",
+    "call_factory",
+]

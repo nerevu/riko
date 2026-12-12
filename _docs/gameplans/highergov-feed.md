@@ -215,8 +215,9 @@ Earlier notes call it HG-7.
 
 **feed-native-integration: Feed-native streaming integration.** HigherGov's async I/O
 paths use Feed-native sources and parsers through the common `Pipeline` execution
-bridge. The
-[M9 release gate](implementation-sequence.md#m9-highergov-streaming-release) ships it.
+bridge. It follows the
+[M9 release](implementation-sequence.md#m9-highergov-streaming-release), which ships the
+Feed-native sources it adopts.
 
 Earlier notes call it HG-8.
 
@@ -422,9 +423,9 @@ Do not reintroduce RDP-owned generic checkpoint/state semantics.
 
 ## HigherGov-first definition of done
 
-This is the acceptance for the
-[M7 release gate](implementation-sequence.md#m7-highergov-production-release),
-scheduled after M2. The first production Riko milestone is complete when:
+This is HigherGov's adoption of the
+[M7 release](implementation-sequence.md#m7-highergov-production-release), which it
+follows rather than gates. The first production Riko milestone is complete when:
 
 1. `Pipeline.map()` / `flat_map()` cover the selected HigherGov callables.
 2. HigherGov has no direct executor orchestration in the migrated functions.

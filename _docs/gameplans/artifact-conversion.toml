@@ -6,6 +6,11 @@ id = "artifact-ref"
 [[slices]]
 id = "streaming-codecs"
 blocked_by = ["artifact-conversion.artifact-ref"]
+flips = [
+  "tests/public/test_mixed_input.py::TestMixedInput::test_export_gives_defined_text_or_an_error",
+  "tests/public/test_mixed_input.py::TestMixedInput::test_write_module_gives_a_defined_file_or_an_error",
+  "tests/public/test_mixed_input.py::TestAsyncMixedInput::test_write_module_gives_a_defined_file_or_an_error",
+]
 
 [[slices]]
 id = "optional-codecs"

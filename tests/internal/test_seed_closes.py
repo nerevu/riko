@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from riko.bado._backend import CancelScope, async_sleep, fail_after
 from riko.base._exceptions import (
     InvalidPipelineError,
     PipelineStateError,
@@ -423,7 +424,54 @@ class TestSeedClose:
         assert closed == _CLOSED
 
 
+class _AwaitingCloseSeed:
+    """Yields two items, and awaits ``wait`` in its ``aclose`` before releasing."""
+
+    def __init__(self, log: list[str], wait: float = 0.05) -> None:
+        self.log, self.wait, self.index = log, wait, 0
+
+    def __aiter__(self) -> _AwaitingCloseSeed:
+        return self
+
+    async def __anext__(self) -> dict[str, int]:
+        self.index += 1
+
+        if self.index > 2:
+            raise StopAsyncIteration
+
+        return {"x": self.index}
+
+    async def aclose(self) -> None:
+        self.log.append("aclose-start")
+        await async_sleep(self.wait)
+        self.log.append("released")
+
+
 class TestAsyncSeedClose:
+    @async_test
+    async def test_a_cancelled_open_block_lets_the_seed_finish_closing(self) -> None:
+        log: list[str] = []
+
+        with fail_after(1), CancelScope() as scope:
+            async with Pipeline().open(_AwaitingCloseSeed(log)) as stream:
+                await anext(stream)
+                scope.cancel()
+                await async_sleep(0)
+
+        assert log == ["aclose-start", "released"]
+
+    @async_test
+    async def test_a_stuck_seed_close_ends_at_the_shutdown_timeout(self) -> None:
+        log: list[str] = []
+        pipeline = Pipeline().with_execution(shutdown_timeout=0.05)
+        seed = _AwaitingCloseSeed(log, wait=60)
+
+        with fail_after(1), pytest.raises(TimeoutError):
+            async with pipeline.open(seed) as stream:
+                await anext(stream)
+
+        assert log == ["aclose-start"]
+
     @async_test
     async def test_closing_an_unread_run_closes_its_coroutine_seed(self) -> None:
         started: list[str] = []

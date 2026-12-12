@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import threading
 from functools import partial
+from math import inf
 from typing import TYPE_CHECKING
 
 import pytest
@@ -16,15 +17,23 @@ from riko.bado._backend import (
     checkpoint,
     create_task_group,
     fail_after,
+    get_current_task,
 )
 from riko.bado.itertools import alist
 from riko.base._exceptions import PipelineError, PipelineStateError
-from riko.base._tee import Tee, TeeLimits
+from riko.base._tee import Tee, TeeLimits, _TeeState
 from tests import async_test
-from tests._streams import AsyncPullLog, PullLog, gen_capped_count, gen_items
+from tests._streams import (
+    AsyncPullLog,
+    PullLog,
+    aclose_each,
+    gen_capped_count,
+    gen_items,
+    refuse_start,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Iterator
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 
 
 _PULL_CLOSE = ["pull", "close"]
@@ -86,64 +95,6 @@ class _Source:
             raise self.close_error
 
 
-class _ASource:
-    """Yields ``items`` asynchronously, raising any exception among them, with a log."""
-
-    def __init__(
-        self,
-        items: list[object],
-        log: list[str],
-        *,
-        gate: Event | None = None,
-        close_gate: Event | None = None,
-        close_error: BaseException | None = None,
-    ):
-        self.items, self.log, self.gate = iter(items), log, gate
-        self.close_gate, self.close_error = close_gate, close_error
-        self.reached, self.closing = Event(), Event()
-
-    def __aiter__(self) -> _ASource:
-        return self
-
-    async def __anext__(self) -> object:
-        self.log.append("pull")
-
-        if self.gate is not None:
-            self.reached.set()
-            await self.gate.wait()
-
-        try:
-            item = next(self.items)
-        except StopIteration:
-            raise StopAsyncIteration from None
-
-        if isinstance(item, BaseException):
-            raise item
-
-        return item
-
-    async def aclose(self) -> None:
-        self.closing.set()
-
-        if self.close_gate is not None:
-            await self.close_gate.wait()
-
-        self.log.append("close")
-
-        if self.close_error is not None:
-            raise self.close_error
-
-
-async def _aclose_each(branches: Iterable[AsyncTeeBranch[object]]) -> None:
-    for branch in branches:
-        await branch.aclose()
-
-
-async def _until_waiting(tee: AsyncTee[object]) -> None:
-    while tee._read_done is None:
-        await checkpoint()
-
-
 class _WatchedCondition(threading.Condition):
     """Sets ``waiting`` whenever a thread starts waiting on the condition."""
 
@@ -201,6 +152,9 @@ _REENTRANT_READS = [
 ]
 
 
+_HOSTED_READS = [pytest.param(False, id="in-task"), pytest.param(True, id="hosted")]
+
+
 _DEFERRED_CLOSES = [
     pytest.param(lambda tee, _: tee.close(), id="tee"),
     pytest.param(lambda _, branches: [b.close() for b in branches], id="last"),
@@ -216,16 +170,65 @@ _ALATE_BRANCHES = [
 
 _ADEFERRED_CLOSES = [
     pytest.param(lambda tee, _: tee.aclose(), id="tee"),
-    pytest.param(lambda _, branches: _aclose_each(branches), id="last"),
+    pytest.param(lambda _, branches: aclose_each(*branches), id="last"),
 ]
 
 
-async def _collect(
-    read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
-    branch: AsyncTeeBranch[object],
-    results: list[object],
-) -> None:
-    results.append(await read(branch))
+async def _read_hosted_source_in_one_task() -> None:
+    tasks = []
+
+    async def seed():
+        try:
+            for n in range(3):
+                tasks.append(get_current_task().id)
+                yield n
+        finally:
+            tasks.append(get_current_task().id)
+
+    with fail_after(2):
+        async with create_task_group() as tg:
+            tee = AsyncTee(seed(), start_soon=tg.start_soon)
+            assert [item async for item in tee.branch()] == [0, 1, 2]
+            await tee.aclose()
+
+    assert len(set(tasks)) == 1
+
+
+async def _read_hosted_source_past_its_deadline() -> None:
+    async def seed():
+        with CancelScope() as scope:
+            yield 0
+            scope.deadline = -inf
+            await Event().wait()
+            yield 1
+
+    with fail_after(1):
+        async with create_task_group() as tg:
+            tee = AsyncTee(seed(), start_soon=tg.start_soon)
+            assert [item async for item in tee.branch()] == [0]
+            await tee.aclose()
+
+
+def _mark_one_task_reads(raises: type[BaseException]) -> pytest.MarkDecorator:
+    return pytest.mark.xfail(
+        strict=True,
+        raises=raises,
+        reason="reading a hosted split source from one task is not yet implemented",
+    )
+
+
+_HOSTED_SOURCE_READS = [
+    pytest.param(
+        _read_hosted_source_in_one_task,
+        id="one-task",
+        marks=_mark_one_task_reads(AssertionError),
+    ),
+    pytest.param(
+        _read_hosted_source_past_its_deadline,
+        id="deadline",
+        marks=_mark_one_task_reads(ExceptionGroup),
+    ),
+]
 
 
 class TestTee:
@@ -726,6 +729,72 @@ class TestTee:
         tee.close()
 
 
+class _ASource:
+    """Yields ``items`` asynchronously, raising any exception among them, with a log."""
+
+    def __init__(
+        self,
+        items: list[object],
+        log: list[str],
+        *,
+        gate: Event | None = None,
+        close_gate: Event | None = None,
+        close_error: BaseException | None = None,
+    ):
+        self.items, self.log, self.gate = iter(items), log, gate
+        self.close_gate, self.close_error = close_gate, close_error
+        self.reached, self.closing = Event(), Event()
+
+    def __aiter__(self) -> _ASource:
+        return self
+
+    async def __anext__(self) -> object:
+        self.log.append("pull")
+
+        if self.gate is not None:
+            self.reached.set()
+            await self.gate.wait()
+
+        try:
+            item = next(self.items)
+        except StopIteration:
+            raise StopAsyncIteration from None
+
+        if isinstance(item, BaseException):
+            raise item
+
+        return item
+
+    async def aclose(self) -> None:
+        self.closing.set()
+
+        if self.close_gate is not None:
+            await self.close_gate.wait()
+
+        self.log.append("close")
+
+        if self.close_error is not None:
+            raise self.close_error
+
+
+async def _until_waiting(tee: AsyncTee[object]) -> None:
+    while tee._read_done is None:
+        await checkpoint()
+
+
+async def _until_closed(tee: AsyncTee[object]) -> None:
+    while tee._state is not _TeeState.CLOSED:
+        await checkpoint()
+
+
+async def _collect(
+    read: Callable[[AsyncTeeBranch[object]], Awaitable[object]],
+    branch: AsyncTeeBranch[object],
+    results: list[object],
+) -> None:
+    results.append(await read(branch))
+
+
 class TestAsyncTee:
     @async_test
     async def test_branches_in_any_order_see_every_item_once_pulled(self):
@@ -898,10 +967,11 @@ class TestAsyncTee:
         assert results == [1]
         await tee.aclose()
 
+    @pytest.mark.parametrize("hosted", _HOSTED_READS)
     @pytest.mark.parametrize("queued", _REENTRANT_READS)
     @async_test
     async def test_reentrant_advance_raises_and_reentrant_buffered_read_is_allowed(
-        self, queued
+        self, queued, hosted
     ):
         """Reading a branch from inside the source works only when it has a queue."""
         seen: list[int] = []
@@ -911,20 +981,24 @@ class TestAsyncTee:
             seen.append(await anext(second))
             yield 1
 
-        tee = AsyncTee(gen_items())
-        first, second = tee.branch(), tee.branch()
+        async with create_task_group() as tg:
+            tee = AsyncTee(gen_items(), start_soon=tg.start_soon if hosted else None)
+            first, second = tee.branch(), tee.branch()
 
-        if queued:
-            assert [await anext(first), await anext(first)] == [0, 1]
-            assert seen == [0]
-        else:
-            await anext(second)
-            assert await anext(first) == 0
+            if queued:
+                assert [await anext(first), await anext(first)] == [0, 1]
+                assert seen == [0]
+            else:
+                await anext(second)
+                assert await anext(first) == 0
 
-            with fail_after(1), pytest.raises(PipelineStateError, match="advancing"):
-                await anext(first)
+                with (
+                    fail_after(1),
+                    pytest.raises(PipelineStateError, match="advancing"),
+                ):
+                    await anext(first)
 
-        await tee.aclose()
+            await tee.aclose()
 
     @pytest.mark.parametrize("close", _ADEFERRED_CLOSES)
     @async_test
@@ -1062,7 +1136,7 @@ class TestAsyncTee:
                 gate.set()
 
         assert (results, tee._read_done, tee._advancer) == ([0] * 4, None, None)
-        await _aclose_each(branches)
+        await aclose_each(*branches)
         assert log == _PULL_CLOSE
 
     @async_test
@@ -1084,7 +1158,7 @@ class TestAsyncTee:
                 await source.reached.wait()
                 tg.start_soon(read_second)
                 await _until_waiting(tee)
-                await _aclose_each((first, second))
+                await aclose_each(first, second)
                 waiter.cancel()
                 await checkpoint()
                 assert log == ["pull"]
@@ -1109,8 +1183,8 @@ class TestAsyncTee:
             with reader:
                 try:
                     await anext(first)
-                except BaseException as exc:
-                    caught.append(exc)
+                except BaseException as error:
+                    caught.append(error)
                     raise
 
         with fail_after(1):
@@ -1128,6 +1202,120 @@ class TestAsyncTee:
             await anext(second)
 
         assert chained.value.__cause__ is caught[0]
+
+    @async_test
+    async def test_cancelling_a_hosted_reader_leaves_the_read_to_survivors(self):
+        """With a host, a read outlives its cancelled reader and reaches each branch."""
+        log, reader, stopped = [], CancelScope(), Event()
+        source = _ASource([0, 1, 2], log)
+
+        async def read_first() -> None:
+            with reader:
+                await anext(first)
+
+            stopped.set()
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tee = AsyncTee(source, start_soon=tg.start_soon)
+                first, second = tee.branch(), tee.branch()
+                assert await anext(first) == 0
+                source.gate = Event()
+                tg.start_soon(read_first)
+                await source.reached.wait()
+                reader.cancel()
+                await stopped.wait()
+                assert log == ["pull", "pull"]
+                source.gate.set()
+                assert await alist(second) == [0, 1, 2]
+                assert await alist(first) == [1, 2]
+
+        assert reader.cancelled_caught
+        assert log == ["pull", "pull", "pull", "pull", "close"]
+
+    @async_test
+    async def test_closing_a_hosted_tee_mid_read_cancels_the_read(self, riko_warnings):
+        """The close cancels the hosted read and returns once the source has closed."""
+        log, results = [], []
+        source = _ASource([0, 1], log, gate=Event())
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tee = AsyncTee(source, start_soon=tg.start_soon)
+                first, _ = tee.branch(), tee.branch()
+                tg.start_soon(_collect, alist, first, results)
+                await source.reached.wait()
+                await tee.aclose()
+                assert log == _PULL_CLOSE
+
+        assert results == [[]]
+        assert not riko_warnings.records
+
+    @async_test
+    async def test_a_hosted_read_cancelled_before_it_starts_still_publishes(self):
+        """A hosted read cancelled before its task starts runs in place instead."""
+        pending, results, scope = [], [], CancelScope()
+        tee = AsyncTee[object](AsyncPullLog(range(2)), start_soon=pending.append)
+        first, _ = tee.branch(), tee.branch()
+
+        async def read_first() -> None:
+            results.append(await anext(first))
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(read_first)
+
+                while not pending:
+                    await checkpoint()
+
+                with scope:
+                    scope.cancel()
+                    await pending.pop()()
+
+            await tee.aclose()
+
+        assert (scope.cancelled_caught, results) == (True, [0])
+
+    @async_test
+    async def test_a_hosted_read_started_after_close_pulls_nothing(self):
+        """A close before the hosted read starts waits for it to close the source."""
+        pending, results = [], []
+        source = AsyncPullLog(range(2))
+        tee = AsyncTee[object](source, start_soon=pending.append)
+        first, _ = tee.branch(), tee.branch()
+
+        closed = Event()
+
+        async def close() -> None:
+            await tee.aclose()
+            closed.set()
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(_collect, alist, first, results)
+                await _until_waiting(tee)
+                tg.start_soon(close)
+                await _until_closed(tee)
+                await checkpoint()
+                assert (source.closes, closed.is_set()) == (0, False)
+                await pending[0]()
+
+        assert closed.is_set()
+        assert results == [[]]
+        assert (source.pulled, source.closes) == ((), 1)
+
+    @async_test
+    async def test_a_host_that_cannot_start_a_read_releases_it(self):
+        """The host's error reaches the reader, and a later close is not deferred."""
+        source = AsyncPullLog(range(2))
+        tee = AsyncTee(source, start_soon=refuse_start)
+        first = tee.branch()
+
+        with pytest.raises(RuntimeError, match="the host has ended"):
+            await anext(first)
+
+        await tee.aclose()
+        assert (source.pulled, source.closes) == ((), 1)
 
     @async_test
     async def test_interrupted_copy_reraises_and_fails_siblings_after_the_drain(self):
@@ -1276,20 +1464,20 @@ class TestAsyncTee:
         ]
         assert [record.exc_info[1] for record in riko_warnings.records] == [interrupt]
 
+    @pytest.mark.parametrize("hosted", _HOSTED_READS)
     @async_test
-    async def test_infinite_stream_reads_incrementally(self):
+    async def test_infinite_stream_reads_incrementally(self, hosted):
         """Branches over an endless source pull only what is asked for."""
         source = AsyncPullLog(gen_capped_count())
-        tee = AsyncTee(source)
-        first, second = tee.branch(), tee.branch()
-        assert [await anext(first), await anext(first), await anext(second)] == [
-            0,
-            1,
-            0,
-        ]
-        assert len(source.pulled) == 2
-        assert not source.closed
-        await tee.aclose()
+
+        async with create_task_group() as tg:
+            tee = AsyncTee(source, start_soon=tg.start_soon if hosted else None)
+            first, second = tee.branch(), tee.branch()
+            reads = [await anext(first), await anext(first), await anext(second)]
+            assert reads == [0, 1, 0]
+            assert len(source.pulled) == 2
+            assert not source.closed
+            await tee.aclose()
 
     @pytest.mark.parametrize(("state", "act"), _ALATE_BRANCHES)
     @async_test
@@ -1303,3 +1491,11 @@ class TestAsyncTee:
             tee.branch()
 
         await tee.aclose()
+
+    @pytest.mark.parametrize("read", _HOSTED_SOURCE_READS)
+    @async_test
+    async def test_a_hosted_split_source_reads_and_closes_in_one_task(
+        self, read: Callable[[], Awaitable[None]]
+    ):
+        """A hosted tee reads and closes its source from one task."""
+        await read()

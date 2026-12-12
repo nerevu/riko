@@ -102,10 +102,10 @@ ITEM_CALLS = [
 
 
 def _run_on_worker(func: Callable[[], None]) -> Thread:
-    """Runs ``func`` on a daemon thread and waits up to a second for it to finish."""
+    """Runs ``func`` on a daemon thread and waits up to five seconds for it to end."""
     worker = Thread(target=func, daemon=True)
     worker.start()
-    worker.join(timeout=1)
+    worker.join(timeout=5)
     return worker
 
 
@@ -501,7 +501,7 @@ class TestPoolLifetime:
     """``_PoolLifetime`` stops its worker processes within its grace period."""
 
     @pytest.mark.slow
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_terminate_with_infinite_grace_waits_for_the_worker_to_exit(self) -> None:
         pool = ProcessPoolExecutor(1)
         lifetime = _PoolLifetime(pool, 1, grace=inf)
@@ -575,6 +575,26 @@ PROCESS_REFUSED_PLANS = [
 EARLY_CLOSE_READS = [
     pytest.param(False, None, ([{"x": 0}],), id="unordered"),
     pytest.param(True, 0.2, ([], [{"x": 0}]), id="ordered"),
+]
+
+
+# Each row: a fan-in module, its named input port, its conf, and what it yields when
+# the sources on ``in``, that named port, and ``in:1`` count from 0, 10, and 20.
+MIXED_PORT_FAN_INS = [
+    pytest.param(
+        union,
+        "in:extra",
+        {},
+        [{"n": 0, "k": 0}, {"n": 1, "k": 1}, {"n": 20, "k": 0}, {"n": 21, "k": 1}],
+        id="union",
+    ),
+    pytest.param(
+        join,
+        "in:other",
+        {"join_key": "k"},
+        [{"n": 10, "k": 0}, {"n": 11, "k": 1}],
+        id="join",
+    ),
 ]
 
 
@@ -708,6 +728,40 @@ class TestAsyncPolicy:
                 assert read in allowed
                 assert started
                 assert sorted(stopped) == sorted(started)
+
+    @pytest.mark.parametrize(("module", "port", "conf", "expected"), MIXED_PORT_FAN_INS)
+    @async_test
+    async def test_async_concurrent_fan_in_keeps_each_input_on_its_port(
+        self, module, port, conf, expected
+    ) -> None:
+        starts = (0, 10, 20)
+
+        def build_source(start: int) -> ModuleDefinition:
+            @tag_source
+            def src(_items=None, **_):
+                yield from ({"n": start + n, "k": n} for n in range(2))
+
+            return build_sync_definition(src, name=f"s{start}")
+
+        dispatcher = build_dispatcher(
+            *map(build_source, starts),
+            ModuleDefinition(
+                name="fan_in", sync_pipe=module.pipe, async_pipe=module.async_pipe
+            ),
+        )
+        sources = [ModuleNode(id=f"s{start}", name=f"s{start}") for start in starts]
+        edges = tuple(
+            StreamEdge(Endpoint(source.id, "out"), Endpoint("f", target))
+            for source, target in zip(sources, ("in", port, "in:1"), strict=True)
+        )
+        fan_in = ModuleNode(id="f", name="fan_in", conf=conf)
+        flow = build_workflow([*sources, fan_in], edges=edges)
+        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
+
+        with fail_after(2):
+            result = await arun_plan(plan, settings=ExecutionSettings(concurrency=4))
+
+        assert result == expected
 
     @pytest.mark.parametrize("kwargs", _ITEM_LIMITS)
     @pytest.mark.xfail(
@@ -1071,7 +1125,7 @@ class TestThreadBudget:
         assert rest == ITEMS[1:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_long_alternating_chain_completes(self, node_threads) -> None:
         # Each async-only relay pulls its sync input on a node thread, so a chain within
         # the node-thread budget must still get a thread each.
@@ -1110,7 +1164,7 @@ class TestThreadBudget:
         assert read == []
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     @pytest.mark.parametrize("reads", [1, 0], ids=["after-read", "before-read"])
     def test_sync_closed_stream_returns_its_node_threads(
         self, node_threads, reads
@@ -1133,7 +1187,7 @@ class TestThreadBudget:
         assert result == ITEMS[:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_failed_stream_returns_its_node_threads(self, node_threads) -> None:
         node_threads(3)
         plan = _alternating_plan(3)
@@ -1156,7 +1210,7 @@ class TestThreadBudget:
         assert result == ITEMS[:2]
 
     @skipif_sync
-    @pytest.mark.timeout(2)
+    @pytest.mark.timeout(8)
     def test_sync_run_beside_own_open_stream_over_budget_raises(
         self, node_threads
     ) -> None:

@@ -28,7 +28,6 @@ from typing_extensions import TypeIs, TypeVar
 
 from riko.base._config import SUBPIPE_TYPE
 
-from ._options import DecorationOptions, ItemDispatch
 from ._streams import (
     AsyncItems,
     AsyncStream,
@@ -45,8 +44,9 @@ if TYPE_CHECKING:
     from riko.definitions._context import Context
 
     from ._enums import IdentityMode, ModuleNameLike
-    from ._frozendict import FrozenInputSchemas
+    from ._frozendict import FrozenInputs, FrozenInputSchemas
     from ._options import RawCallOptions
+    from ._pipedef import CountValues
     from ._scalars import PrimitiveValue
     from ._streams import AsyncCascade, Cascade, Feed, Item, Items
     from .modules import (
@@ -81,7 +81,6 @@ type ParserOutput[T: ItemOrValue] = (
 type ParserMaterializedOutput = list[ItemOrValue]
 type Caster[T] = Callable[[str | int], T]
 type ArgCaster[T] = Func[T]
-type ItemDispatcher[T, E] = Callable[[Item, DecorationOptions], ItemDispatch[T, E]]
 type ConversionOutput = Iterable[str] | StringIO
 type ConversionFunc = Func[ConversionOutput]
 
@@ -167,6 +166,14 @@ WRAPPER_META: tuple[str, ...] = (
     "loopable",
     "is_async",
 )
+
+
+class ProcessorInjections(TypedDict):
+    """The keyword arguments a processor call passes its parser beside its inputs."""
+
+    inputs: FrozenInputs | None
+    count: CountValues | None
+    test: bool
 
 
 class PreCaster[T](TypedDict):
@@ -551,6 +558,7 @@ class AsyncSplitterWrapper(AsyncModuleWrapper):
         raise NotImplementedError
 
 
+# Python 3.13: `def is_subpipe[T: SubPipe = SubPipe](...)` replaces this TypeVar
 _SubPipeT = TypeVar("_SubPipeT", bound=SubPipe, default=SubPipe)
 
 

@@ -99,7 +99,10 @@ Inputs:
     --tests        also scan ``tests/``
     --classes      print the class table instead of scanning: per class, ranked by fix
                    count, its rule codes (or ``probe-only``), count, refs, an audit
-                   ``probe:`` and the ``safe:`` shapes ruled not to be defects
+                   ``probe:``, the ``safe:`` shapes ruled not to be defects, and
+                   any ``guard:``, the test that covers the class (or the slice of
+                   it the guard names); a new fix inside a guarded slice means the
+                   guard has a hole
     --unclassified lists the ``[FIX]`` commits since the last tag (or ``--since REF``)
                    that no class's refs and no ``NON_BEHAVIORAL`` entry cite, one
                    ``sha subject`` per line; exits 1 when any is listed
@@ -194,6 +197,7 @@ type ReplayStatus = Literal[
 _DATED = r"(?= \(\d\d-\d\d )"
 _NONE_RECORDED = "none recorded yet"
 _REF_GROUP = re.compile(r"\(\d\d-\d\d ([^()]*(?:\([^()]*\)[^()]*)*)\)")
+_FOUND_BY = re.compile(r"; found by [\w-]+ probe$")
 _CITED_GROUP = re.compile(rf"\b([0-9a-f]{{7,40}}) {_REF_GROUP.pattern}")
 _CITED_SHA = re.compile(rf"\b[0-9a-f]{{7,40}}\b{_DATED}")
 _SUBJECT_REF = re.compile(rf"<([^<>\n]+)>{_DATED}")
@@ -302,6 +306,7 @@ class BugClass(NamedTuple):
     refs: str
     probe: str
     safe: str
+    guard: str = ""
 
     @property
     def count(self) -> int:
@@ -346,29 +351,41 @@ CLASS_HISTORY = {
             "never started, not line-scannable); 7f93251e (12-03 seed close on "
             "planning failure; raise before the owning with, not line-scannable); "
             "7f93251e (12-03 close failure noted on the with-block error; "
-            "exception-chaining choice, no static shape); <[FIX] Close a seed when a "
-            "run fails to start> (12-07 seed left open when a run failed to start "
-            "after planning); <[FIX] Exit bridged resources inside their scope> (12-07 "
-            "resource scope shutdown; sync portal half only, a cancel scope pushed "
-            "inside a resource's own, not line-scannable); <[FIX] Close taken branches "
-            "on a failed cascade> (12-07 cascade close rollback; a try inside the "
-            "cascade's with, not line-scannable); <[FIX] Fail on a source's own "
-            "cancellation> (12-08 distinct iterable owner never closed; not "
-            "line-scannable); <[FIX] Close an unread run's coroutine seed> (12-08 "
-            "unread coroutine seed left unstarted; not line-scannable); <[FIX] Exhaust "
-            "a closed auto_close wrapper> (12-08 closed auto_close wrappers kept "
-            "pulling their source; a close-once guard, not a close call)"
+            "exception-chaining choice, no static shape); db9fd944 (12-07 seed left "
+            "open when a run failed to start after planning; a close-on-raise around "
+            "the setup, not line-scannable); 54c9f42c (12-07 resource scope shutdown; "
+            "sync portal half only, a cancel scope pushed inside a resource's own, not "
+            "line-scannable); d5d49ca5 (12-07 cascade close rollback; a try inside the "
+            "cascade's with, not line-scannable); 65aa2848 (12-08 distinct iterable "
+            "owner never closed; not line-scannable); 674d08b9 (12-08 unread coroutine "
+            "seed left unstarted; not line-scannable); 0cb2e31e (12-08 closed "
+            "auto_close wrappers kept pulling their source; a close-once guard, not a "
+            "close call); <[CHANGE] Run resources and fan-in in one task> (12-09 "
+            "stopping a pool stream cut its source's awaiting cleanup short; the close "
+            "ran inside the cancelled pool, not line-scannable); <[FIX] Shield and "
+            "bound an open run's close> (12-10 an async open block's close skipped the "
+            "shielded, bounded shutdown; a caller-task close, not line-scannable); "
+            "<[FIX] Close the iterable async_chain is reading> (12-11 async_chain "
+            "inner close; a wrapped iterable's own close, not line-scannable; found by "
+            "close probe)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
             "paths included; abandon an async iterator mid-stream and check its source "
-            "closes"
+            "closes; close each fan-in branch before, during, and after its first "
+            "read, under cancellation, and check the source's cleanup completes"
         ),
         (
             "a `with`-managed value; a riko exception type as the closer's raises; "
             "`async_drain` leaving its source open (the exit stack owns seeds); an "
             "owned async stream's `aclose` bridged through the already-live portal; a "
             "real context manager's `__exit__` keeping its Python semantics"
+        ),
+        (
+            "tests/public/test_module_close.py::TestModuleClose (partial: module side "
+            "only; every list_modules() entry's opened file or URL, embed, or second "
+            "input on early close, unread close, and mid-stream error, both colors; "
+            "execution, bado, and seed closes still need the probe)"
         ),
     ),
     "truthiness": BugClass(
@@ -386,12 +403,36 @@ CLASS_HISTORY = {
             "(12-02 skip_if empty field); 59258c71 (12-02 empty subkey dynamic; "
             "`conf_is_dynamic` presence test, not a falsy test); 5eb6b6c5 (12-02 "
             "rssitembuilder pubDate read as None; setdefault keeps a present None); "
-            "72ca1a9a (12-03 empty assign fallback)"
+            "72ca1a9a (12-03 empty assign fallback); <[FIX] Read an empty field name "
+            'as a field> (12-12 a `field` of `""` read the whole item; a falsy test '
+            "inside an `and`, not line-scannable; found by truthiness probe)"
         ),
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
             "a `0` the docstring names as a sentinel; CLI flags/argv (`riko/cli` is "
-            "skipped); `False` as the only opt-out of factory cleanup"
+            "skipped); `False` as the only opt-out of factory cleanup; tokenizer "
+            "dropping empty and whitespace-only tokens, so text splits into words"
+        ),
+        (
+            "tests/public/test_truthiness.py::TestTruthiness (partial: `0`, `False`, "
+            'and `""` in the conf fields of count, sum, uniq, sort, filter, join, '
+            "tokenizer, subelement, truncate, tail, split, simplemath, slugify, "
+            "strconcat, strreplace, strfind, refind, regex, rename, itembuilder, "
+            "rssitembuilder, urlbuilder, urlparse, exchangerate, csv, fetchtable, and "
+            "feedautodiscovery where a falsy value changes the output, and in the item "
+            "fields those modules key or transform; `skip_if` fields, `assign`, empty "
+            "subkeys, falsy udf and aggregate functions, an empty join `other`, falsy "
+            "operator, splitter, and processor inputs, a None processor result or "
+            "pubDate, and a falsy resource cleanup; the substr and timeout `0` "
+            "sentinels and `False` cleanup asserted to hold; both colors; fail_first "
+            "proves 75dcdbd3, faec13da, abffb987, e787e10b, bc0c63d3, 30fd80b2, "
+            "5eb6b6c5, and 72ca1a9a, and --probe scripts prove 2bdc13e6 and 7ee178c7; "
+            "098f7aa8, 78952d53, e937e766, 0705f0cd, and da63a1a3 are unproven, and "
+            "59258c71 changes no pipe output, so its internal test keeps it; receive's "
+            "falsy func stays in TestReceive; CLI flags, loop, write, input, "
+            "geolocate, receive and send waits, execution settings and overrides, "
+            "dateformat's empty format, csv dedupe, fetchtext strip_bom, exchangerate "
+            "memoize, split isolate, and the html5 flags still need the probe)"
         ),
     ),
     "parity": BugClass(
@@ -407,7 +448,9 @@ CLASS_HISTORY = {
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
             "splitter list branches; branch type, not keywords); 1c341d5a (12-01 async "
-            "empty url; a missing guard, no pre-fix line)"
+            "empty url; a missing guard, no pre-fix line); <[FIX] Reject a second live "
+            "sync receiver> (12-12 sync receive duplicate name; a missing guard, not "
+            "keyword drift)"
         ),
         (
             "run each sync/async twin on the same input, an empty argument, an error "
@@ -422,9 +465,16 @@ CLASS_HISTORY = {
             "(10-29 entry-point keys; no JSON load); 7ee178c7 (10-31 dup JSON keys, "
             "migrate keys, target shadow, codegen names); 6921e8a8 (11-19 `format` "
             "alias over an explicit null `fmt`; not a JSON key); a7a331f4 (12-01 v1 "
-            "input name and input_key clash); <[FIX] Refuse one entry point from two "
-            "plugins> (12-07 one entry point declared by two distributions; not "
-            "line-scannable)"
+            "input name and input_key clash); df27b572 (12-07 one entry point declared "
+            "by two distributions; not line-scannable); <[FIX] Merge conf keys that "
+            "differ only in case> (12-10 case-colliding conf keys flipped winner "
+            "across a round trip; a dict merge order, not line-scannable); <[FIX] "
+            "Reserve processor ports the call fills> (12-10 processor ports named test "
+            "or inputs overwritten by the call, a wrapped plain pipe's port rejected "
+            "as a parser positional; not line-scannable); <[FIX] Reject a second "
+            "schema for one input> (12-12 with_input_schemas kept the second of two "
+            "different schemas for one input; a dict merge, not line-scannable; found "
+            "by last-wins probe)"
         ),
         (
             "register, alias, or key two things under one name and check the second "
@@ -435,7 +485,24 @@ CLASS_HISTORY = {
             "documents reject them); identical (name, value, distribution) entry "
             "points dedupe; a runtime `register` shadows an entry point, and "
             "`replace=True` is the explicit override; `CompositeStore` returns its "
-            "first hit; a wired `in:count` on an operator (only processors reserve it)"
+            "first hit; a wired `in:count` on an operator (only processors reserve "
+            "it); case-colliding conf keys outside a pipe definition merge to the last "
+            "key; a second `with_resource` under one name shadows the first; "
+            "`with_context` replaces the carried context; module names that differ in "
+            "case are distinct"
+        ),
+        (
+            "tests/public/test_last_wins.py::TestLastWins (partial: module, target, "
+            "and workflow-store registration twice and over a built-in; duplicate JSON "
+            "keys, node ids, and resources in a workflow document, pipe definition, "
+            "and bare DAG; alias, format, input-name, and input-schema clashes; "
+            "several wires into one port and processor ports the call fills, both "
+            "colors; resources, input schemas, and keyword arguments that clash across "
+            "a union, a map, or a repeated declaration; each safe shape asserted not "
+            "to raise, with its winner; entry points and CompositeStore are covered in "
+            "tests/internal/test_resolution.py; fail_first cannot import the tests at "
+            "e937e766, 39b93e99, 05fd5672, or 7ee178c7, and a plain --probe script "
+            "shows 7ee178c7's duplicate-key flip)"
         ),
     ),
     "mixed-input": BugClass(
@@ -448,13 +515,19 @@ CLASS_HISTORY = {
             "bounds bool/fractional/inf); 4ed8d76c (12-01 strtransform str rule after "
             "count); a7a331f4 (12-01 non-str output and input names); 046a3598 (12-03 "
             "NameEntry custom category bare KeyError); 45c0c07a (12-03 PackageStore "
-            "dotted name raised ModuleNotFoundError); <[FIX] Reject non-string pipe "
-            "definition conf keys> (12-04 v1 conf non-str keys); <[FIX] Reject lone "
-            "surrogates in documents> (12-07 lone surrogate accepted in a workflow "
-            "document); <[FIX] Reject non-Unicode strings in serialize> (12-07 "
-            "workflow serialize raised a bare UnicodeEncodeError on a lone surrogate); "
-            "<[FIX] Reject a conf that contains itself> (12-07 self-referencing node "
-            "conf hit RecursionError while freezing)"
+            "dotted name raised ModuleNotFoundError); 987a8d3e (12-04 v1 conf non-str "
+            "keys); 3a97ac8d (12-07 lone surrogate accepted in a workflow document); "
+            "7946227b (12-07 workflow serialize raised a bare UnicodeEncodeError on a "
+            "lone surrogate); f08bf10d (12-07 self-referencing node conf hit "
+            "RecursionError while freezing); <[FIX] Frame export appends in the file's "
+            "encoding> (12-09 export mode that neither writes nor appends misreported "
+            "its count); <[FIX] Sort nested values by truthiness under bool> (12-12 a "
+            "bool sort rule over a nested value raised AttributeError; found by "
+            "mixed-input probe); <[FIX] Raise TypeError for non-str DotDict keys> "
+            "(12-12 DotDict non-str key or path raised AttributeError; found by "
+            "mixed-input probe); <[FIX] Raise TypeError for misshaped geojson/ofx/qif> "
+            "(12-12 geojson/ofx/qif export of wrong-shape records raised "
+            "KeyError/AttributeError; found by mixed-input probe)"
         ),
         (
             "feed mixed-type, empty, and wrong-shape values to every sort, export, and "
@@ -465,6 +538,19 @@ CLASS_HISTORY = {
             "past a scalar (pending its literal-access boundary); an unparseable date "
             "in an item's field fails a date rule silently (an out-of-range one warns)"
         ),
+        (
+            "tests/public/test_mixed_input.py::TestMixedInput (partial: sort in each "
+            "rule type over mixed int and str, None and missing, bool and int, Decimal "
+            "and float, nested, and empty values; export to csv, json, jsonl, geojson, "
+            "ofx, and qif, and the write module, over empty, differing-key, "
+            "non-str-key, nested, None, and non-mapping records; rename, strreplace, "
+            "regex, and itembuilder rules and execution overrides that are empty, "
+            "None, or the wrong shape; both colors where an async entry point exists; "
+            "fail_first proves abffb987, while the other importable refs fix paths "
+            "outside these tables; 3a177544, e0f6e05b, f82af774, and 4f642c6d predate "
+            "the test helpers, so only a --probe script can prove them, and f82af774's "
+            "path is not reachable from public input)"
+        ),
     ),
     "decode": BugClass(
         (
@@ -472,9 +558,10 @@ CLASS_HISTORY = {
             "(10-04 text source splitting; no decode call); beee7028 (10-28 decoded "
             "reads after read(n); buffer state); 7ee178c7 (10-31 async_write "
             "multibyte, fetchtext BOM); 45c0c07a (12-03 DirectoryStore read with the "
-            "locale encoding; no decode call); <[FIX] Fix export framing and byte "
-            "counts> (12-08 export byte count of multibyte text and a short last "
-            "chunk; a meza miscount, no decode call)"
+            "locale encoding; no decode call); 141cd665 (12-08 export byte count of "
+            "multibyte text and a short last chunk; a meza miscount, no decode call); "
+            "<[FIX] Fix csv append order and repeated BOMs> (12-10 a byte order mark "
+            "per chunk and a doubled csv bom; a meza encoding, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",
@@ -528,7 +615,12 @@ CLASS_HISTORY = {
             "83630c28 (11-03 dotted/case rename fields); 9bbcf0ab (11-14 ModuleName "
             "resolvers); 466a3477 (11-23 split phrasal-verb ban); 33525cef (11-27 "
             "Decimal negative zero identity); faec13da (11-30 join/filter caseless "
-            "values)"
+            "values); <[FIX] Match conf reference keys as prepare does> (12-09 planner "
+            "reference keys casefolded while prepare lowercases); <[FIX] Store enum "
+            "conf values by their value> (12-10 an enum member in conf unequal to its "
+            "serialized value); <[FIX] Drop whitespace-only tokens> (12-12 tokenizer "
+            "split `a,,b` and `a, ,b` differently; a blank token stripped after the "
+            "filter; found by truthiness probe)"
         ),
         (
             "try a case variant, dotted form, zero-padded index, or NewType/str twin "
@@ -549,21 +641,47 @@ CLASS_HISTORY = {
             "interrupted copy left the close failure off the interrupt); 53e28632 "
             "(11-27 failed run close left the run unfinished); a95653eb (11-30 "
             "shutdown finalizers); abffb987 (11-30 registry twin mismatch swallowed); "
-            "3bc20f65 (12-03 pool feeder stops on a dead worker); <[FIX] Raise when a "
-            "mapped call is cancelled> (12-07 cancelled map call); <[FIX] Unwrap an "
-            "early close a task group wraps> (12-07 grouped early close; each resource "
+            "3bc20f65 (12-03 pool feeder stops on a dead worker); 33696e2a (12-07 "
+            "cancelled map call); d9f8a725 (12-07 grouped early close; each resource "
             "exit strips the injected GeneratorExit by identity via "
             "_require_only_close, so earlier resources get the original close: "
             "ordinary with-completion passes None, but riko injects GeneratorExit to "
-            "close early; not line-scannable); <[FIX] Fail on a source's own "
-            "cancellation> (12-08 source cancellation read as end of stream)"
+            "close early; not line-scannable); 65aa2848 (12-08 source cancellation "
+            "read as end of stream); <[FIX] Let lifecycles suppress open-block errors> "
+            "(12-10 an open block's suppressing lifecycle could not suppress its "
+            "error; not line-scannable); <[FIX] Raise on an append to an unreadable "
+            "file> (12-11 write-only append newline); <[FIX] Keep every failing "
+            "resource exit in async runs> (12-11 async exit chain; found by "
+            "failure-propagation probe); <[FIX] Keep a failed close from replacing "
+            "errors> (12-11 an async run lost a map error when the seed's close also "
+            "failed; contextlib aclosing let the close failure replace it, now a "
+            "banned api; found by failure-propagation probe)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
             "check the run raises the original error intact instead of hanging or "
             "replacing it"
         ),
-        _NONE_RECORDED,
+        (
+            "a source whose own close fails while its read failure unwinds (Python "
+            "chains the read failure as the close failure's context); independent "
+            "failures in concurrent tasks raised together as an ExceptionGroup; a "
+            "failure in work a concurrent run did ahead of the failure it raises "
+            "(discarded with the rest of its unread output); a `cleanup=` callback "
+            "that fails under the caller's cancellation, logged and noted on the "
+            "cancellation, which stays the outcome"
+        ),
+        (
+            "tests/public/test_failure_propagation.py::TestFailurePropagation "
+            "(partial: a failing seed, mapped call, tee branch merged by a union, seed "
+            "read behind a tee, source in a union of independent sources, resource "
+            "open, or resource cleanup, alone and paired with a failing cleanup or "
+            "seed close; two failing resource exits, alone and with a failing mapped "
+            "call; drained or closed early, inline, thread, and process, both colors; "
+            "a dead worker process; a mapped call cancelled from within; a caller's "
+            "cancellation; a tee's interrupted copy is unit-tested in "
+            "tests/internal/test_tee.py)"
+        ),
     ),
     "hash-order": BugClass(
         (
@@ -623,9 +741,8 @@ CLASS_HISTORY = {
     "timezones": BugClass(
         (
             "098f7aa8 (09-01 offset-aware utime); 3642b77f (09-03 tzinfo "
-            "abbreviations); 7476dd9c (09-13 aware struct_times); <[FIX] Encode "
-            "datetimes past UTC's year range> (12-08 canonical encoding overflowed on "
-            "aware datetimes past UTC's year range)"
+            "abbreviations); 7476dd9c (09-13 aware struct_times); 436ca231 (12-08 "
+            "canonical encoding overflowed on aware datetimes past UTC's year range)"
         ),
         (
             "run each date conversion under two `TZ` values, across a DST change, and "
@@ -644,16 +761,39 @@ CLASS_HISTORY = {
     "serializer-framing": BugClass(
         (
             "4e4a8f1c (09-09 double headers); b347201e (11-14 JSONL newline); a6a9fd07 "
-            "(11-27 export appended a second JSON document); <[FIX] Fix export framing "
-            "and byte counts> (12-08 export append joined a record onto an "
-            "unterminated last line); <[FIX] Fix export framing and byte counts> "
-            "(12-08 indented JSONL spread a record over several lines)"
+            "(11-27 export appended a second JSON document); 141cd665 (12-08 export "
+            "append joined a record onto an unterminated last line); 141cd665 (12-08 "
+            "indented JSONL spread a record over several lines); <[FIX] Frame export "
+            "appends in the file's encoding> (12-09 export append separator not in the "
+            "file's encoding, empty append ended an unterminated line); <[FIX] Fix csv "
+            "append order and repeated BOMs> (12-10 csv append wrote the new record's "
+            "key order and unknown fields); <[FIX] Fix csv append order and repeated "
+            "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark); "
+            "<[FIX] Drop bom when appending to a file> (12-11 csv append with bom "
+            "wrote a mark mid-file); <[FIX] Keep a utf-16 file's byte order on append> "
+            "(12-11 utf-16 append to an opposite-order file mixed byte orders); <[FIX] "
+            "Skip the header on a csv export append> (12-11 export csv append header; "
+            "found by serializer-framing probe); <[FIX] Append through export in the "
+            "write module> (12-11 write module append repeated the csv header, wrote a "
+            "second json document, and joined an unterminated jsonl line; found by "
+            "serializer-framing probe); <[FIX] Append csv rows in the file's header "
+            "order> (12-11 write session csv append wrote the new record's key order; "
+            "found by serializer-framing probe)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "
             "check headers, separators, and terminators appear once where required"
         ),
         "an empty csv/jsonl/json export writing its empty document",
+        (
+            "tests/public/test_append_framing.py::TestAppendFraming (partial: export "
+            "and the write module, both colors; csv and jsonl in each utf-8/utf-16 "
+            "encoding and bom, binary and text, split appends against one whole write "
+            "and onto files another tool wrote, unterminated, lf/crlf, with or without "
+            "a mark, either utf-16 byte order, a reordered csv header; Pipeline.write "
+            "rows wait for write nodes to run; utf-32 files and session utf-16 appends "
+            "still need the probe)"
+        ),
     ),
     "colors": BugClass(
         (
@@ -680,7 +820,9 @@ CLASS_HISTORY = {
             "a9079f9b (11-17 call keywords; a missing `/`); 322664c6 (11-19 "
             "prepare_call wrapper, _call_direct wrapper/items; a missing `/`); "
             "7f63a605 (12-03 node ids raw/target/family via **nodes, Pipeline.map fn "
-            "keyword; a missing `/`, no partial)"
+            "keyword; a missing `/`, no partial); <[FIX] Let ports reuse pipe-internal "
+            "names> (12-10 port names collide with pipe internals; scanner miss: an "
+            "explicit keyword beside a forwarded `**kwargs`, no partial)"
         ),
         (
             "pass a keyword named like each bound parameter through every `**kwargs` "
@@ -725,12 +867,10 @@ CLASS_HISTORY = {
             "577386fa (12-03 uniq keys by canonical identity); 45c0c07a (12-03 "
             "stored-workflow ids pythonised before lookup; café and cafè collided, a "
             "hyphenated document missed; unmapped ids need a single-file-name guard in "
-            "DirectoryStore); <[FIX] Keep process workers' callables apart> (12-07 "
-            "worker call cache merged equal callable instances on two nodes); <[FIX] "
-            "Keep callable versions 1 and True apart> (12-07 callable version 1 and "
-            "True); <[FIX] Match equal lone-surrogate values in uniq> (12-08 uniq kept "
-            "equal lone-surrogate strings apart; an identity fallback for unencodable "
-            "text, the reverse of a conflation)"
+            "DirectoryStore); edb4260a (12-07 worker call cache merged equal callable "
+            "instances on two nodes); 4b4390be (12-07 callable version 1 and True); "
+            "fb085b9c (12-08 uniq kept equal lone-surrogate strings apart; an identity "
+            "fallback for unencodable text, the reverse of a conflation)"
         ),
         (
             "compare `1`/`True`/`1.0` and `0`/`False`/`-0.0` through every equality, "
@@ -750,11 +890,18 @@ CLASS_HISTORY = {
             "through partial); 0e6e4c09 (12-01 moduleless pipe name); cad2949d (12-03 "
             "write unknown extension wrote JSON / invalid fmt skipped); 1108e14f "
             "(12-03 lint --bindings flagged container annotations); b45e594a (12-03 "
-            "parse_rss long url string parsed as feed text); <[FIX] Retag warm "
-            "workflows after module swaps> (12-07 warm stored-workflow tag kept a "
-            "replaced module's subtype); <[FIX] Keep generated built-in ids "
-            "registry-blind> (12-08 module override changed generated built-in ids, "
-            "catalog applied the registry overlay twice)"
+            "parse_rss long url string parsed as feed text); 10b21aea (12-07 warm "
+            "stored-workflow tag kept a replaced module's subtype); f16caa6d (12-08 "
+            "module override changed generated built-in ids, catalog applied the "
+            "registry overlay twice); <[DEV] Record covdiff contexts without "
+            "subprocesses> (12-08 covdiff recording run measured subprocesses under "
+            "ctrace and timed out the session probe; a coverage config, not "
+            "line-scannable); <[DEV] Check releases against the gate graph> (12-09 "
+            "release check said a gating slice gates no milestone; a second dependency "
+            "graph, not line-scannable); <[FIX] Detect partials of lifecycle "
+            "factories> (12-10 `is_lifecycle_factory` rejected a partial of a "
+            "decorated factory; `_gen_wrapper_chain` stopped at a partial; not "
+            "line-scannable)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "
@@ -1836,7 +1983,12 @@ def gen_class_table() -> Iterator[str]:
         yield f"## {kind}: {rules}; fixed {entry.count}x"
         yield f"refs: {entry.refs}"
         yield f"probe: {entry.probe}"
-        yield f"safe: {entry.safe}\n"
+        yield f"safe: {entry.safe}"
+
+        if entry.guard:
+            yield f"guard: {entry.guard}"
+
+        yield ""
 
 
 def _quote(text: str) -> str:
@@ -1876,7 +2028,8 @@ def build_class_history_source(history: dict[str, BugClass] | None = None) -> st
     lines = ["CLASS_HISTORY = {"]
 
     for name, entry in (CLASS_HISTORY if history is None else history).items():
-        fields = [_build_field(text) for text in (entry.refs, entry.probe, entry.safe)]
+        texts = (entry.refs, entry.probe, entry.safe, *filter(None, [entry.guard]))
+        fields = [_build_field(text) for text in texts]
         joined = ", ".join(f.strip().removesuffix(",") for f in fields)
         flat = all("\n" not in f for f in fields)
 
@@ -1993,14 +2146,16 @@ def get_replay_status(sha: str) -> tuple[ReplayStatus, list[str]]:
     Shas compare on their first 8 characters; a ``<subject>`` ref cites the commit in
     HEAD's history whose subject equals it. The classes are every class citing the
     fix for ``probe-only``, the ruled ones for ``explained``, the ruled ones whose
-    citing ref has no ``;`` note for ``unexplained``, and none otherwise.
+    citing ref has no ``;`` note for ``unexplained``, and none otherwise. A trailing
+    ``; found by <class> probe`` tag says which audit probe found the fix; it is no
+    note.
     """
     short = sha[:8]
     codes = _get_rule_codes()
     index = load_subject_index([entry.refs for entry in CLASS_HISTORY.values()])
     notes = {
         kind: [
-            ";" in group
+            ";" in _FOUND_BY.sub("", group)
             for cited, group in _gen_cited_groups(entry.refs, index)
             if cited[:8] == short
         ]

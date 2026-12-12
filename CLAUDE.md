@@ -229,6 +229,12 @@ new permanent bullet here.
   (`Pipeline.map(fn)`, `CallableNode.fn`); `call` is a pipe's or node's prepared call,
   its configuration and context already bound (`NodeCall`, `ItemCall`,
   `build_item_call`); `func` is any other callable (helpers, pools, parsers).
+- **Exception names.** `error` is the exception that is the outcome: raised,
+  propagated, or primary (`raise X from error`, `with_cause(error, cause)`). `failure`
+  is a secondary exception held back, noted beside a primary or stored to raise later
+  (`*failures`, `raise_stored(failure)`). `cause` is what an error translates. An
+  `__exit__`/`__aexit__` takes `(kind, error, *_)`, naming `traceback` only when
+  it passes it on; never `exc` or `err`.
 - **Coroutine prefix marks a sync twin.** Give an `async def` an `a`/`_a` prefix only
   when it has a sync counterpart of the same name (`run`/`arun`, `close`/`aclose`,
   `write`/`awrite`); sibling sync/async classes never share a method name across colors.
@@ -316,9 +322,10 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **Lint selectors are additive** — bare `manage lint` is Ruff plus rumdl (Markdown);
   `manage lint --all` runs the whole standard suite, every selector and import
   contract included, so none needs a separate run. Type verification with basedpyright
-  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks, and
-  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`)
-  remain explicit heavyweight checks.
+  (`--check-types`/`--verify-types`), pylint strict mode, distribution checks,
+  the networked dependency-bounds check (`--bounds`, also run by `manage upgrade`),
+  and the networked external-tripwire check (`--external`) remain explicit heavyweight
+  checks.
 - **CI legs reproduce in tox** — `tox -e py312 -- pytest --no-cov -q TARGET...` for a
   bare leg, `tox -e py313-extras -- …` for an all-extras one; `tox -e floors` runs the
   suite at the declared dependency floors.

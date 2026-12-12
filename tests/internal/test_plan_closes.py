@@ -669,6 +669,11 @@ def _gen_rows(rows, **_):
     yield from rows
 
 
+def _tag_closing_source(closed: list[str]) -> Func[object]:
+    """Tags a source whose async stream records its close in ``closed``."""
+    return tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
+
+
 _GEN_PROBE = build_sync_definition(_gen_rows, name="probe")
 _ASYNC_PROBE = build_async_definition(arelay_pipe, name="probe")
 # A node that reads a source over its whole input, once per item, or async-only.
@@ -777,7 +782,7 @@ class TestPlanClose:
         self,
     ) -> None:
         closed: list[str] = []
-        src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
+        src = _tag_closing_source(closed)
         plan = build_definition_plan(build_async_definition(src))
 
         with SyncExecution() as execution:
@@ -1211,7 +1216,7 @@ class TestAsyncPlanClose:
     @async_test
     async def test_arun_closes_built_streams_when_a_later_node_fails(self) -> None:
         closed: list[str] = []
-        src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
+        src = _tag_closing_source(closed)
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         plan = ExecutionPlan.from_workflow(_unbound_relay_workflow(), dispatcher)
 
@@ -1258,7 +1263,7 @@ class TestAsyncPlanClose:
     @async_test
     async def test_arun_closes_a_sync_worker_nodes_async_input_once(self):
         closed: list[str] = []
-        src = tag_source(lambda _items=None, **_: ClosingAsyncIterator(closed))
+        src = _tag_closing_source(closed)
         dispatcher = build_dispatcher(build_async_definition(src), RELAY_DEFINITION)
         nodes = (SRC_NODE, ModuleNode(id="b", name="relay"))
         plan = ExecutionPlan.from_workflow(Workflow().with_nodes(*nodes), dispatcher)

@@ -153,7 +153,7 @@ from pathlib import Path
 from typing_extensions import TypeIs
 
 from riko.base._config import LINE_LENGTH
-from riko.cli._lint_tests import BOUND_CALLS
+from riko.cli._lint_tests import BOUND_CALLS, gen_riko_imports
 
 _ACTIVE = (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.comprehension)
 _LOOPS = (ast.For, ast.AsyncFor, ast.While)
@@ -1377,14 +1377,6 @@ def _is_public_module(module: str) -> bool:
     return module in PUBLIC_MODULES or (is_pipe and not parts[2].startswith("_"))
 
 
-def gen_riko_imports(file: TestFile):
-    for stmt in ast.walk(file.tree):
-        module = (stmt.module or "") if isinstance(stmt, ast.ImportFrom) else ""
-        if module.startswith("riko"):
-            for alias in stmt.names:
-                yield module, alias.asname or alias.name, alias.name
-
-
 def get_helper_uses(file: TestFile, private: dict[str, str]) -> dict[str, set[str]]:
     uses = {}
 
@@ -1416,7 +1408,7 @@ def gen_unsupported(files: list[TestFile], *names: str):
     supported = frozenset(names)
 
     for file in files:
-        imports = list(gen_riko_imports(file))
+        imports = list(gen_riko_imports(file.tree))
         private = {
             bound: name
             for module, bound, name in imports
@@ -1814,7 +1806,7 @@ def load_concept_classes(root: Path) -> frozenset[str]:
     return frozenset(_CONCEPT_CLASS.findall(found[1]) if found else ())
 
 
-def gen_unnamed_subjects(file: TestFile, *names: str):
+def gen_unnamed_subjects(file: TestFile, concepts: frozenset[str], *names: str):
     defined = frozenset(names)
     table_names = {
         name: set(gen_names(stmt))
@@ -1827,6 +1819,9 @@ def gen_unnamed_subjects(file: TestFile, *names: str):
 
     for cls in gen_classes(file):
         subject = cls.name.removeprefix("Test").removeprefix("Async")
+        twin = cls.name.replace("Async", "", 1)
+        if cls.name in concepts or twin in concepts:
+            continue
         if subject not in defined and _snake(subject) not in defined:
             continue
         names = set(get_reached(cls, reach))
@@ -1850,7 +1845,8 @@ def gen_foreign_subjects(file: TestFile, names: RikoNames, concepts: frozenset[s
         base = _LEADING_COLOR.sub("", subject)
         color = subject.removesuffix(base)
         known = names.starts_with_name(base, color)
-        if not known and cls.name not in concepts:
+        twin = cls.name.replace("TestAsync", "Test", 1)
+        if not known and cls.name not in concepts and twin not in concepts:
             yield f"{file.rel}:{cls.lineno} {cls.name}: {base} is not a riko name"
 
 
@@ -1860,7 +1856,7 @@ def gen_placement(files: list[TestFile], names: RikoNames, concepts: frozenset[s
             yield f"{file.rel}:{lineno} {name}: {lead}", [file.rel]
         for text in gen_order_issues(file):
             yield text, [file.rel]
-        for text in gen_unnamed_subjects(file, *names.defined):
+        for text in gen_unnamed_subjects(file, concepts, *names.defined):
             yield text, [file.rel]
         for text in gen_foreign_subjects(file, names, concepts):
             yield text, [file.rel]

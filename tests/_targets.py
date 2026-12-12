@@ -1,13 +1,20 @@
 # vim: sw=4:ts=4:expandtab
-"""Provides shared write targets for write-session and target tests."""
+"""Provides shared write targets and marks for write-session and target tests."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import ClassVar
 
+import pytest
+
+from riko.base._exceptions import InvalidPipelineError
 from riko.definitions._write import WriteCapabilities, WriteMode
 from riko.types._enums import Backends
+
+WRITE_NODE_PENDING = pytest.mark.xfail(
+    strict=True, raises=InvalidPipelineError, reason="write nodes do not execute yet"
+)
 
 
 @dataclass(frozen=True)
