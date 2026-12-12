@@ -681,7 +681,9 @@ CLASS_HISTORY = {
             "BOMs> (12-10 append in a byte-order-mark encoding wrote a second mark); "
             "<[FIX] Drop bom when appending to a file> (12-11 csv append with bom "
             "wrote a mark mid-file); <[FIX] Keep a utf-16 file's byte order on append> "
-            "(12-11 utf-16 append to an opposite-order file mixed byte orders)"
+            "(12-11 utf-16 append to an opposite-order file mixed byte orders); <[FIX] "
+            "Skip the header on a csv export append> (12-11 export csv append header; "
+            "found by serializer-framing probe)"
         ),
         (
             "write zero, one, and several records in each format, appending too, and "

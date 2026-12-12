@@ -390,6 +390,12 @@ class _UnseekableText(StringIO):
         return False
 
 
+# A csv append to a non-empty file with and without the header skip asked for.
+CSV_APPEND_OPTIONS = [
+    pytest.param({"skip_header": True}, id="skip-header"),
+    pytest.param({}, id="default"),
+]
+
 # Formats appended onto a file whose last line has no line ending, and their options.
 UNTERMINATED_APPENDS = [
     pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
@@ -625,10 +631,11 @@ class TestExportFormats:
         assert data.startswith((BOM_UTF8, BOM_UTF16_LE, BOM_UTF16_BE))
         assert data.decode(decoder).splitlines() == ["x", *map(str, range(6))]
 
-    def test_csv_append_writes_in_the_files_column_order(self, tmp_path):
+    @pytest.mark.parametrize("options", CSV_APPEND_OPTIONS)
+    def test_csv_append_writes_in_the_files_column_order(self, tmp_path, options):
         path = tmp_path / "out.csv"
         export([{"a": 1, "b": 2}], "csv", str(path))
-        export([{"b": 20, "a": 10}], "csv", str(path), mode="ab", skip_header=True)
+        export([{"b": 20, "a": 10}], "csv", str(path), mode="ab", **options)
         assert path.read_bytes() == b"a,b\r\n1,2\r\n10,20\r\n"
 
     @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le"])
