@@ -31,22 +31,23 @@ def _call_thawed[R](func: Func[R], *args: object, **kwargs: object) -> R:
     return func(*map(thaw, args), **map_values(thaw, kwargs))
 
 
-def _require_only_close(group: BaseExceptionGroup, exc: BaseException | None) -> None:
+def _require_only_close(group: BaseExceptionGroup, error: BaseException | None) -> None:
     """
-    Requires that ``group`` only wraps the early close ``exc``.
+    Requires that ``group`` only wraps the early close ``error``.
 
     A task group wraps the ``GeneratorExit`` thrown into it in a group. Only that exact
-    ``exc`` instance counts as the close, and only when ``exc`` is a ``GeneratorExit``.
-    Any other leaf, including a ``GeneratorExit`` the resource raised itself, stays.
-    When nothing else is left, the exit stack goes on with the original close.
+    ``error`` instance counts as the close, and only when ``error`` is a
+    ``GeneratorExit``. Any other leaf, including a ``GeneratorExit`` the resource raised
+    itself, stays. When nothing else is left, the exit stack goes on with the original
+    close.
 
     Raises:
         BaseExceptionGroup: ``group`` when it doesn't hold the close; else what it holds
             beyond the close, with ``group`` as its context.
 
     """
-    if isinstance(exc, GeneratorExit):
-        if (rest := group.split(lambda leaf: leaf is exc)[1]) is not None:
+    if isinstance(error, GeneratorExit):
+        if (rest := group.split(lambda leaf: leaf is error)[1]) is not None:
             raise rest
     else:
         raise group
@@ -55,8 +56,8 @@ def _require_only_close(group: BaseExceptionGroup, exc: BaseException | None) ->
 async def exit_in_scope[T](
     scope: CancelScope,
     cm: AbstractAsyncContextManager[T],
-    exc_type: type[BaseException] | None,
-    exc: BaseException | None,
+    kind: type[BaseException] | None,
+    error: BaseException | None,
     traceback: TracebackType | None,
 ) -> bool:
     """
@@ -66,14 +67,14 @@ async def exit_in_scope[T](
     deadline set on it.
 
     Returns:
-        Whether ``cm`` suppressed ``exc``.
+        Whether ``cm`` suppressed ``error``.
 
     """
     suppressed = False
 
     with ExitStack() as stack:
         stack.push(scope.__exit__)
-        suppressed = bool(await cm.__aexit__(exc_type, exc, traceback))
+        suppressed = bool(await cm.__aexit__(kind, error, traceback))
 
     return suppressed
 
@@ -104,16 +105,16 @@ class PassingClose[T]:
 
     def __exit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         suppressed = False
 
         try:
-            suppressed = bool(self._cm.__exit__(exc_type, exc, traceback))
+            suppressed = bool(self._cm.__exit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, exc)
+            _require_only_close(group, error)
 
         return suppressed
 
@@ -147,16 +148,16 @@ class AsyncPassingClose[T]:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         suppressed = False
 
         try:
-            suppressed = bool(await self._cm.__aexit__(exc_type, exc, traceback))
+            suppressed = bool(await self._cm.__aexit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, exc)
+            _require_only_close(group, error)
 
         return suppressed
 
@@ -189,13 +190,13 @@ class WorkerLifecycle[T]:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         runner = asyncify.using(abandon_on_cancel=True)
         _exit = runner.partial(self._cm.__exit__)
-        return bool(await _exit(exc_type, exc, traceback))
+        return bool(await _exit(kind, error, traceback))
 
 
 def call_factory[T](plan: ValueFactoryPlan[T]) -> T | Awaitable[T]:

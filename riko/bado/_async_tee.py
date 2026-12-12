@@ -246,15 +246,15 @@ class AsyncTee[T]:
 
         try:
             read = await self._aread(key, full=full)
-        except BaseException as exc:  # noqa: BLE001 (re-raised below)
-            interrupted = exc
-            read = TeeRead[T].from_interrupt(exc)
+        except BaseException as error:  # noqa: BLE001 (re-raised below)
+            interrupted = error
+            read = TeeRead[T].from_interrupt(error)
         finally:
             self._publish(read)
 
         if read.error is not None:
-            error = read.error if interrupted is None else interrupted
-            await self._aclose_source(error)
+            primary = read.error if interrupted is None else interrupted
+            await self._aclose_source(primary)
 
         # A close requested during the read was left to this reader
         if self._state is _TeeState.CLOSED:

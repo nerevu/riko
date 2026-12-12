@@ -157,7 +157,7 @@ class _InterruptingCm:
     def __enter__(self) -> str:
         return "value"
 
-    def __exit__(self, *exc_info: object) -> None:
+    def __exit__(self, *_: object) -> None:
         raise BaseExceptionGroup("interrupted", [KeyboardInterrupt()])
 
 

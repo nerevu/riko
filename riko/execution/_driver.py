@@ -175,8 +175,8 @@ class _Entry[T]:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         """
@@ -191,7 +191,7 @@ class _Entry[T]:
         cleanup.shield, cleanup.deadline = True, self.window.deadline
 
         with self._scopes:
-            suppressed = bool(await self.cm.__aexit__(exc_type, exc, traceback))
+            suppressed = bool(await self.cm.__aexit__(kind, error, traceback))
 
         self.window.timed_out |= cleanup.cancelled_caught
         return suppressed
@@ -313,21 +313,21 @@ class _Guard:
 
     async def __aexit__(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
         suppressed = False
 
         if self.host is not None:
             try:
-                suppressed = self.task.scope.__exit__(exc_type, exc, traceback)
+                suppressed = self.task.scope.__exit__(kind, error, traceback)
             finally:
                 self.host.calls.discard(self.task)
                 self.task.done.set()
 
-        late = None if isinstance(exc, StopAsyncIteration) else exc
-        is_late = suppressed or exc is None or isinstance(exc, Exception)
+        late = None if isinstance(error, StopAsyncIteration) else error
+        is_late = suppressed or error is None or isinstance(error, Exception)
 
         if self.task.scope.cancel_called and is_late:
             await self.stopped(late if isinstance(late, Exception) else None)
@@ -661,8 +661,8 @@ class Driver:
 
     async def stop(
         self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool:
         """
@@ -673,12 +673,12 @@ class Driver:
         On timeout, a started driver keeps unwinding in its own task.
 
         Args:
-            exc_type: The type of the exception the execution is closing with.
-            exc: The exception the execution is closing with.
+            kind: The type of the exception the execution is closing with.
+            error: The exception the execution is closing with.
             traceback: The exception's traceback.
 
         Returns:
-            Whether ``exc`` was suppressed. ``False`` when the wait timed out.
+            Whether ``error`` was suppressed. ``False`` when the wait timed out.
 
         Raises:
             BaseException: A failure from unwinding, or the failure that ended the
@@ -686,7 +686,7 @@ class Driver:
 
         """
         if self._exc_info is None:
-            self._exc_info = (exc_type, exc, traceback)
+            self._exc_info = (kind, error, traceback)
 
         if self._done is None:
             with CancelScope(shield=True), move_on_after(self.timeout) as wait:

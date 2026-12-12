@@ -131,18 +131,18 @@ class TeeRead[T]:
         return cls(error=error, discard=True)
 
     @classmethod
-    def from_interrupt(cls, exc: BaseException) -> Self:
+    def from_interrupt(cls, error: BaseException) -> Self:
         """
         Builds the read that fails the other branches after an interrupted read.
 
         Args:
-            exc: What interrupted the read.
+            error: What interrupted the read.
 
         Returns:
-            A read whose error is caused by ``exc``.
+            A read whose error is caused by ``error``.
 
         """
-        return cls(error=with_cause(PipelineError(READ_INTERRUPTED_MSG), exc))
+        return cls(error=with_cause(PipelineError(READ_INTERRUPTED_MSG), error))
 
     @classmethod
     def from_item(cls, item: T, key: int, *others: int, isolate: bool) -> Self:
@@ -424,9 +424,9 @@ class Tee[T]:
 
         try:
             read = self._read(key, full=full)
-        except BaseException as exc:  # noqa: BLE001 (re-raised below)
-            interrupted = exc
-            read = TeeRead[T].from_interrupt(exc)
+        except BaseException as error:  # noqa: BLE001 (re-raised below)
+            interrupted = error
+            read = TeeRead[T].from_interrupt(error)
         finally:
             self._publish(read)
 

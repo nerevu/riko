@@ -483,16 +483,16 @@ class _PipelineStream[T]:
         """
         stack, state, suppressed = self._stack, self._state, False
         given, error = error, GeneratorExit() if error is None else error
-        exc = get_exc_info(error)
+        exc_info = get_exc_info(error)
 
         if state is _RunState.READING:
             raise PipelineStateError("reading", "close", subject=_SUBJ)
 
         try:
             if isinstance(stack, AsyncExitStack):
-                suppressed = bool(await stack.__aexit__(*exc))
+                suppressed = bool(await stack.__aexit__(*exc_info))
             elif isinstance(stack, ExitStack):
-                suppressed = bool(stack.__exit__(*exc))
+                suppressed = bool(stack.__exit__(*exc_info))
         finally:
             self._state = _RunState.CLOSED
 

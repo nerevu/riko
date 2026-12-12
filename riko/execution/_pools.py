@@ -22,7 +22,6 @@ from riko.base._dateutils import Deadline
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Iterator
-    from types import TracebackType
 
     from riko.types._wrappers import Func
 
@@ -98,12 +97,9 @@ class _PoolLifetime:
         return self
 
     def __exit__(
-        self,
-        exc_type: type[BaseException] | None,
-        exc: BaseException | None,
-        traceback: TracebackType | None,
+        self, kind: type[BaseException] | None, error: BaseException | None, *_: object
     ) -> None:
-        if exc_type is None and not self.abandoned and not self._active:
+        if kind is None and not self.abandoned and not self._active:
             self.close()
         else:
             self.terminate()

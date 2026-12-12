@@ -52,8 +52,8 @@ class _Tracked:
         self.log.append(("enter", self.name, _SCOPE.get()))
         return self.name
 
-    async def __aexit__(self, exc_type, exc, traceback) -> bool:
-        self.log.append(("exit", self.name, exc))
+    async def __aexit__(self, kind, error, traceback) -> bool:
+        self.log.append(("exit", self.name, error))
 
         if self.error is not None:
             raise self.error
@@ -764,10 +764,10 @@ class _Scoped(_Tracked):
         self.scope.__enter__()
         return await super().__aenter__()
 
-    async def __aexit__(self, exc_type, exc, traceback) -> bool:
+    async def __aexit__(self, kind, error, traceback) -> bool:
         await async_sleep(0)
-        suppressed = await super().__aexit__(exc_type, exc, traceback)
-        self.scope.__exit__(exc_type, exc, traceback)
+        suppressed = await super().__aexit__(kind, error, traceback)
+        self.scope.__exit__(kind, error, traceback)
         return suppressed
 
 
@@ -813,7 +813,7 @@ class TestEntry:
                 entry.cancel_entry()
                 return await super().__aenter__()
 
-            async def __aexit__(self, exc_type, exc, traceback) -> bool:
+            async def __aexit__(self, kind, error, *_) -> bool:
                 self.scope.__exit__(None, None, None)
                 await async_sleep(1)
                 return False
