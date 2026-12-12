@@ -94,7 +94,7 @@ from riko.types.modules import (
     OperatorReturnKind,
     SendConf,
 )
-from tests import ROUND_TRIPS, async_test, pickle_round_trip
+from tests import ROUND_TRIPS, as_dicts, async_test, pickle_round_trip
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._resources import Connection
 from tests._streams import AsyncPullLog, Closable, PullLog, gen_items
@@ -1267,7 +1267,7 @@ class TestCsvParser:
         path = tmp_path / "journeys.csv"
         path.write_text("Station,No. of Journeys\nA,3\n")
         rows = csv.pipe(conf=CsvConf(url=str(path)))
-        assert [dict(row) for row in rows] == [{"Station": "A", "No. of Journeys": "3"}]
+        assert as_dicts(rows) == [{"Station": "A", "No. of Journeys": "3"}]
 
     def test_csv_headerless_closes_original_source(self, monkeypatch):
         """

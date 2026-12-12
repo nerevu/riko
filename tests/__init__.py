@@ -144,6 +144,25 @@ FAN_IN_MODULES = freeze(
 
 FAN_IN_DAG = freeze({"modules": FAN_IN_MODULES, "wires": FAN_IN_WIRES})
 
+TRANSACTIONS = (
+    {
+        "Account": "Checking",
+        "Date": "2024-01-01",
+        "Amount": "100.00",
+        "Description": "Acme",
+        "Reference": "Widget",
+        "Row": "1",
+    },
+    {
+        "Account": "Checking",
+        "Date": "2024-01-02",
+        "Amount": "-50.00",
+        "Description": "Store",
+        "Reference": "Refund",
+        "Row": "2",
+    },
+)
+
 
 def pickle_round_trip[T](value: T) -> T:
     """Rebuilds ``value`` from its pickled bytes."""
@@ -167,6 +186,11 @@ def async_test(f):
     return f
 
 
+def strict_xfail(raises: type[BaseException], reason: str) -> pytest.MarkDecorator:
+    """Builds a strict xfail mark that expects ``raises`` for the pending ``reason``."""
+    return pytest.mark.xfail(strict=True, raises=raises, reason=reason)
+
+
 def is_installed(module: str) -> bool:
     """Check whether *module* is importable in this environment."""
     return find_spec(module) is not None
@@ -175,6 +199,11 @@ def is_installed(module: str) -> bool:
 def get_values(stream: Iterable[Mapping[str, Any]], key: str) -> list[Any]:
     """Gets each item's ``key`` value from ``stream``, ``None`` where it is absent."""
     return [item.get(key) for item in stream]
+
+
+def as_dicts(items: Iterable[Item]) -> list[dict[str, object]]:
+    """Gets a plain ``dict`` copy of each of ``items``, in order."""
+    return [dict(item) for item in items]
 
 
 def get_envelope_values[T](envelopes: Iterable[_ItemEnvelope[T]]) -> list[T]:

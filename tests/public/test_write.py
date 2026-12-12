@@ -28,7 +28,7 @@ from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Formats
 from riko.types._workflow import Endpoint
 from riko.types.modules import WriteConf
-from tests import async_test, is_installed
+from tests import TRANSACTIONS, async_test, is_installed
 from tests._lifecycle import EXPECTED, HASHED, ITEMS, VALUE, tokenized
 from tests._targets import WRITE_NODE_PENDING, RecordStore
 
@@ -38,25 +38,6 @@ if TYPE_CHECKING:
 
 JSON_BYTES = b'[{"x": 0}, {"x": 1}, {"x": 2}]'
 WRITE_ONLY_BYTES = b'{"x": 0}\n'
-
-TRANSACTIONS = [
-    {
-        "Account": "Checking",
-        "Date": "2024-01-01",
-        "Amount": "100.00",
-        "Description": "Acme",
-        "Reference": "Widget",
-        "Row": "1",
-    },
-    {
-        "Account": "Checking",
-        "Date": "2024-01-02",
-        "Amount": "-50.00",
-        "Description": "Store",
-        "Reference": "Refund",
-        "Row": "2",
-    },
-]
 
 
 PARITY_WRITES = [

@@ -27,7 +27,7 @@ from riko.runtime._compile import compile_workflow
 from riko.runtime._pipeline import Pipeline
 from riko.types._enums import Backends, IdentityMode
 from riko.types._workflow import Endpoint, InputRef
-from tests import FAN_IN_DAG, TESTS_DIR, TWO_NODES
+from tests import FAN_IN_DAG, TESTS_DIR, TWO_NODES, strict_xfail
 from tests._execution import FETCH_NODE, HASH_NODE, M_NODE, OUTPUT_A, SORT_NODE
 from tests._workflows import (
     CALLABLE_FLOW,
@@ -588,41 +588,41 @@ INVALID_EDGES = [
 ]
 
 
-def _conf_pending(raises: type[BaseException]) -> pytest.MarkDecorator:
-    return pytest.mark.xfail(strict=True, raises=raises, reason=_CONF_PENDING)
-
-
 INVALID_CONFS = [
     pytest.param(
         "filter",
         {"rule": _UNKNOWN_KEY_RULE},
         "fieldd",
         id="unknown-key",
-        marks=_conf_pending(pytest.fail.Exception),
+        marks=strict_xfail(pytest.fail.Exception, _CONF_PENDING),
     ),
     pytest.param(
         "sort",
         {"rule": 5},
         "rule",
         id="wrong-type",
-        marks=_conf_pending(AttributeError),
+        marks=strict_xfail(AttributeError, _CONF_PENDING),
     ),
     pytest.param(
         "simplemath",
         {"op": "nope", "other": {"value": 2}},
         "op",
         id="op",
-        marks=_conf_pending(TypeError),
+        marks=strict_xfail(TypeError, _CONF_PENDING),
     ),
     pytest.param(
-        "strconcat", {}, "part", id="missing-key", marks=_conf_pending(TypeError)
+        "strconcat",
+        {},
+        "part",
+        id="missing-key",
+        marks=strict_xfail(TypeError, _CONF_PENDING),
     ),
     pytest.param(
         "filter",
         {"rule": {"field": "x", "op": "after", "value": "foo"}},
         "value",
         id="unparseable-date",
-        marks=_conf_pending(pytest.fail.Exception),
+        marks=strict_xfail(pytest.fail.Exception, _CONF_PENDING),
     ),
 ]
 

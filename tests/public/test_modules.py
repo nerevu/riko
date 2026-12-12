@@ -90,7 +90,7 @@ from riko.types.modules import (
     TokenizerConf,
     UniqConf,
 )
-from tests import async_test, get_values
+from tests import as_dicts, async_test, get_values
 from tests._execution import build_pipe_wrapper, build_sync_definition
 from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._streams import PullLog, gen_capped_count
@@ -259,7 +259,7 @@ class TestDatebuilder:
 class TestItembuilder:
     def test_keys_keep_their_spelling(self):
         conf = ItemBuilderConf(attrs=[{"key": "Title", "value": "x"}])
-        assert [dict(item) for item in itembuilder_pipe(conf=conf)] == [{"Title": "x"}]
+        assert as_dicts(itembuilder_pipe(conf=conf)) == [{"Title": "x"}]
 
 
 class TestRssitembuilder:
@@ -987,7 +987,7 @@ class TestSum:
     def test_sum_group_names_containing_dots_stay_literal(self):
         items = [{"x": "riko pt. 1", "v": 1}, {"x": "riko pt. 2", "v": 2}]
         sums = sum_pipe(items, conf=_V_GROUPED_BY_X)
-        assert [dict(s) for s in sums] == [
+        assert as_dicts(sums) == [
             {"riko pt. 1": Decimal(1)},
             {"riko pt. 2": Decimal(2)},
         ]
