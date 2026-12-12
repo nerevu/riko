@@ -424,7 +424,9 @@ CLASS_HISTORY = {
             "(source shape, status handling, not keyword drift); 6ad28467 (11-21 twin "
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
             "splitter list branches; branch type, not keywords); 1c341d5a (12-01 async "
-            "empty url; a missing guard, no pre-fix line)"
+            "empty url; a missing guard, no pre-fix line); <[FIX] Reject a second live "
+            "sync receiver> (12-12 sync receive duplicate name; a missing guard, not "
+            "keyword drift)"
         ),
         (
             "run each sync/async twin on the same input, an empty argument, an error "

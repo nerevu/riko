@@ -7,6 +7,7 @@ from collections import deque
 from itertools import count
 from typing import TYPE_CHECKING
 
+from riko.base._exceptions import DuplicateReceiverError
 from riko.base._logging import get_logger
 from riko.base._sentinels import MissingType, StreamState
 
@@ -61,11 +62,17 @@ class SyncPubSubHub:
             maxlen: Queue capacity. ``None`` is unbounded; a full queue drops its oldest
                 item.
 
+        Raises:
+            DuplicateReceiverError: If ``name`` already has a live receiver.
+
         Notes:
-            Re-seeding a live name replaces it and mints a new token, orphaning
-            any sender still holding the old one.
+            A name becomes available once its receiver is closed or finishes. Seeding it
+            then mints a new token and orphans any sender still holding the old one.
 
         """
+        if name in self.receivers:
+            raise DuplicateReceiverError(name)
+
         self.receivers[name] = receiver
         self.queues[name] = deque(maxlen=maxlen)
         self.ids[name] = next(self._counter)

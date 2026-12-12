@@ -3476,12 +3476,12 @@ Deliver:
 - receive-time `func=` semantics in sync and async together: run at subscription
   delivery/materialization time, discard the return value, and preserve the original
   item; the migrated subscriber resolves `func`'s accepted keyword names once at
-  subscription (the legacy `_apply` in `riko/modules/receive.py` calls
-  `inspect.signature(func)` per received item; left alone because this phase deletes
-  the module, 2026-11-09 triage), and binds the received item positionally (or
-  positional-only) so a forwarded keyword named `item`/`func` cannot collide (the legacy
-  `_apply(func, item, **fkwargs)` raises "multiple values for argument 'item'" when
-  `func_kwargs` holds `item`; triage 2026-11-19);
+  subscription (the legacy `receive` module now does so once per receiver in
+  `_get_func_kwargs`; it used to call `inspect.signature(func)` per received item,
+  2026-11-09 triage), and binds the received item positionally (or positional-only) so a
+  forwarded keyword named `item`/`func` cannot collide (the legacy
+  `func(item, **fkwargs)` in `riko/modules/receive.py` raises "multiple values for
+  argument 'item'" when `func_kwargs` holds `item`; triage 2026-11-19);
 - an explicit disposition for bounded waiting: the tripwire
   `TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait` in
   `tests/public/test_modules.py` exercises the legacy `receive` module this phase
@@ -3618,8 +3618,8 @@ per item, so it is not the twin.
 
 Audit note (2026-10-31 sibling audit): a sync `receive` closed early stays registered on
 its channel, so a later `receive` on that channel with `func=` gets items without `func`
-applied. The Subscription runtime that replaces the module owns release on close
-(tripwire
+applied. Done 2026-12-12 locally: a closed sync `receive` frees its name, and a second
+live receiver under one name raises `DuplicateReceiverError` in both colors (test
 `tests/public/test_modules.py::TestReceive::test_receive_closed_early_releases_its_channel`).
 
 **R7.seed-handoff: The execution owns the seed before planning.** A pipeline run

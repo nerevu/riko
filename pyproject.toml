@@ -405,7 +405,7 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 269
+uncovered = 267
 uncovered-lowered = 2026-12-12
 
 [tool.riko.escapes]
@@ -413,8 +413,8 @@ uncovered-lowered = 2026-12-12
 # `# noqa: TID251` casts in riko/
 any = 121
 any-lowered = 2026-12-02
-casts = 52
-casts-lowered = 2026-12-10
+casts = 51
+casts-lowered = 2026-12-12
 
 [tool.riko.helpers]
 # `manage lint --helpers` ceiling

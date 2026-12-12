@@ -17,10 +17,14 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from riko.bado._aiterutils import maybe_aclosing
-from riko.bado._backend import Event, create_task_group, fail_after
+from riko.bado._backend import Event, async_sleep, create_task_group, fail_after
 from riko.bado.itertools import alist
 from riko.base._config import DEF_CONCURRENCY_LIMIT
-from riko.base._exceptions import InvalidPipelineError, RemovedOptionError
+from riko.base._exceptions import (
+    DuplicateReceiverError,
+    InvalidPipelineError,
+    RemovedOptionError,
+)
 from riko.coercion._dates import datetime_to_datedict
 from riko.coercion._dynamic_conf import DynamicConf
 from riko.definitions._context import Context
@@ -1038,12 +1042,6 @@ class TestReceive:
 
         assert received == [{"x": 0, "seen": True}]
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason="releasing a receive channel when its pipe is closed early is not yet "
-        "implemented",
-    )
     def test_receive_closed_early_releases_its_channel(self):
         conf = ReceiveConf(name="closed-early", wait=0.01, max_wait=2)
         first = receive_pipe(conf=conf)
@@ -1055,6 +1053,28 @@ class TestReceive:
         list(send_pipe([{"x": 0}], others=["closed-early"]))
         received = next((item for item in second if "state" not in item), None)
         assert received == {"x": 0, "seen": True}
+
+    def test_receive_rejects_a_second_receiver_under_a_live_name(self):
+        conf = ReceiveConf(name="live-name", wait=0.01, max_wait=2)
+        first = receive_pipe(conf=conf)
+        next(first)
+
+        with pytest.raises(DuplicateReceiverError, match="live-name"):
+            next(receive_pipe(conf=conf))
+
+    @async_test
+    async def test_async_receive_rejects_a_second_receiver_under_a_live_name(self):
+        conf = ReceiveConf(name="async-live-name")
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(alist, async_receive_pipe(conf=conf))
+                await async_sleep(0.01)
+
+                with pytest.raises(DuplicateReceiverError, match="async-live-name"):
+                    await alist(async_receive_pipe(conf=conf))
+
+                await alist(async_send_pipe([{"x": 0}], others=["async-live-name"]))
 
     @pytest.mark.xfail(
         strict=True,

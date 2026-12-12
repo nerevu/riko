@@ -28,15 +28,12 @@ Attributes:
 
 from __future__ import annotations
 
-import typing
-from functools import partial
 from inspect import signature
 from time import sleep
 from typing import TYPE_CHECKING, Any
 
 from meza.fntools import dfilter
 
-from riko.base._funcutils import noop
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, StreamState, is_missing_type
 from riko.runtime._pubsub import async_hub, coroutine, sync_hub
@@ -61,21 +58,28 @@ OPTS: DecorationOptions = {"ftype": BasicCastType.NONE, "pollable": True}
 DEFAULTS: Defaults = {"name": "", "wait": 1, "max_wait": 5, "max_len": 256}
 
 
-def _apply(func: ReceiveFunc, item: Item, **fkwargs: object) -> Item | None:
-    try:
-        params = signature(func).parameters
-    except (TypeError, ValueError):
-        kwargs = {}
+def _get_func_kwargs(
+    func: ReceiveFunc | None, **kwargs: object
+) -> Mapping[str, object]:
+    if func is None:
+        accepted = {}
     else:
-        if any(p.kind == p.VAR_KEYWORD for p in params.values()):
-            kwargs = fkwargs
+        fkwargs = dfilter(kwargs, ["conf", "assign", "stream"])
+
+        try:
+            params = signature(func).parameters
+        except (TypeError, ValueError):
+            accepted = {}
         else:
-            kwargs = {k: v for k, v in fkwargs.items() if k in params}
+            if any(p.kind == p.VAR_KEYWORD for p in params.values()):
+                accepted = fkwargs
+            else:
+                accepted = {k: v for k, v in fkwargs.items() if k in params}
 
-    return func(item, **kwargs)
+    return accepted
 
 
-def register_receiver(  # noqa: C901, D103 (retired with the receive pipe)
+def register_receiver(  # noqa: D103 (retired with the receive pipe)
     name: str,
     maxlen: int | None = None,
     func: ReceiveFunc | None = None,
@@ -89,40 +93,39 @@ def register_receiver(  # noqa: C901, D103 (retired with the receive pipe)
         msg = "the 'receive' module accepts either 'func' or 'on_receive', not both"
         raise TypeError(msg)
 
-    if name not in sync_hub.receivers:
-        fkwargs = dfilter(func_kwargs or {}, ["conf", "assign", "stream"])
-        apply = partial(_apply, func, **fkwargs) if func is not None else noop
+    fkwargs = _get_func_kwargs(func, **(func_kwargs or {}))
 
-        @coroutine(registry_name=name, maxlen=maxlen)
-        def receiver() -> Receiver:
-            while True:
-                item = yield
+    @coroutine(registry_name=name, maxlen=maxlen)
+    def receiver() -> Receiver:
+        while True:
+            item = yield
 
-                if item is not None:
-                    state, result = None, MISSING
+            if item is None:
+                continue
 
-                    if is_stateful_item(item):
-                        state = item["state"]
+            state, result = None, MISSING
 
-                        if state is StreamState.DONE and on_complete is not None:
-                            on_complete()
-                    else:
-                        if on_receive is not None:
-                            on_receive(item)
-                            continue
+            if is_stateful_item(item):
+                state = item["state"]
 
-                        result = apply(item)
+                if state is StreamState.DONE and on_complete is not None:
+                    on_complete()
+            else:
+                if on_receive is not None:
+                    on_receive(item)
+                    continue
 
-                    queue = sync_hub.queues[name]
+                result = item if func is None else func(item, **fkwargs)
 
-                    if queue.maxlen is not None and len(queue) >= queue.maxlen:
-                        msg = f"Receiver {name!r} queue full (maxlen={queue.maxlen}); "
-                        msg += "dropping oldest item."
-                        logger.warning(msg)
+            queue = sync_hub.queues[name]
 
-                    queue.append((state, result))
+            if queue.maxlen is not None and len(queue) >= queue.maxlen:
+                msg = f"Receiver {name!r} queue is full (maxlen={queue.maxlen}) and "
+                logger.warning(msg + "will drop the oldest item.")
 
-        receiver()
+            queue.append((state, result))
+
+    receiver()
 
 
 async def async_parser(
@@ -152,13 +155,12 @@ async def async_parser(
 
     """
     name = objconf.name or "".join(gen_name())
-    fkwargs = dfilter(kwargs, ["conf", "assign", "stream"])
-    apply = partial(_apply, func, **fkwargs) if func is not None else noop
+    fkwargs = _get_func_kwargs(func, **kwargs)
     results: list[Item] = []
 
     async with async_hub.subscribe(name) as receive_stream:
         async for item in receive_stream:
-            results.append(typing.cast("Item", apply(item)))  # noqa: TID251
+            results.append(item if func is None else func(item, **fkwargs))
 
     return iter(results)
 
@@ -214,23 +216,24 @@ def parser(
     total_waited = 0
     register_receiver(name, maxlen=objconf.max_len, func=func, func_kwargs=kwargs)
 
-    while True:
-        if _buf := sync_hub.queues[name]:
-            total_waited = 0
-            state, result = _buf.popleft()
+    try:
+        while True:
+            if _buf := sync_hub.queues[name]:
+                total_waited = 0
+                state, result = _buf.popleft()
 
-            if state is StreamState.DONE:
-                sync_hub.close(name)
+                if state is StreamState.DONE:
+                    break
+                elif not is_missing_type(result):
+                    yield result
+            elif total_waited >= max_wait:
                 break
-            elif not is_missing_type(result):
-                yield result
-        elif total_waited >= max_wait:
-            sync_hub.close(name)
-            break
-        else:
-            sleep(wait)
-            total_waited += wait
-            yield StatefulItem(state=StreamState.PENDING)
+            else:
+                sleep(wait)
+                total_waited += wait
+                yield StatefulItem(state=StreamState.PENDING)
+    finally:
+        sync_hub.close(name)
 
 
 @operator(DEFAULTS, is_async=True, **OPTS)
