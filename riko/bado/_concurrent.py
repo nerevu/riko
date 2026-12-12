@@ -33,13 +33,7 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import AsyncIterable, AsyncIterator
-from contextlib import (
-    AsyncExitStack,
-    aclosing,
-    asynccontextmanager,
-    contextmanager,
-    nullcontext,
-)
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from functools import partial, wraps
 from math import inf
 from typing import TYPE_CHECKING, Literal, Self
@@ -732,13 +726,13 @@ async def _host_windows[T, S](
     async def drain(
         results: AsyncGenerator[S, None], sender: MemoryObjectSendStream[S]
     ) -> None:
-        async with aclosing(results) as stream:
+        async with maybe_aclosing(results) as stream:
             await send_each(stream, sender)
 
     async with (
         _open_source(source) as _source,
         maybe_aclosing(CloseOnce(as_async(_source))) as _stream,
-        aclosing(
+        maybe_aclosing(
             _gen_windows(func, _stream, limit=limit, buffer=buffer, budget=budget)
         ) as windows,
         _host_pool(drain, [windows], limit=1, buffer=0) as stream,
@@ -933,7 +927,7 @@ async def _gen_windows[T, S](
     _validate_pool_bounds(limit, buffer)
     batches = _gen_batches(source, max(limit + buffer, 1))
 
-    async with aclosing(batches) as stream:
+    async with maybe_aclosing(batches) as stream:
         async for batch in stream:
             for result in await _map_window(func, batch, limit=limit, budget=budget):
                 yield result

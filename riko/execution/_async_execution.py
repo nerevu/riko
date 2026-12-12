@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextvars
 import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from contextlib import AsyncExitStack, aclosing, asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
@@ -167,7 +167,7 @@ async def _agen_envelopes[T](
         results = call(parent.value)
         args = (node_id, results, parent, identity)
 
-        async with aclosing(agen_result_envelopes(*args)) as _envelopes:
+        async with maybe_aclosing(agen_result_envelopes(*args)) as _envelopes:
             async for envelope in _envelopes:
                 yield envelope
 
@@ -232,7 +232,7 @@ async def _atake_streams(
     _streams: list[AsyncStreamOf[object]] = []
 
     try:
-        async with aclosing(aislice(streams, count)) as taken:
+        async with maybe_aclosing(aislice(streams, count)) as taken:
             async for stream in taken:
                 _streams.append(stream)
     except BaseException as primary:

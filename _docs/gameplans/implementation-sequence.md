@@ -1090,7 +1090,12 @@ produce; optional OpenTelemetry and other consumers remain ecosystem/observabili
    portals, executors, worker threads, or task groups;
 5. resource cleanup is shielded from ambient cancellation only within the shared
    execution shutdown budget; cancellation remains the primary outcome and no
-   per-resource timeout exists initially;
+   per-resource timeout exists initially. This rule is the execution shutdown's: a
+   stream closer (`maybe_aclosing`) cannot tell a caller's cancellation from riko's
+   own stop, and a cancellation's scope discards notes, so a failed stream close
+   raises over a cancellation as over a `GeneratorExit` (2026-12-11, after a pool
+   teardown lost a source close failure). Extending this rule to stream closes would
+   belong at the shutdown, which can see a pending caller cancellation;
 6. event delivery is execution-owned and must not create a parallel callback/lifecycle
    framework.
 

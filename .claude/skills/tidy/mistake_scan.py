@@ -585,7 +585,10 @@ CLASS_HISTORY = {
             "error; not line-scannable); <[FIX] Raise on an append to an unreadable "
             "file> (12-11 write-only append newline); <[FIX] Keep every failing "
             "resource exit in async runs> (12-11 async exit chain; found by "
-            "failure-propagation probe)"
+            "failure-propagation probe); <[FIX] Keep a failed close from replacing "
+            "errors> (12-11 an async run lost a map error when the seed's close also "
+            "failed; contextlib aclosing let the close failure replace it, now a "
+            "banned api; found by failure-propagation probe)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "

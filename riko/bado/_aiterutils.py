@@ -23,7 +23,6 @@ Examples:
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
-from contextlib import aclosing
 from itertools import chain
 from types import AsyncGeneratorType, GeneratorType
 from typing import TYPE_CHECKING, Self
@@ -40,7 +39,7 @@ from riko.base._iterutils import (
 )
 from riko.types._io import resolve_closer
 
-from ._backend import CancelScope, async_sleep
+from ._backend import CancelScope, async_sleep, get_cancelled_exc_class
 from ._util import maybe_async
 
 if TYPE_CHECKING:
@@ -151,7 +150,7 @@ async def async_flatten[T](
         [1, 2, 3]
 
     """
-    async with aclosing(source):
+    async with maybe_aclosing(source):
         async for batch in source:
             with maybe_closing(batch):
                 for item in batch:
@@ -385,6 +384,8 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
 
     Raises:
         Exception: Whatever a failing block raises, with the close failure noted on it.
+            The close failure itself, when the block ends without an error or is
+            cancelled, since a cancellation's scope would discard the note.
 
     Examples:
         >>> from riko import run
@@ -420,7 +421,9 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
             try:
                 await maybe_async(closer)
             except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-                raise_failures("closing the stream", failure, primary=error)
+                cancelled = isinstance(error, get_cancelled_exc_class())
+                primary = None if cancelled else error
+                raise_failures("closing the stream", failure, primary=primary)
 
 
 async_chain: _AsyncChain = _AsyncChain()

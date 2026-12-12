@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections import deque
-from contextlib import aclosing, closing, suppress
+from contextlib import suppress
 from functools import cached_property
 from itertools import count, repeat
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
@@ -234,8 +234,9 @@ def run_tracked_item[T](
 
     """
     results = call(envelope.value)
+    tracked = gen_result_envelopes(node_id, results, envelope, identity)
 
-    with closing(gen_result_envelopes(node_id, results, envelope, identity)) as tracked:
+    with maybe_closing(tracked):
         # collected into a list so they cross the pool boundary in one piece
         envelopes = list(tracked)
 
@@ -276,7 +277,7 @@ async def arun_tracked_item[T](
     results = call(envelope.value)
     stream = agen_result_envelopes(node_id, results, envelope, identity)
 
-    async with aclosing(stream):
+    async with maybe_aclosing(stream):
         envelopes = await alist(stream)
 
     return envelopes
