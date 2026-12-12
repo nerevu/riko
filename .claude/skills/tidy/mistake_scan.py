@@ -364,7 +364,9 @@ CLASS_HISTORY = {
             "stopping a pool stream cut its source's awaiting cleanup short; the close "
             "ran inside the cancelled pool, not line-scannable); <[FIX] Shield and "
             "bound an open run's close> (12-10 an async open block's close skipped the "
-            "shielded, bounded shutdown; a caller-task close, not line-scannable)"
+            "shielded, bounded shutdown; a caller-task close, not line-scannable); "
+            "<[FIX] Close the iterable async_chain is reading> (12-11 async_chain "
+            "inner close; found by close probe)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

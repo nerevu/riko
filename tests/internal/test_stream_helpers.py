@@ -18,7 +18,7 @@ from unittest.mock import ANY, patch
 
 import pytest
 
-from riko.bado import as_async, run
+from riko.bado import as_async, async_chain, run
 from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     BrokenResourceError,
@@ -146,6 +146,22 @@ async def _agen_tracked(closes: list[str]) -> AsyncIterator[int]:
         closes.append("agen")
 
 
+def _gen_endless_sources(closes: list[str]) -> Iterator[AsyncIterator[int]]:
+    try:
+        while True:
+            yield _agen_tracked(closes)
+    finally:
+        closes.append("outer")
+
+
+async def _agen_sources(closes: list[str]) -> AsyncIterator[AnyIterable[int]]:
+    try:
+        yield _agen_tracked(closes)
+        yield [3]
+    finally:
+        closes.append("outer")
+
+
 async def _cancelled_call(_: int) -> int:
     raise get_cancelled_exc_class()
 
@@ -219,6 +235,31 @@ class TestAsyncMap:
         await stream.aclose()
         await stream.aclose()
         assert closes == ["source"]
+
+    @async_test
+    async def test_closing_a_chain_closes_the_iterable_it_is_reading(self):
+        closes: list[str] = []
+        stream = async_chain([0], _agen_tracked(closes))
+        await anext(stream)
+        await anext(stream)
+        await stream.aclose()
+        assert closes == ["agen"]
+
+    @async_test
+    async def test_a_chain_reads_an_endless_outer_lazily_and_closes_it(self):
+        closes: list[str] = []
+        stream = async_chain.from_iterable(_gen_endless_sources(closes))
+        assert [await anext(stream) for _ in range(3)] == [1, 2, 1]
+        await stream.aclose()
+        assert closes == ["agen", "agen", "outer"]
+
+    @async_test
+    async def test_closing_a_chain_closes_its_async_outer_and_the_inner_read(self):
+        closes: list[str] = []
+        stream = async_chain.from_iterable(_agen_sources(closes))
+        await anext(stream)
+        await stream.aclose()
+        assert closes == ["agen", "outer"]
 
     @pytest.mark.parametrize("gather", CANCELLED_CALLS)
     @async_test

@@ -50,7 +50,6 @@ except ImportError:
     Path: object = None
     Semaphore: type | None = None
     TimeoutException: type[Exception] | None = None
-    async_chain: Func[object] = lambda *_, **_kw: None
     async_open: Func[object] = lambda *_, **_kw: None
     async_sleep: Func[object] = lambda *_, **_kw: None
     asyncify: Func[object] = lambda *_, **_kw: None
@@ -101,7 +100,6 @@ else:
     from anyio import sleep as async_sleep
     from anyio.from_thread import BlockingPortal, start_blocking_portal
     from anyio.from_thread import run as run_from_thread
-    from anyio.itertools import chain as async_chain
     from anyio.lowlevel import checkpoint
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
@@ -153,7 +151,6 @@ __all__ = [
     "Path",
     "Semaphore",
     "TimeoutException",
-    "async_chain",
     "async_open",
     "async_sleep",
     "asyncify",

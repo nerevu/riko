@@ -18,7 +18,11 @@ from meza import convert as cv
 from meza.fntools import Objectify, chunk
 from meza.io import IterStringIO, Reencoder, read_csv, write
 
+from tests import async_test
+
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from _pytest.mark import ParameterSet
 
 
@@ -155,3 +159,30 @@ class TestMeza:
         path = tmp_path / "out.txt"
         write(str(path), BytesIO("\u00e9".encode()), "w", chunksize=1)
         assert path.read_text(encoding="utf-8") == "\u00e9"
+
+
+async def _gen_tracked(closes: list[str]) -> AsyncIterator[int]:
+    try:
+        yield 1
+        yield 2
+    finally:
+        closes.append("inner")
+
+
+class TestAnyio:
+    """anyio behaviors that riko currently works around."""
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="anyio's chain leaves the iterable it is reading open when closed",
+    )
+    @async_test
+    async def test_chain_aclose_closes_the_iterable_it_is_reading(self):
+        chain = pytest.importorskip("anyio.itertools").chain
+        closes: list[str] = []
+        stream = chain([0], _gen_tracked(closes))
+        await anext(stream)
+        await anext(stream)
+        await stream.aclose()
+        assert closes == ["inner"]

@@ -60,7 +60,7 @@ Index (file, then the subjects it owns, in file order):
                               GatherResults, AsyncRunner
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
-    test_upstream.py          Meza
+    test_upstream.py          Meza, Anyio
     test_values.py            CanonicalBytes, Digest, IdentityAccumulator, Metadata,
                               ItemEnvelope, FeedResult, ReprCache, CastDatetime,
                               CastValue, OverloadTypes, ResolveCastType, DefItemgetter,
