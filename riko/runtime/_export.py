@@ -363,7 +363,8 @@ def export(
             appends a ``csv`` record with a field the file's header lacks.
 
         TypeError: If a writer option is given without ``f``, or ``f`` (or any writer or
-            converter option) is given with ``list``/``tuple``.
+            converter option) is given with ``list``/``tuple``; or a record is not a
+            mapping or lacks a field the format needs (e.g., ``type`` for ``geojson``).
 
     Examples:
         >>> items = [{"x": 1}, {"x": 2}]
