@@ -41,7 +41,7 @@ Index (file, then the subjects it owns, in file order):
                               WrapperMeta, AsyncProcessor, AsyncOperator, Prepare,
                               Objectify, GetString, CsvParser, Filter, ExchangeRate,
                               AsyncSend, AsyncReceive, ReceiverQueue,
-                              AsyncTimeoutIterator, GenAssignments
+                              AsyncTimeoutIterator
     test_parsing.py           DotDict, GetSkip, ResolveConf, Any2dict, XmlParser
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun

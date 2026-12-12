@@ -55,7 +55,6 @@ from riko.modules.receive import pipe as receive_pipe
 from riko.modules.regex import async_pipe as async_regex
 from riko.modules.regex import pipe as regex
 from riko.modules.rename import pipe as rename
-from riko.modules.rssitembuilder import pipe as rssitembuilder_pipe
 from riko.modules.send import async_pipe as async_send_pipe
 from riko.modules.send import pipe as send_pipe
 from riko.modules.slugify import pipe as slugify_pipe
@@ -91,7 +90,6 @@ from riko.types.modules import (
     StrTransformConfRule,
     SubelementConf,
     SumConf,
-    TokenizerConf,
     UniqConf,
 )
 from tests import as_dicts, async_test, get_values
@@ -100,7 +98,7 @@ from tests._lifecycle import LOOKAHEAD, PARENTS, TOKENIZER_CONF
 from tests._streams import PullLog, gen_capped_count
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterable, Iterable
+    from collections.abc import AsyncIterable
 
     from riko.types._streams import AsyncStream, Item
     from riko.types._wrappers import AsyncModuleWrapper
@@ -143,8 +141,6 @@ _COUNT_THEN_UPPER = StrTransformConf(
 )
 
 _NON_STRING_WARNING = "Cannot apply upper to the non-string 2"
-_EMPTY_KEYED = [{"": "a", "i": 0}]
-_EMPTY_OTHERS = [{"": "a", "c": 1}, {"": "b", "c": 2}]
 
 _MISSING_GROUPS = [
     {"x": "", "v": 1},
@@ -154,7 +150,6 @@ _MISSING_GROUPS = [
 ]
 
 _NO_X = ["count skipped 2 items without a value for 'x'"]
-_EMPTY_GROUPS = [{"": "a", "v": 1}, {"": "b", "v": 2}]
 _BAD_IN_TWO_GROUPS = [{"x": "a", "v": "abc"}, {"x": "b", "v": None}, {"x": "a", "v": 1}]
 _V_GROUPED_BY_X = SumConf(sum_key="v", group_key="x")
 _V = SumConf(sum_key="v")
@@ -219,7 +214,6 @@ STRING_COMPARES = [
     pytest.param("contains", "non", [4], id="contains-skips-missing"),
     pytest.param("matches", "^N", [], id="matches-skips-missing"),
     pytest.param("doesnotcontain", "web", [3, 4, 5], id="doesnotcontain-skips-missing"),
-    pytest.param("contains", "", [0, 3, 4, 5], id="empty-string-is-a-value"),
     pytest.param("contains", "STRASSE", [5], id="caseless-contains"),
     pytest.param("doesnotcontain", "STRASSE", [0, 3, 4], id="caseless-doesnotcontain"),
 ]
@@ -266,14 +260,8 @@ class TestItembuilder:
         assert as_dicts(itembuilder_pipe(conf=conf)) == [{"Title": "x"}]
 
 
-class TestRssitembuilder:
-    def test_a_missing_pubdate_subkey_dates_the_item_now(self):
-        conf = DynamicConf({"title": "x", "pubDate": {"subkey": "missing"}})
-        assert dict(next(rssitembuilder_pipe({}, conf=conf)))["pubDate"]
-
-
-# Each row: the input item, the rule's ``field`` and ``newval``, and the output;
-# an absent field, a falsy value, and an empty ``newval`` key included.
+# Each row: the input item, the rule's ``field`` and ``newval``, and the output; an
+# absent field included.
 RENAME_LOOKUPS = [
     pytest.param(_NESTED, "a.b", "x", {"a": {"c": 2}, "x": 1}, id="dotted-rename"),
     pytest.param({"a": 1}, "A", "x", {"x": 1}, id="case-variant-rename"),
@@ -289,8 +277,6 @@ RENAME_LOOKUPS = [
         id="typed-shaped-field-untouched",
     ),
     pytest.param({"title": "hi"}, "content", "greeting", {"title": "hi"}, id="absent"),
-    pytest.param({"content": ""}, "content", "greeting", {"greeting": ""}, id="falsy"),
-    pytest.param({"content": "hi"}, "content", "", {"": "hi"}, id="empty-key"),
     pytest.param(
         {"rows": [{"name": "A"}, {"name": "B"}]},
         "rows.0.name",
@@ -314,9 +300,8 @@ class TestRename:
         """
         A present ``field`` moves to ``newval``; an absent one changes nothing.
 
-        A dotted or case-variant ``field`` is removed from where it was read, a present
-        falsy value still moves, and an empty ``newval`` renames to the empty key while
-        ``None`` deletes.
+        A dotted or case-variant ``field`` is removed from where it was read, and a
+        ``None`` ``newval`` deletes.
         """
         conf = RenameConf({"rule": RenameConfRule(field=field, newval=newval)})
         assert dict(next(rename(item, conf=conf))) == expected
@@ -460,15 +445,6 @@ REGEX_CASES = [
         "b",
         id="default-unused-when-a-parallel-rule-matched",
     ),
-    pytest.param([_rule(match="^$", replace="X")], {}, "", "X", id="whole-on-empty"),
-    pytest.param([_rule(match="^", replace="!")], {}, "", "!", id="caret-on-empty"),
-    pytest.param(
-        [_rule(match="^$", replace="X")],
-        _FALLBACK,
-        "",
-        "X",
-        id="default-unused-when-empty-text-matches",
-    ),
     pytest.param(
         [_ZY_RULE], {"title": "fallback"}, "abc", "abc", id="default-for-another-field"
     ),
@@ -594,10 +570,8 @@ class TestRegex:
 SUBELEMENT_CASES = [
     pytest.param({"a": {"b": None}}, "content", [{"content": None}], id="null-keyed"),
     pytest.param({"a": {"b": None}}, None, [None], id="null-raw"),
-    pytest.param({"a": {"b": 0}}, "content", [{"content": 0}], id="falsy-kept"),
     pytest.param({"a": {"c": 1}}, "content", [], id="missing-leaf"),
     pytest.param({"a": None}, "content", [], id="missing-parent"),
-    pytest.param({"a": {"b": ["x", "y"]}}, "", [{"": "x"}, {"": "y"}], id="empty-key"),
 ]
 
 
@@ -610,20 +584,6 @@ class TestSubelement:
     def test_a_nested_dotted_field_reads_literally(self):
         conf = SubelementConf(path="o.a.b", token_key=None)
         assert list(subelement_pipe({"o": {"a.b": "value"}}, conf=conf)) == ["value"]
-
-
-# Each row: the conf's ``token_key`` and the tokens ``"a,b"`` splits into.
-TOKENIZER_KEYS = [
-    pytest.param("", [{"": "a"}, {"": "b"}], id="empty-key"),
-    pytest.param(None, [{"content": "a"}, {"content": "b"}], id="null-key-defaults"),
-]
-
-
-class TestTokenizer:
-    @pytest.mark.parametrize(("token_key", "expected"), TOKENIZER_KEYS)
-    def test_tokens_take_the_token_key(self, token_key, expected):
-        conf = TokenizerConf(delimiter=",", token_key=token_key)
-        assert list(tokenizer({"content": "a,b"}, conf=conf)) == expected
 
 
 class TestHash:
@@ -644,12 +604,6 @@ class TestUniq:
         conf: UniqConf = {"uniq_key": "k", "limit": inf}
         stream = uniq_pipe(items, conf=conf)
         assert get_values(stream, "k") == ["A", "B", "C"]
-
-    def test_values_of_different_types_stay_distinct(self):
-        values = [0, False, "", 1, True, 1.0]
-        stream = uniq_pipe([{"k": k} for k in values], conf={"uniq_key": "k"})
-        kept = get_values(stream, "k")
-        assert [(type(v), v) for v in kept] == [(type(v), v) for v in values]
 
     def test_equal_lone_surrogate_strings_are_repeats(self):
         items = [{"k": b"x\xff".decode("utf-8", "surrogateescape")} for _ in "ab"]
@@ -707,34 +661,6 @@ def _gen_foo_rows() -> Iterator[Item]:
 
 # Each row: the input, the conf, the stream joined against, and the output.
 JOIN_KEYS = [
-    pytest.param(
-        _EMPTY_KEYED,
-        JoinConf(join_key=""),
-        _EMPTY_OTHERS,
-        [{"": "a", "i": 0, "c": 1}],
-        id="empty-join-key",
-    ),
-    pytest.param(
-        _EMPTY_KEYED,
-        JoinConf(other_join_key=""),
-        _EMPTY_OTHERS,
-        [{"": "a", "i": 0, "c": 1}],
-        id="empty-other-join-key",
-    ),
-    pytest.param(
-        [{"": "a"}],
-        JoinConf(join_key=""),
-        [{"": "b"}],
-        [],
-        id="empty-join-key-mismatch",
-    ),
-    pytest.param(
-        [{"x": "a"}],
-        JoinConf(join_key="x", other_join_key=""),
-        [{"": "a", "c": 1}, {"x": "a", "c": 2}],
-        [{"x": "a", "": "a", "c": 1}],
-        id="empty-other-join-key-beside-join-key",
-    ),
     pytest.param(
         [{"x": "Straße", "i": 0}],
         JoinConf(join_key="x", lower=True),
@@ -903,15 +829,12 @@ class TestSort:
 # Each row: the items, the ``count_key``, the counts, and the warnings logged.
 COUNT_GROUPS = [
     pytest.param(
-        [{"": "a"}, {"": "b"}, {"": "a"}], "", [{"a": 2}, {"b": 1}], [], id="empty-key"
-    ),
-    pytest.param(
         _MISSING_GROUPS,
         "x",
         [{"": 1}, {"None": 1}],
         _NO_X,
         id="missing-and-null-skipped",
-    ),
+    )
 ]
 
 
@@ -934,13 +857,6 @@ class TestCount:
 
 # Each row: the items, the conf, the sums, and the warnings logged.
 SUM_GROUPS = [
-    pytest.param(
-        _EMPTY_GROUPS,
-        SumConf(sum_key="v", group_key=""),
-        [{"a": Decimal(1)}, {"b": Decimal(2)}],
-        [],
-        id="empty-group-key",
-    ),
     pytest.param(
         _MISSING_GROUPS,
         _V_GROUPED_BY_X,
@@ -1005,16 +921,6 @@ class _FalsyFunc:
 
     def __call__(self, item: Item) -> dict[str, object]:
         return {**item, "seen": True}
-
-
-class _FalsyCount:
-    """An aggregate ``func`` whose truth value is False."""
-
-    def __len__(self) -> int:
-        return 0
-
-    def __call__(self, stream: Iterable[Item]) -> list[dict[str, int]]:
-        return [{"n": len(list(stream))}]
 
 
 class TestReceive:
@@ -1146,22 +1052,8 @@ MISSING_OPERANDS = [
     pytest.param(send_pipe, "others", [], _REQUIRED, id="send-empty"),
 ]
 
-# Each row: the pipe, its falsy operand, and the output over ``[{"x": 0}]``.
-FALSY_OPERANDS = [
-    pytest.param(udf_pipe, {"func": _FalsyFunc()}, [{"x": 0, "seen": True}], id="udf"),
-    pytest.param(aggregate_pipe, {"func": _FalsyCount()}, [{"n": 1}], id="aggregate"),
-    pytest.param(join_pipe, {"other": []}, [], id="join-empty-other"),
-]
-
 
 class TestRequiredOperands:
-    @pytest.mark.parametrize(("pipe", "kwargs", "expected"), FALSY_OPERANDS)
-    def test_falsy_operand_is_used(
-        self, pipe: Any, kwargs: dict[str, object], expected: list[Item]
-    ):
-        """A present but falsy operand is used, not rejected as missing."""
-        assert list(pipe([{"x": 0}], **kwargs)) == expected
-
     @pytest.mark.parametrize(("pipe", "operand", "value", "match"), MISSING_OPERANDS)
     def test_missing_operand_raises(
         self, pipe: Any, operand: str, value: object, match: str
@@ -1416,11 +1308,6 @@ PROCESSOR_FOLD_CASES = [
         {"count": "first", "assign": "w", "emit": False},
         [{"title": "a b c", "w": {"content": "a"}}],
         id="assign-first",
-    ),
-    pytest.param(
-        {"count": "first", "assign": "", "emit": False},
-        [{"title": "a b c", "": {"content": "a"}}],
-        id="assign-empty",
     ),
 ]
 

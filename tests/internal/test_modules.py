@@ -44,7 +44,6 @@ from riko.modules import exchangerate as exchangerate_module
 from riko.modules import filter as filter_module
 from riko.modules import truncate as truncate_module
 from riko.modules import uniq as uniq_module
-from riko.modules._assignment import gen_assignments
 from riko.modules._decorators import operator, processor, splitter
 from riko.modules._inference import (
     gen_operator_return_kinds,
@@ -274,21 +273,7 @@ class TestParserSignature:
             next(pipe(source, **kwargs))
 
 
-class _FalsyRows:
-    """An iterable of rows whose truth value is ``False``."""
-
-    def __iter__(self) -> Stream:
-        return iter(FIXED_ROWS)
-
-    def __bool__(self) -> bool:
-        return False
-
-
 class TestNormalizeInput:
-    @pytest.mark.parametrize("decorator", [operator, splitter])
-    def test_reads_a_falsy_iterable(self, decorator) -> None:
-        assert list(decorator().normalize_input(_FalsyRows())) == FIXED_ROWS
-
     def test_processor_normalizes_a_none_input_to_an_empty_item(self):
         assert processor().normalize_input(None) == {}
 
@@ -1641,17 +1626,3 @@ class TestAsyncTimeoutIterator:
         [item async for item in it]
         run_time = monotonic() - start
         assert run_time < 0.25
-
-
-# A processor's one-result stream and the item it assigns into ``y``.
-FIRST_RESULTS = [
-    pytest.param((), {"x": 1}, id="empty"),
-    pytest.param((None,), {"x": 1, "y": None}, id="none"),
-]
-
-
-class TestGenAssignments:
-    @pytest.mark.parametrize(("results", "expected"), FIRST_RESULTS)
-    def test_first_result_is_assigned_unless_absent(self, results, expected) -> None:
-        item, stream = DotDict({"x": 1}), iter(results)
-        assert list(gen_assignments(item, stream, assign="y", one=True)) == [expected]

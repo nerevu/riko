@@ -410,7 +410,29 @@ CLASS_HISTORY = {
         'feed `0`, `False`, and `""` to every optional field and check each is kept',
         (
             "a `0` the docstring names as a sentinel; CLI flags/argv (`riko/cli` is "
-            "skipped); `False` as the only opt-out of factory cleanup"
+            "skipped); `False` as the only opt-out of factory cleanup; tokenizer "
+            "dropping empty and whitespace-only tokens, so text splits into words"
+        ),
+        (
+            "tests/public/test_truthiness.py::TestTruthiness (partial: `0`, `False`, "
+            'and `""` in the conf fields of count, sum, uniq, sort, filter, join, '
+            "tokenizer, subelement, truncate, tail, split, simplemath, slugify, "
+            "strconcat, strreplace, strfind, refind, regex, rename, itembuilder, "
+            "rssitembuilder, urlbuilder, urlparse, exchangerate, csv, fetchtable, and "
+            "feedautodiscovery where a falsy value changes the output, and in the item "
+            "fields those modules key or transform; `skip_if` fields, `assign`, empty "
+            "subkeys, falsy udf and aggregate functions, an empty join `other`, falsy "
+            "operator, splitter, and processor inputs, a None processor result or "
+            "pubDate, and a falsy resource cleanup; the substr and timeout `0` "
+            "sentinels and `False` cleanup asserted to hold; both colors; fail_first "
+            "proves 75dcdbd3, faec13da, abffb987, e787e10b, bc0c63d3, 30fd80b2, "
+            "5eb6b6c5, and 72ca1a9a, and --probe scripts prove 2bdc13e6 and 7ee178c7; "
+            "098f7aa8, 78952d53, e937e766, 0705f0cd, and da63a1a3 are unproven, and "
+            "59258c71 changes no pipe output, so its internal test keeps it; receive's "
+            "falsy func stays in TestReceive; CLI flags, loop, write, input, "
+            "geolocate, receive and send waits, execution settings and overrides, "
+            "dateformat's empty format, csv dedupe, fetchtext strip_bom, exchangerate "
+            "memoize, split isolate, and the html5 flags still need the probe)"
         ),
     ),
     "parity": BugClass(

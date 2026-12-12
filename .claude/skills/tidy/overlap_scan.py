@@ -1806,7 +1806,7 @@ def load_concept_classes(root: Path) -> frozenset[str]:
     return frozenset(_CONCEPT_CLASS.findall(found[1]) if found else ())
 
 
-def gen_unnamed_subjects(file: TestFile, *names: str):
+def gen_unnamed_subjects(file: TestFile, concepts: frozenset[str], *names: str):
     defined = frozenset(names)
     table_names = {
         name: set(gen_names(stmt))
@@ -1819,6 +1819,9 @@ def gen_unnamed_subjects(file: TestFile, *names: str):
 
     for cls in gen_classes(file):
         subject = cls.name.removeprefix("Test").removeprefix("Async")
+        twin = cls.name.replace("Async", "", 1)
+        if cls.name in concepts or twin in concepts:
+            continue
         if subject not in defined and _snake(subject) not in defined:
             continue
         names = set(get_reached(cls, reach))
@@ -1853,7 +1856,7 @@ def gen_placement(files: list[TestFile], names: RikoNames, concepts: frozenset[s
             yield f"{file.rel}:{lineno} {name}: {lead}", [file.rel]
         for text in gen_order_issues(file):
             yield text, [file.rel]
-        for text in gen_unnamed_subjects(file, *names.defined):
+        for text in gen_unnamed_subjects(file, concepts, *names.defined):
             yield text, [file.rel]
         for text in gen_foreign_subjects(file, names, concepts):
             yield text, [file.rel]

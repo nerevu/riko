@@ -327,14 +327,7 @@ GET_SKIPS = [
         False,
         id="field-follows-presence-not-text",
     ),
-    pytest.param({"field": "content"}, {"content": 0}, False, id="field-falsy-value"),
     pytest.param({"field": "content", "include": True}, SKIP_ITEM, True, id="include"),
-    pytest.param(
-        {"field": "content", "include": True},
-        {"content": ""},
-        True,
-        id="include-falsy-value",
-    ),
     pytest.param({"field": "content", "text": None}, SKIP_ITEM, False, id="null-text"),
     pytest.param({"field": "content", "text": 0}, SKIP_ITEM, False, id="zero-text"),
     pytest.param({"field": "content", "text": ""}, SKIP_ITEM, True, id="empty-text"),
@@ -346,13 +339,6 @@ GET_SKIPS = [
         SKIP_ITEM,
         True,
         id="include-no-match",
-    ),
-    pytest.param({"field": ""}, {"x": 1}, True, id="empty-field-missing"),
-    pytest.param(
-        {"field": "", "text": "some"},
-        {"": "Some content"},
-        True,
-        id="empty-field-text-match",
     ),
 ]
 
