@@ -164,9 +164,9 @@
         "row": {"type": "integer", "minimum": 0},
         "column": {"type": "integer", "minimum": 0},
         "span": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "First and last column of the card and its descendants."},
-        "forked": {"type": "boolean", "description": "A parent of the card has another child."}
+        "bent": {"type": "boolean", "description": "An arrow into the card may bend: it has another parent, or a parent has another child."}
       },
-      "required": ["id", "ref", "kind", "title", "status", "milestones", "needs", "row", "column", "span", "forked"]
+      "required": ["id", "ref", "kind", "title", "status", "milestones", "needs", "row", "column", "span", "bent"]
     },
     "area": {
       "type": "object", "additionalProperties": false,

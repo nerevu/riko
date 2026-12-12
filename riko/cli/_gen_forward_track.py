@@ -103,7 +103,7 @@ class _Placement(NamedTuple):
     row: int
     column: int
     span: tuple[int, int]
-    forked: bool
+    bent: bool
 
 
 class _Cell(NamedTuple):
@@ -357,7 +357,8 @@ def _place(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Placement
     while that cell is taken. Its span runs over its own and its descendants' columns,
     so a parent centres over its children, unless that span overlaps another span in
     its row (children shared between parents); then it keeps to its own column. It is
-    forked when one of its parents has another child.
+    bent when an arrow into it may bend: it has another parent, or a parent has another
+    child.
 
     Examples:
         >>> import networkx as nx
@@ -375,6 +376,8 @@ def _place(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Placement
         b 0 1 (1, 1) False
         c 1 0 (0, 0) True
         d 1 1 (1, 1) True
+        >>> _place(nx.DiGraph([("a", "c"), ("b", "c")]), "abc")["c"].bent
+        True
 
     """
     condensed, members = _build_condensation(graph)
@@ -413,7 +416,8 @@ def _place(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Placement
             row=rows[ref],
             column=columns[ref],
             span=(columns[ref], columns[ref]) if ref in clashes else bounds[ref],
-            forked=any(len(graph.succ[p]) > 1 for p in graph.predecessors(ref)),
+            bent=graph.in_degree(ref) > 1
+            or any(graph.out_degree(p) > 1 for p in graph.predecessors(ref)),
         )
         for ref in order
     }
@@ -590,7 +594,7 @@ def _build_areas(
             "row": cells[ref].row,
             "column": cells[ref].column,
             "span": list(cells[ref].span),
-            "forked": cells[ref].forked,
+            "bent": cells[ref].bent,
         }
         for ref in owners
     }
