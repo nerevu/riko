@@ -297,6 +297,8 @@ Fixes
   - ``regex`` rules now apply to an empty field, e.g., ``^$`` matches ``""``.
   - ``rssitembuilder`` now supplies a default date instead of ``None`` when an item's
     ``pubDate`` reads a missing field.
+  - ``write`` with an append ``mode``, e.g., ``"ab"``, correctly adds CSV/NDJSON rows.
+  - ``write`` with an append ``mode`` raises for whole-document formats, e.g., ``json``
 
 Dev
 ~~~

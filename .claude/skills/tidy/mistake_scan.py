@@ -684,6 +684,11 @@ CLASS_HISTORY = {
             "wrote a mark mid-file); <[FIX] Keep a utf-16 file's byte order on append> "
             "(12-11 utf-16 append to an opposite-order file mixed byte orders); <[FIX] "
             "Skip the header on a csv export append> (12-11 export csv append header; "
+            "found by serializer-framing probe); <[FIX] Append through export in the "
+            "write module> (12-11 write module append repeated the csv header, wrote a "
+            "second json document, and joined an unterminated jsonl line; found by "
+            "serializer-framing probe); <[FIX] Append csv rows in the file's header "
+            "order> (12-11 write session csv append wrote the new record's key order; "
             "found by serializer-framing probe)"
         ),
         (

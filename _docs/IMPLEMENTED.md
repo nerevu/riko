@@ -2009,8 +2009,8 @@ Owner:
 > [execution-semantics.md](gameplans/execution-semantics.md),
 > [effects.md](gameplans/effects.md),
 > [implementation-sequence.md](gameplans/implementation-sequence.md). The shipped
-> `riko.modules.write` module does not use them: it serializes with `serialize_items`
-> and writes directly through meza's `io.write` (sync) or `async_write` (async).
+> `riko.modules.write` module does not use them: it writes through `export` (the async
+> twin runs it on a worker thread), so its appends share `export`'s framing.
 
 The fluent `write()`/`sink()` verbs of the v1 pipe classes were deleted with those
 classes at v1-cutover step 4 (2026-10-02). What remains is four durable layers:
