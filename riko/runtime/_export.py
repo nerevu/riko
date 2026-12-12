@@ -177,14 +177,13 @@ def _validate_writer_options(
     """Validates that writer options are only given with a serialized destination."""
     given = [name for name, value in options.items() if value is not MISSING]
     passed = [*([] if f is None else ["f"]), *given, *converter_options]
+    msg = "Writer option(s) given with"
 
     if typ in _COLLECTION_TYPES and passed:
-        msg = f"Writer option(s) given with export type {typ}: {', '.join(passed)}"
-        raise TypeError(msg)
+        raise TypeError((msg + " export type {}: {}").format(typ, ", ".join(passed)))
 
     if f is None and given:
-        msg = f"Writer option(s) given without a destination: {', '.join(given)}"
-        raise TypeError(msg)
+        raise TypeError((msg + "out a destination: {}").format(", ".join(given)))
 
 
 def _require_export_format(typ: str) -> Formats:
