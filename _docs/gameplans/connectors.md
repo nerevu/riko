@@ -459,7 +459,8 @@ as provenance rather than identity. It is the editorial-content source for the
 
 **calendar-feeds: iCalendar feed source.** A read-only source that reads an iCalendar
 (`.ics`) feed, such as a shared calendar's public address, and yields one record per
-event, with recurring events expanded inside an explicit date window. It is the events
+event, with recurring events expanded inside an explicit date window. An expanded
+recurring instance keeps a stable identity when its details change. It is the events
 source for the riko-site Astro data adapter. It reads public feeds only: a private,
 secret-address feed is a credential and waits on
 [rest-incremental](rest-incremental.md)'s `credential-references`. Writing `.ics` stays

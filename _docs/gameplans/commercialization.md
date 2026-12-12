@@ -237,9 +237,9 @@ stronger endpoint-management options later.
 
 ### Packages
 
-MissionOps is sold as three packages for organizations with one to five users. The
-MissionOps Sites architecture brief (`_docs/briefs/MissionOps-sites-architecture.md`)
-holds the current prices; this plan records only what each package includes.
+MissionOps is sold as three packages for organizations with one to five users. Prices
+and competitor benchmarks are set outside this plan; it records only what each package
+includes.
 
 | Service | Essential | Standard | Premium |
 | --- | --- | --- | --- |
@@ -264,14 +264,10 @@ absorbed into a recurring package.
 
 ### MissionOps website
 
-> **Provenance.** Folded from the MissionOps Sites briefs in `_docs/briefs/`:
-> `MissionOps-sites-architecture.md` (product, commercial model, and architecture),
-> `MissionOps-sites-differentiation.md` (competitive strategy), and
-> `MissionOps-sites.md` (the Stage 1 site and its Riko migration seam), plus
-> `riko-site-supplement-brief.md` (the template-package proof) with its tools
-> addendum `riko-site-supplement-tools-addendum.md`. They also carry
-> the site repository's implementation detail. Their tool choices are proposed
-> defaults; template licensing, provider licensing, and API access are unvalidated.
+> **Provenance.** Folded from the MissionOps Sites briefs (product and architecture,
+> competitive strategy, the Stage 1 site, and the template-package proof). Their tool
+> choices are proposed defaults; template licensing, provider licensing, and API access
+> are unvalidated.
 
 **MissionOps Sites** is a managed nonprofit website service between DIY builders
 (Squarespace, Wix) and web design agencies. Positioning: *configured by you, built and
@@ -380,9 +376,26 @@ interface over it. The one client-facing addition is the constrained appearance
 configurator above, which edits supported design options, not content. Beyond that, once
 clients regularly use several applications, a branded launchpad may link the CMS,
 configurator, POINT, Givebutter, reporting, workspace, and support, with no backend of
-its own; a unified administration interface across those systems is deferred. The
-`MissionOps-sites.md` brief's "Client editing experience" section holds the intended
-flows, which still need validating with a real nontechnical user.
+its own; a unified administration interface across those systems is deferred.
+
+The intended editing flows, which still need validating with a real nontechnical user:
+
+* **Onboarding:** the client receives three applications: the CMS for website content,
+  POINT for volunteers, and Givebutter for donations and fundraising. They sign in to
+  the CMS at a designated administration URL; Git commits and the rebuild happen behind
+  the scenes.
+* **CMS menu:** the CMS shows only what the client manages, for example Homepage, About
+  Us, Programs, Staff & Board, News, Resources, Impact Stories, Contact Information, and
+  Media Library.
+* **Adding a program:** sign in, open Programs, choose New Program, enter its name,
+  description, eligibility, and image, then save and publish; the site rebuilds itself.
+  Volunteer opportunities and campaigns are created in POINT and Givebutter and reach
+  the site through native widgets (Stage 1) or Riko publishing (Stage 2), never
+  re-entered in the CMS.
+* **Editing levels:** level 1, bookmarked links to the CMS, POINT, and Givebutter, is
+  the Stage 1 default; level 2, a branded launchpad linking every service (navigation
+  only, no backend or unified sign-in), is a useful enhancement; level 3, unified
+  administration integrating all systems, is deferred.
 
 The contrast with a content-driven custom client website, backed by an extensible CMS
 such as Payload (blocks, drafts and versions, live preview wired to Astro, custom
@@ -416,9 +429,8 @@ transparent purchasing. It competes on total first-year cost against managed pro
 never on subscription price against DIY builders, and accepts weaker design freedom,
 marketing depth, and bespoke flexibility rather than chasing parity. Templates attract
 customers; managed services retain them; operational integration and automation make the
-offering defensible. Unreleased automated publishing is never marketed as existing. The
-differentiation brief holds the competitor table, pricing benchmarks, trade-offs, and
-messaging.
+offering defensible. Unreleased automated publishing is never marketed as existing.
+Prices and competitor benchmarks are set outside this plan.
 
 **Unresolved decisions.** Checkout must validate pricing and configuration server-side
 and verify payment before provisioning, which sits awkwardly with static-first and no
@@ -428,14 +440,14 @@ browser), how each CMS candidate hosts the post-launch configurator, template li
 and GrapesJS Studio SDK license terms, and the Stage 2 renderer for template packages
 (Astro, Handlebars, or Jinja), which the template-package proof decides.
 
-**Site-repository plan.** The architecture brief's evaluation slices (component
-foundation, template conversion, configuration contract, shared rendering, CMS,
-publishing, commercial funnel, provisioning, package management, Riko integration) and
-its seven phases (technical foundation, public configurator, commercial funnel, managed
-delivery, client administration, operational scaling, data-driven publishing) are the
-`missionops-sites` repository's own plan. Only the two slices below are tracked here,
-because Riko's M10 depends on them; the catalog, configurator, funnel, and provisioning
-stay off the M10 path.
+**Site-repository plan.** The `missionops-sites` repository's own plan holds its
+evaluation slices (component foundation, template conversion, configuration contract,
+shared rendering, CMS, publishing, commercial funnel, provisioning, package management,
+Riko integration) and its seven phases (technical foundation, public configurator,
+commercial funnel, managed delivery, client administration, operational scaling,
+data-driven publishing). Only the two slices below are tracked here, because Riko's
+M10 depends on them; the catalog, configurator, funnel, and provisioning stay off the
+M10 path.
 
 #### Planning slices
 
@@ -454,14 +466,20 @@ manage the website without understanding or encountering Git concepts, tested wi
 actual nontechnical user. It also compares client experience (including whether the
 editor lives at the organization's own `/admin` URL), administration, security,
 editorial workflow (drafts, preview, and explicit publication rather than publishing on
-every save, which counts against Pages CMS's save-to-branch model), integration with the
-post-launch configurator (directly, or the smallest authenticated integration), content
+every save, which counts against Pages CMS's save-to-branch model), content
 portability (stable ids and riko-site compatibility), operating costs at 1, 10, and 50
-sites, and maintainability, and delivers both configurations, an evaluation matrix, the
-recommendation, and a migration path between the two. Pages CMS stays the default
-unless Sveltia's benefits justify its extra authentication infrastructure. It needs no
-Riko work and gates no Riko release. The `MissionOps-sites.md` brief's "CMS evaluation"
-section holds the full scope, constraints, and exit criteria.
+sites, and maintainability. Each candidate is scored on one publishing task with the
+nontechnical user: save an incomplete item, preview it privately, publish it, and check
+the public page. Integration with the post-launch configurator (directly, or the
+smallest authenticated integration) is recorded but does not decide the choice. It
+delivers both configurations, an evaluation matrix, the recommendation, and a migration
+path between the two. Pages CMS stays the default unless Sveltia's benefits justify its
+extra authentication infrastructure. Both candidates use identical content files and
+components, with no CMS-specific content model or abstraction and no Riko or `SiteSpec`;
+free tiers are preferred, capabilities are verified against documentation and working
+prototypes rather than vendor articles, security checks cover MFA, roles, and tenant
+isolation, and the evaluation never expands into a production implementation. It needs
+no Riko work and gates no Core release; M10 waits on it only through `missionops-site`.
 
 **missionops-site: MissionOps connected website.** Stage 1, built in the
 `missionops-sites` repository with no Riko work: the shared Astro components and the
@@ -472,8 +490,15 @@ documentation, proven by one production client site. Its content schemas fix the
 record ids, record types, references, publication field, and URL rules, and its shared
 components fix the normalized property interfaces. The template catalog, configurator,
 commercial funnel, and provisioning automation are outside it. It waits on
-`cms-evaluation` because the CMS choice shapes its configuration and onboarding. The
-`MissionOps-sites.md` brief's "Initial Acceptance Criteria" section is its exit.
+`cms-evaluation` because the CMS choice shapes its configuration and onboarding. Its
+exit: a site is provisioned from the shared template without changing shared components;
+content and branding are configured independently; a nontechnical user edits and
+uploads media through the CMS without meeting Git; visitors donate through Givebutter
+and sign up to volunteer through POINT with no data re-entry; a published change
+deploys; the site is accessible, responsive, and indexable; optional sections disable
+cleanly; it runs on static hosting with no app server; procedures are documented; and
+the template selection and configuration are captured at onboarding and reused by the
+later configurator.
 `riko-site.astro-data-adapter` waits on it: the adapter maps `SiteSpec` onto those
 interfaces, and its migration-parity tests compare against this site.
 
@@ -525,7 +550,8 @@ purchase), delivery efficiency (template conversion hours, implementation hours,
 from purchase to launch, monthly support hours per client), and economics and retention
 (first-year contribution margin under the setup-fee waiver, website add-on attachment,
 package upgrades, client retention, automated content adoption). Baselines come from the
-first client engagements before any numeric target is set.
+first client engagements before any numeric target is set and before catalog expansion
+or a price decision.
 
 A hosted control plane additionally needs tenancy isolation, identity/access management,
 evidence retention policy, runner security, billing/entitlement design, and operational
