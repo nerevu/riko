@@ -93,7 +93,9 @@ at call sites.
   the ref of the slice it rides and keeps its own tag) and carry the optional `planUrl`
   and `location` (`implementation-sequence.md › R7 › R7.fan-in`); they list ready items
   first, then planned and deferred, then complete (within each group, slices a release
-  needs come first), and a rider counts as next up with its host. A phase's exit
+  needs come first), and a rider counts as next up with its host. A plan card's dialog
+  lists the plan's riders too, greyed after its own slices, each naming what it lands
+  with. A phase's exit
   criteria are not work items: they are its "Closes when" list, read from its last three
   lead-ins and met when the phase lands. Scheduled work is whatever an accepted
   milestone needs: `PlanningData.get_gate` follows only prerequisites (`blocked_by`, a

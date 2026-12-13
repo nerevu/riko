@@ -269,6 +269,11 @@ def _build_work_items(
     return [item for _, item in ranked]
 
 
+def _get_text(record: _Record, key: str) -> str:
+    """Gets a view record's text under ``key``."""
+    return require_instance(str, record.get(key), key, error=ValueError)
+
+
 def _build_dependency(
     data: PlanningData, node: Node, shown: AbstractSet[str]
 ) -> dict[str, object]:
@@ -437,7 +442,8 @@ def _build_areas(
 
     A card is an open planning phase, or a plan with slices a milestone waits on,
     drawn from those slices alone. A plan card lists every slice no planning phase
-    carries as its work, each tagged with the milestone waiting on it, if any. A card
+    carries as its work, each tagged with the milestone waiting on it, if any, then the
+    slices that ride a phase, each naming what it lands with. A card
     notes the open cards in other areas it really depends on, and an area lists the
     real dependencies between its own cards; a landed upstream, a done upstream slice, a
     settled decision, a chosen order, and an edge within one card are left out.
@@ -568,18 +574,25 @@ def _build_areas(
                 data.get_release_tag(item.ref),
             )
             for item in n.slices
-            if not item.lands_with
         ]
         for n in gen_instances(nodes, PlanFile)
     }
-    plan_links = {
-        ref: {
+    plan_links: dict[str, dict[str, object]] = {}
+
+    for ref in plans:
+        hosts = {entry[0]: data.slices[entry[0]].lands_with for entry in plan_work[ref]}
+        own = [entry for entry in plan_work[ref] if not hosts[entry[0]]]
+        riding = [entry for entry in plan_work[ref] if hosts[entry[0]]]
+        landing = {_normalize_id(key): list(v) for key, v in hosts.items() if v}
+        riders = _build_work_items(data, snapshot, focus, *riding)
+        plan_links[ref] = {
             "kind": "plan",
             "planUrl": _get_plan_doc_url(snapshot, ref),
-            "work": _build_work_items(data, snapshot, focus, *plan_work[ref]),
+            "work": [
+                *_build_work_items(data, snapshot, focus, *own),
+                *({**i, "landsWith": landing[_get_text(i, "id")]} for i in riders),
+            ],
         }
-        for ref in plans
-    }
     cards = {
         ref: {
             "id": _normalize_id(ref),
@@ -742,11 +755,6 @@ def _get_records(record: _Record, key: str) -> list[_Record]:
     """Gets a view record's list of records under ``key``."""
     values = require_listlike(record.get(key, ()), key, error=ValueError)
     return [require_mapping(value, key, error=ValueError) for value in values]
-
-
-def _get_text(record: _Record, key: str) -> str:
-    """Gets a view record's text under ``key``."""
-    return require_instance(str, record.get(key), key, error=ValueError)
 
 
 def _rank_shelf(row: _Record) -> tuple[bool, int, int, str]:

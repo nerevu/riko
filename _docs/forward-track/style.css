@@ -76,6 +76,8 @@ nav.jump a { color: var(--text); font-weight: 600; font-size: .92rem; }
 .work.next .g, .work.active .g { color: var(--next); } .work.next { border-color: var(--next); }
 .work.active { border-color: var(--next); background: var(--next-bg); box-shadow: inset 4px 0 0 var(--next); }
 .work.deferred { opacity: .6; }
+.work.riding { background: transparent; border: 1px dashed var(--line); box-shadow: none; }
+.work.riding .g { color: var(--pending); } .work.riding .w-status { font-style: italic; }
 .work p { grid-column: 2 / -1; color: var(--muted); font-size: .85rem; }
 .w-status { font: 11.5px var(--mono); color: var(--muted); white-space: nowrap; }
 .tag { font: 11px var(--mono); background: var(--next-bg); color: var(--next); border-radius: 4px; padding: 1px 5px; margin-left: 4px; }

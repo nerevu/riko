@@ -164,7 +164,7 @@ _TRACK_DOCS = {
     ),
     "feed.md": (
         "# Feed gameplan\n\n**x: Gated slice.** Prose.\n\n**y: Loose slice.** Prose.\n"
-        "\n**z: Following slice.** Prose.\n"
+        "\n**z: Following slice.** Prose.\n\n**w: Riding slice.** Prose.\n"
     ),
 }
 
@@ -1262,7 +1262,12 @@ _TRACK_PLANS = {
     },
     "feed": {
         "area": "core",
-        "slices": [{"id": "x"}, {"id": "y"}, {"id": "z", "blocked_by": ["M92"]}],
+        "slices": [
+            {"id": "x"},
+            {"id": "y"},
+            {"id": "z", "blocked_by": ["M92"]},
+            {"id": "w", "lands_with": ["R94"]},
+        ],
     },
 }
 
@@ -1525,6 +1530,17 @@ FORWARD_TRACK_FIELDS = [
                     "/feed.md?plain=1#L7",
                     "location": "feed.md › Feed gameplan › z",
                 },
+                {
+                    "id": "feed-w",
+                    "title": "feed.w · Riding slice",
+                    "status": "next_up",
+                    "body": "Prose.",
+                    "planUrl": "https://example.com/org/repo/blob/abc1234/"
+                    f"{GAMEPLANS_DIR.relative_to(ROOT_DIR).as_posix()}"
+                    "/feed.md?plain=1#L9",
+                    "location": "feed.md › Feed gameplan › w",
+                    "landsWith": ["R94"],
+                },
             ],
             "title": "Feed",
             "status": "pending",
@@ -1535,7 +1551,7 @@ FORWARD_TRACK_FIELDS = [
             "span": [1, 1],
             "bent": False,
         },
-        id="gated-plan-card",
+        id="gated-plan-card-riders-last",
     ),
     pytest.param(
         ("milestones", "M92", "prerequisites", 0, "card"),

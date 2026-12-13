@@ -1,4 +1,4 @@
-{% set statuses = {'landed': ('done', '✓', 'Landed'), 'complete': ('done', '✓', 'Done'), 'next_up': ('next', '◉', 'Next up'), 'ready': ('next', '◉', 'Ready'), 'in_progress': ('active', '◐', 'In progress'), 'pending': ('open', '○', 'Pending'), 'planned': ('open', '○', 'Planned'), 'waiting': ('open', '○', 'Waiting'), 'deferred': ('deferred', '–', 'Deferred')} %}
+{% set statuses = {'landed': ('done', '✓', 'Landed'), 'complete': ('done', '✓', 'Done'), 'next_up': ('next', '◎', 'Next up'), 'ready': ('next', '◎', 'Ready'), 'in_progress': ('active', '◐', 'In progress'), 'pending': ('open', '○', 'Pending'), 'planned': ('open', '○', 'Planned'), 'waiting': ('open', '○', 'Waiting'), 'deferred': ('deferred', '–', 'Deferred')} %}
 {% set gate_rows_shown = 3 %}
 {% set phase = dict(phases|map(attribute='id')|zip(phases)) %}
 {% set gate = dict(milestones|map(attribute='id')|zip(milestones)) %}
@@ -21,7 +21,7 @@
 <span class="badge {{ id|lower }}{{ extra }}">{{ id }}</span>
 {%- endmacro %}
 {% macro work_row(w, body=false) -%}
-<li class="work {{ state(w.status) }}"><span class="g" aria-hidden="true">{{ statuses[w.status][1] }}</span><span class="w-title">{% if w.planUrl is defined %}<a href="{{ w.planUrl }}" target="_blank" rel="noopener"{% if w.location is defined %} title="{{ w.location }}"{% endif %}>{{ w.title }}</a>{% else %}{{ w.title }}{% endif %}{% if w.tag is defined %} <span class="tag">{{ w.tag }}</span>{% endif %}</span><span class="w-status">{{ statuses[w.status][2] }}</span>{% if body %}<p>{{ prose(w.body) }}</p>{% endif %}</li>
+<li class="work {{ state(w.status) }}{% if w.landsWith is defined %} riding{% endif %}"><span class="g" aria-hidden="true">{{ statuses[w.status][1] }}</span><span class="w-title">{% if w.planUrl is defined %}<a href="{{ w.planUrl }}" target="_blank" rel="noopener"{% if w.location is defined %} title="{{ w.location }}"{% endif %}>{{ w.title }}</a>{% else %}{{ w.title }}{% endif %}{% if w.tag is defined %} <span class="tag">{{ w.tag }}</span>{% endif %}</span><span class="w-status">{% if w.landsWith is defined %}Lands with {{ series(w.landsWith) }}{% else %}{{ statuses[w.status][2] }}{% endif %}</span>{% if body %}<p>{{ prose(w.body) }}</p>{% endif %}</li>
 {%- endmacro %}
 {% macro shelf_rows(rows, prefix, link) -%}
 {%- for p in rows %}{% set plan_counted = p.slices|rejectattr('status', 'equalto', 'deferred')|list %}{% set plan_ready = p.slices|selectattr('status', 'equalto', 'ready')|list|length %}{% set plan_done = plan_counted|selectattr('status', 'equalto', 'complete')|list|length %}{% set plan_total = plan_counted|length or 1 %}{% set width = p.slices|map(attribute='column')|max + 1 %}
