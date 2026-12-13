@@ -112,6 +112,12 @@ Add only the consumer-side changes needed for:
 
 Do not rewrite the entire application during the compatibility phase.
 
+The application as it is built today (the `pages.json` page and component fields, named
+filterers and sorters, the `attrsKey` spread of the current item into components, the
+collection populate order, and the local and remote data sources) is described in
+`_docs/research/inspiration/wei-app.md`; Phase 0's fixtures and Phase 5's mapping start
+from it.
+
 ---
 
 ## 3. Non-negotiable architecture decisions
