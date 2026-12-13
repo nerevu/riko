@@ -58,6 +58,7 @@ _SCOPE_ENDED_MSG = "a resource's scope ended the execution"
 _ENTER_ACTION = "enter a resource"
 _START_ACTION = "start a task"
 _GUARD_ACTION = "guard a call in"
+_CLOSE_ACTION = "start a close in"
 _NO_EXC_INFO: ExcInfo = (None, None, None)
 _build_closing_error = partial(PipelineStateError, "closing", subject="execution")
 
@@ -99,11 +100,13 @@ class _Window:
     """
     The unwind deadline that a driver's shielded steps share, and whether one passed it.
 
-    Each unwind step (stopping the leaves, ending the work, exiting each resource) runs
-    shielded from cancellation. A resource whose own scope ends the driver also cancels
-    the driver's task. So an unshielded step would stop at its first await. Every shield
-    lifts at ``deadline``, ``timeout`` seconds after the unwind starts. A step cut off
-    there sets ``timed_out``.
+    Each unwind step (e.g., stopping the leaves) runs shielded from cancellation. A
+    resource whose own scope ends the driver also cancels the driver's task. An
+    unshielded step would stop at its first await.
+
+    Every shield lifts after ``deadline`` (``timeout`` seconds after the unwind starts).
+    A cut off step sets ``timed_out``. An unwind end lifts ``deadline``, so a later step
+    gets its own ``timeout``.
     """
 
     deadline: float = math.inf
@@ -349,6 +352,8 @@ class Driver:
     resources: AsyncExitStack[bool] = field(factory=AsyncExitStack[bool], init=False)
     _entries: deque[_Queued] = field(factory=deque, init=False)
     _host: _LeafHost | None = field(default=None, init=False)
+    _group: TaskGroup | None = field(default=None, init=False)
+    _closes: list[tuple[Context, _Leaf]] = field(factory=list, init=False)
     _done: Event | None = field(default=None, init=False)
     _task: Task[None] | None = field(default=None, init=False)
     _wake: Event | None = field(default=None, init=False)
@@ -405,22 +410,52 @@ class Driver:
 
         entry.finish()
 
-    async def _call_shielded(
-        self, func: AsyncFunc[bool | None], *args: object, **kwargs: object
-    ) -> bool:
+    async def close_shielded(
+        self, func: AsyncFunc[object], *args: object, **kwargs: object
+    ) -> None:
         """
-        Awaits ``func`` shielded from cancellation until the unwind deadline.
+        Awaits a close that cancellation can't interrupt, up to a deadline.
 
-        A resource whose own scope ended the driver has also cancelled the driver's
-        task, so the call needs the shield to finish.
+        Finishes the close even if its caller is cancelled or a resource cancels the
+        task. While the driver stops, the close has the unwind's deadline. Otherwise,
+        even after the driver has stopped, it has ``timeout`` seconds from its start to
+        finish the close.
+
+        A close that misses its deadline is cut off and sets ``timed_out`` instead of
+        raising. The execution's exit then raises one ``TimeoutError`` for it. A close
+        cut off after the exit goes unreported.
+
+        Args:
+            func: Called with ``args`` and ``kwargs`` to start the close.
+            args: Positional arguments forwarded to ``func``.
+
+        Keyword Args:
+            kwargs: Keyword arguments forwarded to ``func``.
+
+        Examples:
+            >>> from contextvars import copy_context
+            >>> from riko import run
+            >>>
+            >>> async def main():
+            ...     driver, log = Driver(1, copy_context()), []
+            ...
+            ...     async def close():
+            ...         log.append("closed")
+            ...
+            ...     await driver.close_shielded(close)
+            ...     return log, driver.timed_out
+            >>>
+            >>> run(main)
+            (['closed'], False)
+
         """
-        suppressed = False
+        deadline = self._window.deadline
+        until = deadline if math.isfinite(deadline) else current_time() + self.timeout
 
-        with CancelScope(shield=True, deadline=self._window.deadline) as wait:
-            suppressed = bool(await func(*args, **kwargs))
+        with CancelScope(shield=True, deadline=until) as wait:
+            await func(*args, **kwargs)
 
         self.timed_out |= wait.cancelled_caught
-        return suppressed
 
     def push_async_callback(
         self, func: AsyncFunc[None], *args: object, **kwargs: object
@@ -440,7 +475,7 @@ class Driver:
             kwargs: Keyword arguments forwarded to ``func``.
 
         """
-        self.resources.push_async_callback(self._call_shielded, func, *args, **kwargs)
+        self.resources.push_async_callback(self.close_shielded, func, *args, **kwargs)
 
     def push_work_callback(
         self, func: AsyncFunc[None], *args: object, **kwargs: object
@@ -475,7 +510,7 @@ class Driver:
         unwind_failure: BaseException | None = None
         stacks = AsyncExitStack[bool]()
         stacks.push_async_exit(self.resources)
-        stacks.push_async_callback(self._call_shielded, self._work.aclose)
+        stacks.push_async_callback(self.close_shielded, self._work.aclose)
         cancelled_exc_class = get_cancelled_exc_class()
 
         if host is not None:
@@ -501,6 +536,12 @@ class Driver:
         try:
             with CancelScope() as cleanup:
                 async with create_task_group() as tg:
+                    self._group = tg
+
+                    for context, close in self._closes:
+                        context.run(tg.start_soon, close)
+
+                    self._closes.clear()
                     await tg.start(host.run)
 
                     try:
@@ -525,6 +566,7 @@ class Driver:
         except BaseException as failure:  # noqa: BLE001 (raised by the stop)
             self._failure = failure
         finally:
+            self._group, self._window.deadline = None, math.inf
             done.set()
 
     def _start(self) -> _LeafHost:
@@ -601,6 +643,37 @@ class Driver:
         """
         self._require_open(_START_ACTION)
         self._start().start_soon(copy_context(), func)
+
+    def start_close(self, func: AsyncFunc[object], *args: object) -> None:
+        """
+        Starts a close in the driver's task group, in the caller's context.
+
+        Runs the close beside the driver's unwind. Cancellation can't interrupt the
+        close before its deadline (see ``close_shielded``). Starts the driver if
+        necessary. A driver that is stopping stops its leaf tasks first, and finishes
+        stopping only once the close ends.
+
+        Args:
+            func: Called with ``args`` to start the close. Must catch its own failures
+                rather than raise them.
+
+            args: Positional arguments forwarded to ``func``.
+
+        Raises:
+            PipelineStateError: If the driver has stopped, or stopped without starting.
+
+        """
+        context, done = copy_context(), self._done
+        is_stopped = self._exc_info is not None if done is None else done.is_set()
+        close = partial(self.close_shielded, func, *args)
+
+        if self._group is not None:
+            context.run(self._group.start_soon, close)
+        elif is_stopped:
+            raise _build_closing_error(_CLOSE_ACTION)
+        else:
+            self._start()
+            self._closes.append((context, close))
 
     async def _raise_stopped(self, late: Exception | None) -> NoReturn:
         """
@@ -691,6 +764,8 @@ class Driver:
         if self._done is None:
             with CancelScope(shield=True), move_on_after(self.timeout) as wait:
                 await self._unwind(None, wait)
+
+            self._window.deadline = math.inf
         else:
             if self._cancel_serving is not None:
                 self._cancel_serving()

@@ -3,17 +3,26 @@
 from __future__ import annotations
 
 from collections.abc import AsyncGenerator
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from functools import partial
+from threading import Event as ThreadEvent
+from threading import Thread
 from time import perf_counter
 from typing import TYPE_CHECKING, Self, cast
 
 import pytest
 
-from riko.bado._backend import CancelScope, async_sleep, fail_after
+from riko.bado._backend import (
+    CancelScope,
+    Event,
+    async_sleep,
+    create_task_group,
+    fail_after,
+)
 from riko.bado._util import maybe_async, syncify
 from riko.bado.itertools import aauto_close, as_async
 from riko.base._exceptions import InvalidPipelineError
+from riko.coercion._configs import SplitObjconf
 from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
@@ -22,8 +31,10 @@ from riko.execution import _sync_execution as sync_execution_module
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._prepared import ExecutionPlan
 from riko.execution._sync_execution import SyncExecution
-from riko.modules._decorators import splitter
+from riko.modules._decorators import splitter, takes_tee
+from riko.modules.split import async_parser as async_split_parser
 from riko.modules.split import async_pipe as async_split
+from riko.modules.split import parser as split_parser
 from riko.types._workflow import Endpoint
 from tests import X_ROWS, async_test, skipif_sync
 from tests._execution import (
@@ -60,11 +71,13 @@ from tests._streams import (
     Closable,
     ClosingIterator,
     TwoItems,
+    aclose_each,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from riko.bado._concurrent import StartSoon
     from riko.definitions._module_definition import ModuleDefinition
     from riko.types._streams import AsyncCascade, AsyncStream, Cascade, Item, Stream
     from riko.types._wrappers import Func, SyncModuleWrapper
@@ -144,6 +157,99 @@ def _bare_split_plan(
     edge = StreamEdge(Endpoint("a", "out"), Endpoint("s", "in"))
     flow = build_workflow(nodes, edges=(edge,))
     return ExecutionPlan.from_workflow(flow, dispatcher)
+
+
+class _GatedSource:
+    """A source that waits on ``gate`` before each item and fails to close."""
+
+    def __init__(self, closes: list[str]) -> None:
+        self.closes, self.reached, self.gate = closes, ThreadEvent(), ThreadEvent()
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> Item:
+        self.reached.set()
+        self.gate.wait(1)
+        return {"x": 1}
+
+    def close(self) -> None:
+        self.closes.append("source")
+        raise OSError("source close failed")
+
+
+class _AGatedSource:
+    """An async input stream that waits on ``gate`` per item and fails to close."""
+
+    def __init__(self, closes: list[str]) -> None:
+        self.closes, self.reached, self.gate = closes, Event(), Event()
+
+    def __aiter__(self) -> Self:
+        return self
+
+    async def __anext__(self) -> Item:
+        self.reached.set()
+        await self.gate.wait()
+        return {"x": 1}
+
+    async def aclose(self) -> None:
+        self.closes.append("source")
+        raise OSError("source close failed")
+
+
+_TWO_SPLITS = SplitObjconf({"splits": 2, "isolate": False})
+
+
+# Whether the stream is closed before the execution exits (else the exit stops the
+# hosted reader first).
+_HOSTED_SOURCE_CLOSES = [
+    pytest.param(True, id="stream-close"),
+    pytest.param(False, id="execution-exit"),
+]
+
+
+def _module_tee_split_plan(source: Stream, branches: list[Stream]) -> ExecutionPlan:
+    """Plans a sync-only splitter that shares ``source`` through the split module."""
+
+    def make(_: object) -> Cascade:
+        branches.extend(split_parser(source, _TWO_SPLITS, iter(())))
+        return iter(branches)
+
+    return _bare_split_plan([], make)
+
+
+def _amodule_tee_split_plan(
+    source: AsyncStream, branches: list[AsyncStream]
+) -> ExecutionPlan:
+    """
+    Plans an async-only splitter that shares ``source`` through the split module.
+
+    A concurrent run reads ``source`` in a task of the run's own.
+    """
+
+    async def make(start_soon: StartSoon | None) -> AsyncCascade:
+        parse = partial(async_split_parser, tee_start_soon=start_soon)
+        cascade = await parse(source, _TWO_SPLITS, iter(()))
+        branches.extend([branch async for branch in cascade])
+        return as_async(branches)
+
+    @takes_tee
+    @splitter(objectify=False)
+    async def asplit(_stream, _: object, __: object, *, tee_start_soon=None, **___):
+        return await make(tee_start_soon)
+
+    dispatcher = build_dispatcher(
+        SRC_ECHO_DEFINITION, build_async_definition(asplit, name="split")
+    )
+    edge = StreamEdge(Endpoint("a", "out"), Endpoint("s", "in"))
+    outputs = {"default": Endpoint("s", "out")}
+    flow = build_workflow([SRC_NODE, SPLIT_NODE], edges=(edge,), outputs=outputs)
+    return ExecutionPlan.from_workflow(flow, dispatcher)
+
+
+async def _wait_for(event: ThreadEvent) -> None:
+    while not event.is_set():
+        await async_sleep(0.01)
 
 
 class _SlowAcloseIterator(TwoItems):
@@ -928,6 +1034,47 @@ class TestPlanClose:
 
         assert closed == ["closed"]
 
+    def test_run_raises_a_split_source_close_failure_deferred_by_a_read(self):
+        closes: list[str] = []
+        source, branches = _GatedSource(closes), []
+        plan = _module_tee_split_plan(source, branches)
+
+        def run_reading() -> None:
+            with SyncExecution() as execution:
+                stream = run_items(execution, plan)
+                reader = Thread(target=list, args=(stream,))
+                reader.start()
+
+                try:
+                    assert source.reached.wait(1)
+
+                    for branch in branches:
+                        branch.close()
+                finally:
+                    source.gate.set()
+                    reader.join(1)
+
+                assert not reader.is_alive()
+
+        with pytest.raises(OSError, match="source close failed"):
+            run_reading()
+
+        assert closes == ["source"]
+
+    def test_a_close_failure_owed_after_the_exit_is_logged(self, riko_warnings):
+        failure = OSError("late close failed")
+
+        def close() -> None:
+            raise failure
+
+        with SyncExecution() as execution:
+            pass
+
+        execution._record_cleanup_error(close)
+        assert [(r.getMessage(), r.exc_info[1]) for r in riko_warnings.records] == [
+            ("shutting down the execution failed", failure)
+        ]
+
     @pytest.mark.parametrize("probe", SOURCE_READERS)
     def test_run_closing_its_output_before_a_read_closes_the_source(
         self, probe: ModuleDefinition
@@ -1041,6 +1188,107 @@ class TestAsyncPlanClose:
             await run_failing()
 
         assert closed == []
+
+    @async_test
+    async def test_arun_raises_a_sync_split_source_close_failure_deferred_by_a_read(
+        self,
+    ):
+        closes: list[str] = []
+        source, branches = _GatedSource(closes), []
+        plan = _module_tee_split_plan(source, branches)
+
+        async def run_reading() -> None:
+            async with AsyncExecution() as execution:
+                stream = await arun_items(execution, plan)
+
+                async with create_task_group() as tg:
+                    tg.start_soon(anext, stream, None)
+
+                    try:
+                        await _wait_for(source.reached)
+
+                        for branch in branches:
+                            branch.close()
+                    finally:
+                        source.gate.set()
+
+        with fail_after(1), pytest.raises(OSError, match="source close failed"):
+            await run_reading()
+
+        assert closes == ["source"]
+
+    @skipif_sync
+    @async_test
+    async def test_arun_raises_a_split_source_close_failure_deferred_by_a_read(self):
+        closes: list[str] = []
+        source, branches = _AGatedSource(closes), []
+        plan = _amodule_tee_split_plan(source, branches)
+
+        async def run_reading() -> None:
+            async with AsyncExecution() as execution:
+                stream = await arun_items(execution, plan, seed=X_ROWS)
+
+                async with create_task_group() as tg:
+                    tg.start_soon(anext, stream, None)
+                    await source.reached.wait()
+
+                    await aclose_each(*branches)
+                    source.gate.set()
+
+        with fail_after(1), pytest.raises(OSError, match="source close failed"):
+            await run_reading()
+
+        assert closes == ["source"]
+
+    @pytest.mark.parametrize("closed", _HOSTED_SOURCE_CLOSES)
+    @skipif_sync
+    @async_test
+    async def test_arun_raises_a_hosted_split_source_close_failure_from_the_close(
+        self, closed: bool, riko_warnings
+    ):
+        closes: list[str] = []
+        source, branches = _AGatedSource(closes), []
+        plan = _amodule_tee_split_plan(source, branches)
+        settings = ExecutionSettings(concurrency=2)
+
+        async def run_plan() -> None:
+            async with AsyncExecution(settings=settings) as execution:
+                stream = await arun_items(execution, plan, seed=X_ROWS)
+                source.gate.set()
+                assert await anext(stream) == {"x": 1}
+
+                if closed:
+                    with pytest.raises(OSError, match="source close failed"):
+                        await stream.aclose()
+
+        exiting = nullcontext() if closed else pytest.raises(OSError, match="close")
+
+        with fail_after(1), exiting:
+            await run_plan()
+
+        assert not riko_warnings.records
+        assert closes == ["source"]
+
+    @pytest.mark.timeout(1)
+    @async_test
+    async def test_a_stream_close_past_the_shutdown_timeout_raises_at_the_exit(self):
+        closed: list[str] = []
+        src = tag_source(lambda _items=None, **_: _SlowAcloseIterator(closed))
+        plan = build_definition_plan(build_sync_definition(src))
+        settings = ExecutionSettings(shutdown_timeout=0.05)
+        closes: list[str] = []
+
+        async def run_closing() -> None:
+            async with AsyncExecution(settings=settings) as execution:
+                stream = await arun_items(execution, plan)
+                assert await anext(stream) == {"x": 1}
+                await stream.aclose()
+                closes.append("returned")
+
+        with pytest.raises(TimeoutError):
+            await run_closing()
+
+        assert (closes, closed) == (["returned"], [])
 
     @async_test
     async def test_arun_closes_a_sync_only_cascade_whose_take_fails(self):
@@ -1420,14 +1668,6 @@ class TestAsyncPlanClose:
         assert pulled == []
 
     @pytest.mark.timeout(3)
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "bounding a split source close by the shutdown timeout is not yet "
-            "implemented"
-        ),
-    )
     @async_test
     async def test_arun_bounds_a_split_source_close_by_the_shutdown_timeout(self):
         closed: list[str] = []

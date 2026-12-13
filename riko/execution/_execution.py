@@ -17,13 +17,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal, Never, Self, overload
 
 from attrs import Factory, define, field
 
-from riko.bado._aiterutils import maybe_aclosing
+from riko.bado._aiterutils import aclose_owner, maybe_aclosing
 from riko.bado._backend import CapacityLimiter, Event, lowlevel
 from riko.bado._util import async_runner, asyncify
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._funcutils import map_values, resolve_default
-from riko.base._iterutils import maybe_closing
+from riko.base._iterutils import close_owner, log_failures, maybe_closing
 from riko.definitions._context import Context
 from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
 from riko.types._streams import is_item_or_iterable
@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
+    from riko.bado._aiterutils import ACloseOwner
     from riko.bado._concurrent import StartSoon
     from riko.definitions._resource_definition import Resource, Values
     from riko.types._events import EventSink
@@ -249,6 +250,7 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
     _stack: S = field(init=False)
     _closing: bool = field(default=False, init=False)
     _cleanup_errors: list[Exception] = field(factory=list, init=False)
+    _reported: bool = field(default=False, init=False)
     _acquired: Acquisitions = field(factory=dict, init=False)
     _reservations: list[_Reservation] = field(factory=list, init=False)
     is_async: ClassVar[bool]
@@ -265,7 +267,12 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
 
     @property
     def _tee_start_soon(self) -> StartSoon | None:
-        """Starts a tee's upstream reads in tasks of their own (never, by default)."""
+        """Starts a tee's upstream reads in tasks of their own."""
+        return None
+
+    @property
+    def _aclose_owner(self) -> ACloseOwner | None:
+        """Takes over the async closes a run hands over."""
         return None
 
     def _require_open(self, action: str) -> None:
@@ -299,16 +306,41 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
 
     @contextmanager
     def _record_cleanup_errors(self) -> Generator[None]:
-        """Records an error the block raises during cleanup."""
+        """
+        Records an error the block raises during cleanup.
+
+        Once the execution has reported its cleanup failures, logs the error instead.
+        """
         try:
             yield
         except Exception as error:  # noqa: BLE001
-            self._cleanup_errors.append(error)
+            if self._reported:
+                log_failures(SHUTDOWN_MSG, error)
+            else:
+                self._cleanup_errors.append(error)
 
     def _record_cleanup_error(self, func: Func[object], *args: object) -> None:
         """Runs a cleanup callback and saves its failure for the shutdown report."""
         with self._record_cleanup_errors():
             func(*args)
+
+    @contextmanager
+    def _owning_closes(self) -> Generator[None]:
+        """
+        Takes over the closes that streams and tees built in the block hand off.
+
+        A sync close runs at once, where it is handed off. An async close starts in an
+        async execution's driver. The execution reports each failure when it exits.
+        """
+        owner = aclose_owner.get() if self._aclose_owner is None else self._aclose_owner
+        sync_token = close_owner.set(self._record_cleanup_error)
+        async_token = aclose_owner.set(owner)
+
+        try:
+            yield
+        finally:
+            aclose_owner.reset(async_token)
+            close_owner.reset(sync_token)
 
     def queue_callback(self, func: Func[object], *args: object) -> None:
         """
@@ -491,7 +523,7 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
         a context manager that holds an async cancel scope or task group.
 
         Args:
-            cm: A synchronous context manager to own for the execution.
+            cm: A synchronous context manager that exits when the execution exits.
 
         Returns:
             The value ``cm`` yields on entry.

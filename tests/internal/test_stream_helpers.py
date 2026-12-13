@@ -8,22 +8,21 @@ import threading
 import warnings
 from asyncio import CancelledError
 from contextlib import nullcontext
+from contextvars import copy_context
 from functools import partial
-from inspect import iscoroutinefunction
 from math import inf
 from operator import methodcaller
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING, Self
-from unittest.mock import ANY, patch
 
 import pytest
 
 from riko.bado import as_async, async_chain, run
+from riko.bado._aiterutils import aclose_owner
 from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     BrokenResourceError,
     CancelScope,
-    CapacityLimiter,
     Event,
     Semaphore,
     async_sleep,
@@ -32,7 +31,6 @@ from riko.bado._backend import (
     get_cancelled_exc_class,
     lowlevel,
 )
-from riko.bado._backend import asyncify as backend_asyncify
 from riko.bado._concurrent import (
     _HostedFlatMap,
     async_flat_map,
@@ -44,7 +42,6 @@ from riko.bado._concurrent import (
 from riko.bado._fan_in import FanInBranch, build_fan_in
 from riko.bado._util import (
     as_awaitable,
-    async_partial,
     async_return,
     asyncify,
     gather_results,
@@ -61,7 +58,6 @@ from riko.bado.itertools import (
     coop_reduce,
 )
 from riko.base._exceptions import CancelledCallError, InvalidPipelineError
-from riko.base._guards import is_async_callable
 from riko.base._iterutils import auto_close, maybe_closing
 from riko.base._sentinels import MISSING
 from riko.definitions._pipeline_definition import PipelineDefinition
@@ -92,9 +88,11 @@ if TYPE_CHECKING:
     )
     from contextlib import AbstractAsyncContextManager
 
+    from anyio.abc import TaskGroup
+
+    from riko.bado._aiterutils import ACloseOwner
     from riko.bado._concurrent import StartSoon
     from riko.types._streams import AnyIterable
-    from riko.types._wrappers import AsyncFunc
 
 
 async def _double(x: int) -> int:
@@ -118,6 +116,7 @@ _MERGE = partial(async_merge, [])
 _HELPERS = ("has_open_resource", "warn_unclosed")
 _ITERUTILS = "riko.base._iterutils"
 _HELPER_WARNINGS = ("riko.base._iterutils.warnings",)
+_REFUSAL = "RuntimeError('the host has ended')"
 _SLOTS = "must be an integer"
 _CLEANUP_CUT_SHORT = pytest.mark.xfail(
     strict=True,
@@ -562,21 +561,17 @@ class _FinallyClosable(AcloseOnlyClosable):
             self.closes.append(self.name)
 
 
-# Whether sync closes run on the event loop, and the closes a cancelled aclose makes.
+# Whether sync closes run on the event loop, the owner (built from a task group) that
+# takes the closes a cancelled scope can't start, the closes a cancelled aclose makes,
+# and the owner's logged refusals.
 CANCELLED_CLOSES = [
-    pytest.param(True, ["first", "later", "sync"], id="inline"),
+    pytest.param(True, lambda _: None, ["first", "later", "sync"], [], id="inline"),
     pytest.param(
-        False,
-        ["first", "later", "sync"],
-        id="worker",
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=AssertionError,
-            reason=(
-                "handing a cancelled close's remaining worker closes to the execution "
-                "is not yet implemented"
-            ),
-        ),
+        False, lambda tg: tg.start_soon, ["first", "later", "sync"], [], id="owned"
+    ),
+    pytest.param(False, lambda _: None, ["first", "later"], [], id="worker"),
+    pytest.param(
+        False, lambda _: refuse_start, ["first", "later"], [_REFUSAL], id="refused"
     ),
 ]
 
@@ -659,6 +654,22 @@ class TestAutoClose:
         failure = OSError("a close failed")
         assert info.value.__notes__ == [f"closing the stream also failed: {failure!r}"]
         assert closes == ["stream", "a"]
+
+    @async_test
+    async def test_close_failure_after_a_cancelled_read_raises_over_it(self):
+        """A cancellation's scope discards notes, so the close failure is raised."""
+        closes: list[str] = []
+        received = Event()
+        received.set()
+        stream = aauto_close(_gen_then_cancelled(received), BrokenClosable("a", closes))
+        assert await anext(stream) == 1
+
+        with pytest.raises(OSError, match="a close failed") as info:
+            await anext(stream)
+
+        assert isinstance(info.value.__context__, get_cancelled_exc_class())
+        assert not hasattr(info.value.__context__, "__notes__")
+        assert closes == ["a"]
 
     @pytest.mark.parametrize("drain", AUTO_CLOSE_DRAINS)
     def test_close_failure_after_exhaustion_raises(self, drain):
@@ -760,15 +771,21 @@ class TestAutoClose:
         assert closes == closed
         assert caught == []
 
+    @pytest.mark.parametrize("owned", [False, True], ids=["unowned", "owned"])
     @pytest.mark.timeout(10)
     @skipif_sync
-    def test_a_cancelled_aclose_stops_waiting_for_a_worker_close(self) -> None:
+    def test_a_cancelled_aclose_stops_waiting_for_a_worker_close(
+        self, owned: bool
+    ) -> None:
         release = threading.Event()
         closes: list[str] = []
+        owed: list[object] = []
 
         async def main() -> None:
             blocking = _BlockingClosable(release, closes)
-            wrapper = aauto_close(as_async([1]), blocking, inline=False)
+            context = copy_context()
+            context.run(aclose_owner.set, owed.append if owned else None)
+            wrapper = context.run(aauto_close, as_async([1]), blocking, inline=False)
             await anext(wrapper)
 
             with pytest.raises(TimeoutError), fail_after(1):
@@ -783,27 +800,41 @@ class TestAutoClose:
         while not closes and perf_counter() < deadline:
             sleep(0.01)
 
-        assert closes == ["closed"]
+        assert (closes, owed) == (["closed"], [])
 
-    @pytest.mark.parametrize(("inline", "expected"), CANCELLED_CLOSES)
+    @pytest.mark.parametrize(
+        ("inline", "build_owner", "expected", "refusals"), CANCELLED_CLOSES
+    )
     @async_test
     async def test_a_cancelled_aclose_still_calls_every_later_close(
-        self, inline: bool, expected: list[str]
+        self,
+        riko_warnings,
+        inline: bool,
+        build_owner: Callable[[TaskGroup], ACloseOwner | None],
+        expected: list[str],
+        refusals: list[str],
     ) -> None:
         closes: list[str] = []
         scope = CancelScope()
         first = _CancellingClosable("first", closes, scope)
         later = _CancellingClosable("later", closes, scope)
-        wrapper = aauto_close(first, later, Closable("sync", closes), inline=inline)
-
-        with scope:
-            await wrapper.aclose()
+        sync = Closable("sync", closes)
 
         with fail_after(1):
-            await wrapper.aclose()
+            async with create_task_group() as tg:
+                context = copy_context()
+                context.run(aclose_owner.set, build_owner(tg))
+                wrapper = context.run(aauto_close, first, later, sync, inline=inline)
+
+                with scope:
+                    await wrapper.aclose()
+
+                await wrapper.aclose()
 
         assert scope.cancelled_caught
         assert closes == expected
+        warned = [repr(record.exc_info[1]) for record in riko_warnings.records]
+        assert warned == refusals
 
     @async_test
     async def test_a_cancelled_aclose_releases_a_close_that_awaits_first(self) -> None:
@@ -1776,12 +1807,18 @@ class TestFanIn:
         assert log == ["enter", "exit"]
 
     @async_test
-    async def test_closing_an_unopened_branch_again_finishes_a_cancelled_close(self):
-        released: list[bool] = []
+    async def test_a_cancelled_close_of_an_unopened_branch_is_not_retried(self):
+        log: list[str] = []
+
+        class _LoggedClose(_AwaitingCleanupIterator):
+            async def aclose(self) -> None:
+                log.append("enter")
+                await super().aclose()
+
+        sources = [_FanInSource(), _LoggedClose([])]
 
         with fail_after(1):
             async with create_task_group() as tg:
-                sources = [_FanInSource(), _AwaitingCleanupIterator(released)]
                 first, second = build_fan_in(
                     *sources, start_soon=tg.start_soon, limit=1
                 )
@@ -1793,7 +1830,7 @@ class TestFanIn:
                 await second.aclose()
                 await first.aclose()
 
-        assert released == [True]
+        assert (log, sources[1].released) == (["enter"], [])
 
     @async_test
     async def test_an_unread_fan_in_dropped_unclosed_warns_nothing(self):
@@ -1889,105 +1926,3 @@ class TestGatherResults:
         awaitables = [async_return(None), async_return(1), async_return(None)]
         result = await gather_results(awaitables)
         assert result == [None, 1, None]
-
-
-def _echo(value: int, **options: object) -> tuple[int, dict[str, object], int]:
-    return value, options, threading.get_ident()
-
-
-async def _aecho(value: int, **options: object) -> tuple[int, dict[str, object], int]:
-    return _echo(value, **options)
-
-
-def _echo_later(value: int, **options: object) -> Awaitable[tuple]:
-    return _aecho(value, **options)
-
-
-class _AsyncEcho:
-    async def __call__(
-        self, value: int, **options: object
-    ) -> tuple[int, dict[str, object], int]:
-        return _echo(value, **options)
-
-
-RUNNER_CALLABLES = [
-    pytest.param(_echo, id="sync"),
-    pytest.param(_aecho, id="async"),
-    pytest.param(_echo_later, id="sync-returns-awaitable"),
-]
-
-
-RUNNERS = [
-    pytest.param(maybe_async, id="inline"),
-    pytest.param(asyncify, id="worker"),
-    pytest.param(asyncify.using(abandon_on_cancel=True), id="abandoning-worker"),
-]
-
-
-ASYNC_CALLABLES = [
-    pytest.param(maybe_async, id="inline-runner"),
-    pytest.param(asyncify, id="worker-runner"),
-    pytest.param(partial(_AsyncEcho()), id="partial-of-async-instance"),
-    pytest.param(partial(partial(_aecho)), id="nested-partial"),
-    pytest.param(partial(partial(_AsyncEcho())), id="nested-partial-of-async-instance"),
-]
-
-
-RUNNER_PARTIALS = [
-    pytest.param(async_partial, id="async_partial"),
-    pytest.param(asyncify.partial, id="worker-partial"),
-]
-
-
-class TestAsyncRunner:
-    """Test the runner that awaits a sync or async callable's result."""
-
-    @pytest.mark.parametrize("runner", RUNNERS)
-    @pytest.mark.parametrize("func", RUNNER_CALLABLES)
-    @async_test
-    async def test_runner_forwards_every_argument_to_the_callee(
-        self, func, runner
-    ) -> None:
-        options = {"inline": 0, "limiter": 1, "abandon_on_cancel": 2, "mode": "fast"}
-        value, received, _ = await runner(func, 1, **options)
-        assert (value, received) == (1, options)
-
-    @async_test
-    async def test_a_worker_runner_using_inline_runs_on_the_loop(self) -> None:
-        _, _, ident = await asyncify.using(inline=True)(_echo, 1)
-        assert ident == threading.get_ident()
-
-    @async_test
-    async def test_using_keeps_the_settings_it_does_not_change(self) -> None:
-        limiter = CapacityLimiter(1)
-        limited = asyncify.using(abandon_on_cancel=True).using(limiter=limiter)
-        cleared = limited.using(limiter=None)
-        expected = [(False, limiter, True), (False, None, True), (False, None, False)]
-        runners = [limited, cleared, asyncify]
-        settings = [(r.inline, r.limiter, r.abandon_on_cancel) for r in runners]
-        assert settings == expected
-        assert await limited(_echo, 1, limiter=2) == (1, {"limiter": 2}, ANY)
-
-    @pytest.mark.parametrize("build", RUNNER_PARTIALS)
-    @async_test
-    async def test_partial_binds_arguments_for_repeated_calls(self, build) -> None:
-        call = build(_echo, mode="fast")
-        assert is_async_callable(call)
-        assert iscoroutinefunction(call)
-        results = [(await call(value))[:2] for value in (1, 2)]
-        assert results == [(1, {"mode": "fast"}), (2, {"mode": "fast"})]
-
-    @async_test
-    async def test_partial_awaits_an_async_instance_without_a_worker(self) -> None:
-        call: AsyncFunc[tuple[int, dict[str, object], int]] = asyncify.partial(
-            _AsyncEcho(), mode="fast"
-        )
-
-        with patch("riko.bado._util._asyncify", wraps=backend_asyncify) as worker:
-            value, received, _ = await call(1)
-
-        assert (value, received, worker.call_count) == (1, {"mode": "fast"}, 0)
-
-    @pytest.mark.parametrize("func", ASYNC_CALLABLES)
-    def test_is_async_callable_sees_through_runners_and_partials(self, func) -> None:
-        assert is_async_callable(func)

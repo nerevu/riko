@@ -116,29 +116,36 @@ state (`_TeeState`: idle, reading, done, closed). Every upstream read publishes 
 `TeeRead` (`from_buffer` for an overflow, `from_interrupt` for a read cut short,
 `from_item` for an item, copied per sibling when isolating) that `deliver` applies to
 the branch buffers; the reader re-reads the live sibling set after the read, so a branch
-closed mid-read gets no copy, and publishes before closing the source. The wrapper
-closes the source on any failed or cancelled read (shielded under `aauto_close`), so the
-tee's own close after a read that carries an error repeats it harmlessly there and is
-the real close only for an overflow or a failed copy; `AsyncTee._aclose_source`'s shield
-keeps a close owed by a cancelled reader running. `require_idle`, `is_buffered`, and
-`log_failures` are plain helpers both tees call (no base class). Each tee ends a branch
-from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and claims the reading
-branch by setting `_advancer` (`Tee._pull` under its lock, `AsyncTee._apull` with no
-await between the check and the claim; `AsyncTee` keeps no lock), computing the lag
-there. Both tees defer a close requested during a read to the advancer, which closes the
-source after its read (`Tee._advance`, `AsyncTee._aadvance`); a cancelled async waiter
-owes no close. Given a `start_soon` (R7.fan-in C4), `AsyncTee` runs each upstream read
-in a task of its own (`_run_hosted_read`) that every reader awaits, so a reader
-cancelled mid-read only stops waiting and the read still reaches every branch; reads
-stay on demand. Its close is then a completed close: with a hosted read in flight,
-`aclose` cancels that read's scope and waits for its task, which closes the source.
-Every hosted read of one tee runs in one `contextvars.Context` the tee copies when it is
-built, so a source sees in its next read a context variable it set in an earlier one; a
-hosted read cancelled before its task starts runs in place, so it still publishes. With
-no read in flight, a hosted tee's `aclose` closes the source in that same context, so a
-source can reset a context variable it set in a read.
-Without a host, reads and the deferred close are unchanged. The async execution passes
-its driver's `start_soon` only under a concurrency above 1. A started, unclosed sync or
+closed mid-read gets no copy, and publishes before closing the source. An unhosted tee's
+wrapper closes the source on any failed or cancelled read (unshielded, noting a close
+failure on the read error through `close_noting`/`aclose_noting`, but raising it over a
+cancellation), so the tee's own
+close after a read that carries an error repeats it harmlessly there and is the real
+close only for an overflow or a failed copy. Neither tee shields its source close.
+`require_idle`, `is_buffered`, and `log_failures` are plain helpers both tees call (no
+base class). Each tee ends a branch from `_require_buffer` (`StopIteration` /
+`StopAsyncIteration`) and claims the reading branch by setting `_advancer` (`Tee._pull`
+under its lock, `AsyncTee._apull` with no await between the check and the claim;
+`AsyncTee` keeps no lock), computing the lag there. Both tees defer a close requested
+during a read to the advancer, which closes the source after its read (`Tee._advance`,
+`AsyncTee._aadvance`); a cancelled async waiter owes no close. Each tee reads its close
+owner when built (`close_owner` in `riko/base/_iterutils.py`, `aclose_owner` in
+`riko/bado/_aiterutils.py`), and the advancer hands a deferred close to it: inside an
+execution the sync close runs at once on the reading thread and the async close starts
+in the execution's driver, and either failure joins the execution's cleanup errors, so
+the run raises it when it ends. With no owner, the advancer closes the source itself and
+logs a failure. Given a `start_soon` (R7.fan-in C4/C5), `AsyncTee` has one reader task
+(`_serve_reads`) that the first read starts and each later read wakes, with no
+read-ahead; readers await its published result, so a reader cancelled mid-read only
+stops waiting and the read still reaches every branch. The same task closes the source,
+unshielded, when the source ends or fails or the tee closes, so the source sees one task
+and one context across its reads and its close; a hosted tee never hands its close to an
+owner. Its `aclose` closes in place when nothing was read, wakes an idle reader to close
+the source uncancelled, and with a read in flight stops the reader and waits for it. A
+close failure in the reader is held and raised once from `aclose` unless a read failed,
+when it is noted on the read error (a cancellation is never that primary); a reader that
+cannot start publishes an empty read and re-raises. The async execution passes its
+driver's `start_soon` only under a concurrency above 1. A started, unclosed sync or
 async tee closes its source when collected and warns `ResourceWarning` only when that
 source holds a resource (see `auto_close` below).
 
@@ -1318,13 +1325,15 @@ its own branch; each puller reads one item ahead through an unbuffered memory-ob
 stream created at open. A branch whose source ends or fails admits the next; closing a
 branch cancels its puller at once and frees its place without opening another. A
 speculative branch's read failure raises only when that branch is read, never from its
-close. A branch closes its source once through `CloseOnce` (`riko/bado/_concurrent.py`)
-in its puller's task, and a close failure raises from the branch's `aclose`. The hosted
-flat map and the fan-in branch share one stream class, `HostedStream`
-(`riko/bado/_concurrent.py`): the pair made at first read, the hosted task, the held
-read and close failures, and the read and close rules; each supplies only what its task
-sends. Every hosted task (the hosted flat map, a pool stream, a fan-in branch, a hosted
-tee read, the driver's leaf host) is stopped through one `HostedTask` record
+close. A branch closes its source once in its puller's task, and a close failure
+raises from the branch's `aclose`. The hosted flat map and the fan-in branch share one
+stream class, `HostedStream` (`riko/bado/_concurrent.py`): the pair made at first read,
+the hosted task, the held read and close failures, the read and close rules, and its
+once-only source close through `aauto_close` (a cancelled close is not retried and a
+second close returns at once, as with Python's async generators; a failed close counts
+as done); each supplies only what its task sends.
+Every hosted task (the hosted flat map, a pool stream, a fan-in branch, a hosted tee's
+reader, the driver's leaf host) is stopped through one `HostedTask` record
 (`riko/bado/_util.py`). The modules are unchanged, so output order is too; `concurrency`
 of `None` or 1 adds no pullers, and sync runs still read fan-in inputs in turn.
 
@@ -1356,6 +1365,28 @@ async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed w
   the `TimeoutError` and returns, the call finishes on its thread, and an error it
   raises afterwards is logged as a warning. A sync-closable seed closes inline on the
   event loop and is not bounded (strict xfail, owned by R11.lifecycle).
+- Close ownership (R7.fan-in C5): each execution's `_owning_closes()` sets the close
+  owner context variables (`close_owner` in `riko/base/_iterutils.py`, and for
+  `AsyncExecution` also `aclose_owner` in `riko/bado/_aiterutils.py`) around a run's
+  build and each read of its stream, and `Tee`, `aauto_close`, and an unhosted
+  `AsyncTee` read them when built. The sync owner runs a handed-over close at once in
+  the handing thread and records its failure as a cleanup error; the async owner starts
+  it with `Driver.start_close` (`riko/execution/_driver.py`), which runs it in the
+  driver's task group (queued until an unstarted driver's group is up, refused with
+  `PipelineStateError` once the driver has stopped); the owner wraps each close so it
+  records its own failure, since one that raised would fail the driver. An async
+  owner that raises takes nothing, so the wrapper closes as if it had none; a failure
+  recorded after the execution has reported its cleanup errors is logged. A cancelled
+  `aauto_close.aclose()` owes only the worker-run sync closes a cancelled scope cannot
+  start; async and inline closes still run in place. Owed closes, the unwind steps, and
+  closing an open run or stream from `aclose` share one bounded shield
+  (`Driver.close_shielded`): the unwind
+  deadline while the driver stops, else the shutdown timeout from the call, and a
+  cut-off sets `timed_out` instead of raising, so `stream.aclose()` never raises
+  `TimeoutError` itself and the execution reports the shutdown's one `TimeoutError` when
+  it exits. Known gap: a per-item call submitted straight to the worker pool
+  (`riko/execution/_pools.py`) does not carry the owner variable, so a tee built there
+  logs a failed deferred close.
 - Shutdown order is explicit (stop accepting work → hosted tasks stopped → run and
   stream closes → resources unwound), not generic exit-stack LIFO. The primary
   execution error is threaded into the exit stack's

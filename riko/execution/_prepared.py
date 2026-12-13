@@ -220,7 +220,9 @@ class ExecutionExtras[V]:
         resources: The Context resources bound to the node.
         embed: The loop node's callable selected for the loop pipe's mode.
         tee_limits: The run's branch buffer and ``strict`` setting (for splitters).
-        tee_start_soon: Used to concurrently read input in a tee's task (for splitters).
+
+        tee_start_soon: Starts the one task that reads and closes a tee's source (for
+            splitters).
 
     Examples:
         >>> extras = ExecutionExtras(others=[[1]])

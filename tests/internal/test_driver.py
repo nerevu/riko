@@ -754,6 +754,171 @@ class TestDriver:
         assert isinstance(log[3][2], KeyboardInterrupt)
 
 
+class TestStartClose:
+    @async_test
+    async def test_an_unstarted_driver_starts_and_its_stop_waits_for_the_close(self):
+        driver, log = _build_driver(), []
+
+        async def close():
+            await checkpoint()
+            log.append("closed")
+
+        with fail_after(1):
+            driver.start_close(close)
+            assert driver.is_started
+            assert await driver.stop(None, None, None) is False
+
+        assert log == ["closed"]
+
+    @pytest.mark.parametrize("register", ["push_work_callback", "push_async_callback"])
+    @async_test
+    async def test_a_close_started_while_stopping_runs(self, register):
+        driver, log = _build_driver(), []
+
+        async def close():
+            await checkpoint()
+            log.append("closed")
+
+        async def owe():
+            driver.start_close(close)
+
+        with fail_after(1):
+            await driver.enter(_Tracked(log, "a"))
+            getattr(driver, register)(owe)
+            assert await driver.stop(None, None, None) is False
+
+        assert log.count("closed") == 1
+
+    @pytest.mark.parametrize("started", [True, False], ids=["started", "unstarted"])
+    @async_test
+    async def test_a_stopped_driver_refuses_a_close(self, started):
+        driver, log = _build_driver(), []
+
+        async def close():
+            log.append("closed")
+
+        with fail_after(1):
+            if started:
+                await driver.enter(_Tracked(log, "a"))
+
+            await driver.stop(None, None, None)
+
+        with pytest.raises(PipelineStateError):
+            driver.start_close(close)
+
+        assert "closed" not in log
+
+    @async_test
+    async def test_a_close_past_its_timeout_is_cut_off_before_any_stop(self):
+        driver, cut = _build_driver(0.05), Event()
+
+        async def close():
+            try:
+                await Event().wait()
+            except get_cancelled_exc_class():
+                cut.set()
+                raise
+
+        with fail_after(1):
+            driver.start_close(close)
+            await cut.wait()
+            assert driver.timed_out
+            assert await driver.stop(None, None, None) is False
+
+    @pytest.mark.parametrize("started", [True, False], ids=["started", "unstarted"])
+    @pytest.mark.parametrize(
+        ("wait", "timed_out"), [(0.01, False), (60, True)], ids=["finishes", "overruns"]
+    )
+    @async_test
+    async def test_a_shielded_close_after_the_stop_gets_its_own_timeout(
+        self, started, wait, timed_out
+    ):
+        driver, log = _build_driver(0.05), []
+
+        async def close():
+            await async_sleep(wait)
+            log.append("closed")
+
+        with fail_after(1):
+            if started:
+                await driver.enter(_Tracked(log, "a"))
+
+            await driver.stop(None, None, None)
+            await async_sleep(0.1)
+            await driver.close_shielded(close)
+
+        assert (driver.timed_out, "closed" in log) == (timed_out, not timed_out)
+
+    @async_test
+    async def test_a_cancellation_the_driver_did_not_issue_lets_a_close_finish(self):
+        driver, log, exiting = _build_driver(), [], Event()
+        started, release = Event(), Event()
+
+        @asynccontextmanager
+        async def held() -> AsyncGenerator[str, None]:
+            try:
+                yield "held"
+            finally:
+                exiting.set()
+                await Event().wait()
+
+        async def close():
+            started.set()
+            await release.wait()
+            await checkpoint()
+            log.append("closed")
+
+        with fail_after(1):
+            await driver.enter(held())
+            driver.start_close(close)
+            await started.wait()
+            task = driver._task
+            assert task is not None
+
+            async with create_task_group() as tg:
+                tg.start_soon(driver.stop, None, None, None)
+                await exiting.wait()
+                task.cancel()
+                await checkpoint()
+                release.set()
+                await _wait_stopped(driver)
+
+        assert log == ["closed"]
+
+    @async_test
+    async def test_a_resource_ending_the_driver_lets_an_owed_close_finish(self):
+        driver, log, scopes = _build_driver(), [], []
+        started, release = Event(), Event()
+
+        @asynccontextmanager
+        async def scoped() -> AsyncGenerator[str, None]:
+            with CancelScope() as scope:
+                scopes.append(scope)
+                yield "svc"
+
+        async def close():
+            started.set()
+            await release.wait()
+            await checkpoint()
+            log.append("closed")
+
+        with fail_after(1):
+            await driver.enter(scoped())
+            driver.start_close(close)
+            await started.wait()
+            scopes[0].cancel()
+
+            while driver._exc_info is None:
+                await checkpoint()
+
+            release.set()
+            await _wait_stopped(driver)
+
+        assert log == ["closed"]
+        assert not driver.timed_out
+        assert isinstance(driver._failure, PipelineError)
+
+
 class _Scoped(_Tracked):
     """Holds a cancel scope of its own, and awaits a cleanup before it exits."""
 

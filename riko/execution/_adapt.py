@@ -16,7 +16,7 @@ from riko.bado._aiterutils import aauto_close
 from riko.bado._util import maybe_async
 from riko.bado.itertools import aiter_sentinel
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._iterutils import log_failures
+from riko.base._iterutils import close_noting
 from riko.base._sentinels import MISSING, MissingType
 from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.types._io import resolve_closer
@@ -104,11 +104,7 @@ class to_sync[T]:  # noqa: N801
             self.close()
             raise StopIteration from None
         except BaseException as primary:
-            try:
-                self.close()
-            except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failures("closing the stream", failure, primary=primary)
-
+            close_noting(self.close, "closing the stream", primary=primary)
             raise
 
         return item

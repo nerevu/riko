@@ -5,6 +5,7 @@ Provides internal tests: mechanics, drift guards, and failure modes.
 
 Index (file, then the subjects it owns, in file order):
 
+    test_async_runner.py      AsyncRunner
     test_cli.py               CodegenCommand, UpgradeCommand, ImportsCommand,
                               LintCommand, QualifiedAnyLint, CoverageRatchet,
                               CeilingRatchet, ConsoleScripts, BasenameLint, HelperLint,
@@ -24,7 +25,7 @@ Index (file, then the subjects it owns, in file order):
     test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
                               UnscheduledLint, RstLint, BindingLint, TermLint,
                               LiteralLint
-    test_driver.py            Driver, Entry, LeafHost
+    test_driver.py            Driver, StartClose, Entry, LeafHost
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
@@ -57,7 +58,7 @@ Index (file, then the subjects it owns, in file order):
     test_seed_closes.py       SeedClose
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
                               AsyncMapStream, AsyncFlatMap, FanIn, AsyncMerge,
-                              GatherResults, AsyncRunner
+                              GatherResults
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
     test_upstream.py          Meza, Anyio

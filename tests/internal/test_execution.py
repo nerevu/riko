@@ -264,13 +264,16 @@ class TestSyncExecution:
         run: _RunStream[_ItemEnvelope[object]] = _RunStream(None)
         run.output = object()
 
-        with pytest.raises(TypeError, match="must be an iterator"):
+        with pytest.raises(TypeError, match="type Iterator, not object"):
             next(run)
 
     def test_a_port_whose_stream_has_no_close_is_rejected(self) -> None:
         run: _RunStream[_ItemEnvelope[object]] = _RunStream(None)
 
-        with SyncExecution() as execution, pytest.raises(TypeError, match="closable"):
+        with (
+            SyncExecution() as execution,
+            pytest.raises(TypeError, match="must be of type SyncClosable"),
+        ):
             execution._register_port({}, run, ("n", "_OUTPUT"), iter([]), 1)
 
     @skipif_sync

@@ -50,7 +50,6 @@ _SELF_NAMES = frozenset({"self", "cls"})
 
 KEPT_HELPERS: frozenset[tuple[str, str]] = frozenset(
     {
-        ("riko/bado/_async_tee.py", "AsyncTee._run_hosted_read_in_context"),
         ("riko/base/_tee.py", "Tee._advance"),
         ("riko/definitions/_serialize.py", "_parse_document"),
         ("riko/execution/_async_execution.py", "AsyncExecution._aacquire_entry"),

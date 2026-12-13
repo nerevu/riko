@@ -29,7 +29,7 @@ class _FanIn[T]:
     Holds the admission state that one fan-in's branches share.
 
     Args:
-        start_soon: Starts a branch's read-ahead task.
+        start_soon: Starts each task that reads a branch's source ahead.
         limit: The number of branches that may be open ahead of the consumer.
 
     """
@@ -104,7 +104,7 @@ def build_fan_in[T](
         sources: The sources to read, in port order.
 
     Keyword Args:
-        start_soon: Starts each read-ahead task, as a task group's ``start_soon`` does.
+        start_soon: Starts each task that reads a branch's source ahead.
 
         limit: The number of branches that may be open ahead of the consumer (greater
             than 0, or ``math.inf``).

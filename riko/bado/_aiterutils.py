@@ -18,20 +18,39 @@ Examples:
         >>> run(alist, aauto_close(as_async(["a", "b"]), f)), f.closed
         (['a', 'b'], True)
 
+Attributes:
+    aclose_owner: Takes over an execution's close: starts the close in a separate task
+        that catches a close's failure, and returns at once. The execution then raises
+        the failure (if any) on exit.
+
+        An ``aauto_close`` reads ``aclose_owner`` when created, then hands over any sync
+        close that a cancelled ``aclose`` can't start. Without an ``aclose_owner``, that
+        resource stays open until garbage collected. If ``aclose_owner`` refuses the
+        close by raising (e.g., because the execution has ended), the close is skipped
+        and ``aclose`` raises the refusal.
+
+        An ``AsyncTee`` without ``start_soon`` reads ``aclose_owner`` when created. If
+        the tee closes while a branch is reading the tee's source, the tee hands over
+        the source's close once that read ends. Without an ``aclose_owner``, the tee
+        closes the source itself and only logs a failure. If ``aclose_owner`` refuses
+        the close, the tee logs the refusal and closes the source itself.
+
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
+from contextvars import ContextVar
+from functools import partial
 from itertools import chain
 from types import AsyncGeneratorType, GeneratorType
 from typing import TYPE_CHECKING, Self
 
+from riko.base._guards import is_async_callable
 from riko.base._iterutils import (
     auto_close,
     gen_non_null,
     has_open_resource,
-    log_failures,
     maybe_closing,
     raise_failures,
     unique_everseen,
@@ -39,14 +58,25 @@ from riko.base._iterutils import (
 )
 from riko.types._io import resolve_closer
 
-from ._backend import CancelScope, async_sleep, get_cancelled_exc_class
+from ._backend import async_sleep, get_cancelled_exc_class, is_cancel_requested
 from ._util import maybe_async
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator
+    from collections.abc import (
+        AsyncGenerator,
+        AsyncIterator,
+        Awaitable,
+        Callable,
+        Iterable,
+        Iterator,
+    )
 
     from riko.types._io import Closable
     from riko.types._streams import AnyIterable, AsyncStreamOf
+
+type ACloseOwner = Callable[[Callable[[], Awaitable[object]]], None]
+
+aclose_owner: ContextVar[ACloseOwner | None] = ContextVar("aclose_owner", default=None)
 
 
 async def _gen_paced[T](stream: Iterator[T], cooperative: bool) -> AsyncGenerator[T]:
@@ -214,6 +244,58 @@ class _AsyncChain:
                         yield item
 
 
+async def aclose_noting(
+    close: Callable[[], Awaitable[object]],
+    msg: str,
+    *,
+    primary: BaseException | None = None,
+) -> None:
+    """
+    Closes a resource and raises its failure unless given ``primary`` to note it on.
+
+    The async twin of ``close_noting``. Use this to close after a failed read so the
+    read error stays primary. A failure that isn't an ``Exception`` (e.g., a
+    cancellation) doesn't count as ``primary`` and always propagates.
+
+    Doesn't shield ``close``. To report failures already caught, use ``raise_failures``
+    or ``log_failures``.
+
+    Args:
+        close: Closes the resource.
+        msg: What ``close`` does.
+
+    Keyword Args:
+        primary: The error that stays primary, if any (a cancellation doesn't count).
+
+    Raises:
+        Exception: The close failure, when there is no ``primary`` or it is a
+            cancellation.
+
+    Examples:
+        >>> from functools import partial
+        >>> from riko import run
+        >>>
+        >>> async def close():
+        ...     raise OSError("close failed")
+        >>>
+        >>> error = OSError("read failed")
+        >>> run(partial(aclose_noting, close, "closing the stream", primary=error))
+        >>> error.__notes__
+        ["closing the stream also failed: OSError('close failed')"]
+        >>> try:
+        ...     run(aclose_noting, close, "closing the stream")
+        ... except OSError as failure:
+        ...     failure
+        OSError('close failed')
+
+    """
+    try:
+        await close()
+    except Exception as failure:  # noqa: BLE001 (raised, or noted on the primary)
+        cancelled = isinstance(primary, get_cancelled_exc_class())
+        raise_failures(msg, failure, primary=None if cancelled else primary)
+
+
 class aauto_close[T]:  # noqa: N801
     """
     Passes ``source`` through so it closes ``closables`` when iteration ends.
@@ -248,7 +330,7 @@ class aauto_close[T]:  # noqa: N801
         Exception: Whatever a failing close raises, once every closable has been closed.
 
         ExceptionGroup: If several closes fail. Notes a secondary close failure on the
-            primary error.
+            primary error, unless it is a cancellation, whose scope discards the note.
 
     Examples:
         >>> from io import StringIO
@@ -275,7 +357,15 @@ class aauto_close[T]:  # noqa: N801
 
     """
 
-    __slots__ = ("_closers", "_open", "_started", "closables", "inline", "source")
+    __slots__ = (
+        "_closers",
+        "_open",
+        "_owner",
+        "_started",
+        "closables",
+        "inline",
+        "source",
+    )
 
     def __init__(
         self, source: AsyncIterable[T], *closables: object, inline: bool = True
@@ -287,6 +377,7 @@ class aauto_close[T]:  # noqa: N801
         self.inline: bool = inline
         self._open = [True]
         self._started: bool = False
+        self._owner: ACloseOwner | None = aclose_owner.get()
         values = chain([self.source], self.closables)
         closers = (resolve_closer(value, is_async=True) for value in values)
         self._closers = tuple(gen_non_null(closers))
@@ -306,12 +397,7 @@ class aauto_close[T]:  # noqa: N801
             await self.aclose()
             raise
         except BaseException as primary:
-            try:
-                with CancelScope(shield=True):
-                    await self.aclose()
-            except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failures("closing the stream", failure, primary=primary)
-
+            await aclose_noting(self.aclose, "closing the stream", primary=primary)
             raise
 
         return item
@@ -333,10 +419,14 @@ class aauto_close[T]:  # noqa: N801
         Closes the source and each closable (closing again does nothing).
 
         Attempts closing even after a cancellation. Then propagates any remaining
-        cancellations. Interrupts a close that ``awaits`` before releasing. Skips sync
-        closers meant for a worker thread (``inline`` not set), because a cancelled
-        scope has none. For a graceful close, shield and bound the call yourself, i.e.,
-        ``with CancelScope(shield=True), move_on_after(timeout):``.
+        cancellations. Interrupts a close that ``awaits`` before releasing. A sync
+        closer meant for a worker thread (``inline`` not set) can't start in a cancelled
+        scope. If the wrapper was built inside an execution, that execution runs it
+        instead. Otherwise it is skipped.
+
+        Also skips what the execution refuses (e.g., because it has ended), and counts
+        it as a failed close. For a graceful close, shield and bound the call yourself,
+        i.e., ``with CancelScope(shield=True), move_on_after(timeout):``.
 
         Raises:
             BaseException: The cancellation that interrupted the closing, with each
@@ -356,10 +446,20 @@ class aauto_close[T]:  # noqa: N801
             pass
         else:
             runner = maybe_async.using(inline=self.inline, abandon_on_cancel=True)
+            _owner = None if self.inline else self._owner
 
             for closer in self._closers:
+                owner = None if is_async_callable(closer) else _owner
+
                 try:
-                    await runner(closer)
+                    if owner is not None and is_cancel_requested():
+                        try:
+                            owner(partial(runner, closer))
+                        except Exception as failure:  # noqa: BLE001 (raised after the loop)
+                            failures.append(failure)
+                            await runner(closer)
+                    else:
+                        await runner(closer)
                 except Exception as error:  # noqa: BLE001 (raised after the loop)
                     failures.append(error)
                 except BaseException as error:  # noqa: BLE001 (raised after the loop)
@@ -418,12 +518,8 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
         self, kind: object, error: BaseException | None, *_: object
     ) -> None:
         if (closer := resolve_closer(self.stream, is_async=True)) is not None:
-            try:
-                await maybe_async(closer)
-            except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-                cancelled = isinstance(error, get_cancelled_exc_class())
-                primary = None if cancelled else error
-                raise_failures("closing the stream", failure, primary=primary)
+            close = partial(maybe_async, closer)
+            await aclose_noting(close, "closing the stream", primary=error)
 
 
 async_chain: _AsyncChain = _AsyncChain()

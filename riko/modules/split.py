@@ -80,10 +80,10 @@ async def async_parser(  # noqa: RUF029 (async pipe contract)
             pipeline run passes its ``branch_buffer`` override and ``strict`` setting.
             Default: None, i.e., ``RIKO_BRANCH_BUFFER`` items, not strict.
 
-        tee_start_soon: Reads the source in its own task so that a branch cancelled
-            mid-read doesn't disturb its siblings. A pipeline run that reads inputs
-            concurrently passes its own. Default: None, i.e., the branch that needs the
-            item reads it.
+        tee_start_soon: Starts the one task that reads and closes the source. Prevents a
+            branch cancelled mid-read from disturbing its siblings. A pipeline run that
+            reads inputs concurrently passes its own. Default: None, i.e., each branch
+            reads the source itself when it needs the next item.
 
     Returns:
         An async iterator over the branches. Each is an async stream of the input.

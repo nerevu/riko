@@ -382,9 +382,10 @@ result that reaches no owner in the function that builds it. The autouse
 generator reaches the event loop's finalizer instead of its owner; a test or example
 marked `QUIET_LEAKS` (the example doctests, and the deliberate bare-`break` test
 `tests/public/test_pipeline_stream.py::TestAsyncPipelineStream::test_bare_break_leaves_the_callers_cancel_scope_intact`)
-records its leaks without failing. Follow-up, owned by R7 fan-out: the two `_RunStream`
-twins now differ only in color, so R7 lifts their shared bookkeeping (steps, closed
-flag, `output`, close-once) into `riko/execution/_execution.py`.
+records its leaks without failing. Follow-up, owned by R7.fan-in: the two `_RunStream`
+twins share their bookkeeping, while their reservation, bridge, and worker fields differ
+per mode, so R7 lifts the shared bookkeeping (steps, closed flag, `output`, close-once,
+the `owning` context) into `riko/execution/_execution.py`.
 
 **Adaptation happens only at an execution boundary chosen during preparation.** Module,
 parser, factory, and extension code never creates event loops, portals, executors,

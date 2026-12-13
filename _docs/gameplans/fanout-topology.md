@@ -387,11 +387,16 @@ arrive in a later slice with the execution-scoped task group.
 - Close: natural exhaustion closes the source promptly and buffered values still drain
   (a cleanup failure is reported after the drain). Closing the last branch while an
   upstream advance is in flight defers the source close to the advancer and returns
-  promptly (a hosted `AsyncTee` instead cancels that read and returns once its task has
-  closed the source); a blocking sync `next()` that cannot be interrupted gets deferred
-  cleanup with failures logged (no public waiting API). A closed branch ends normally
-  (no replayed cancellation). Cancelling an async consumer that is only waiting on
-  another task's read is branch-local; cancelling the consumer whose task is reading
+  promptly; a blocking sync `next()` that cannot be interrupted gets the same deferred
+  cleanup (no public waiting API). The advancer hands a deferred close to the owning
+  execution (`close_owner`/`aclose_owner`), which reports its failure when the run
+  ends; with no owner, or an owner that raises, the advancer closes the source itself
+  and logs the failure. A hosted `AsyncTee` (one with `start_soon`) instead has one
+  reader task that both reads and closes the source: `aclose` wakes an idle reader or
+  cancels an in-flight read, waits for that task to close the source, and raises a
+  close failure from `aclose`. A closed branch ends normally (no replayed
+  cancellation). Cancelling an async consumer that is only waiting on another task's
+  read is branch-local; cancelling the consumer whose task is reading
   upstream interrupts that read and latches a `PipelineError` caused by the
   cancellation, which siblings raise after draining what they queued (a hosted
   `AsyncTee` read is not the consumer's, so cancelling it only stops its wait). Closing

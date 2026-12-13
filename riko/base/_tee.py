@@ -25,12 +25,16 @@ import attrs
 
 from ._config import Limit, require_limit
 from ._exceptions import PipelineError, PipelineStateError
-from ._iterutils import auto_close, fan_out, log_failures, with_cause
+from ._iterutils import auto_close, close_owner, fan_out, log_failures, with_cause
 from ._require_guards import narrow_from_require
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from ._iterutils import CloseOwner
+
+CLOSE_SOURCE_MSG = "closing the source"
+HAND_OVER_MSG = "handing the source close to its owner"
 BRANCH_BUFFER_MSG = (
     "a branch fell more than {} items behind its siblings; raise RIKO_BRANCH_BUFFER "
     "or the run's branch_buffer override, or read the branches together"
@@ -276,10 +280,11 @@ class Tee[T]:
     """
     Shares one iterator among branches pulled in any order.
 
-    Pulls each upstream item once, by whichever branch first asks for it. It is queued
-    for every other open branch. Nothing is ever dropped. A branch that falls more than
-    ``limits.buffer`` items behind fails the tee instead. Create every branch before
-    reading any. Branches may be read from different threads, one consumer per branch.
+    Pulls each upstream item once, by whichever branch first asks for it. Queues
+    (instead of drops) upstream items for every other open branch. A branch that falls
+    more than ``limits.buffer`` items behind fails the tee. You should create every
+    branch first before reading any branch. You can read branches from different tasks,
+    one consumer per branch.
 
     Closes the source as soon as it is exhausted or fails, and drains buffered items. An
     upstream error reaches every branch once it has drained what it queued. Every later
@@ -287,7 +292,9 @@ class Tee[T]:
 
     An overflow or a failed copy discards every buffer and fails every branch at once.
     Closing the last branch while another thread is reading upstream returns at once.
-    That reader closes the source when its read returns.
+    That reader closes the source when its read returns. A close failure then goes to
+    the tee's execution, which reports it. Outside an execution, the failure is only
+    logged.
 
     Args:
         source: The items to share.
@@ -329,6 +336,7 @@ class Tee[T]:
         "_keys",
         "_limits",
         "_lock",
+        "_owner",
         "_ready",
         "_source",
         "_state",
@@ -351,6 +359,7 @@ class Tee[T]:
         self._advancer: int | None = None
         self._state = _TeeState.IDLE
         self._error: Exception | None = None
+        self._owner: CloseOwner | None = close_owner.get()
 
     def _require_buffer(self, key: int) -> deque[T]:
         if (buffer := self._buffers.get(key)) is None:
@@ -382,13 +391,24 @@ class Tee[T]:
             self._ready.notify_all()
 
     def _close_source(self, error: BaseException | None = None) -> None:
-        try:
-            self._source.close()
-        except BaseException as failure:
-            log_failures("closing the source", failure, primary=error)
+        in_place = True
 
-            if not isinstance(failure, Exception):
-                raise
+        if self._owner is not None and error is None:
+            try:
+                self._owner(self._source.close)
+            except Exception as failure:  # noqa: BLE001 (logged; closes in place)
+                log_failures(HAND_OVER_MSG, failure)
+            else:
+                in_place = False
+
+        if in_place:
+            try:
+                self._source.close()
+            except BaseException as failure:
+                log_failures(CLOSE_SOURCE_MSG, failure, primary=error)
+
+                if not isinstance(failure, Exception):
+                    raise
 
     def _read(self, key: int, *, full: bool) -> TeeRead[T]:
         """Reads the next item for branch ``key``, or fails a buffered branch."""

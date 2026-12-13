@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import typing
+from math import inf
 from typing import TYPE_CHECKING, Literal, Protocol, Unpack
 
 if TYPE_CHECKING:
@@ -107,8 +108,33 @@ else:
     backend = "anyio"
     run = anyio.run
 
+
 is_sync: bool = backend == "empty"
 is_async: bool = not is_sync
+
+
+def is_cancel_requested() -> bool:
+    """
+    Checks whether an enclosing scope has cancelled the current task.
+
+    Without async support, nothing can cancel a task, so it is always False.
+
+    Examples:
+        >>> from anyio import CancelScope
+        >>>
+        >>> async def requested():
+        ...     with CancelScope() as scope:
+        ...         before = is_cancel_requested()
+        ...         scope.cancel()
+        ...         return before, is_cancel_requested()
+        >>>
+        >>> run(requested)
+        (False, True)
+
+    """
+    deadline = current_effective_deadline
+    return deadline is not None and deadline() == -inf
+
 
 start_root_task = asyncio.create_task
 
@@ -166,6 +192,7 @@ __all__ = [
     "get_current_task",
     "get_task_context",
     "is_async",
+    "is_cancel_requested",
     "is_sync",
     "lowlevel",
     "move_on_after",

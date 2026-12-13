@@ -12,11 +12,22 @@ Examples:
         >>> list(stream), f.closed
         (['HI'], True)
 
+Attributes:
+    close_owner: Takes over an execution's close: runs the close at once in the calling
+        thread and catches a close's failure. The execution then raises the failure (if
+        any) on exit.
+
+        A ``Tee`` reads ``close_owner`` when created. If the tee closes while a branch
+        is reading the tee's source, the tee hands over the source's close once that
+        read ends. Without a ``close_owner``, the tee closes the source itself and only
+        logs a failure.
+
 """
 
 from __future__ import annotations
 
 import warnings
+from contextvars import ContextVar
 from inspect import isawaitable
 from itertools import chain, dropwhile, takewhile
 from types import GeneratorType
@@ -51,6 +62,10 @@ if TYPE_CHECKING:
     from riko.types._wrappers import Func
 
 logger: Logger = get_logger(__name__)
+
+type CloseOwner = Callable[[Callable[[], object]], None]
+
+close_owner: ContextVar[CloseOwner | None] = ContextVar("close_owner", default=None)
 
 
 def gen_instances[T](
@@ -774,6 +789,49 @@ def raise_failures(
         raise_stored(primary)
 
 
+def close_noting(
+    close: Callable[[], object], msg: str, *, primary: BaseException | None = None
+) -> None:
+    """
+    Closes a resource and raises its failure unless given ``primary`` to note it on.
+
+    Use this to close after a failed read so the read error stays primary. A failure
+    that isn't an ``Exception`` (e.g., a cancellation) doesn't count as ``primary`` and
+    always propagates.
+
+    To report failures already caught, use ``raise_failures`` or ``log_failures``.
+
+    Args:
+        close: Closes the resource.
+        msg: What ``close`` does.
+
+    Keyword Args:
+        primary: The error that stays primary, if any.
+
+    Raises:
+        Exception: The close failure, when there is no ``primary``.
+
+    Examples:
+        >>> def close():
+        ...     raise OSError("close failed")
+        >>>
+        >>> error = OSError("read failed")
+        >>> close_noting(close, "closing the stream", primary=error)
+        >>> error.__notes__
+        ["closing the stream also failed: OSError('close failed')"]
+        >>> try:
+        ...     close_noting(close, "closing the stream")
+        ... except OSError as failure:
+        ...     failure
+        OSError('close failed')
+
+    """
+    try:
+        close()
+    except Exception as failure:  # noqa: BLE001 (raised, or noted on the primary)
+        raise_failures(msg, failure, primary=primary)
+
+
 def has_open_resource(values: Iterable[object], *ignored: type) -> bool:
     """
     Checks whether any of ``values`` is a closable resource rather than a stream.
@@ -938,11 +996,7 @@ class auto_close[T]:  # noqa: N801
             self.close()
             raise
         except BaseException as primary:
-            try:
-                self.close()
-            except Exception as failure:  # noqa: BLE001 (noted on the primary)
-                log_failures("closing the stream", failure, primary=primary)
-
+            close_noting(self.close, "closing the stream", primary=primary)
             raise
 
         return item

@@ -35,7 +35,6 @@ from __future__ import annotations
 from collections.abc import AsyncIterable, AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from functools import partial, wraps
-from math import inf
 from typing import TYPE_CHECKING, Literal, Self
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
@@ -47,9 +46,8 @@ from riko.base._iterutils import (
     raise_stored,
     raise_translated,
 )
-from riko.types._io import resolve_closer
 
-from ._aiterutils import as_async, async_flatten, maybe_aclosing
+from ._aiterutils import aauto_close, as_async, async_flatten, maybe_aclosing
 from ._backend import (
     BrokenResourceError,
     CapacityLimiter,
@@ -58,10 +56,10 @@ from ._backend import (
     Semaphore,
     checkpoint,
     create_memory_object_stream,
-    current_effective_deadline,
     get_cancelled_exc_class,
+    is_cancel_requested,
 )
-from ._util import HostedTask, maybe_async, open_task_group
+from ._util import HostedTask, open_task_group
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -113,7 +111,7 @@ def _raising_own_cancellation() -> Generator[None]:
     try:
         yield
     except get_cancelled_exc_class() as cause:
-        requested = current_effective_deadline() == -inf
+        requested = is_cancel_requested()
         raise_translated(None if requested else CancelledCallError(), cause)
 
 
@@ -446,52 +444,6 @@ async def _host_pool[T, S](
             await stream.aclose()
 
 
-class CloseOnce[T]:
-    """
-    Iterates ``source`` and closes it until one close completes.
-
-    A cancelled close leaves the next close to retry. Multiple close attempts result in
-    ``source`` closing only once. Closers wait for a currently running close to finish.
-    A failed close counts as done.
-    """
-
-    __slots__ = ("_closed", "_closing", "source")
-
-    def __init__(self, source: AsyncIterator[T]) -> None:
-        self.source, self._closed = source, False
-        self._closing: Event | None = None
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> T:
-        with _raising_own_cancellation():
-            item = await anext(self.source)
-
-        return item
-
-    async def aclose(self) -> None:
-        """Closes ``source`` unless an earlier close completed."""
-        while not self._closed and self._closing is not None:
-            await self._closing.wait()
-
-        closer = None if self._closed else resolve_closer(self.source, is_async=True)
-
-        if closer is not None:
-            self._closing = closing = Event()
-
-            try:
-                await maybe_async(closer)
-            except Exception:
-                self._closed = True
-                raise
-            finally:
-                self._closing = None
-                closing.set()
-
-        self._closed = True
-
-
 class HostedStream[T, S]:
     """
     Reads what ``_task`` sends from ``source``, and starts ``_task`` on the first read.
@@ -504,7 +456,7 @@ class HostedStream[T, S]:
 
     Args:
         source: The source the task reads.
-        start_soon: Starts the task, as a task group's ``start_soon`` does.
+        start_soon: Starts the one task that reads and closes the source.
         send: Sends what ``_task`` makes of ``source`` to the sender of ``_results``.
 
     Raises:
@@ -522,7 +474,7 @@ class HostedStream[T, S]:
         start_soon: StartSoon,
         send: Callable[[AsyncIterator[T], MemoryObjectSendStream[S]], Awaitable[None]],
     ) -> None:
-        self._source: CloseOnce[T] = CloseOnce(source)
+        self._source: aauto_close[T] = aauto_close(source)
         self._start_soon: StartSoon = start_soon
         self._send = send
         self._results: MemoryObjectReceiveStream[S] | None = None
@@ -664,7 +616,7 @@ class _HostedFlatMap[T, S](HostedStream[T, S]):
         source: Iterable to map over.
 
     Keyword Args:
-        start_soon: Starts the pool's task, as a task group's ``start_soon`` does.
+        start_soon: Starts the one task that runs the worker pool and closes the source.
 
         limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
             Default: ``DEF_CONCURRENCY_LIMIT`` (16).
@@ -729,12 +681,13 @@ async def _host_windows[T, S](
     async def drain(
         results: AsyncGenerator[S, None], sender: MemoryObjectSendStream[S]
     ) -> None:
-        async with maybe_aclosing(results) as stream:
-            await send_each(stream, sender)
+        with _raising_own_cancellation():
+            async with maybe_aclosing(results) as stream:
+                await send_each(stream, sender)
 
     async with (
         _open_source(source) as _source,
-        maybe_aclosing(CloseOnce(as_async(_source))) as _stream,
+        maybe_aclosing(aauto_close(as_async(_source))) as _stream,
         maybe_aclosing(
             _gen_windows(func, _stream, limit=limit, buffer=buffer, budget=budget)
         ) as windows,
@@ -1009,7 +962,7 @@ def async_flat_map_unordered[T, S](
         source: Iterable to map over.
 
     Keyword Args:
-        start_soon: Starts the pool's task, as a task group's ``start_soon`` does.
+        start_soon: Starts the one task that runs the worker pool and closes the source.
 
         limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
             Default: ``DEF_CONCURRENCY_LIMIT`` (16).
