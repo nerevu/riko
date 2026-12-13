@@ -23,6 +23,7 @@ Attributes:
 
 from __future__ import annotations
 
+import codecs
 from os.path import splitext
 from typing import TYPE_CHECKING, Any
 
@@ -47,8 +48,26 @@ if TYPE_CHECKING:
 
 logger: Logger = get_logger(__name__)
 
+_UTF8_CODECS = frozenset({"utf-8", "utf-8-sig"})
 OPTS: DecorationOptions = SourceOpts
 DEFAULTS: Defaults = Defaults({"encoding": ENCODING})
+
+
+def _is_utf8(encoding: str = ENCODING) -> bool:
+    """
+    Checks whether an encoding names a UTF-8 codec, with or without a BOM.
+
+    Examples:
+        >>> _is_utf8("UTF8"), _is_utf8("latin-1"), _is_utf8("no-such-codec")
+        (True, False, False)
+
+    """
+    try:
+        is_utf8 = codecs.lookup(encoding).name in _UTF8_CODECS
+    except LookupError:
+        is_utf8 = False
+
+    return is_utf8
 
 
 async def async_parser(
@@ -76,7 +95,8 @@ async def async_parser(
         >>> from meza.fntools import Objectify
         >>>
         >>> url = get_path("gigs.json")
-        >>> objconf = Objectify({"url": url, "path": "value.items"})
+        >>> conf = {"url": url, "path": "value.items", "encoding": "utf-8"}
+        >>> objconf = Objectify(conf)
         >>> next(run(async_parser, None, None, objconf))["title"]
         'Business System Analyst'
 
@@ -84,7 +104,7 @@ async def async_parser(
     url: str = require_conf_key(objconf, "url", "fetchdata", strict=True)
     ext = splitext(url)[1].lstrip(".")
     path = ".".join(listize(objconf.path))
-    binary = ext == "json"
+    binary = ext == "json" and _is_utf8(objconf.encoding)
     f = await async_url_open(
         url, encoding=objconf.encoding, binary=binary, user_agent=objconf.user_agent
     )
@@ -118,7 +138,8 @@ def parser(
         >>> from meza.fntools import Objectify
         >>>
         >>> url = get_path("gigs.json")
-        >>> objconf = Objectify({"url": url, "path": "value.items"})
+        >>> conf = {"url": url, "path": "value.items", "encoding": "utf-8"}
+        >>> objconf = Objectify(conf)
         >>> result = parser(None, None, objconf)
         >>> next(result)["title"]
         'Business System Analyst'
@@ -131,7 +152,7 @@ def parser(
     with Fetch(
         url,
         encoding=objconf.encoding,
-        binary=(ext == "json"),
+        binary=(ext == "json" and _is_utf8(objconf.encoding)),
         user_agent=objconf.user_agent,
     ) as f:
         ext = ext or f.ext

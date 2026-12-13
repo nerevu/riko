@@ -554,7 +554,9 @@ CLASS_HISTORY = {
             "locale encoding; no decode call); 141cd665 (12-08 export byte count of "
             "multibyte text and a short last chunk; a meza miscount, no decode call); "
             "f3b78ec3 (12-10 a byte order mark per chunk and a doubled csv bom; a meza "
-            "encoding, no decode call)"
+            "encoding, no decode call); <[FIX] Decode JSON with its configured "
+            "encoding> (12-13 fetchdata JSON ignored a configured encoding; "
+            "binary-mode choice, no decode call)"
         ),
         "split a multibyte character and a BOM across chunk boundaries",
         "`fetchtext` stripping a BOM by default (`strip_bom` opts out)",

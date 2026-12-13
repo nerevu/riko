@@ -172,6 +172,10 @@ Notes:
   distinguishable from the `ENCODING` default first (the `Defaults` merge erases the
   difference today). Tripwire:
   `tests/public/test_fetch_modules.py::TestFetchdata::test_declared_encoding_is_honored`.
+  JSON joins the chain: its byte order mark (stdlib auto-detection of UTF-8/16/32) is
+  its declaration tier, and with a non-UTF-8 default `fetchdata` now reads JSON as text
+  and loses that detection. Tripwire:
+  `tests/public/test_fetch_modules.py::TestFetchdata::test_json_byte_order_mark_beats_a_non_utf8_default`.
 * Line-ending translation is part of decode parity. `async_url_open` decodes through
   `TextIOWrapper` with universal newlines (`\r` and `\r\n` become `\n`); the sync
   `Reencoder` translates only when the source contains no `\n` at all, so

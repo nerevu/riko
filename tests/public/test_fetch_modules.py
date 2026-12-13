@@ -14,6 +14,7 @@ import pytest
 from riko.bado.itertools import alist
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._paths import get_path
+from riko.modules import fetchdata
 from riko.modules.fetchdata import async_pipe as async_fetchdata_pipe
 from riko.modules.fetchdata import pipe as fetchdata_pipe
 from riko.modules.fetchtext import async_pipe as async_fetchtext_pipe
@@ -318,6 +319,28 @@ class TestFetchdata:
         text = f"{declaration}<r><items><t>café</t></items></r>"
         path.write_bytes(text.encode("latin-1"))
         items = fetchdata_pipe(conf={"url": path.as_uri(), "path": "items"})
+        assert get_values(items, "t") == ["café"]
+
+    @async_test
+    async def test_configured_encoding_decodes_json(self, tmp_path):
+        path = tmp_path / "latin1.json"
+        path.write_bytes('[{"t": "café"}]'.encode("latin-1"))
+        conf: Conf = {"url": path.as_uri(), "encoding": "latin-1"}
+        items = await alist(async_fetchdata_pipe(conf=conf))
+        assert get_values(items, "t") == ["café"]
+        assert get_values(fetchdata_pipe(conf=conf), "t") == ["café"]
+
+    @pytest.mark.xfail(
+        strict=True,
+        raises=AssertionError,
+        reason="encoding precedence is not yet implemented: a JSON byte order mark "
+        "does not yet win over a non-UTF-8 default encoding",
+    )
+    def test_json_byte_order_mark_beats_a_non_utf8_default(self, tmp_path, monkeypatch):
+        monkeypatch.setitem(fetchdata.DEFAULTS, "encoding", "latin-1")
+        path = tmp_path / "utf16.json"
+        path.write_bytes('[{"t": "café"}]'.encode("utf-16"))
+        items = fetchdata_pipe(conf={"url": path.as_uri()})
         assert get_values(items, "t") == ["café"]
 
 

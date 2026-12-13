@@ -12,6 +12,7 @@ scheduled_after = ["R7.fan-in"]
 flips = [
   "tests/internal/test_io.py::TestAsyncUrlOpen::test_async_url_open_honors_content_type_charset",
   "tests/public/test_fetch_modules.py::TestFetchdata::test_declared_encoding_is_honored",
+  "tests/public/test_fetch_modules.py::TestFetchdata::test_json_byte_order_mark_beats_a_non_utf8_default",
 ]
 
 [[slices]]
