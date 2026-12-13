@@ -3090,9 +3090,15 @@ lands as sub-slices, each leaving the suite green (user):
   skipped close). `TestTee` and `TestAsyncTee`'s logged deferred-close tests became
   `test_a_failing_deferred_close_reaches_the_close_owner`. The `[one]` row of
   `tests/public/test_pipeline_execution.py::TestAsyncPipelineFanInParallel::test_reads_of_one_split_source_share_its_context`
-  still guards a source that resets a context variable on close. Remaining in C5: the
-  all-branches cardinality latch (its tripwire is under `strict` below) and the
-  `[merge]` and `[map-ordered]` rows of
+  still guards a source that resets a context variable on close. The all-branches
+  cardinality latch landed 2026-12-13 (user: fail the splitter's input tee with the
+  error, no separate state): a strict port's count mismatch calls `Tee.fail`/
+  `AsyncTee.fail`, which discards every buffer and keeps the error for every later read
+  (the first error wins; a read in flight finishes but delivers nothing; a hosted tee's
+  task then closes the source, an inline tee's source closes with the run), so every
+  sibling port and the splitter's own input raise it at their next read; flipped
+  `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`.
+  Remaining in C5: the `[merge]` and `[map-ordered]` rows of
   `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`. Known gap: a
   raw `pool.submit` in `riko/execution/_pools.py` does not carry the owner context
   variable, so a tee built inside a per-item pool call keeps the logging fallback.
@@ -3242,10 +3248,10 @@ Decided:
   splitter must equal its input counts, plus overflow reported only after the upstream
   read (a strict `Tee`/`AsyncTee` decides fullness after the item arrives, so a branch
   exactly at the cap when the input ends drains normally). A count mismatch raises
-  `PipelineError` on the offending port only; early close never checks. The all-branches
-  cardinality latch (fanout-topology §7's fatal fan-out latch) is not built in C4 (user,
-  2026-12-08): it is routed to C5. C4 stage 2, where concurrent pullers make a sibling's
-  latch observable, wrote its strict-xfail tripwire
+  `PipelineError` on the offending port and fails the splitter's input tee with it, so
+  every sibling port raises it too (built in C5, 2026-12-13); early close never checks.
+  The all-branches failure was routed from C4 to C5 (user, 2026-12-08); C4 stage 2,
+  where concurrent pullers make a sibling's failure observable, wrote its tripwire
   `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`.
 - Getting `branch_buffer` into the split module's tee (C2, user, 2026-12-05): one
   `ExecutionExtras.tee_limits: TeeLimits` keyword, delivered only to a splitter

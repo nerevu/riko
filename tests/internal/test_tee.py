@@ -294,6 +294,68 @@ class TestTee:
 
             assert again.value is raised.value
 
+    def test_fail_discards_every_buffer_and_keeps_raising(self):
+        """A failed tee empties every queue and fails each read with its first error."""
+        log: list[str] = []
+        error = PipelineError("miscounted")
+        tee = Tee(_Source(list(range(5)), log))
+        first, second = tee.branch(), tee.branch()
+        assert [next(first), next(first)] == [0, 1]
+        tee.fail(error)
+        tee.fail(PipelineError("later"))
+        assert not any(tee._buffers.values())
+
+        for branch in (second, first, second):
+            with pytest.raises(PipelineError) as raised:
+                next(branch)
+
+            assert raised.value is error
+
+        assert log == ["pull", "pull"]
+        tee.close()
+        assert log == ["pull", "pull", "close"]
+
+    def test_fail_keeps_an_earlier_upstream_error(self):
+        """Failing a tee that already holds an upstream error changes nothing."""
+        tee = Tee(_Source([0, ValueError("upstream")], []))
+        first, second = tee.branch(), tee.branch()
+        assert next(first) == 0
+
+        with pytest.raises(ValueError, match="upstream"):
+            next(first)
+
+        tee.fail(PipelineError("miscounted"))
+        assert next(second) == 0
+
+        with pytest.raises(ValueError, match="upstream"):
+            next(second)
+
+    def test_fail_during_a_read_delivers_none_of_it(self):
+        """A read in flight at the failure reaches no branch and raises the error."""
+        gate, log, results = threading.Event(), [], []
+        error = PipelineError("miscounted")
+        source = _Source([0, 1], log, gate=gate)
+        tee = Tee(source)
+        first, second = tee.branch(), tee.branch()
+        thread = _start(partial(next, first), results)
+
+        try:
+            assert source.reached.wait(timeout=1)
+            tee.fail(error)
+        finally:
+            gate.set()
+
+        thread.join(timeout=1)
+        assert not thread.is_alive()
+        assert results == [error]
+
+        with pytest.raises(PipelineError) as raised:
+            next(second)
+
+        assert raised.value is error
+        tee.close()
+        assert log == ["pull", "close"]
+
     @pytest.mark.parametrize(("items", "raises", "drained"), _STRICT_FULL_READS)
     def test_strict_full_branch_reads_upstream_before_overflowing(
         self, items, raises, drained
@@ -878,6 +940,84 @@ class TestAsyncTee:
                 await anext(branch)
 
             assert again.value is raised.value
+
+    @pytest.mark.parametrize("hosted", [False, True], ids=["inline", "hosted"])
+    @async_test
+    async def test_fail_discards_every_buffer_and_keeps_raising(self, hosted):
+        """A failed tee empties every queue and fails each read with its first error."""
+        log: list[str] = []
+        error = PipelineError("miscounted")
+
+        async with create_task_group() as tg:
+            start_soon = tg.start_soon if hosted else None
+            tee = AsyncTee(_ASource(list(range(5)), log), start_soon=start_soon)
+            first, second = tee.branch(), tee.branch()
+            assert [await anext(first), await anext(first)] == [0, 1]
+            tee.fail(error)
+            tee.fail(PipelineError("later"))
+            assert not any(tee._buffers.values())
+
+            for branch in (second, first, second):
+                with pytest.raises(PipelineError) as raised:
+                    await anext(branch)
+
+                assert raised.value is error
+
+            if (reader := tee._reader) is not None:
+                with fail_after(1):
+                    await reader.done.wait()
+
+            assert log == ["pull", "pull", *(["close"] if hosted else [])]
+            await tee.aclose()
+
+        assert log == ["pull", "pull", "close"]
+
+    @async_test
+    async def test_fail_keeps_an_earlier_upstream_error(self):
+        """Failing a tee that already holds an upstream error changes nothing."""
+        tee = AsyncTee(_ASource([0, ValueError("upstream")], []))
+        first, second = tee.branch(), tee.branch()
+        assert await anext(first) == 0
+
+        with pytest.raises(ValueError, match="upstream"):
+            await anext(first)
+
+        tee.fail(PipelineError("miscounted"))
+        assert await anext(second) == 0
+
+        with pytest.raises(ValueError, match="upstream"):
+            await anext(second)
+
+    @async_test
+    async def test_fail_during_a_read_delivers_none_of_it(self):
+        """A read in flight at the failure reaches no branch and raises the error."""
+        gate, log, results = Event(), [], []
+        error = PipelineError("miscounted")
+        source = _ASource([0, 1], log, gate=gate)
+        tee = AsyncTee(source)
+        first, second = tee.branch(), tee.branch()
+
+        async def read() -> None:
+            with pytest.raises(PipelineError) as raised:
+                await anext(first)
+
+            results.append(raised.value)
+
+        with fail_after(1):
+            async with create_task_group() as tg:
+                tg.start_soon(read)
+                await source.reached.wait()
+                tee.fail(error)
+                gate.set()
+
+        assert results == [error]
+
+        with pytest.raises(PipelineError) as raised:
+            await anext(second)
+
+        assert raised.value is error
+        await tee.aclose()
+        assert log == ["pull", "close"]
 
     @pytest.mark.parametrize(("items", "raises", "drained"), _ASTRICT_FULL_READS)
     @async_test

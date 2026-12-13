@@ -371,9 +371,11 @@ arrive in a later slice with the execution-scoped task group.
   are non-strict), defaults off, and early close never forces extra upstream reads to
   finish validation (the `strict` knob landed in R7.settings and its enforcement in
   R7.fan-in C2, 2026-12-05; knob in execution-semantics § 6.5). Counts are checked per
-  read port of an explicit splitter, and a mismatch raises on that port only; latching
-  it as a fatal fan-out error on every branch is owed to R7.fan-in C5 (strict-xfail
-  tripwire
+  read port of an explicit splitter, and a mismatch raises on that port and fails the
+  splitter's input tee with it as a fatal fan-out error (`Tee.fail`/`AsyncTee.fail`), so
+  every sibling port raises it at its next read, the splitter's own input included; a
+  hosted tee's task closes the source at once, an inline tee when the run closes it
+  (R7.fan-in C5, 2026-12-13;
   `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`).
 - Limits: low-level `Tee`/`AsyncTee` default to unlimited and never read global
   settings; managed execution passes its effective `branch_buffer` explicitly at every

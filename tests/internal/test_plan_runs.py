@@ -1951,14 +1951,6 @@ class TestAsyncPlanRun:
                 _SPLIT_FLOW, dispatcher=dispatcher, settings=_STRICT_SETTINGS
             )
 
-    @pytest.mark.xfail(
-        strict=True,
-        raises=AssertionError,
-        reason=(
-            "a strict splitter's count mismatch on one port does not yet fail its "
-            "sibling branches"
-        ),
-    )
     @async_test
     async def test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch(
         self,

@@ -119,17 +119,19 @@ the branch buffers; the reader re-reads the live sibling set after the read, so 
 closed mid-read gets no copy, and publishes before closing the source. An unhosted tee's
 wrapper closes the source on any failed or cancelled read (unshielded, noting a close
 failure on the read error through `close_noting`/`aclose_noting`, but raising it over a
-cancellation), so the tee's own
-close after a read that carries an error repeats it harmlessly there and is the real
-close only for an overflow or a failed copy. Neither tee shields its source close.
-`require_idle`, `is_buffered`, and `log_failures` are plain helpers both tees call (no
-base class). Each tee ends a branch from `_require_buffer` (`StopIteration` /
-`StopAsyncIteration`) and claims the reading branch by setting `_advancer` (`Tee._pull`
-under its lock, `AsyncTee._apull` with no await between the check and the claim;
-`AsyncTee` keeps no lock), computing the lag there. Both tees defer a close requested
-during a read to the advancer, which closes the source after its read (`Tee._advance`,
-`AsyncTee._aadvance`); a cancelled async waiter owes no close. Each tee reads its close
-owner when built (`close_owner` in `riko/base/_iterutils.py`, `aclose_owner` in
+cancellation), so the tee's own close after a read that carries an error repeats it
+harmlessly there and is the real close only for an overflow or a failed copy.
+`fail(error)` fails every branch from outside a read with a discarding `TeeRead`;
+`_deliver` drops any read once the tee has an error, so the first error wins and a read
+in flight delivers nothing. Neither tee shields its source close. `require_idle`,
+`is_buffered`, and `log_failures` are plain helpers both tees call (no base class). Each
+tee ends a branch from `_require_buffer` (`StopIteration` / `StopAsyncIteration`) and
+claims the reading branch by setting `_advancer` (`Tee._pull` under its lock,
+`AsyncTee._apull` with no await between the check and the claim; `AsyncTee` keeps no
+lock), computing the lag there. Both tees defer a close requested during a read to the
+advancer, which closes the source after its read (`Tee._advance`, `AsyncTee._aadvance`);
+a cancelled async waiter owes no close. Each tee reads its close owner when built
+(`close_owner` in `riko/base/_iterutils.py`, `aclose_owner` in
 `riko/bado/_aiterutils.py`), and the advancer hands a deferred close to it: inside an
 execution the sync close runs at once on the reading thread and the async close starts
 in the execution's driver, and either failure joins the execution's cleanup errors, so
@@ -317,10 +319,11 @@ the private `takes_tee`), which also receives `tee_start_soon`, the async execut
 hosted tee read under a concurrency above 1) takes `ExecutionSettings.tee_limits`, a
 `TeeLimits(buffer, strict)` (`riko/base/_tee.py`). A strict tee reads upstream before
 reporting an overflow, and a strict run checks each splitter port's item count against
-its input (`_wrap`/`_awrap`, like `zip(strict=True)`). `Pipeline.map(func)` replaces
-`SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native, so `udf`'s
-callable `func` cannot ride on them). The `subscribe`/`publish` and `split` conveniences
-have no replacement yet.
+its input (`_wrap`/`_awrap`, like `zip(strict=True)`); a mismatch fails the splitter's
+input tee with the error, so every port raises it at its next read. `Pipeline.map(func)`
+replaces `SyncPipe(Transforms.UDF, func=…)` (a `Pipeline`'s `options` are JSON-native,
+so `udf`'s callable `func` cannot ride on them). The `subscribe`/`publish` and `split`
+conveniences have no replacement yet.
 
 A consumed, closed, or failed stream (`riko/runtime/_run.py` `_PipelineStream`, a
 `_RunState` of unstarted/open/reading/closed) behaves like an exhausted Python generator

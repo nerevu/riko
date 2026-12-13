@@ -173,6 +173,7 @@ async def _agen_envelopes[T](
 async def _awrap[T](
     values: AsyncStreamOf[T],
     envelopes: AsyncEnvelopeStream[object],
+    fail: Callable[[Exception], None],
     *,
     strict: bool,
     node_id: NodeId,
@@ -182,25 +183,33 @@ async def _awrap[T](
     Matches each ``values`` with the input envelope it came from.
 
     By default, stops when either ``values`` or ``envelopes`` run out, like ``zip``.
-    With ``strict``, it works like ``zip(…, strict=True)`` and verifies neither
-    ``values`` nor ``envelopes`` runs out before the other.
+    With ``strict``, it works like ``zip(…, strict=True)``: it verifies that neither
+    ``values`` nor ``envelopes`` runs out before the other. A mismatch fails every
+    splitter branch.
 
     Raises:
         PipelineError: If ``strict``, and the port yields a different number of items
             than the splitter read.
 
     """
+    comparison: str | None = None
+
     async for value in values:
         if (envelope := await anext(envelopes, None)) is None:
             if strict:
-                raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "more"))
+                comparison = "more"
 
             break
 
         yield envelope.with_value(value)
     else:
         if strict and await anext(envelopes, None) is not None:
-            raise PipelineError(BRANCH_COUNT_MSG.format(node_id, port, "fewer"))
+            comparison = "fewer"
+
+    if comparison is not None:
+        error = PipelineError(BRANCH_COUNT_MSG.format(node_id, port, comparison))
+        fail(error)
+        raise error
 
 
 async def _aclose_streams(primary: BaseException | None, *streams: object) -> None:
@@ -1000,7 +1009,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             port: Port, stream: AsyncStreamOf[object]
         ) -> AsyncStreamOf[_ItemEnvelope[object]]:
             branch = parents[port]
-            wrapped = _awrap(stream, branch, port=port, strict=strict, node_id=node_id)
+            args = (stream, branch, tee.fail)
+            wrapped = _awrap(*args, strict=strict, node_id=node_id, port=port)
             return aauto_close(wrapped, stream, branch)
 
         ports: AsyncOutputPorts[object] = {

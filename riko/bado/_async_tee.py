@@ -209,11 +209,14 @@ class AsyncTee[T]:
 
         return buffer
 
-    def _publish(self, read: TeeRead[T]) -> None:
-        read.deliver(self._buffers)
-
-        if read.error is not None:
+    def _deliver(self, read: TeeRead[T]) -> None:
+        """Delivers ``read`` and keeps its error, unless the tee has already failed."""
+        if self._error is None:
+            read.deliver(self._buffers)
             self._error = read.error
+
+    def _publish(self, read: TeeRead[T]) -> None:
+        self._deliver(read)
 
         if read.done and self._state is _TeeState.READING:
             self._state = _TeeState.DONE
@@ -429,6 +432,43 @@ class AsyncTee[T]:
         key = next(self._keys)
         self._buffers[key] = deque()
         return AsyncTeeBranch(self, key)
+
+    def fail(self, error: Exception) -> None:
+        """
+        Fails every branch with ``error`` and discards what they queued.
+
+        Does nothing once the tee has an error. A read in flight still finishes, but its
+        items reach no branch. With ``start_soon``, the tee's task also closes the
+        source. Otherwise, the source stays open until the tee or its last branch
+        closes.
+
+        Args:
+            error: The error every branch raises.
+
+        Examples:
+            >>> from riko import run
+            >>>
+            >>> async def gen_items():
+            ...     yield 1
+            ...     yield 2
+            >>>
+            >>> async def read_after_fail():
+            ...     tee = AsyncTee(gen_items())
+            ...     first, second = tee.branch(), tee.branch()
+            ...     await anext(first)
+            ...     tee.fail(ValueError("miscounted"))
+            ...     await anext(second)
+            >>>
+            >>> run(read_after_fail)
+            Traceback (most recent call last):
+            ...
+            ValueError: miscounted
+
+        """
+        self._deliver(TeeRead[T](error=error, discard=True))
+
+        if self._wake is not None:
+            self._wake.set()
 
     async def aclose(self) -> None:
         """

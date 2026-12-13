@@ -377,12 +377,15 @@ class Tee[T]:
 
         return buffer
 
+    def _deliver(self, read: TeeRead[T]) -> None:
+        """Delivers ``read`` and keeps its error, unless the tee has already failed."""
+        if self._error is None:
+            read.deliver(self._buffers)
+            self._error = read.error
+
     def _publish(self, read: TeeRead[T]) -> None:
         with self._lock:
-            read.deliver(self._buffers)
-
-            if read.error is not None:
-                self._error = read.error
+            self._deliver(read)
 
             if read.done and self._state is _TeeState.READING:
                 self._state = _TeeState.DONE
@@ -506,6 +509,32 @@ class Tee[T]:
         key = next(self._keys)
         self._buffers[key] = deque()
         return TeeBranch(self, key)
+
+    def fail(self, error: Exception) -> None:
+        """
+        Fails every branch with ``error`` and discards what they queued.
+
+        Does nothing once the tee has an error. A read in flight still finishes, but its
+        items reach no branch. The source stays open until the tee or its last branch
+        closes.
+
+        Args:
+            error: The error every branch raises.
+
+        Examples:
+            >>> tee = Tee([1, 2])
+            >>> first, second = tee.branch(), tee.branch()
+            >>> next(first)
+            1
+            >>> tee.fail(ValueError("miscounted"))
+            >>> next(second)
+            Traceback (most recent call last):
+            ...
+            ValueError: miscounted
+
+        """
+        with self._lock:
+            self._deliver(TeeRead[T](error=error, discard=True))
 
     def close(self) -> None:
         """
