@@ -202,7 +202,7 @@ def pytest_runtest_teardown(item: pytest.Item) -> None:
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     docutils_missing = _extra_missing("docutils")
 
-    perf_missing = _extra_missing("lxml", "ijson", "fastfeedparser")
+    perf_missing = _extra_missing("lxml", "ijson", "jiter", "fastfeedparser")
     finance_missing = _extra_missing("csv2ofx")
     skip_perf = pytest.mark.skip(reason=f"perf extra not installed: {perf_missing}")
     skip_finance = pytest.mark.skip(

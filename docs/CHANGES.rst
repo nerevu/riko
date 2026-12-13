@@ -59,7 +59,7 @@ New
 
   - ``ModuleMetadata.provider``, ``list_modules(provider=…)``, and codegen that reads
     a plugin's provider from its dotted module name.
-  - ``fetchdata`` streams large JSON with the ``perf`` extra.
+  - ``fetchdata`` optimizes JSON parsing with the ``perf`` extra.
   - Feed discovery finds JSON Feed links and resolves relative links against the page.
   - ``user_agent`` on the HTTP-fetching modules and ``riko.async_url_open``
   - ``link_type`` on ``feedautodiscovery`` with ``riko.FeedType`` defaults

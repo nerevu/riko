@@ -527,9 +527,10 @@ How does ``fetchdata`` locate records?
 The ``fetchdata`` module's ``path`` is a dotted path into the fetched document's
 records, e.g. ``value.items``. The whole document is returned when ``path`` is empty.
 Keys match case-insensitively. With ``ijson`` (the ``perf`` extra), a JSON document is
-streamed when it is ``RIKO_STREAMING_THRESHOLD`` bytes or more, or is an HTTP response
-in a sync run. Otherwise it is parsed in memory. The two agree except on keys that
-differ only in case: streamed parsing selects the first and in-memory the last.
+streamed when it is ``RIKO_STREAMING_THRESHOLD_MIB`` MiB or more, or is an HTTP response
+in a sync run. Otherwise it is parsed in memory, faster with ``jiter`` (also in
+``perf``). The two agree except on keys that differ only in case: streamed parsing
+selects the first and in-memory the last.
 
 What protocols are supported?
 -----------------------------
@@ -552,13 +553,14 @@ a general application data directory.
 Which optional dependencies are available?
 ------------------------------------------
 
-===========  ============================  =============================================
-Extra        Packages                      Capability
-===========  ============================  =============================================
-``async``    AnyIO, httpx                  Asynchronous execution and HTTP paths
-``perf``     fastfeedparser, ijson, lxml   Faster; streaming XML, JSON, and feed parsing
-``finance``  csv2ofx                       OFX and QIF export formats
-===========  ============================  =============================================
+===========  ===================================  ======================================
+Extra        Packages                             Capability
+===========  ===================================  ======================================
+``async``    AnyIO, httpx                         Asynchronous execution and HTTP paths
+``perf``     fastfeedparser, ijson, jiter, lxml   Faster; streaming XML, JSON, and feed
+                                                  parsing
+``finance``  csv2ofx                              OFX and QIF export formats
+===========  ===================================  ======================================
 
 From a checkout, install an ``extra`` with a quoted, editable command such as
 ``python -m pip install -e ".[async]"``. Use ``list_formats()`` to discover the export

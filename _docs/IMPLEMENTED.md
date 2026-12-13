@@ -502,8 +502,10 @@ JSON in `any2dict` takes one of two branches with the same results. A binary str
 `Fetch` is read through its file; `is_binary_io_like` in `riko/io/_filelike.py` tells
 bytes from text) streams through native `ijson` when it cannot seek, such as a sync HTTP
 body (`async_url_open` buffers the body into a seekable `BytesIO`, so an async fetch
-streams only by size), or when at least `STREAMING_THRESHOLD` bytes remain
-(`_get_ijson_source`); everything else is parsed in memory and read with
+streams only by size), or when at least `STREAMING_THRESHOLD_BYTES` bytes remain
+(`_get_ijson_source`, default 8 MiB); everything else is parsed in memory (by `jiter`
+when the `perf` extra installs it, falling back to stdlib `json` for whatever `jiter`
+rejects, so both give identical results; `_parse_json_document`) and read with
 `DotDict.get(path, MISSING)` (`_get_json_value`, which treats a non-mapping document as
 missing under a path). The streamed branch walks parse events in
 `_gen_streamed_records`, matching each `path` key against `map_key` events by casefold

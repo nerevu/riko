@@ -63,15 +63,17 @@ Async API                 `AnyIO`_, `httpx`_  ``python -m pip install "riko[asyn
 Accelerated XML parsing   `lxml`_             ``python -m pip install "riko[perf]"``
 Accelerated feed parsing  `fastfeedparser`_   ``python -m pip install "riko[perf]"``
 Streaming json parsing    ``ijson``           ``python -m pip install "riko[perf]"``
+Accelerated json parsing  ``jiter``           ``python -m pip install "riko[perf]"``
 OFX/QIF export            csv2ofx             ``python -m pip install "riko[finance]"``
 ========================  ==================  =========================================
 
 - ``async`` enables asynchronous iteration of a ``Pipeline`` (``async for``) and the
   async I/O helpers.
-- ``perf`` enables accelerated / streaming XML and feed parsing; without ``lxml``, ``riko``
-  falls back to the built-in Python XML parser; without ``fastfeedparser`` it falls back
-  to `feedparser`_. Feed entries carry the fields of whichever feed parser runs. A
-  ``fetch`` item's fields (e.g., ``content``, ``summary_detail``) differ between them.
+- ``perf`` enables accelerated / streaming XML, JSON, and feed parsing. Without
+  ``lxml``, ``riko`` falls back to the built-in Python XML parser. Without
+  ``fastfeedparser`` it falls back to `feedparser`_.
+- Feed entries carry the fields of  whichever feed parser runs. A ``fetch`` item's
+  fields (e.g., ``content``, ``summary_detail``) differ between them.
 - ``finance`` enables the ``ofx`` and ``qif`` export formats; without it
   ``list_formats()`` won't include them.
 

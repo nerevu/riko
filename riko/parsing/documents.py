@@ -14,7 +14,7 @@ import xml.etree.ElementTree as native_etree  # noqa: N813, S405
 from html.parser import HTMLParser
 from io import StringIO
 from itertools import chain, repeat
-from json import JSONDecodeError, dumps, load, loads
+from json import dumps, loads
 from typing import TYPE_CHECKING
 from urllib.parse import urljoin
 from xml.etree.ElementTree import Element, ElementTree  # noqa: S405
@@ -48,6 +48,11 @@ try:
     import ijson
 except ImportError:
     ijson = None
+
+try:
+    import jiter
+except ImportError:
+    jiter = None
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, Sequence
@@ -662,19 +667,30 @@ def _gen_markup_records(
 
 
 def _parse_json_document(content: FileLike | str) -> object:
-    """Parses JSON text or a JSON file, logging a malformed one as ``MISSING``."""
-    if isinstance(content, str):
-        try:
-            document = loads(content)
-        except JSONDecodeError as e:
-            logger.error(e)
-            document = MISSING
-    else:
-        try:
-            document = load(content)
-        except ValueError as e:
-            logger.error(e)
-            document = MISSING
+    """
+    Parses JSON text or a JSON file.
+
+    Marks malformed values as ``MISSING``, and logs.
+
+    With ``jiter`` (the ``perf`` extra), UTF-8 JSON parses faster. Falls back to the
+    standard library parser for anything ``jiter`` rejects, e.g., a byte order mark,
+    deep nesting, etc.
+    """
+    try:
+        text = content if isinstance(content, str) else content.read()
+
+        if jiter is None:
+            document = loads(text)
+        else:
+            json = text.encode() if isinstance(text, str) else text
+
+            try:
+                document = jiter.from_json(json)
+            except ValueError:
+                document = loads(text)
+    except ValueError as e:
+        logger.error(e)
+        document = MISSING
 
     return document
 

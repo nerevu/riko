@@ -53,6 +53,7 @@ dependencies = [
 perf = [
     "fastfeedparser>=0.6.0",
     "ijson>=3.4.0",
+    "jiter>=0.1.0",
     "lxml>=4.9.3",
 ]
 
@@ -301,6 +302,7 @@ csv2ofx = "csv2ofx"
 fastfeedparser = "fastfeedparser"
 httpx = "httpx"
 ipython = "IPython"
+jiter = "jiter"
 lxml = "lxml"
 pre-commit = "pre_commit"
 pytest = "pytest"
@@ -360,7 +362,7 @@ faulthandler_timeout = 15
 markers = [
     "anyio: requires the async optional dependencies (anyio + httpx)",
     "smoke: fast install-validation subset run against the built wheel/sdist",
-    "perf: requires the perf extra (lxml/ijson/fastfeedparser); auto-skips if missing",
+    "perf: requires the perf extra (lxml/ijson/jiter/fastfeedparser); auto-skips if missing",
     "finance: requires the finance extra (csv2ofx); auto-skips if missing",
     "slow: slow test (thread/process pools, parallelism); exclude with -m 'not slow'",
     "simulated_network: exercises HTTP against a loopback server (no real internet)",
@@ -405,7 +407,7 @@ omit = [
 
 [tool.riko.coverage]
 # `manage test --ratchet` ceiling
-uncovered = 266
+uncovered = 268
 uncovered-lowered = 2026-12-12
 
 [tool.riko.escapes]

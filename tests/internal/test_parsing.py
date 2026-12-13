@@ -512,6 +512,12 @@ ANY2DICT_LISTS = [
     pytest.param([{"a": 1}, None, {"b": 0}], None, None, id="list-skips-null"),
     pytest.param('[{"a": 1}, null, {"b": 0}]', "json", None, id="json-array"),
     pytest.param('{"x": [{"a": 1}, {"b": 0}]}', "json", "x", id="json-path"),
+    pytest.param(
+        BytesIO(b'\xef\xbb\xbf[{"a": 1}, {"b": 0}]'), "json", None, id="json-bom"
+    ),
+    pytest.param(
+        BytesIO('[{"a": 1}, {"b": 0}]'.encode("utf-16")), "json", None, id="utf-16"
+    ),
 ]
 
 STREAMED_JSON_DOCUMENTS = [
@@ -587,6 +593,14 @@ class TestAny2dict:
     def test_any2dict_yields_list_entries(self, content, ext, path):
         result = list(any2dict(content, ext=ext, path=path))
         assert result == [{"a": 1}, {"b": 0}]
+
+    @pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16"])
+    def test_json_without_jiter_parses_with_the_standard_library(
+        self, monkeypatch, encoding
+    ):
+        monkeypatch.setattr(documents, "jiter", None)
+        content = BytesIO('[{"a": 1}, {"b": 0}]'.encode(encoding))
+        assert list(any2dict(content, ext="json")) == [{"a": 1}, {"b": 0}]
 
     @pytest.mark.perf
     @pytest.mark.parametrize("source", [BytesIO, ForwardOnly])
