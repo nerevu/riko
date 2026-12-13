@@ -677,8 +677,8 @@ or ``inf``.
 - ``RIKO_NODE_THREADS``: threads for work that cannot run natively: i.e., a sync-only
   module that reads its whole input in one call in an async run, and the sync inputs of
   an async-only module in a sync run (``40``).
-- ``RIKO_STREAMING_THRESHOLD``: the response size, in bytes, above which fetched
-  content is streamed instead of buffered (``1048576``).
+- ``RIKO_STREAMING_THRESHOLD_MIB``: the response size, in MiB, above which fetched
+  content is streamed instead of buffered (``8``).
 - ``RIKO_ENCODING``: the default text encoding (``utf-8``).
 - ``RIKO_FETCH_TIMEOUT``: seconds to wait for a URL fetch; ``inf`` for no limit
   (``30``).

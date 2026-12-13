@@ -155,8 +155,8 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
                 e.g., ``"value.items"`` (default: None). The whole document is returned
                 when empty. Keys match case-insensitively. With ``ijson`` (the ``perf``
                 extra), a JSON document is streamed when it is
-                ``RIKO_STREAMING_THRESHOLD`` bytes or more. When two keys differ only
-                in case, streamed parsing selects the first and in-memory the last.
+                ``RIKO_STREAMING_THRESHOLD_MIB`` MiB or more. When two keys differ
+                only in case, streamed parsing selects the first and in-memory the last.
 
             html5 (bool): Whether to use the HTML5 parser (default: False).
 
@@ -214,8 +214,8 @@ def pipe(*args: Any, **kwargs: object) -> Stream:
                 e.g., ``"value.items"`` (default: None). The whole document is returned
                 when empty. Keys match case-insensitively. With ``ijson`` (the ``perf``
                 extra), a JSON document is streamed when it is an HTTP response or
-                ``RIKO_STREAMING_THRESHOLD`` bytes or more. When two keys differ only
-                in case, streamed parsing selects the first and in-memory the last.
+                ``RIKO_STREAMING_THRESHOLD_MIB`` MiB or more. When two keys differ
+                only in case, streamed parsing selects the first and in-memory the last.
 
             html5 (bool): Whether to use the HTML5 parser (default: False).
 

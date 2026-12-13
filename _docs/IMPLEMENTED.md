@@ -207,7 +207,8 @@ data order).
 
 `RIKO_*` overrides are read once by `load_settings` (`riko/base/_config.py`) into the
 frozen `Settings`. `_env_int` takes an optional `minimum` (`RIKO_CONCURRENCY_LIMIT` and
-`RIKO_DISCOVERY_TIMEOUT` ≥ 1; `RIKO_NODE_THREADS` and `RIKO_STREAMING_THRESHOLD` ≥ 0);
+`RIKO_DISCOVERY_TIMEOUT` ≥ 1; `RIKO_NODE_THREADS` ≥ 0; `RIKO_STREAMING_THRESHOLD_MIB`, a
+finite float ≥ 0, becomes the byte constant `STREAMING_THRESHOLD_BYTES`);
 `_env_bound` reads a whole number or `inf` (no bound) with a required `minimum`
 (`RIKO_BRANCH_BUFFER`, default 1024, and the four `*_CACHE_SIZE` bounds ≥ 1 or `inf`;
 `0` is never an alias for unbounded, and `as_maxsize` turns `inf` into the `lru_cache`

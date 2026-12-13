@@ -1028,15 +1028,17 @@ class TestWorkflowIndex:
         assert [node_id for node_id in ids if index.is_open(node_id)] == ids[:-1]
 
 
+_MIB = "streaming_threshold_mib"
 ENV_OVERRIDES = [
     pytest.param("RIKO_NODE_THREADS", "-1", "node_threads", 40, id="int-below-min"),
     pytest.param("RIKO_NODE_THREADS", "many", "node_threads", 40, id="int-malformed"),
     pytest.param(_LIMIT_ENV, "0", "concurrency_limit", 16, id="limit-0"),
     pytest.param(_LIMIT_ENV, "inf", "concurrency_limit", inf, id="limit-inf"),
     pytest.param("RIKO_DISCOVERY_TIMEOUT", "0", "discovery_timeout", 10, id="disc-0"),
-    pytest.param(
-        "RIKO_STREAMING_THRESHOLD", "-5", "streaming_threshold", 1024**2, id="neg-int"
-    ),
+    pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "0.5", _MIB, 0.5, id="mib-fraction"),
+    pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "-5", _MIB, 8.0, id="mib-negative"),
+    pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "inf", _MIB, 8.0, id="mib-inf"),
+    pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "1e308", _MIB, 8.0, id="mib-overflow"),
     pytest.param("RIKO_FETCH_TIMEOUT", "2.5", "fetch_timeout", 2.5, id="fetch"),
     pytest.param("RIKO_FETCH_TIMEOUT", "-1", "fetch_timeout", 30.0, id="fetch-neg"),
     pytest.param("RIKO_FETCH_TIMEOUT", "0", "fetch_timeout", 30.0, id="fetch-0"),

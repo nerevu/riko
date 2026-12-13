@@ -14,7 +14,6 @@ from typing import cast
 import pytest
 from urllib3.response import HTTPResponse
 
-from riko.base._config import STREAMING_THRESHOLD
 from riko.base._dotdict import DotDict, match_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._paths import get_path
@@ -29,7 +28,7 @@ _TERMINAL_REF = {"terminal": "rep", "type": "text"}
 _IMG_ITEM = {"img": {"src": "a.png"}}
 _IMG_SUBKEY = {"subkey": "img.src", "type": "text"}
 SKIP_ITEM = {"content": "Some content"}
-LARGE_JSON_RECORDS = [{"id": index, "text": "x" * 100} for index in range(12000)]
+STREAMED_JSON_RECORDS = [{"id": index, "text": "x" * 100} for index in range(100)]
 CASE_DUPLICATE_JSON = '{"X": [{"a": 1}], "x": [{"a": 2}]}'
 
 DOTDICT_DELETES = [
@@ -515,11 +514,11 @@ ANY2DICT_LISTS = [
     pytest.param('{"x": [{"a": 1}, {"b": 0}]}', "json", "x", id="json-path"),
 ]
 
-LARGE_JSON_DOCUMENTS = [
-    pytest.param(LARGE_JSON_RECORDS, "", id="array"),
-    pytest.param({"x": LARGE_JSON_RECORDS}, "x", id="array-at-path"),
-    pytest.param({"x": {"records": LARGE_JSON_RECORDS}}, "x", id="mapping-at-path"),
-    pytest.param({"X": LARGE_JSON_RECORDS}, "x", id="case-insensitive-path"),
+STREAMED_JSON_DOCUMENTS = [
+    pytest.param(STREAMED_JSON_RECORDS, "", id="array"),
+    pytest.param({"x": STREAMED_JSON_RECORDS}, "x", id="array-at-path"),
+    pytest.param({"x": {"records": STREAMED_JSON_RECORDS}}, "x", id="mapping-at-path"),
+    pytest.param({"X": STREAMED_JSON_RECORDS}, "x", id="case-insensitive-path"),
 ]
 
 JSON_WITHOUT_RECORDS = [
@@ -591,10 +590,12 @@ class TestAny2dict:
 
     @pytest.mark.perf
     @pytest.mark.parametrize("source", [BytesIO, ForwardOnly])
-    @pytest.mark.parametrize(("document", "path"), LARGE_JSON_DOCUMENTS)
-    def test_large_json_streams_the_same_records(self, source, document, path):
+    @pytest.mark.parametrize(("document", "path"), STREAMED_JSON_DOCUMENTS)
+    def test_json_at_the_threshold_streams_the_same_records(
+        self, monkeypatch, source, document, path
+    ):
         text = dumps(document)
-        assert len(text) >= STREAMING_THRESHOLD
+        monkeypatch.setattr(documents, "STREAMING_THRESHOLD_BYTES", len(text))
         streamed = list(any2dict(source(text.encode()), ext="json", path=path))
         assert streamed == list(any2dict(text, ext="json", path=path))
 

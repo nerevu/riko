@@ -166,7 +166,7 @@ def riko_warnings(
 @pytest.fixture
 def streamed_json(monkeypatch: pytest.MonkeyPatch) -> None:
     """Streams every streamable JSON source, whatever its size, for the whole test."""
-    monkeypatch.setattr(documents, "STREAMING_THRESHOLD", 0)
+    monkeypatch.setattr(documents, "STREAMING_THRESHOLD_BYTES", 0)
 
 
 def _skip_coroutine_runs(item: pytest.DoctestItem) -> None:

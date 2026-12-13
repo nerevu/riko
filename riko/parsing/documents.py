@@ -23,7 +23,7 @@ import feedparser
 import html5lib
 from typing_extensions import TypeIs
 
-from riko.base._config import STREAMING_THRESHOLD
+from riko.base._config import STREAMING_THRESHOLD_BYTES
 from riko.base._dotdict import DotDict
 from riko.base._guards import is_mapping
 from riko.base._iterutils import gen_non_null
@@ -571,7 +571,7 @@ def _get_ijson_source(content: FileLike | str) -> BinaryIOLike | None:
     Gets the binary stream to parse incrementally, or ``None`` to parse in memory.
 
     A ``Fetch`` is read through its file. A stream that cannot seek always streams. One
-    that can streams when at least ``STREAMING_THRESHOLD`` bytes remain.
+    that can streams when at least ``STREAMING_THRESHOLD_BYTES`` bytes remain.
     """
     stream = content.file if isinstance(content, Fetch) else content
     source = None
@@ -581,7 +581,7 @@ def _get_ijson_source(content: FileLike | str) -> BinaryIOLike | None:
             start = stream.tell()
             size = stream.seek(0, 2) - start
             stream.seek(start)
-            source = stream if size >= STREAMING_THRESHOLD else None
+            source = stream if size >= STREAMING_THRESHOLD_BYTES else None
         else:
             source = stream
 

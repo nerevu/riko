@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import codecs
 from dataclasses import dataclass
-from math import inf, isnan
+from math import inf, isinf, isnan
 from multiprocessing import cpu_count
 from os import environ
+from sys import float_info
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,7 @@ logger: Logger = get_logger(__name__)
 
 type Limit = int | float
 
+_MAX_MIB = float_info.max / 1024**2
 INPUT_PORT = "_INPUT"
 OUTPUT_PORT = "_OUTPUT"
 DEFAULT_OUTPUT = "default"
@@ -181,7 +183,7 @@ class Settings:
 
     concurrency_limit: Limit = 16
     node_threads: int = 40
-    streaming_threshold: int = 1 * 1024 * 1024
+    streaming_threshold_mib: float = 8.0
     encoding: str = "utf-8"
     discovery_timeout: int = 10
     fetch_timeout: float = 30.0
@@ -251,13 +253,22 @@ def _env_bound(
 
 
 def _env_float(
-    env: Mapping[str, str], key: str, default: float, *, positive: bool = False
+    env: Mapping[str, str],
+    key: str,
+    default: float,
+    *,
+    positive: bool = False,
+    finite: bool = False,
+    maximum: float = inf,
 ) -> float:
     """
     Reads a non-negative number ``RIKO_*`` override (``inf`` means no bound).
 
-    A malformed, negative, or NaN value; or zero when ``positive`` is set, logs a
-    warning and keeps ``default``.
+    Logs a warning and keeps ``default`` for:
+        - A malformed, negative, or NaN value
+        - zero when ``positive`` is set
+        - ``inf`` when ``finite`` is set
+        - a value above ``maximum`` (e.g., one too large to convert to bytes)
     """
     raw, value, parsed = env.get(key), default, None
 
@@ -273,6 +284,10 @@ def _env_float(
             _warn_ignored(key, raw, "expected a non-negative number")
         elif positive and parsed == 0:
             _warn_ignored(key, raw, "expected a positive number")
+        elif finite and isinf(parsed):
+            _warn_ignored(key, raw, "expected a finite number")
+        elif parsed > maximum:
+            _warn_ignored(key, raw, f"expected at most {maximum}")
         else:
             value = parsed
 
@@ -285,9 +300,9 @@ def _env_encoding(env: Mapping[str, str], key: str, default: str) -> str:
 
     An encoding Python does not know logs a warning and keeps ``default``.
     """
-    raw, value = env.get(key), default
+    value = default
 
-    if raw is not None:
+    if (raw := env.get(key)) is not None:
         try:
             codecs.lookup(raw)
         except LookupError:
@@ -328,8 +343,12 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         node_threads=_env_int(
             source, "RIKO_NODE_THREADS", defaults.node_threads, minimum=0
         ),
-        streaming_threshold=_env_int(
-            source, "RIKO_STREAMING_THRESHOLD", defaults.streaming_threshold, minimum=0
+        streaming_threshold_mib=_env_float(
+            source,
+            "RIKO_STREAMING_THRESHOLD_MIB",
+            defaults.streaming_threshold_mib,
+            finite=True,
+            maximum=_MAX_MIB,
         ),
         encoding=_env_encoding(source, "RIKO_ENCODING", defaults.encoding),
         discovery_timeout=_env_int(
@@ -381,5 +400,5 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
 settings = load_settings()
 
 DEF_CONCURRENCY_LIMIT = settings.concurrency_limit
-STREAMING_THRESHOLD = settings.streaming_threshold
+STREAMING_THRESHOLD_BYTES = int(settings.streaming_threshold_mib * 1024**2)
 ENCODING = settings.encoding

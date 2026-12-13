@@ -14,7 +14,7 @@ Examples:
         b'hello'
 
 Attributes:
-    STREAMING_THRESHOLD: Response size above which content is streamed.
+    STREAMING_THRESHOLD_BYTES: Response size above which content is streamed.
 
 """
 
@@ -44,7 +44,7 @@ import requests
 from mezmorize.utils import get_cache_type
 
 from riko.base._canonical import repr_cache
-from riko.base._config import ENCODING, STREAMING_THRESHOLD, settings
+from riko.base._config import ENCODING, STREAMING_THRESHOLD_BYTES, settings
 from riko.base._paths import is_http_url, normalize_url
 from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, is_missing_type
@@ -266,7 +266,7 @@ def buffer(
     encoding = encoding or ""
     mode = "w+b" if binary and not decode else "w+"
     spool = SpooledTemporaryFile(  # noqa: SIM115
-        max_size=STREAMING_THRESHOLD, mode=mode
+        max_size=STREAMING_THRESHOLD_BYTES, mode=mode
     )
 
     if isinstance(first, bytes) and decode:
@@ -353,7 +353,7 @@ class ReplayReader(RawIOBase):
 
         if self.start is None:
             self.spool = SpooledTemporaryFile(  # noqa: SIM115
-                max_size=STREAMING_THRESHOLD, mode="w+b"
+                max_size=STREAMING_THRESHOLD_BYTES, mode="w+b"
             )
         else:
             self.spool = None
