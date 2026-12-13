@@ -2407,10 +2407,10 @@ riko from a release.
 **riko-site.astro-data-adapter: the complete site model.** It brings the site domain
 types, assembly with canonical JSON and schema, the named site modules (registered
 through the shipped `riko.modules` entry points), and the approval store with it. It
-also waits on `commercialization.missionops-site`: the Stage 1 site, built in the site
-repository after `commercialization.cms-evaluation` picks its CMS, fixes the
-record conventions and component property interfaces the adapter maps onto, and it is
-what the parity test compares against.
+also waits on `commercialization.missionops-site`: the Stage 1 site, to be built in a
+site repository that is not yet created, after `commercialization.cms-evaluation`
+picks its CMS, fixes the record conventions and component property interfaces the
+adapter maps onto, and it is what the parity test compares against.
 
 **connectors.content-files and calendar-feeds: the two sources.** Editorial content
 arrives as Markdown and YAML files, and events as an iCalendar feed; Riko reads neither

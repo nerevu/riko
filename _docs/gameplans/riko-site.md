@@ -1570,7 +1570,7 @@ publication filtering into `riko-site`; the components and rendering stay in Ast
 * Astro generates every page from the `SiteSpec` compiled route list and keeps no
   routing of its own; the URLs equal the pre-migration URLs.
 * `riko-site` writes canonical `SiteSpec` JSON only. The mapping onto component
-  properties is TypeScript in the shared site package.
+  properties is TypeScript in the shared site package (SiteKit).
 * Page enablement is site configuration that `riko-site` reads as input, so the
   compiled route list already omits disabled pages. Appearance configuration (template,
   theme, palette, typography, component variants, section order and visibility) stays
@@ -1613,7 +1613,11 @@ publication filtering into `riko-site`; the components and rendering stay in Ast
 > [commercialization.md](commercialization.md) "MissionOps website". Its GrapesJS
 > capability claims (HTML import, Symbols, Data Sources, template exporters) are
 > unverified and are what the proof verifies; GrapesJS Studio SDK license terms are
-> unvalidated.
+> unvalidated. The phased MissionOps Studio plan names the products: Template Studio
+> (the internal template tool), MissionOps Studio (the configurator), and SiteKit (the
+> shared site package). An earlier hand conversion of a static template into
+> components, with its mockup-to-component mapping, is recorded in
+> `_docs/research/inspiration/wei-template.md` and `wei-app.md`.
 
 #### Goal
 
@@ -1627,9 +1631,9 @@ rendering path for template packages.
 
 | Owner | Responsibility |
 | --- | --- |
-| Internal template tool | Imports source files into GrapesJS, curates components and permitted options, exports a catalog release. Not part of `riko-site`. |
+| Template Studio (internal template tool) | Imports source files into GrapesJS, curates components and permitted options, exports a catalog release. Not part of `riko-site`. |
 | GrapesJS | Visual layout, component tree, styling, nesting, editable props, linked instances, design preview. |
-| MissionOps configurator | Browses approved templates, saves the template selection and allowed overrides, requests a preview, submits a publish. |
+| MissionOps Studio (configurator) | Browses approved templates, saves the template selection and allowed overrides, requests a preview, submits a publish. |
 | Editorial CMS and operational systems | Organization copy, media, and operational records. |
 | Riko | Acquires, normalizes, joins, and validates source records. |
 | `riko-site` | Assembles the complete `SiteSpec`, resolves references, compiles routes, applies publication rules, hands the result to the selected renderer. |
@@ -1638,9 +1642,14 @@ rendering path for template packages.
 The operator workflow (import a static template, curate the page tree into reusable
 components and linked instances, declare stable page, slot, and variant ids and exposed
 props, bind presentation fields to named collections, then review against the imported
-reference and release an immutable version) lives in the internal tool. Claude proposes
+reference and release an immutable version) lives in Template Studio. Claude proposes
 component boundaries and flags repeated markup; the operator confirms which parts become
 reusable and which settings customers see. The tool's repository is not yet named.
+
+The proof runs once its prerequisites land, because it settles the renderer question.
+The full Template Studio waits until Claude-assisted conversion becomes the bottleneck;
+its exit is that a new template can be imported, curated, tested, and released into the
+catalog without changing MissionOps Studio.
 
 #### Reference tools
 
@@ -1649,13 +1658,13 @@ stay as alternatives:
 
 * **Verify in GrapesJS:** the save-as-component and library workflow in the chosen SDK
   configuration. GrapesJS core exposes Symbols only through an API, so promoting a
-  subtree to a linked instance may need a small UI in the internal tool.
+  subtree to a linked instance may need a small UI in Template Studio.
 * **Layout controls:** Pinegrow's component promotion and editable areas are the bar;
   Pingendo's page → section → column → element navigation is preserved.
 * **Source and record preview:** Webstudio's field picker and preview against a real
   record slug are the bar; Softr and Typedream show how few steps a table pick and a
   list-and-detail setup can take.
-* **Three views:** like the Astro Component Starter, the internal tool shows the
+* **Three views:** like the Astro Component Starter, Template Studio shows the
   composed layout, its structured representation, and copyable code.
 * **Generator input precedent:** TeleportHQ's `ProjectUIDL` is the closest precedent
   for separating the editable design from the generated site; use it to judge the
@@ -1761,14 +1770,14 @@ scope until markup exists.
 * List links and the event detail page use the same compiled route in preview and
   production; disabling a page removes it from navigation.
 * The second site configuration's content and settings are independent of the first.
-* The configurator shows the authorized variants; a site default and a page override
+* MissionOps Studio shows the authorized variants; a site default and a page override
   both render, and resetting the override restores the default.
 * Binding-preserving export renders the event list from real records, with a graceful
   fallback for the missing optional field.
 * A source record change updates the next build without the visual editor; a draft
   record stays out of production; a failed build leaves the current deployment live.
 * The site rebuilds from the pinned package, saved settings, and inputs alone, using
-  only what a client receives (no internal tool, no private registry); an invalid
+  only what a client receives (no Template Studio, no private registry); an invalid
   variant, missing required binding, or route collision gives an actionable error.
 * Bumping the pinned package version so that a variant disappears or a saved override
   becomes invalid gives an actionable error.
@@ -2119,8 +2128,8 @@ the compatibility exporter as the stability proof.
 template curated in GrapesJS into a versioned package, configured per site, and built
 from a complete `SiteSpec` with an events collection, proving the template-package path
 and choosing its production renderer. It waits on the named site modules and the
-approval store (draft exclusion) and gates no release; the internal template tool and
-the configurator are built outside `riko-site`.
+approval store (draft exclusion) and gates no release; Template Studio and MissionOps
+Studio are built outside `riko-site`.
 
 ---
 
