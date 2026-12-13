@@ -24,7 +24,7 @@ from attrs import define, field
 
 from riko.base._config import Limit, get_worker_cnt, require_int, require_limit
 from riko.base._config import settings as config
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import InvalidPipelineError, build_type_message
 from riko.base._iterutils import gen_non_null
 from riko.base._require_guards import (
     def_from_require,
@@ -85,15 +85,15 @@ def _require_concurrency(
 ) -> int | Literal["auto"]:
     if value == "auto":
         concurrency: int | Literal["auto"] = "auto"
-    elif (concurrency := require_int(value, what, expected=_CONCURRENCY_FORMS)) < 1:
-        raise ValueError(f"{what} must be at least 1, got {value}")
+    else:
+        concurrency = require_int(value, what, expected=_CONCURRENCY_FORMS, minimum=1)
 
     return concurrency
 
 
 def _require_timeout(value: object, what: str | None = "value", **_) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{what} must be a number")
+        raise TypeError(build_type_message(what, "a number", value))
     elif isnan(value) or value < 0:
         raise ValueError(f"{what} must not be negative or NaN, got {value}")
 

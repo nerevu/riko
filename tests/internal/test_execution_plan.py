@@ -286,7 +286,7 @@ BUILD_REJECTIONS = [
     pytest.param(_NO_SPLITS, "node 's' needs at least one split, got 0", id="no-split"),
     pytest.param(
         _split_workflow("x", "out"),
-        "a split count must be an integer, got 'x'",
+        "a split count must be an integer, not str",
         id="non-integer-splits",
     ),
 ]

@@ -23,7 +23,8 @@ from typing import TYPE_CHECKING, ClassVar, Literal, NamedTuple
 import networkx as nx
 from attrs import define, field
 
-from riko.base._guards import build_type_message, require_listlike, require_mapping
+from riko.base._exceptions import build_type_message
+from riko.base._guards import require_listlike, require_mapping
 from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import GAMEPLANS_DIR, SEQUENCE_PATH, TRACKER_PATH
 from riko.base._require_guards import (

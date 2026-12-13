@@ -25,7 +25,7 @@ from typing import (
 
 from attrs import define, evolve, field, fields
 
-from riko.base._config import DEFAULT_OUTPUT
+from riko.base._config import DEFAULT_OUTPUT, require_int
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import resolve_default
 from riko.base._guards import is_mapping
@@ -639,11 +639,7 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
             Endpoint(node_id='split-1', port='out:1')
 
         """
-        if not isinstance(splits, int) or isinstance(splits, bool):
-            msg = f"a split count must be an integer, got {splits!r}"
-            raise InvalidPipelineError(msg)
-
-        if splits < 1:
+        if require_int(splits, "a split count", error=InvalidPipelineError) < 1:
             raise InvalidPipelineError(f"split needs at least one branch, not {splits}")
 
         node_id = self.workflow.get_node_id("split")

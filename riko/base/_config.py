@@ -10,6 +10,7 @@ from os import environ
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
+from ._exceptions import build_type_message
 from ._logging import get_logger
 
 if TYPE_CHECKING:
@@ -70,7 +71,12 @@ def get_worker_cnt(length: int = 0, *, threads: bool = True) -> int:
 
 
 def require_int(
-    value: object, what: str | None = "value", *, expected: str = "an integer"
+    value: object,
+    what: str | None = "value",
+    *,
+    expected: str = "an integer",
+    error: type[Exception] = TypeError,
+    minimum: int | None = None,
 ) -> int:
     """
     Requires a whole number: an ``int`` that is not a ``bool``.
@@ -81,12 +87,15 @@ def require_int(
     Keyword Args:
         what: The name the error message gives the value (default: "value").
         expected: What the error message says the value must be (default: "an integer").
+        error: The exception raised when ``value`` isn't a whole number.
+        minimum: The smallest whole number allowed, or ``None`` for no bound.
 
     Returns:
         The number, unchanged.
 
     Raises:
-        TypeError: If ``value`` is a bool or not an ``int`` (``math.inf`` included).
+        error: If ``value`` is a bool or not an ``int`` (``math.inf`` included).
+        ValueError: If ``value`` is below ``minimum``.
 
     Examples:
         >>> require_int(4)
@@ -94,11 +103,13 @@ def require_int(
         >>> require_int(True, "limit")
         Traceback (most recent call last):
         ...
-        TypeError: limit must be an integer, got True
+        TypeError: limit must be an integer, not bool
 
     """
     if isinstance(value, bool) or not isinstance(value, int):
-        raise TypeError(f"{what} must be {expected}, got {value!r}")
+        raise error(build_type_message(what, expected, value))
+    elif minimum is not None and value < minimum:
+        raise ValueError(f"{what} must be at least {minimum}, got {value}")
 
     return value
 
@@ -137,10 +148,8 @@ def require_limit(
     if isinstance(value, float) and value == inf:
         limit: Limit = value
     else:
-        limit = require_int(value, what, expected="an integer or math.inf")
-
-    if limit < minimum:
-        raise ValueError(f"{what} must be at least {minimum}, got {limit}")
+        expected = "an integer or math.inf"
+        limit = require_int(value, what, expected=expected, minimum=minimum)
 
     return limit
 

@@ -41,7 +41,7 @@ from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner
 from riko.base._guards import AsyncClosable
 from riko.base._iterutils import auto_close, partition, raise_failures
-from riko.base._require_guards import require_non_null
+from riko.base._require_guards import require_instance, require_non_null
 from riko.coercion._sequences import listize
 from riko.types._feed import (
     AsyncEnvelopes,
@@ -331,10 +331,8 @@ class _RunStream[T]:
     @property
     def _output(self) -> AsyncStreamOf[T]:
         """The endpoint's stream that the run reads."""
-        if not isinstance(output := self.output, AsyncIterator):
-            raise TypeError("the run's output must be an async iterator")
-
-        return output
+        cls = AsyncIterator
+        return require_instance(cls, self.output, "the run's output", error=TypeError)
 
     def add(self, *streams: AsyncClosable) -> None:
         """Adds streams to the built run."""
@@ -1031,10 +1029,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             readers: The number of readers of the port in the run.
 
         """
-        if not isinstance(envelopes, AsyncClosable):
-            raise TypeError(f"port {key!r} must be closable")
-
-        run.add(envelopes)
+        what = f"port {key!r}"
+        run.add(require_instance(AsyncClosable, envelopes, what, error=TypeError))
 
         if readers == 1:
             steps[key] = [envelopes]

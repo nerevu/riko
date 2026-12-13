@@ -35,7 +35,7 @@ from requests.structures import CaseInsensitiveDict
 from typing_extensions import TypeIs, TypeVar
 
 from ._config import as_maxsize, settings
-from ._exceptions import InvalidPipelineError
+from ._exceptions import InvalidPipelineError, build_type_message
 from ._sentinels import MISSING
 from ._typing import PrimitiveValueType
 
@@ -259,26 +259,6 @@ def is_attrs_inst(value: object) -> TypeIs[attrs.AttrsInstance]:
 
 def is_subclass[T](candidate: object, cls: type[T]) -> TypeIs[type[T]]:
     return isinstance(candidate, type) and issubclass(candidate, cls)
-
-
-def build_type_message(what: str | None, expected: str, value: object) -> str:
-    """
-    Builds the message for a ``value`` whose type ``what`` does not allow.
-
-    Args:
-        what: The name of what ``value`` is.
-        expected: What ``what`` must be, e.g., ``"a mapping"``.
-        value: The value of the wrong type.
-
-    Returns:
-        Message naming the type of ``value``.
-
-    Examples:
-        >>> build_type_message("conf", "a mapping", 1)
-        'conf must be a mapping, not int'
-
-    """
-    return f"{what} must be {expected}, not {type(value).__name__}"
 
 
 @overload

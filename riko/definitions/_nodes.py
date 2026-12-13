@@ -35,9 +35,9 @@ from attrs import define, field
 from attrs.validators import is_callable
 
 from riko.base._canonical import canonical_key
-from riko.base._exceptions import InvalidPipelineError
+from riko.base._exceptions import InvalidPipelineError, build_type_message
 from riko.base._funcutils import resolve_str
-from riko.base._guards import build_type_message, is_mapping, require_mapping
+from riko.base._guards import is_mapping, require_mapping
 from riko.base._iterutils import gen_non_null
 from riko.base._require_guards import (
     def_from_require,

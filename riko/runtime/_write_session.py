@@ -16,6 +16,7 @@ from riko.bado.itertools import alist
 from riko.base._config import ENCODING
 from riko.base._exceptions import PipelineStateError, UnsupportedTargetError
 from riko.base._guards import is_mapping
+from riko.base._require_guards import require_instance
 from riko.definitions._resource_definition import OneShotResource, Resource
 from riko.definitions._targets import FileTarget, build_write
 from riko.definitions._write import (
@@ -87,8 +88,8 @@ def _cast_bytes(
 
 class _FileWriteSession:
     def __init__(self, prepared: PreparedWrite):
-        if not isinstance(prepared.target, FileTarget):
-            raise TypeError("_FileWriteSession requires a File target")
+        what = "a file write session's target"
+        target = require_instance(FileTarget, prepared.target, what, error=TypeError)
 
         self._buffer: list[Item] = []
         self._incremental: bool = prepared.capabilities.incremental
@@ -98,7 +99,7 @@ class _FileWriteSession:
         self.fmt: Formats = Formats.JSON if prepared.fmt is None else prepared.fmt
         self.mode: WriteMode = prepared.operation.mode
         self.operation = prepared.operation
-        self.target: FileTarget = prepared.target
+        self.target: FileTarget = target
 
         self.append_mode = self.mode is WriteMode.APPEND
         self.csv_format = self.fmt is Formats.CSV

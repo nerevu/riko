@@ -22,7 +22,7 @@ from attrs import asdict, define, evolve, field, fields_dict
 
 from riko.bado._aiterutils import aauto_close, as_async
 from riko.bado._util import async_partial
-from riko.base._config import DEFAULT_OUTPUT
+from riko.base._config import DEFAULT_OUTPUT, require_int
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values, resolve_default
 from riko.base._guards import is_async_callable, require_value
@@ -712,12 +712,10 @@ def _parse_splits(value: FrozenJSON | None) -> int:
     """Parses a splitter's ``splits`` conf value."""
     if value is None:
         splits = _DEFAULT_SPLITS
-    elif isinstance(value, int) and not isinstance(value, bool):
-        splits = value
     elif isinstance(value, str) and value.strip().lstrip("-").isdigit():
         splits = int(value)
     else:
-        raise InvalidPipelineError(f"a split count must be an integer, got {value!r}")
+        splits = require_int(value, "a split count", error=InvalidPipelineError)
 
     return splits
 

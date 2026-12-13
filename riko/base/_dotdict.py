@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Self, TypeGuard, overload
 
 from requests.structures import CaseInsensitiveDict
 
-from ._guards import build_type_message, is_known_sequence, is_mapping
+from ._exceptions import build_type_message
+from ._guards import is_known_sequence, is_mapping
 from ._iterutils import raise_translated
 from ._logging import get_logger
 from ._sentinels import MISSING, MissingType, is_missing_type

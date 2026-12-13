@@ -136,9 +136,9 @@ def _get_rate(currency: str, **rates: _ParsedRate) -> Decimal:
     elif rate.is_nan():
         raise ValueError(f"invalid {rate_text}: {raw!r}")
     elif not rate.is_finite():
-        raise ValueError(f"{rate_text} must be finite: got {raw!r}")
+        raise ValueError(f"{rate_text} must be finite, got {raw!r}")
     elif rate <= 0:
-        raise ValueError(f"{rate_text} must be positive: got {raw!r}")
+        raise ValueError(f"{rate_text} must be positive, got {raw!r}")
 
     return rate
 

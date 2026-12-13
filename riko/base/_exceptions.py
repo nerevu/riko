@@ -1,6 +1,6 @@
 # vim: sw=4:ts=4:expandtab
 """
-Defines riko's exceptions and warnings.
+Defines riko's exceptions and warnings, and builds their shared messages.
 
 The public import path is ``riko.exceptions``, which re-exports every class here
 and names them as its own.
@@ -39,6 +39,26 @@ def get_exc_info(error: BaseException) -> ExcInfo:
 
     """
     return (type(error), error, error.__traceback__)
+
+
+def build_type_message(what: str | None, expected: str, value: object) -> str:
+    """
+    Builds the message for a ``value`` whose type ``what`` does not allow.
+
+    Args:
+        what: The name of what ``value`` is.
+        expected: What ``what`` must be, e.g., ``"a mapping"``.
+        value: The value of the wrong type.
+
+    Returns:
+        Message naming the type of ``value``.
+
+    Examples:
+        >>> build_type_message("conf", "a mapping", 1)
+        'conf must be a mapping, not int'
+
+    """
+    return f"{what} must be {expected}, not {type(value).__name__}"
 
 
 def _rebuild[E: RikoError](

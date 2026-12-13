@@ -1222,8 +1222,8 @@ LIMIT_REJECTIONS = [
     pytest.param(0, 1, ValueError, "at least 1, got 0", id="zero"),
     pytest.param(-1, 1, ValueError, "at least 1, got -1", id="negative"),
     pytest.param(-1, 0, ValueError, "at least 0, got -1", id="below-minimum-zero"),
-    pytest.param(True, 1, TypeError, "an integer or math.inf, got True", id="bool"),
-    pytest.param(2.5, 1, TypeError, "an integer or math.inf, got 2.5", id="fraction"),
+    pytest.param(True, 1, TypeError, "an integer or math.inf, not bool", id="bool"),
+    pytest.param(2.5, 1, TypeError, "an integer or math.inf, not float", id="fraction"),
 ]
 
 

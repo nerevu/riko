@@ -1355,9 +1355,9 @@ UNUSABLE_RATES = [
     pytest.param([1], r"invalid USD/XYZ rate: \[1\]$", id="list"),
     pytest.param(True, "invalid USD/XYZ rate: True$", id="bool"),
     pytest.param("nan", "invalid USD/XYZ rate: 'nan'$", id="nan"),
-    pytest.param("inf", "USD/XYZ rate must be finite: got 'inf'$", id="infinite"),
-    pytest.param(0, "USD/XYZ rate must be positive: got 0$", id="zero"),
-    pytest.param("-1.2", "USD/XYZ rate must be positive: got '-1.2'$", id="negative"),
+    pytest.param("inf", "USD/XYZ rate must be finite, got 'inf'$", id="infinite"),
+    pytest.param(0, "USD/XYZ rate must be positive, got 0$", id="zero"),
+    pytest.param("-1.2", "USD/XYZ rate must be positive, got '-1.2'$", id="negative"),
 ]
 
 

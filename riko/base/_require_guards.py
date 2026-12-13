@@ -31,9 +31,9 @@ from typing import (
 from attrs import Attribute, AttrsInstance, validators
 from typing_extensions import TypeForm
 
-from ._exceptions import InvalidPipelineError
+from ._exceptions import InvalidPipelineError, build_type_message
 from ._funcutils import resolve_default
-from ._guards import build_type_message, is_callable, is_mapping, require_mapping
+from ._guards import is_callable, is_mapping, require_mapping
 from ._iterutils import gen_instances, sort_stably
 from ._recordutils import field_names, required_attrs_keys
 from ._typing import gen_union_members
@@ -1168,11 +1168,11 @@ def require_timeout(value: float, what: str = "timeout") -> float:
         >>> require_timeout(None)
         Traceback (most recent call last):
             ...
-        TypeError: timeout must be a number, got None
+        TypeError: timeout must be a number, not NoneType
 
     """
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise TypeError(f"{what} must be a number, got {value!r}")
+        raise TypeError(build_type_message(what, "a number", value))
     elif isnan(value) or value <= 0:
         raise ValueError(f"{what} must be positive seconds or inf, got {value!r}")
 

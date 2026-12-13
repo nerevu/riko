@@ -529,7 +529,7 @@ class TestAsyncExecution:
         )
         run.output = object()
 
-        with pytest.raises(TypeError, match="must be an async iterator"):
+        with pytest.raises(TypeError, match="type AsyncIterator, not object"):
             await anext(run)
 
         assert not reservation.held
@@ -543,7 +543,7 @@ class TestAsyncExecution:
         stream = _UnclosableEnvelopes()
 
         async with AsyncExecution() as execution:
-            with pytest.raises(TypeError, match="closable"):
+            with pytest.raises(TypeError, match="must be of type AsyncClosable"):
                 execution._register_port({}, run, ("n", "_OUTPUT"), stream, 1)
 
         reservation.release()
