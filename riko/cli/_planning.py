@@ -616,7 +616,7 @@ class Slice:
     A piece of planned work with its own status.
 
     Attributes:
-        container: The id of the planning phase, lane, or plan that owns it.
+        container: The id of the planning phase, lane, or plan that holds it.
         id: Its id within the container, or ``None`` for a container's implicit slice.
         designing: When design began.
         started: When the build began.
@@ -630,8 +630,8 @@ class Slice:
         active_days: Its reserved active time, in days.
         session_hours: Its reserved session time, in hours.
         flips: The reserved test ids it flips.
-        issues: The nerevu/riko GitHub issue numbers it owns; an issue may have more
-            than one owning slice.
+        issues: The nerevu/riko GitHub issue numbers it tracks; more than one slice
+            may track an issue.
         waits_for: The external conditions it waits for before it is ready.
 
     """
@@ -762,7 +762,7 @@ class Decision:
     An open question that work may wait on.
 
     Attributes:
-        container: The id of the planning phase that owns it.
+        container: The id of the planning phase that holds it.
         id: Its id within the container.
         settled: When it was settled; absent while it is open.
 
@@ -959,7 +959,7 @@ class Lane:
 
         Raises:
             PlanningError: If the table breaks the schema, its ``watch`` is malformed,
-                or it self-lands without an owner.
+                or it self-lands without an ``owner``.
 
         """
         table = _require_table(value, what, _LANE_KEYS)

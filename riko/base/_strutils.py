@@ -114,7 +114,7 @@ def get_codegen_note(selector: str) -> str:
     Gets the do-not-edit note naming the command that regenerates a file or block.
 
     Args:
-        selector: The ``manage codegen`` selector that owns the output, such as
+        selector: The ``manage codegen`` selector that generates the output, such as
             ``"--names"``.
 
     Returns:

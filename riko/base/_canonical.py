@@ -46,7 +46,7 @@ IDENTITY_FORMAT_VERSION = 1
 
 
 class IdentityDomain(StrEnum):
-    """Fixed Riko-owned domains that separate durable digests."""
+    """Fixed riko domains that separate durable digests."""
 
     FINGERPRINT = "fingerprint"
     GENERATION = "generation"

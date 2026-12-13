@@ -1,10 +1,10 @@
 # vim: sw=4:ts=4:expandtab
 """
-Checks the execution layer for streams that no owner closes.
+Checks the execution layer for streams that nothing closes.
 
-Ownership follows the data: a stream an execution builds is closed by the adapter that
-reads it, by a close-once wrapper, or by the run's own registrars. Here an owner is
-the wrapper or adapter that closes a stream once it ends. Three rules hold:
+The close follows the data: a stream an execution builds is closed by the adapter that
+reads it, by a close-once wrapper, or by the run's own registrars. Here a closer is
+the call, wrapper, or adapter that closes a stream once it ends. Three rules hold:
 
 - no ``_Owned`` wrapper: a foreign closable becomes a close-once value only through
   ``auto_close``/``aauto_close``;
@@ -14,22 +14,22 @@ the wrapper or adapter that closes a stream once it ends. Three rules hold:
   splitter builders that register the values several ports read
   (``_build_splitter_ports``, ``_abuild_splitter_ports``), or ``_RunStream`` itself;
 - a stream factory's result (``amap``, ``aislice``, ``async_iter``, ``as_async``,
-  ``to_async``, ``to_sync``, the unwrap and envelope adapters) reaches an owner in the
-  function that builds it: it is an owner's argument, returned or yielded, used as a
+  ``to_async``, ``to_sync``, the unwrap and envelope adapters) reaches a closer in the
+  function that builds it: it is a closer's argument, returned or yielded, used as a
   ``with`` context, set on a run attribute, or bound to a name that one of those later
   receives.
   ``yield from`` hands the stream to the delegating generator, which closes it. Besides
-  the factories and close-once wrappers, the executions' own adapters own what they
+  the factories and close-once wrappers, the executions' own adapters close what they
   are given: ``_to_async``/``_to_sync`` re-expose a sync stream as async or the
   reverse, ``_resolve_node_inputs`` hands its roots to the node's readers,
   ``map_inputs`` hands each stream to the reader it builds, and
   ``take_streams``/``_atake_streams`` close a splitter's streams after taking them.
-  A run's ``add`` owns what it is given, and any ``self.add`` counts as one.
+  A run's ``add`` closes what it is given, and any ``self.add`` counts as one.
   ``_GuardedStream`` closes the consumer stream whose reads it guards.
   The node builders (``_build_envelope_stream``, ``_build_splitter_ports``,
-  ``_run_async_node``, and their async twins) own the input stream they are given. A
+  ``_run_async_node``, and their async twins) close the input stream they are given. A
   name packed into a tuple or list that is later splatted into one of those counts as
-  handed on. ``list`` and ``tuple`` are not owners: one that fails or is interrupted
+  handed on. ``list`` and ``tuple`` are not closers: one that fails or is interrupted
   mid-read leaves the stream open, so drain inside ``closing``.
 
 Known limits: only direct arguments, and containers, conditionals, and comprehensions
@@ -37,8 +37,8 @@ around them, are followed, so a stream stored in another record or passed to a
 constructor that holds it is reported; ``as_async`` counts as a factory whatever its
 argument, though it returns an async stream unchanged; ``for``/``async for`` directly
 over a factory call is reported for sync and async alike, since an early ``break``
-drops the stream unclosed; a name counts as owned when any owner receives it on or
-after the line that binds it, whichever branch that owner is on.
+drops the stream unclosed; a name counts as closed when any closer receives it on or
+after the line that binds it, whichever branch that closer is on.
 """
 
 from __future__ import annotations
@@ -138,7 +138,7 @@ DROPPED_MESSAGE = "result reaches no owner -> pass it to one or return it"
 
 class OwnershipIssue(NamedTuple):
     """
-    One stream the execution layer builds or registers outside the ownership rules.
+    One stream the execution layer builds or registers outside the close rules.
 
     Attributes:
         path: The file containing the call.
@@ -182,7 +182,7 @@ def _is_run(node: ast.expr, in_run_stream: bool) -> bool:
 
 
 def _is_owner(call: ast.Call) -> bool:
-    """Checks whether ``call`` takes ownership of the streams passed to it."""
+    """Checks whether ``call`` closes the streams passed to it."""
     func = call.func
     run_add = (
         isinstance(func, ast.Attribute)
@@ -210,7 +210,7 @@ def _get_arguments(call: ast.Call) -> list[ast.expr]:
 
 
 def _is_handoff(node: ast.AST, parent: ast.AST | None) -> bool:
-    """Checks whether ``parent`` hands ``node`` to an owner without binding it."""
+    """Checks whether ``parent`` hands ``node`` to a closer without binding it."""
     if isinstance(parent, ast.Call):
         owns = _is_owner(parent) or _get_callee(parent) in _BUILDERS
         result = owns and node in _get_arguments(parent)
@@ -226,7 +226,7 @@ def _is_handoff(node: ast.AST, parent: ast.AST | None) -> bool:
 
 
 class _FunctionScan:
-    """Finds the factory calls one function builds whose results reach no owner."""
+    """Finds the factory calls one function builds whose results reach no closer."""
 
     def __init__(self, function: ast.AST) -> None:
         self.nodes = list(_gen_own_nodes(function))
@@ -261,7 +261,7 @@ class _FunctionScan:
 
     def gen_handed_names(self) -> Iterator[tuple[str, int]]:
         """
-        Finds each name handed to an owner, with the line it is handed on.
+        Finds each name handed to a closer, with the line it is handed on.
 
         A name packed into another name's value counts as handed when that name is
         handed on the same line or later.
@@ -293,7 +293,7 @@ class _FunctionScan:
         yield from handed
 
     def gen_dropped(self) -> Iterator[ast.Call]:
-        """Finds the factory calls whose results reach no owner."""
+        """Finds the factory calls whose results reach no closer."""
         handed = list(self.gen_handed_names())
 
         for node in self.nodes:
@@ -308,7 +308,7 @@ class _FunctionScan:
 
 
 class _OwnershipVisitor(ast.NodeVisitor):
-    """Collects one module's ownership issues as ``(line, message)`` pairs."""
+    """Collects one module's close-rule issues as ``(line, message)`` pairs."""
 
     def __init__(self) -> None:
         self.scopes: list[str] = []
@@ -374,7 +374,7 @@ class _OwnershipVisitor(ast.NodeVisitor):
 
 def gen_ownership_lines(source: str) -> Iterator[tuple[int, str]]:
     """
-    Finds one module's streams built or registered outside the ownership rules.
+    Finds one module's streams built or registered outside the close rules.
 
     Args:
         source: The module's source code.
@@ -395,7 +395,7 @@ def gen_ownership_lines(source: str) -> Iterator[tuple[int, str]]:
 
 def gen_ownership_issues(*roots: Path) -> Iterator[OwnershipIssue]:
     """
-    Walks ``roots`` for streams built or registered outside the ownership rules.
+    Walks ``roots`` for streams built or registered outside the close rules.
 
     Args:
         roots: Python files or directories to scan.

@@ -321,7 +321,7 @@ def _lint_helpers() -> int:
 
 
 def _lint_ownership(*where: str) -> int:
-    """Checks the execution layer for streams that no owner closes."""
+    """Checks the execution layer for streams that nothing closes."""
     if where:
         roots = [Path(p) for p in where]
     else:

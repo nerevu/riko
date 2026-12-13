@@ -366,8 +366,8 @@ def freeze(value: object, *, mapping_value_func: Func[object] | None = None) -> 
     Freezes the built-in containers in a value, recursively.
 
     Mappings become ``FrozenDict``s, lists and tuples become tuples, and sets become
-    frozensets. A ``FrozenDict``, a named tuple, and any other object, such as a
-    caller-owned client, are kept as is.
+    frozensets. Keeps ``FrozenDict``s, named tuples, and other objects such as a caller
+    supplied client as is.
 
     Args:
         value: The value to freeze.

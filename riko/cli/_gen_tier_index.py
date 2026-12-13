@@ -4,7 +4,7 @@ Generates each test tier's ``__init__.py`` from the subjects its files declare.
 
 The whole file is generated: a do-not-edit header, then a docstring holding the
 tier's one-line summary and its index, with one row per test file naming the
-subjects it owns, in file order. A subject is a top-level ``Test<Subject>`` class
+subjects it tests, in file order. A subject is a top-level ``Test<Subject>`` class
 name without its ``Test`` prefix; an ``Async<Subject>`` twin shares the row entry of
 its ``<Subject>`` or ``Sync<Subject>`` class.
 """

@@ -113,7 +113,7 @@ class FileTarget:
     """
     A file target: serialize items with a ``Formats`` converter and write a path.
 
-    The target owns its format-dependent behavior: a line-oriented format (csv/jsonl)
+    The target defines its format-dependent behavior: a line-oriented format (csv/jsonl)
     is appendable and delivered incrementally; a whole-document format
     (json/geojson/ofx/qif) supports ``replace`` only and is delivered as one framed
     document. Those are ``target × fmt`` facts private to ``FileTarget``, not global

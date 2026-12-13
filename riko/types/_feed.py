@@ -3,8 +3,8 @@ Feed results, result metadata, and the item's identity envelope.
 
 A ``FeedResult`` pairs a stream of items with the facts that describe the stream
 (``Metadata``) and an optional resumable ``FeedState``. ``_ItemEnvelope`` is the
-execution-owned envelope that keeps an item's identity beside its value while the item
-moves between nodes. Modules never see it.
+envelope an execution wraps each item in. It keeps the item's identity beside its value
+while the item moves between nodes. Modules never see it.
 """
 
 from __future__ import annotations

@@ -63,7 +63,7 @@ class ModuleInfo:
 
     @property
     def package(self) -> str:
-        """The dotted name of the package that owns this module."""
+        """The dotted name of the package that contains this module."""
         return self.name if self.is_package else self.name.rpartition(".")[0]
 
     @property
