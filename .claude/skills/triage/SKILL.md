@@ -27,6 +27,13 @@ When the report is written, append `done <ISO time> session <id>` to the
 claim. To answer "has this file been triaged?", read its `.claim` first and
 the session handoff second, since the handoff only changes at /wrapup.
 
+When the input is a brief (an external spec folded into plans, not an audit's
+findings file), the `done` line waits for one more file:
+
+- Write `<brief>.awaiting` beside the brief. It lists every item not yet placed
+  in a tracked home, each with its intended home. If nothing is left, it says so.
+- Never remove or delete the brief while its `.awaiting` file has entries.
+
 riko's gameplans are executable policy: a defect whose correct fix is owned by
 a planned phase must NOT be fixed ahead of that phase — an early fix builds an
 interim implementation the phase will replace, and may contradict the phase's
