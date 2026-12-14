@@ -466,6 +466,34 @@ def partition[T](
     return matching, non_matching
 
 
+def gen_mismatches[V, K](
+    get: Callable[[V, K], object], keys: Iterable[K], first: V, second: V
+) -> Iterator[K]:
+    """
+    Generates each key whose looked-up value differs between two objects.
+
+    Args:
+        get: Looks up a key's value on an object, e.g., ``getattr``.
+        keys: The keys to compare.
+        first: The first object to look up.
+        second: The second object to look up.
+
+    Yields:
+        Each key whose ``get`` value on ``first`` differs from its value on ``second``.
+
+    Examples:
+        >>> from operator import getitem
+        >>>
+        >>> old, new = {"a": 1, "b": 2}, {"a": 1, "b": 3}
+        >>> list(gen_mismatches(getitem, ["a", "b"], old, new))
+        ['b']
+
+    """
+    for key in keys:
+        if get(first, key) != get(second, key):
+            yield key
+
+
 def sort_stably[T](items: Iterable[T]) -> tuple[T, ...]:
     """
     Sorts items in an order that does not depend on hash randomization.

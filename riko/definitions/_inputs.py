@@ -26,6 +26,7 @@ from __future__ import annotations
 import re
 from functools import cached_property
 from itertools import islice
+from operator import getitem
 from typing import TYPE_CHECKING
 
 from attrs import define, field
@@ -36,7 +37,7 @@ from riko.base._canonical import canonical_key
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
 from riko.base._guards import is_known_sequence, is_mapping, require_mapping
-from riko.base._iterutils import gen_nested_mappings
+from riko.base._iterutils import gen_mismatches, gen_nested_mappings
 from riko.base._require_guards import require_str
 from riko.types._frozendict import (
     FrozenDict,
@@ -119,9 +120,9 @@ def validate_shared_schemas(
 
     """
     common = set(others).intersection(schemas)
-    clash = [k for k in common if canonical_key(schemas[k]) != canonical_key(others[k])]
+    keyed = (map_values(canonical_key, schemas), map_values(canonical_key, others))
 
-    if clash:
+    if clash := list(gen_mismatches(getitem, common, *keyed)):
         msg = f"workflows give input(s) different schemas: {sorted(clash)}"
         raise InvalidPipelineError(msg)
 

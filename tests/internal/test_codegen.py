@@ -50,6 +50,7 @@ from riko.base._api_surface import (
     TYPES,
 )
 from riko.base._config import LINE_LENGTH
+from riko.base._iterutils import gen_mismatches
 from riko.base._paths import (
     CONFIG_PATH,
     MODULE_IDS_PATH,
@@ -735,19 +736,12 @@ class TestImportSurface:
         assert riko.ext.ModuleMetadata is riko.types.modules.ModuleMetadata
 
     def test_bado_reexports_are_same_object(self):
-        mismatches = sorted(
-            name
-            for name in riko.bado.__all__
-            if getattr(riko, name) is not getattr(riko.bado, name)
-        )
+        mismatches = sorted(gen_mismatches(getattr, riko.bado.__all__, riko, riko.bado))
         assert not mismatches, f"Bado reexports differ from riko: {mismatches}"
 
     def test_exception_reexports_are_same_object(self):
-        mismatches = sorted(
-            name
-            for name in ROOT_EXCEPTIONS
-            if getattr(riko, name) is not getattr(riko.exceptions, name)
-        )
+        _mismatches = gen_mismatches(getattr, ROOT_EXCEPTIONS, riko, riko.exceptions)
+        mismatches = sorted(_mismatches)
         assert not mismatches, f"Exception reexports differ from riko: {mismatches}"
 
     def test_exceptions_naming_the_public_module_are_importable_from_it(self):

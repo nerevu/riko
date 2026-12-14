@@ -26,7 +26,12 @@ from riko.base._config import DEFAULT_OUTPUT, require_int
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values, resolve_default
 from riko.base._guards import is_async_callable, require_value
-from riko.base._iterutils import auto_close, gen_nested_mappings, gen_non_null
+from riko.base._iterutils import (
+    auto_close,
+    gen_mismatches,
+    gen_nested_mappings,
+    gen_non_null,
+)
 from riko.base._recordutils import normalize_keys
 from riko.base._require_guards import (
     def_from_require,
@@ -365,31 +370,17 @@ def _has_pipe(
         raise InvalidPipelineError(NO_PIPE_MSG.format(instance.name))
 
 
-def _has_flag(pipe: AnyModuleWrapper, flag: str) -> bool:
-    return getattr(pipe, flag, False) is True
-
-
-def _has_flag_mismatch(
-    sync_pipe: SyncModuleWrapper, async_pipe: AsyncModuleWrapper, flag: str
-) -> bool:
-    return _has_flag(sync_pipe, flag) != _has_flag(async_pipe, flag)
-
-
-def _has_attr_mismatch(
-    sync_pipe: SyncModuleWrapper, async_pipe: AsyncModuleWrapper, attr: str
-) -> bool:
-    return getattr(sync_pipe, attr, None) != getattr(async_pipe, attr, None)
+def _has_attr(pipe: AnyModuleWrapper, attr: str) -> bool:
+    return getattr(pipe, attr, False) is True
 
 
 def _is_consistent(
     instance: ResolvedModule, _: object, value: AsyncModuleWrapper | None
 ) -> None:
     if (sync_pipe := instance.sync_pipe) is not None and value is not None:
-        _diff = partial(_has_flag_mismatch, sync_pipe, value)
-        _attr_diff = partial(_has_attr_mismatch, sync_pipe, value)
-
-        flags = tuple(filter(_diff, _MODULE_FLAGS))
-        attrs = tuple(filter(_attr_diff, _MODULE_ATTRS))
+        _get_attr = lambda pipe, attr: getattr(pipe, attr, None)
+        flags = gen_mismatches(_has_attr, _MODULE_FLAGS, sync_pipe, value)
+        attrs = gen_mismatches(_get_attr, _MODULE_ATTRS, sync_pipe, value)
         splitter = is_splitter(sync_pipe) != is_splitter(value)
         named = (*flags, *attrs)
 
@@ -493,7 +484,7 @@ class ResolvedModule:
         A loopable module gives the same results whether it is called once with the
         whole stream or once per item. Its items may be spread across workers.
         """
-        return _has_flag(self._metadata_pipe, "loopable")
+        return _has_attr(self._metadata_pipe, "loopable")
 
     @property
     def identity(self) -> IdentityMode | None:
@@ -517,7 +508,7 @@ class ResolvedModule:
 
         Its input streams never hold their node threads at the same time.
         """
-        return _has_flag(self._metadata_pipe, "sequential_inputs")
+        return _has_attr(self._metadata_pipe, "sequential_inputs")
 
     @property
     def is_processor(self) -> bool:
@@ -533,7 +524,7 @@ class ResolvedModule:
     def takes_tee(self) -> bool:
         """Whether the module is a splitter that takes the run's tee settings."""
         pipes = gen_non_null((self.sync_pipe, self.async_pipe))
-        has_flags = all(map(_has_flag, pipes, repeat("takes_tee")))
+        has_flags = all(map(_has_attr, pipes, repeat("takes_tee")))
         return self.is_splitter and has_flags
 
     @property
