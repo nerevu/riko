@@ -204,16 +204,12 @@ def _gen_own_nodes(function: ast.AST) -> Iterator[ast.AST]:
             stack.extend(ast.iter_child_nodes(node))
 
 
-def _get_arguments(call: ast.Call) -> list[ast.expr]:
-    """Gets a call's positional (starred included) and keyword argument expressions."""
-    return [*call.args, *(keyword.value for keyword in call.keywords)]
-
-
 def _is_handoff(node: ast.AST, parent: ast.AST | None) -> bool:
     """Checks whether ``parent`` hands ``node`` to a closer without binding it."""
     if isinstance(parent, ast.Call):
         owns = _is_owner(parent) or _get_callee(parent) in _BUILDERS
-        result = owns and node in _get_arguments(parent)
+        keywords = (keyword.value for keyword in parent.keywords)
+        result = owns and node in [*parent.args, *keywords]
     elif isinstance(parent, ast.Assign):
         targets = parent.targets
         result = any(

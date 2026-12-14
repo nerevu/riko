@@ -75,7 +75,6 @@ from riko.types._streams import (
     AnyIterable,
     AsyncItemsOrValues,
     AsyncStream,
-    AsyncStreamOrValueStream,
     Item,
     ItemOrValue,
     Stream,
@@ -655,23 +654,6 @@ async def _materialize_terminal[T](value: object) -> object:
     return materialized
 
 
-def _aprocess_stream[T](
-    wrapper: Callable[[T], Awaitable[Iterable[ItemOrValue]]], items: AsyncIterable[T]
-) -> AsyncStreamOrValueStream:
-    """
-    Maps a processor over an async stream lazily and flattens its results.
-
-    Args:
-        wrapper: The per-item processor call (returns per-item results).
-        items: The async stream of items to process.
-
-    Returns:
-        Each result of every item, in stream order.
-
-    """
-    return async_flat_map(wrapper, items)
-
-
 async def _materialize_terminals(**kwargs: object) -> dict[str, object]:
     """
     Drains any async secondary input streams held in call-time keyword arguments.
@@ -905,7 +887,7 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
         if is_streamlike(item):
             processor = partial(self.arun_item, context, extra)
             run = typing.cast("AsyncItemProcessor", processor)  # noqa: TID251
-            processed = _aprocess_stream(run, as_async(item))
+            processed = async_flat_map(run, as_async(item))
         else:
             call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 

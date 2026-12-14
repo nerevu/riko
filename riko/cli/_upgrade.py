@@ -48,11 +48,6 @@ def _pin_hooks(config: Path, lockfile: Path) -> None:
         click.echo(f"Pinned {config.name} to the locked {', '.join(HOOK_PINNED)}.")
 
 
-def _sync_environment(uv: str) -> int:
-    """Syncs the active environment to the lock with every group and extra."""
-    return call([uv, "sync", "--active", "--locked", "--group", "dev", "--all-extras"])
-
-
 def _warn_bounds(pyproject: Path) -> None:
     """Prints each dependency bound PyPI or the resolver contradicts, as a warning."""
     issues = [] if load_bound_issues is None else load_bound_issues(pyproject)
@@ -119,7 +114,8 @@ def _upgrade_command(
             _pin_hooks(_HOOK_CONFIG, _LOCKFILE)
 
         if sync and not return_code:
-            return_code = _sync_environment(_uv)
+            args = ("sync", "--active", "--locked", "--group", "dev", "--all-extras")
+            return_code = call([_uv, *args])
 
         if sync and not (package or return_code):
             _write_upgrade_stamp(_UPGRADE_STAMP)

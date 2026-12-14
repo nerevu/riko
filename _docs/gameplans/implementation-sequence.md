@@ -2999,10 +2999,10 @@ lands as sub-slices, each leaving the suite green (user):
   task stops it as if the execution had closed, and every later entry, hosted task, or
   stop raises that failure. Unordered maps run in a task the driver starts: the
   execution passes `self._driver.start_soon` to `async_flat_map_unordered`
-  (`riko/bado/_concurrent.py`), which builds the private `_HostedFlatMap`; the
-  per-stream root tasks and the execution's hosted-stream list are gone.
-  `async_flat_map` (source order) and `async_flat_map_unordered` (completion order) both
-  return `ClosableAsyncStream` (`riko/types/_streams.py`). `WorkerLifecycle`
+  (`riko/bado/_concurrent.py`), which builds a `HostedStream`; the per-stream root tasks
+  and the execution's hosted-stream list are gone. `async_flat_map` (source order) and
+  `async_flat_map_unordered` (completion order) both return `ClosableAsyncStream`
+  (`riko/types/_streams.py`). `WorkerLifecycle`
   (`riko/execution/_resource_acquisition.py`) enters a sync lifecycle on a worker
   thread. Flipped the async `task_group` and scoped resource rows:
   `TestAsyncResourceAcquisition::test_lifecycle_factory_opens_and_closes`'s
@@ -3200,7 +3200,7 @@ Decided:
   required parameter, and one name serves both orders only when their signatures
   match, as `async_map_stream(ordered=)` does. `async_flat_map(func, source, *, limit,
   budget)` keeps source order; `async_flat_map_unordered(func, source, *, start_soon,
-  limit, budget)` yields in completion order and builds the private `_HostedFlatMap`.
+  limit, budget)` yields in completion order and builds a `HostedStream`.
   The precedent is multiprocessing's `Pool.imap`/`imap_unordered` and Rust's
   `buffered`/`buffer_unordered`. `StartSoon` (`riko/bado/_concurrent.py`) matches a
   task group's `start_soon`, so `riko.bado` never imports `riko.execution`. The
@@ -3309,7 +3309,7 @@ Decided:
   whose later close finds the source already closed.
 - One hosted-task record (user, 2026-12-09): `HostedTask` (`riko/bado/_util.py`)
   holds a hosted task's cancel scope and done event, and its `stop()` cancels the
-  scope and waits. `_HostedFlatMap`, `_PoolStream`, `FanInBranch`, `AsyncTee`'s
+  scope and waits. `HostedStream`, `_PoolStream`, `FanInBranch`, `AsyncTee`'s
   reader task, and the driver's `_LeafHost` (which shields the stop) each hold one, so
   the stop-a-hosted-task shape exists once. A fan-in branch closes its source through
   `HostedStream` through `aauto_close`, which does not retry a cancelled close

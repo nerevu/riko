@@ -425,8 +425,8 @@ chains-lowered = 2026-12-10
 
 [tool.riko.modules]
 # `manage lint --module-lines` ceiling: the longest package module's line count
-lines = 2161
-lines-lowered = 2026-12-10
+lines = 2143
+lines-lowered = 2026-12-13
 
 [tool.riko.tests]
 # `manage lint --tests` ceiling: the longest tier test file's line count

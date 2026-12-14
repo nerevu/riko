@@ -38,7 +38,7 @@ from riko.types._workflow import WorkflowModule
 if TYPE_CHECKING:
     from riko.definitions._nodes import ModuleNode
     from riko.definitions._workflow_definition import Outputs, WorkflowLike
-    from riko.types._frozendict import FrozenConf, FrozenPortEdges
+    from riko.types._frozendict import FrozenConf
     from riko.types.modules import Conf
 
 RAW_CONFS = {
@@ -145,11 +145,6 @@ def _render_node(node: ModuleNode) -> str:
     return f"ModuleNode({', '.join(parts)})"
 
 
-def _render_edges(edges: FrozenPortEdges) -> str:
-    """Renders a non-empty edge tuple."""
-    return f"({', '.join(map(str, edges))},)"
-
-
 def _render_outputs(outputs: Outputs) -> str:
     """Renders the named outputs as a dict of endpoint references."""
     pairs = (f"{name!r}: {ref}" for name, ref in outputs.items())
@@ -226,7 +221,7 @@ def compile_workflow(
         raw_confs=_collect_raw_confs(nodes),
         has_embed=any(node.embed is not None for node in nodes),
         nodes=[_render_node(node) for node in nodes],
-        edges=_render_edges(flow.edges),
+        edges=f"({', '.join(map(str, flow.edges))},)",
         has_edges=len(flow.edges) > 0,
         outputs=_render_outputs(flow.outputs),
         input_schemas=render_value(flow.input_schemas),

@@ -360,7 +360,7 @@ default; `riko/bado/_concurrent.py`). Async ordering currently uses batched wind
 rather than a true indexed reorder buffer: `async_map_stream(ordered=True)` maps each
 window on one pool-hosted worker (so any task may close it), while an ordered
 `async_flat_map` keeps the `_gen_windows` generator path. `async_flat_map_unordered`
-builds a `_HostedFlatMap`, which runs its pool in a task started by the required
+builds a `HostedStream`, which runs its pool in a task started by the required
 `start_soon` it is given (in a run, the execution's driver task; described under
 `riko/execution/` below).
 The sync pool keeps order with a sliding `Executor.submit` look-ahead window
@@ -1265,7 +1265,7 @@ deferred.
 > cannot be stopped; the execution releases the pool before unwinding its exit stack, so
 > no worker outlives a resource); async maps through `async_flat_map` over
 > `_gen_windows` (fixed ordered batches; the sliding window waits on R7.ordered-window)
-> or `async_flat_map_unordered`'s `_HostedFlatMap` (unordered, hosted by the execution's
+> or `async_flat_map_unordered`'s `HostedStream` (unordered, hosted by the execution's
 > driver task) under one shared `Semaphore` budget, and the process executor is refused
 > under async. Async runs with a concurrency above 1 pull fan-in branches concurrently
 (R7.fan-in C4, below); sync runs pull them in turn. Cutover steps
@@ -1303,7 +1303,7 @@ each run in its caller's context. The ordered (default) run path holds no task g
 across a `yield` (an ordered concurrent map joins each batch's tasks before yielding).
 An `ordered=False` concurrent map is an `async_flat_map_unordered`
 (`riko/bado/_concurrent.py`) the execution builds with its driver's `start_soon`; the
-`_HostedFlatMap` it returns, on its first read, creates its memory-object stream pair
+`HostedStream` it returns, on its first read, creates its memory-object stream pair
 and starts its worker pool in a driver-hosted task under a cancel scope of its own, so a
 bare `break`, a timeout, or a close from any task stops the calls without touching the
 caller's scopes. Closing an unread map closes its source, and an unread map dropped
@@ -1758,7 +1758,7 @@ run:
   `riko/types/_wrappers.py`); under async a sync-only splitter reads its named and
   `others` inputs as sync streams. `shutdown_timeout` comes only from
   `ExecutionSettings`. An async `processor` node fed an async stream maps it lazily and
-  in order (`_aprocess_stream` in `riko/modules/_decorators.py`, a bounded ordered
+  in order (`async_flat_map` in `riko/modules/_decorators.py`, a bounded ordered
   window) instead of treating the stream object as one item. Closing the node's stream
   (`_AsyncWrapperStream.aclose`) closes that window and its source at once, not at
   garbage collection. Since R7 slice 1 a source port feeding more than one stream edge

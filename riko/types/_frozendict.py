@@ -213,11 +213,6 @@ def _freeze_items[K, V](
     return map_values(freeze_item, item)
 
 
-def _require_key(key: object) -> str:
-    """Requires a mapping key to be a string."""
-    return require_str(key, what="mapping key")
-
-
 def _json_freeze_items[K](
     data: Mapping[K, object] | Iterable[tuple[K, object]],
     mapping_value_func: Func[object] | None = None,
@@ -227,7 +222,8 @@ def _json_freeze_items[K](
     item = data if is_mapping(data) else dict(data)
 
     def freeze_key(key: K) -> str:
-        return _require_key(key.value if isinstance(key, Enum) else key)
+        value = key.value if isinstance(key, Enum) else key
+        return require_str(value, what="mapping key")
 
     def freeze_item(value: object) -> FrozenJSON:
         args = (value, True)

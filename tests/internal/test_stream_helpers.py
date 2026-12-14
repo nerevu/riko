@@ -32,7 +32,7 @@ from riko.bado._backend import (
     lowlevel,
 )
 from riko.bado._concurrent import (
-    _HostedFlatMap,
+    HostedStream,
     async_flat_map,
     async_flat_map_unordered,
     async_map,
@@ -1468,7 +1468,7 @@ def _gen_rows(closed: list[bool]) -> Iterator[int]:
 
 async def _fail_mid_batch(
     batch: Iterable[int], start_soon: StartSoon
-) -> _HostedFlatMap[int, int]:
+) -> HostedStream[int, int]:
     """Reads the first row of ``batch``, then waits until a sibling call fails."""
     gate = Event()
 
@@ -1482,7 +1482,7 @@ async def _fail_mid_batch(
     args = (call, range(2))
     stream = async_flat_map_unordered(*args, start_soon=start_soon, limit=2)
 
-    assert isinstance(stream, _HostedFlatMap)
+    assert isinstance(stream, HostedStream)
     assert await anext(stream) == 0
     gate.set()
     await stream._task.done.wait()

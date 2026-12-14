@@ -2112,7 +2112,7 @@ cross-task close safe, matching AnyIO/trio practice and `Pipeline.open()`. The o
 windowed map holds no task group across its yields (each batch is gathered and joined
 before it yields); since R7.fan-in C2 (2026-12-05) `async_map_stream(ordered=True)` runs
 those whole windows through the pool host on one worker. An ordered `async_flat_map`
-keeps the generator; an unordered one is `_HostedFlatMap`, hosted in its own root task
+keeps the generator; an unordered one is a `HostedStream`, hosted in its own root task
 since C3b (2026-12-07) and in a task of the execution's driver since C4 stage 1
 (2026-12-08), now built by `async_flat_map_unordered` with the driver's `start_soon`
 passed explicitly, and `_pool_stream` is gone. The reshape rides R7.fan-in; the

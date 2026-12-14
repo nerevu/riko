@@ -503,11 +503,6 @@ def resolve_public_path(name: str) -> str | None:
     return next((path for path, names in _PUBLIC_PATHS if name in names), None)
 
 
-def _is_supported_path(module: str, name: str) -> bool:
-    """Detects whether ``module`` is a supported namespace that exports ``name``."""
-    return any(module == path and name in names for path, names in _PUBLIC_PATHS)
-
-
 def _gen_example_trees(doc: str) -> Iterator[Module]:
     """Parses each doctest example in a docstring, skipping unparsable ones."""
     for example in DocTestParser().get_examples(doc):
@@ -551,8 +546,9 @@ def gen_unsupported_imports(doc: str) -> Iterator[tuple[str, str, str]]:
 
             for name in names if module.split(".")[0] == "riko" else ():
                 public = resolve_public_path(name)
+                paths = (path for path, names in _PUBLIC_PATHS if name in names)
 
-                if public is not None and not _is_supported_path(module, name):
+                if public is not None and module not in paths:
                     yield text, name, public
 
 

@@ -424,11 +424,6 @@ def _build_slices(container: str, what: str, **table: object) -> tuple[Slice, ..
     return slices
 
 
-def _freeze_docs(docs: Mapping[str, str]) -> FrozenDict[str, str]:
-    """Freezes the Markdown texts keyed by path."""
-    return FrozenDict(docs)
-
-
 def _combine(*progresses: Progress) -> Progress:
     """Combines slice progress into its container's progress."""
     statuses = {progress.status for progress in progresses}
@@ -1087,7 +1082,7 @@ class PlanningData:
 
     plans: tuple[PlanFile, ...]
     docs: Mapping[str, str] = field(
-        factory=FrozenDict[str, str], converter=_freeze_docs
+        factory=FrozenDict[str, str], converter=FrozenDict[str, str]
     )
 
     @classmethod

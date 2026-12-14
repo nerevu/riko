@@ -18,7 +18,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections import deque
 from contextlib import suppress
-from functools import cached_property
+from functools import cached_property, partial
 from itertools import count, repeat
 from typing import TYPE_CHECKING, ClassVar, NamedTuple
 from weakref import KeyedRef
@@ -57,6 +57,8 @@ if TYPE_CHECKING:
     from riko.types._streams import AsyncStreamOf, StreamOf
     from riko.types._workflow import NodeId
     from riko.types._wrappers import Func
+
+_NEW_CONTRIBUTORS = partial(IdentityAccumulator, IdentityDomain.GENERATION)
 
 # The seed item that starts a source. Its item_key and generation stay MISSING.
 PLACEHOLDER: _ItemEnvelope[object] = _ItemEnvelope(FrozenDict(FOREVER_ITEM))
@@ -281,10 +283,6 @@ async def arun_tracked_item[T](
         envelopes = await alist(stream)
 
     return envelopes
-
-
-def _build_contributors() -> IdentityAccumulator:
-    return IdentityAccumulator(IdentityDomain.GENERATION)
 
 
 @define(eq=False)
@@ -583,7 +581,7 @@ class _TableProvenance[T](NodeProvenance[T]):
 class _FoldProvenance[T](NodeProvenance[T]):
     """Derives every result from all of the node's inputs."""
 
-    _contributors: IdentityAccumulator = field(init=False, factory=_build_contributors)
+    _contributors: IdentityAccumulator = field(init=False, factory=_NEW_CONTRIBUTORS)
     _tracks_values: ClassVar[bool] = False
 
     def _unwrap(self, envelope: _ItemEnvelope[object]) -> object:

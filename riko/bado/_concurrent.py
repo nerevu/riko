@@ -609,10 +609,9 @@ class HostedStream[T, S]:
 
 async def _send_batches[T, S](
     drain: _Drain[T, Iterable[S]],
+    limit: Limit,
     source: AsyncIterator[T],
     sender: MemoryObjectSendStream[S],
-    *,
-    limit: Limit,
 ) -> None:
     """Sends each finished batch's results until the pool ends."""
     async with open_task_group() as tg:
@@ -623,42 +622,6 @@ async def _send_batches[T, S](
                 with maybe_closing(batch):
                     for item in batch:
                         await sender.send(item)
-
-
-class _HostedFlatMap[T, S](HostedStream[T, S]):
-    """
-    Reads the flattened batches of a worker pool until it finishes or is closed.
-
-    Batches arrive in completion order. The pool reads the first source item in a task
-    that ``start_soon`` starts. Closing stops only the pool.
-
-    Args:
-        func: An async function that returns a batch of results for each source item.
-        source: Iterable to map over.
-
-    Keyword Args:
-        start_soon: Starts the one task that runs the worker pool and closes the source.
-
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            Default: ``DEF_CONCURRENCY_LIMIT`` (16).
-
-        budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap the
-            map by its own ``limit`` (default: None).
-
-    """
-
-    def __init__(
-        self,
-        func: Callable[[T], Awaitable[Iterable[S]]],
-        source: AnyIterable[T],
-        start_soon: StartSoon,
-        *,
-        limit: Limit = DEF_CONCURRENCY_LIMIT,
-        budget: Semaphore | None = None,
-    ) -> None:
-        drain = _build_map_drain(func, budget)
-        send = partial(_send_batches, drain, limit=limit)
-        super().__init__(as_async(source), start_soon, send)
 
 
 @asynccontextmanager
@@ -838,35 +801,6 @@ async def _gen_batches[T](
             yield batch
 
 
-async def _map_window[T, S](
-    func: Callable[[T], Awaitable[S]],
-    batch: list[T],
-    *,
-    limit: Limit,
-    budget: Semaphore | None,
-) -> list[S]:
-    """
-    Maps ``func`` over one window.
-
-    The first failing call cancels its siblings.
-
-    Returns:
-        The window's results, in ``batch`` order.
-
-    Raises:
-        Exception: The first exception a call raises, with any other exceptions noted.
-
-    """
-    try:
-        results = await async_map(func, batch, limit=limit, budget=budget)
-    except ExceptionGroup as group:
-        first, *rest = group.exceptions
-        raise_failures("mapping a window", *rest, primary=first)
-        raise first from None
-
-    return results
-
-
 async def _gen_windows[T, S](
     func: Callable[[T], Awaitable[S]],
     source: AnyIterable[T],
@@ -900,13 +834,22 @@ async def _gen_windows[T, S](
         ValueError: On the first read if ``limit`` is less than 1 or ``buffer`` is
             negative.
 
+        Exception: The first exception a call raises, with any other exceptions noted.
+            It cancels the rest of its window.
+
     """
     _validate_pool_bounds(limit, buffer)
     batches = _gen_batches(source, max(limit + buffer, 1))
 
     async with maybe_aclosing(batches) as stream:
         async for batch in stream:
-            for result in await _map_window(func, batch, limit=limit, budget=budget):
+            try:
+                results = await async_map(func, batch, limit=limit, budget=budget)
+            except ExceptionGroup as group:
+                first, *rest = group.exceptions
+                raise_failures("mapping a window", *rest, primary=first, reraise=True)
+
+            for result in results:
                 yield result
 
 
@@ -1023,7 +966,8 @@ def async_flat_map_unordered[T, S](
             [0, 2, 4, 6]
 
     """
-    return _HostedFlatMap(func, source, start_soon, limit=limit, budget=budget)
+    send = partial(_send_batches, _build_map_drain(func, budget), limit)
+    return HostedStream(as_async(source), start_soon, send)
 
 
 def async_merge[S](

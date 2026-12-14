@@ -339,13 +339,6 @@ def _require_output_id(module: ModuleLike) -> NodeId:
     return require_str(output["id"], "module 'id'")
 
 
-def _build_write_node(mid: str, write_conf: WriteConf) -> RawNode:
-    """Builds the file-backed write node a ``PipeDef`` ``write`` module migrates to."""
-    return RawNode(
-        {**write_conf, "id": mid, "name": _WRITE, "family": _WRITE, "backend": "file"}
-    )
-
-
 def parse_pipedef(_pipe_def: PipeDefLike) -> RawWorkflow:
     """
     Migrates a ``PipeDef`` into the shorthand workflow mapping it describes.
@@ -386,7 +379,16 @@ def parse_pipedef(_pipe_def: PipeDefLike) -> RawWorkflow:
         if name == _WRITE:
             write_conf = require_write_conf(require_module_conf(conf))
             require_base_pipe(module)
-            node = _build_write_node(mid, write_conf)
+
+            node = RawNode(
+                {
+                    **write_conf,
+                    "id": mid,
+                    "name": _WRITE,
+                    "family": _WRITE,
+                    "backend": "file",
+                }
+            )
 
             if (mode := optional_str(write_conf.get("mode"))) is not None:
                 node["mode"] = _parse_write_mode(mode)
