@@ -123,6 +123,51 @@ content-driven custom client websites on an extensible CMS such as Payload.
 
 These names are working strategy labels, not package names or Core API commitments.
 
+### Offering portfolio
+
+> **Provenance.** Proposed by the Nerevu marketing plan. Messaging, keyword research,
+> channels, tools, and campaign figures are kept outside this plan; MSP Marketing Edge
+> subscription terms (AI processing, adaptation, reuse across offerings) are
+> unvalidated.
+
+Each offering is a managed-service hypothesis tested with its own landing page before
+any dedicated software is built; paying demand decides which one earns a product.
+
+| Offering | Audience | Commercial model |
+| --- | --- | --- |
+| MissionOps | small nonprofits | packaged managed services (§7) |
+| Managed IT Services | established organizations | recurring managed IT contracts (§5) |
+| BidOps | government contractors | opportunity-matching subscription |
+| GrantOps | grant seekers | funding-matching subscription and advisory |
+| BoardOps | governing boards | managed governance services |
+| MemberOps | membership organizations | managed membership services |
+| ImpactOps | mission-driven organizations | managed analytics and impact reporting |
+
+Launch order: MissionOps and Managed IT Services first, because both are existing
+revenue that needs no new Riko work; then BidOps, GrantOps, BoardOps, MemberOps, and
+ImpactOps as parallel experiments with working demos on sample or fictional records.
+Managed IT Services is the step up from MissionOps as an organization's technology
+grows, so a client never switches providers. BidOps builds on the HigherGov pipeline
+([highergov-feed.md](highergov-feed.md)) and GrantOps reuses its collection and detail
+views; neither publishes HigherGov-derived records until commercial data-use rights are
+confirmed, and every other public demo uses fictional or authorized data.
+
+The landing pages live in the Nerevu marketing site, separate from the product
+repository that delivers client websites. They are SiteKit's first internal consumers:
+Nerevu-original components built as the pages need them, Astro for static pages, Mithril
+for interactive demos, and no dependency on unreleased Riko capabilities.
+
+Growth is measured across all offerings with one analytics implementation, one CRM, and
+one content hub, comparing cost per qualified lead and paid-pilot conversion first and
+return on ad spend once revenue accrues, with recurring revenue counted separately from
+contracted annual value. Two internal Riko use cases follow (C0 in §11), each consuming
+existing contracts rather than defining new ones: marketing data integration
+(advertising spend, analytics, CRM, and revenue reconciled into a performance report)
+and content-pack processing, where each downloaded MSP Marketing Edge pack is extracted,
+classified, branded, scheduled, and queued for human approval before publishing.
+Automated portal downloads wait for an authorized access method. The measure is
+profitable customer acquisition, not publishing volume.
+
 ## 5. MSP client-facing opportunities
 
 Riko can support client-visible managed products rather than remaining invisible
@@ -265,8 +310,9 @@ absorbed into a recurring package.
 ### MissionOps website
 
 > **Provenance.** Folded from the MissionOps Sites briefs (product and architecture,
-> competitive strategy, the Stage 1 site, the template-package proof, and the phased
-> MissionOps Studio plan). Their tool choices are proposed defaults; template licensing,
+> competitive strategy, the Stage 1 site, the template-package proof, the phased
+> MissionOps Studio plan and its ecosystem supplement, and the riko-site follow-up).
+> Their tool choices are proposed defaults; template licensing,
 > provider licensing, and API access are unvalidated.
 
 **MissionOps Sites** is a managed nonprofit website service between DIY builders
@@ -284,17 +330,23 @@ Nerevu-built product. Each product starts as a stand-in built from existing tool
 replaced only when the stand-in becomes a demonstrated bottleneck, never a hypothetical
 one:
 
-| Product | Stand-in | Transitional | Final |
-| --- | --- | --- | --- |
-| Template Studio | licensed templates, Claude-assisted conversion | GrapesJS plus conversion scripts | internal template preparation and catalog tool |
-| MissionOps Studio | live template demos plus a selection form | Studio Lite, a preset configurator | full visual configurator |
-| SiteKit | the template's own components | shared components and configuration package | reusable template rendering toolkit |
-| `riko-site` | Astro content collections and routes | Astro reading normalized source records | complete `SiteSpec` assembly and publication |
-| Riko | native provider widgets, manual imports | scheduled scripts or released Riko capabilities | reusable operational data pipelines |
+| Product | Mission | Stand-in | Transitional | Final |
+| --- | --- | --- | --- | --- |
+| Template Studio | create the design | licensed templates, Claude-assisted conversion | GrapesJS plus conversion scripts | internal template preparation and catalog tool |
+| MissionOps Studio | configure the design | live template demos plus a selection form | Studio Lite, a preset configurator | full visual configurator |
+| SiteKit | render the design | the template's own components | shared components and configuration package | reusable template rendering toolkit |
+| `riko-site` | assemble the site content | Astro content collections and routes | Astro reading normalized source records | complete `SiteSpec` assembly and publication |
+| Riko | process the data | native provider widgets, manual imports | scheduled scripts or released Riko capabilities | reusable operational data pipelines |
 
 Astro, the editorial CMS, POINT, Givebutter, and static hosting stay permanent
 third-party dependencies with no Nerevu replacement: Nerevu owns the integration and the
 product experience, not the whole stack.
+
+Template Studio and SiteKit carry no MissionOps business logic, so they also serve
+Nerevu's own sites and custom client websites. SiteKit accepts content from any source
+(sample fixtures, Astro content collections, Git-backed editorial files, Payload, or
+`riko-site`) and renders it; it does not author templates, acquire or transform data,
+run editorial workflows, set publication policy, assemble the canonical site, or deploy.
 
 **Commercial model.** The website is a flat-priced recurring add-on, identical across
 packages, plus a one-time standard setup fee waived with an annual commitment. Essential
@@ -365,7 +417,10 @@ configuration and content is the critical acceptance criterion. Changing appeara
 never alters record ids, URLs, editorial records, or operational data. Page enablement
 is site configuration (`site.yml`) that Stage 2's `riko-site` reads, so the `SiteSpec`
 route list already omits disabled pages; on the Astro path, theme, variants, and section
-order are appearance configuration (`appearance.yml`) that only Astro reads.
+order are appearance configuration (`appearance.yml`) that only Astro reads. Preview,
+checkout, provisioning, and rebuilds resolve settings in the same order: template
+defaults, then site-wide choices, then page overrides. Credentials never appear in site
+configuration or published assets.
 
 Its first version, **Studio Lite**, is the public pre-sale configurator: templates,
 predefined palettes and font pairings, supported section variants, section order and
@@ -396,7 +451,8 @@ Stage 3  intelligent website provider API adapters, cross-platform impact report
 
 Stage 1 establishes only record identity and semantic content conventions compatible
 with riko-site (stable ids, record types, references, publication state, route
-conventions, ownership, provider-independent component properties), plus stable
+conventions, ownership with one writer per field, public-field allowlists,
+provider-independent component properties), plus stable
 template and variant ids and a pinned template version, which the later configurator
 and reproducible builds rely on. It does not reproduce SiteSpec.
 Stage 2 replaces the data-loading and assembly layer without
@@ -416,6 +472,20 @@ compatible fixes and options but need approval for significant visual changes.
 Recurring service covers hosting, CMS and configurator access, maintenance, standard
 integrations, scheduled synchronization, automated publishing, and shared template
 updates.
+
+Design and data change independently and meet at the same rendering and deployment
+path. An approved appearance change re-renders without refetching operational data,
+though a page-enablement change re-runs site assembly and route validation. An
+editorial or operational change rebuilds with the currently published configuration, so
+updating an event or a metric never opens the configurator, and a scheduled data build
+never publishes an unfinished appearance change. Each build records its template
+version, configuration revision, content revision, `SiteSpec` hash when there is one,
+renderer version, and output revision, which preview promotion, reproducible rebuilds,
+and rollback rely on; the site repository's CI keeps that record.
+
+Repositories are created when needed, never empty: the product repository first, a
+client repository at each client's onboarding, and separate SiteKit or Template Studio
+repositories only when extracting them from the product repository pays off.
 
 **Client experience and positioning.** The Git-backed CMS (Pages CMS or Sveltia) is
 already the user-friendly facade over Git: clients fill in forms and publish, never
@@ -621,6 +691,12 @@ from purchase to launch, monthly support hours per client), and economics and re
 package upgrades, client retention, automated content adoption). Baselines come from the
 first client engagements before any numeric target is set and before catalog expansion
 or a price decision.
+
+The other offerings (§4 "Offering portfolio") each have one demand signal: paid annual
+service commitments (MissionOps), qualified assessment bookings (Managed IT Services),
+paid matching subscriptions (BidOps, GrantOps), boards adopting the managed portal
+(BoardOps), associations migrating or integrating member records (MemberOps), and paid
+engagements with recurring reporting obligations (ImpactOps).
 
 A hosted control plane additionally needs tenancy isolation, identity/access management,
 evidence retention policy, runner security, billing/entitlement design, and operational

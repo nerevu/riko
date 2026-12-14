@@ -1570,7 +1570,9 @@ publication filtering into `riko-site`; the components and rendering stay in Ast
 * Astro generates every page from the `SiteSpec` compiled route list and keeps no
   routing of its own; the URLs equal the pre-migration URLs.
 * `riko-site` writes canonical `SiteSpec` JSON only. The mapping onto component
-  properties is TypeScript in the shared site package (SiteKit).
+  properties is TypeScript in the shared site package: the site repository's shared
+  data-bound components until SiteKit is extracted, so M10 never waits on a published
+  SiteKit.
 * Page enablement is site configuration that `riko-site` reads as input, so the
   compiled route list already omits disabled pages. Appearance configuration (template,
   theme, palette, typography, component variants, section order and visibility) stays
@@ -1615,9 +1617,10 @@ publication filtering into `riko-site`; the components and rendering stay in Ast
 > unverified and are what the proof verifies; GrapesJS Studio SDK license terms are
 > unvalidated. The phased MissionOps Studio plan names the products: Template Studio
 > (the internal template tool), MissionOps Studio (the configurator), and SiteKit (the
-> shared site package). An earlier hand conversion of a static template into
-> components, with its mockup-to-component mapping, is recorded in
-> `_docs/research/inspiration/wei-template.md` and `wei-app.md`.
+> shared site package); its ecosystem supplement and the riko-site follow-up add the
+> build-cycle, package-format, and dependency-review points below. An earlier hand
+> conversion of a static template into components, with its mockup-to-component mapping,
+> is recorded in `_docs/research/inspiration/wei-template.md` and `wei-app.md`.
 
 #### Goal
 
@@ -1740,6 +1743,8 @@ approvals, and compiled routes.
   filtering is promotable, and a preview that labels drafts never is. Scheduled or
   event-triggered source changes run through the same publication rules and renderer;
   a failed build leaves the last successful deployment live.
+* A build triggered by a source change uses the site's published configuration, never
+  an unpublished configuration draft.
 * Keep template-engine syntax at the renderer boundary. The export proof uses Studio
   SDK's Handlebars exporter to show loops and field references survive export; if
   production uses Phase 12, a small Jinja exporter covers the subset the first templates
@@ -1762,7 +1767,8 @@ scope until markup exists.
 * Desktop and mobile reference screenshots of the source are captured first, and the
   first export, made before any curation, is compared with them.
 * The proof checks whether the source's scripts and interactions (the mobile menu, for
-  one) survive import and export.
+  one) survive import and export, and records which dependencies had to be restored or
+  adapted.
 * The exported project reopens with the nested component tree intact, and editing the
   shared navigation once updates both pages.
 * The rendered site keeps the source template's responsive layout and the interactions
@@ -1799,7 +1805,9 @@ whether a second template family is ready to onboard.
   Phase 13 stays M10's adapter until a recorded decision replaces it. A
   replacement must keep the same public URLs, route ownership, publication filtering,
   and component inputs on the parity fixture, and it changes M10's edge in
-  `implementation-sequence.toml` in the same change.
+  `implementation-sequence.toml` in the same change. If Phase 12 is chosen, the decision
+  first reviews Staticjinja's current dependencies.
+* The production template package format.
 * Whether template and variant selection enter `SiteSpec` in production. Phase 13 keeps
   appearance configuration out of `SiteSpec`; this proof puts resolved template and
   component references in it.
@@ -2038,6 +2046,7 @@ Do not implement these during the initial sequence:
 * htpy fragments inside Pelican;
 * replacing the full `wei-app` SPA with islands;
 * a general-purpose CMS;
+* MissionOps design conventions or business logic in `riko-site` or Riko core;
 * distributed artifact storage before the local-directory implementation works;
 * async site rendering before sync renderer contracts are stable;
 * automatic publication of approval-required AI content.
