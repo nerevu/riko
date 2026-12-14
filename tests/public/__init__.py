@@ -5,7 +5,6 @@ Provides public API tests: tests that use only supported names.
 
 Index (file, then the subjects it owns, in file order):
 
-    test_append_framing.py         AppendFraming
     test_failure_propagation.py    FailurePropagation
     test_fetch_modules.py          FetchModules, Fetchdata, Feedautodiscovery,
                                    Fetchtext, Fetchtable, Xpathfetchpage
@@ -38,5 +37,6 @@ Index (file, then the subjects it owns, in file order):
     test_write.py                  Write, PipelineWriteDefinition, PipelineWrite,
                                    Formats, ExportFormats, ExportPipeline,
                                    ExportFinance, AsyncWriteIterables, GetTempPath,
-                                   WriteMode, WriteCapabilities, FileTarget
+                                   WriteMode, WriteCapabilities, FileTarget,
+                                   AppendFraming
 """

@@ -774,12 +774,12 @@ CLASS_HISTORY = {
         ),
         "an empty csv/jsonl/json export writing its empty document",
         (
-            "tests/public/test_append_framing.py::TestAppendFraming (partial: export "
-            "and the write module, both colors; csv and jsonl in each utf-8/utf-16 "
-            "encoding and bom, binary and text, split appends against one whole write "
-            "and onto files another tool wrote, unterminated, lf/crlf, with or without "
-            "a mark, either utf-16 byte order, a reordered csv header; Pipeline.write "
-            "rows wait for write nodes to run; utf-32 files and session utf-16 appends "
+            "tests/public/test_write.py::TestAppendFraming (partial: export and the "
+            "write module, both colors; csv and jsonl in each utf-8/utf-16 encoding "
+            "and bom, binary and text, split appends against one whole write and onto "
+            "files another tool wrote, unterminated, lf/crlf, with or without a mark, "
+            "either utf-16 byte order, a reordered csv header; Pipeline.write rows "
+            "wait for write nodes to run; utf-32 files and session utf-16 appends "
             "still need the probe)"
         ),
     ),
