@@ -16,6 +16,7 @@ from urllib3.response import HTTPResponse
 
 from riko.base._dotdict import DotDict, match_key
 from riko.base._exceptions import InvalidPipelineError
+from riko.base._funcutils import map_values
 from riko.base._paths import get_path
 from riko.base._sentinels import MISSING
 from riko.io._sync import Fetch
@@ -465,7 +466,7 @@ NORMALIZED_CONFS = [
 class TestResolveConf:
     @pytest.mark.parametrize(("item", "conf", "streams", "expected"), RESOLVED_CONFS)
     def test_resolves_conf(self, item, conf, streams, expected):
-        terminals = {name: iter(values) for name, values in streams.items()}
+        terminals = map_values(iter, streams)
         parsed = resolve_conf(item, conf=normalize_conf(conf), **terminals)
         assert parsed == expected
 

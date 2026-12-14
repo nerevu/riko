@@ -17,6 +17,7 @@ from unittest.mock import patch
 
 import pytest
 
+from riko.base._funcutils import map_values
 from riko.base._paths import ROOT_DIR
 from riko.cli import build_workflow, runpipe
 from riko.cli import compile as compile_workflow
@@ -366,7 +367,7 @@ class TestBenchmark:
 def _without_nan(value: object) -> object:
     """Replaces each NaN with a marker so equal outputs compare equal."""
     if isinstance(value, Mapping):
-        result = {key: _without_nan(item) for key, item in value.items()}
+        result = map_values(_without_nan, value)
     elif isinstance(value, list):
         result = [_without_nan(item) for item in value]
     elif isinstance(value, (Decimal, float)) and value != value:  # noqa: PLR0124

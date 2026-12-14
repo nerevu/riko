@@ -290,7 +290,7 @@ def _dump_simple(value: object) -> str | None:
         result = '["none",null]'
     elif type(value) is tuple:
         dumped = map(_dump_simple, value)
-        parts = [part for part in dumped if part is not None]
+        parts = [part for part in dumped if part is not None]  # reuse-ok: gen_non_null
         complete = len(parts) == len(value)
         result = f'["tup",[{",".join(parts)}]]' if complete else None
     else:

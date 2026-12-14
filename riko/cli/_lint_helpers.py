@@ -38,7 +38,8 @@ from collections import Counter, defaultdict
 from itertools import chain, starmap
 from typing import TYPE_CHECKING, NamedTuple
 
-from riko.base._iterutils import sort_stably
+from riko.base._funcutils import map_values
+from riko.base._iterutils import gen_non_null, sort_stably
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping
@@ -207,8 +208,7 @@ class _ScopeVisitor(ast.NodeVisitor):
         key = self._qualify(node.name)
         bases = (base.id for base in node.bases if isinstance(base, ast.Name))
         self.bases[key] = tuple(bases)
-        names = map(_get_base_name, node.bases)
-        self.parents[key] = tuple(name for name in names if name is not None)
+        self.parents[key] = tuple(gen_non_null(map(_get_base_name, node.bases)))
         self._visit_body(_Scope(key, False, None), node.body)
 
     def visit_Name(self, node: ast.Name) -> None:
@@ -296,7 +296,7 @@ class _ModuleScan(NamedTuple):
             for target, caller in visitor.resolve_ref(ref):
                 callers[target].add(caller)
 
-        frozen = {key: frozenset(keys) for key, keys in callers.items()}
+        frozen = map_values(frozenset, callers)
         return cls(
             path,
             visitor.defs,
@@ -377,7 +377,7 @@ def _build_overrides(
         for key, names in scan.parents.items():
             parents[key.rsplit(".", 1)[-1]].update(names)
 
-    lineage = {name: tuple(names) for name, names in parents.items()}
+    lineage = map_values(tuple, parents)
     found: defaultdict[tuple[str, str], set[Path]] = defaultdict(set)
 
     for scan in scans:
@@ -389,7 +389,7 @@ def _build_overrides(
                 if ancestor != bare:
                     found[ancestor, name].add(scan.path)
 
-    return {pair: frozenset(paths) for pair, paths in found.items()}
+    return map_values(frozenset, found)
 
 
 class ChainReport(NamedTuple):

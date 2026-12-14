@@ -24,6 +24,7 @@ import networkx as nx
 from attrs import define, field
 
 from riko.base._exceptions import build_type_message
+from riko.base._funcutils import map_values
 from riko.base._guards import require_listlike, require_mapping
 from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import GAMEPLANS_DIR, SEQUENCE_PATH, TRACKER_PATH
@@ -1454,7 +1455,7 @@ class PlanningData:
             unlock = Unlock(edge.downstream, edge.upstream, edge.kind, reason)
             unlocks.setdefault(edge.upstream.partition(".")[0], []).append(unlock)
 
-        return {container: tuple(found) for container, found in unlocks.items()}
+        return map_values(tuple, unlocks)
 
     def get_unlocks(self, ref: str) -> tuple[Unlock, ...]:
         """

@@ -473,7 +473,7 @@ class ResolvedModule:
     def _metadata_pipe(self) -> AnyModuleWrapper:
         """The pipe reported by the module metadata (async if the module has both)."""
         pipes = (self.async_pipe, self.sync_pipe)
-        pipe = next((pipe for pipe in pipes if pipe is not None), None)
+        pipe = next(gen_non_null(pipes), None)
         return require_non_null(pipe, NO_PIPE_MSG, self.name)
 
     @property

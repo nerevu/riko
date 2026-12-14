@@ -157,7 +157,7 @@ def _get_day(day: date | None) -> str:
 def _get_nodes(data: PlanningData) -> list[Node]:
     """Gets the planning phases and milestones in work order."""
     found = (data.containers.get(ref) for ref in data.order)
-    return [node for node in found if isinstance(node, Node)]
+    return list(gen_instances(found, Node))
 
 
 def _collapse_unlocks(data: PlanningData, ref: str) -> list[_Collapsed]:

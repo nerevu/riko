@@ -250,10 +250,9 @@ class _FunctionScan:
         else:
             targets = []
 
-        for target in targets:
-            for child in ast.walk(target):
-                if isinstance(child, ast.Name):
-                    yield child.id
+        for child in chain.from_iterable(map(ast.walk, targets)):
+            if isinstance(child, ast.Name):
+                yield child.id
 
     def gen_handed_names(self) -> Iterator[tuple[str, int]]:
         """

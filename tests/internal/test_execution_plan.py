@@ -682,7 +682,9 @@ class TestExecutionPlan:
         flow = module_workflow(name="does_not_exist_module")
 
         with pytest.raises(UnsupportedModuleError):
-            ExecutionPlan.from_workflow(flow, dispatcher=build_dispatcher())
+            ExecutionPlan.from_workflow(  # reuse-ok: _stored_plan
+                flow, dispatcher=build_dispatcher()
+            )
 
     @pytest.mark.parametrize(("pipes", "attr"), NON_SPLITTERS)
     def test_a_splitter_rejects_a_module_that_is_not_a_splitter(
