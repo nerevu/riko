@@ -34,8 +34,8 @@ files left out. Untracked files are inside the diff. Then, each under its own
 `--- <name>` header (with its exit code when non-zero), the outputs of the checks §1 and
 §3 open with, run side by side over that diff: `lint` (§3's lint selectors),
 `neighborhood` (the touched neighborhood below, with two lines of context around each
-reference), `mistake_scan`, `helper_order`, `reuse_scan`, and `reuse_shapes` (§3's
-leads); plus
+reference), `mistake_scan`, `helper_order`, `reuse_scan`, `reuse_shapes`, and
+`simplify_scan` (§3's leads); plus
 `heading_drift` when the scope touches Markdown, `changelog_widows` when it touches
 `docs/CHANGES.rst` (check 6), and `overlap_scan --files` over each touched
 `tests/<tier>/test_*.py` (check 9). Never rerun any of them by hand on the same tree.
@@ -157,6 +157,17 @@ list of terms: `ROOT` (some member lies there), `only:ROOT` (every member lies i
 `only:` root), `mixed` (two or more roots). `--all --tests --shapes --spans
 examples,tests` finds constructions an example and a test both restate;
 `--spans riko,mixed` finds test or example code rebuilding a riko construction.
+
+The `simplify_scan` section (also in `--leads`) lists the mechanical simplifications a
+change's added lines create or touch. An `inline` lead is a private helper whose body is
+one simple statement, used once by a direct call, or a private subclass that only
+forwards its `__init__`, used once: inline it at that use (the lead counts the test and
+doc citations to repoint). A `lookup` lead is a comprehension that filters keys by one
+lookup on two objects: rewrite it as `gen_mismatches(get, keys, first, second)`
+(`riko/base/_iterutils.py`). Both are mechanical (§4) unless a ruling keeps the helper;
+record that in the script's `KEPT` with its reason, never as a comment. The whole-tree
+sweep and the simplifications that need judgment belong to the architect pass
+(`.claude/hints.md` § architect), not tidy.
 
 For each file in scope, and only the lines the change introduced or the
 neighborhood it affects:

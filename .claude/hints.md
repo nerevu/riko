@@ -74,6 +74,42 @@ class's `probe:` into the acceptance checks of each work order that builds that 
 and the plan's Risks section names those classes. Skip a class the design leaves alone;
 a work order inherits a class only through what it builds.
 
+Simplification sweep: every slice's step 1b also sweeps the whole repository for
+simplifications, not just the files the slice touches. Tidy fixes the mechanical
+per-diff leads (`simplify_scan` in its `--leads`), so this sweep is the detailed pass
+that needs judgment. Open with the scanners, in one batch:
+
+- `python .claude/skills/tidy/simplify_scan.py --all --shapes`: thin helpers to inline,
+  paired lookups, and filtered comprehensions that share one skeleton
+- `python .claude/skills/tidy/reuse_scan.py --all --tests --shapes`: code restating an
+  existing helper, and near-identical constructions
+- `python .claude/skills/tidy/wart_leads.py`: redundant channels, dead knobs, mode
+  flags, repeated lookups
+- `uv run --active --no-sync python -m riko.cli.manage lint --helpers`: single-use
+  helper chains
+
+Then look past the scanners with step 1b's lenses:
+
+- two classes or paths that do one job (merge them)
+- a wrapper or subclass that only forwards
+- a mode, option, or parameter nothing varies
+- hand-rolled code that a library or an existing shared helper replaces: read each
+  shared helper module (`riko/base/_iterutils.py`, `_funcutils.py`, `_strutils.py`,
+  ...) for bodies that restate `itertools`, `functools`, `operator`, `contextlib`,
+  `anyio`, or a `meza` helper under another name
+- a family of near-identical functions that one parameterized helper or a table
+  collapses
+- a shape copied three or more times (a shared helper, even a new one)
+- a single-use multi-statement helper whose caller stays at C90 ≤ 9 once inlined
+  (`.claude/skills/tidy/complexity_scores.sh`)
+
+Check ownership first: a phase that will rewrite the code owns its simplification. Each
+accepted change must shrink the tree (net-negative lines, docs included) without a
+behavior change. The sweep's findings go to the plan's decision checkpoints,
+recommendation first, and the accepted ones become one work order of foundation
+repairs. The plan summary states the expected net line change, and step 5's report
+states the actual one.
+
 ## go
 
 Bug classes: plan as `## architect`'s Bug classes paragraph says: each class whose
