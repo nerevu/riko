@@ -1102,7 +1102,6 @@ AWAITING_CLEANUPS = [
         _AwaitingCleanupIterator,
         lambda source: async_merge([source], limit=1),
         id="merge",
-        marks=_CLEANUP_CUT_SHORT,
     ),
     pytest.param(
         _gen_awaiting_cleanup,
@@ -1119,6 +1118,12 @@ AWAITING_CLEANUPS = [
         ),
         id="pipeline-unordered",
     ),
+]
+
+# Each stream over a source whose close fails.
+FAILING_CLOSE_STREAMS = [
+    pytest.param(partial(async_map_stream, _double, limit=1), id="map"),
+    pytest.param(lambda source: async_merge([source], limit=1), id="merge"),
 ]
 
 
@@ -1321,12 +1326,13 @@ class TestAsyncMapStream:
         assert results == ([2, 4] if drain else [2])
         assert sorted(closes) == sorted([iterator, "owner"])
 
+    @pytest.mark.parametrize("build", FAILING_CLOSE_STREAMS)
     @async_test
-    async def test_a_failed_close_of_the_source_is_not_retried(self):
+    async def test_a_failed_close_of_the_source_is_not_retried(self, build):
         source = _CloseCountingIterator(error=ValueError("close failed"))
 
         with fail_after(1), pytest.raises(ValueError, match="close failed"):
-            async with async_map_stream(_double, source, limit=1) as stream:
+            async with build(source) as stream:
                 await anext(stream)
 
         assert source.closes == 1

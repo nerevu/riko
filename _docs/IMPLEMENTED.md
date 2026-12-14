@@ -378,10 +378,13 @@ task group as if the stream had finished: `_raising_own_cancellation`
 (`riko/bado/_concurrent.py`) guards the call and every pool source read. The in-task
 `_gen_batches` read behind an ordered `async_flat_map` stays unguarded, since it still
 reads in the consumer's task; the hosted sliding-window ordered map (R7.ordered-window)
-owns the fix. `async_map_stream` and `async_merge` open
-their source through `_open_source`, which also closes a source that is not its own
-iterator once the block exits. An unlimited (`math.inf`) unordered pool checkpoints
-after starting each call, so calls run while the feeder is still reading.
+owns the fix. `async_map_stream` and `async_merge` open their source through
+`_open_source`, which also closes a source that is not its own iterator once the block
+exits. A merge worker closes its merged iterable once that iterable ends; one a stopped
+or failed worker leaves open closes in the pool's task after the pool's task group
+exits, before the source, so its own cleanup runs whole. An unlimited (`math.inf`)
+unordered pool checkpoints after starting each call, so calls run while the feeder is
+still reading.
 
 ## 7. Timeout
 

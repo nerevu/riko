@@ -177,6 +177,7 @@ slices = [
   { id = "ordered-window", scheduled_after = ["M1"], flips = [
     "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises",
     "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream",
+    "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup",
   ] },
 ]
 decisions = [

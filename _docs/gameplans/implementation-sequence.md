@@ -3098,10 +3098,16 @@ lands as sub-slices, each leaving the suite green (user):
   task then closes the source, an inline tee's source closes with the run), so every
   sibling port and the splitter's own input raise it at their next read; flipped
   `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`.
-  Remaining in C5: the `[merge]` and `[map-ordered]` rows of
-  `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`. Known gap: a
-  raw `pool.submit` in `riko/execution/_pools.py` does not carry the owner context
-  variable, so a tee built inside a per-item pool call keeps the logging fallback.
+  The `[merge]` row of
+  `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup` flipped
+  2026-12-13: a merge worker closes its iterable itself only once it ends, and
+  `_host_pool` closes each iterable a stopped or failed worker leaves open (`unclosed`)
+  after the pool's task group exits and before the source. The `[map-ordered]` row moved
+  to R7.ordered-window (user, 2026-12-13): its pool worker reads the next window ahead,
+  so the stop cancels an async-generator source mid-read, and a merged generator has the
+  same race. Known gap: a raw `pool.submit` in `riko/execution/_pools.py` does not carry
+  the owner context variable, so a tee built inside a per-item pool call keeps the
+  logging fallback.
 - **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
   borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
   mapped-node streaming in both colors. When C6 rewrites the async execution's
@@ -3225,12 +3231,12 @@ Decided:
   it: a pool borrows its source and the task hosting the pool closes it once the
   pool's task group exits (`_start_pool`), and a fan-in branch closes its source after
   its own scope. That flipped `[map-unordered]` and `[pipeline-unordered]`. The
-  tripwire stays a strict xfail routed to C5 for
-  `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`
-  `[merge]` (each merged iterable is opened and closed inside the pool, so it needs
-  an owed close the host runs) and `[map-ordered]` (the window reads inside the pool,
-  so stopping it cancels an async-generator source mid-read, which ends the generator
-  before its `finally` can finish).
+  tripwire `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`
+  was routed to C5 for `[merge]` (each merged iterable was opened and closed inside the
+  pool; C5 gave it an owed close the host runs, flipped 2026-12-13) and
+  `[map-ordered]` (the window reads inside the pool, so stopping it cancels an
+  async-generator source mid-read, which ends the generator before its `finally` can
+  finish), which moved to R7.ordered-window (user, 2026-12-13).
 - Thread demand (stage 2, user, 2026-12-08): `get_thread_demand(output, *,
   is_async=False, limit=1)`; a `sequential_inputs` node sums the
   `min(limit, len(node.incoming))` largest per-edge upstream demands (`limit=1` is
@@ -3714,10 +3720,14 @@ ordered map still reads in the consumer's task (moved here from R7.fan-in, user,
 2026-12-08). The window also yields each result as soon as every earlier one is ready,
 which flips the `[map-window]` row, and leaves the ordered source one closer. C5
 already deleted `CloseOnce` (user, 2026-12-12), so this slice owes no deletion.
+The window's reader must also leave no source read in flight when the consumer stops,
+since a stop that cancels an async-generator source mid-read ends it before its
+`finally` can finish (moved from R7.fan-in C5, user, 2026-12-13).
 Tripwires (strict xfail):
-`TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` and
+`TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises`,
 `TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`'s `[map-window]`
-row, both in `tests/internal/test_stream_helpers.py`.
+row, and `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`'s
+`[map-ordered]` row, all in `tests/internal/test_stream_helpers.py`.
 
 **R7.add: Execution-owned publish and subscribe.** Publish/subscribe/split use
 execution-owned topology, buffering, task ownership, and lifetime.

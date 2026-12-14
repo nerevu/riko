@@ -32,7 +32,7 @@ Examples:
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterable, AsyncIterator
+from collections.abc import AsyncIterable, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from functools import partial, wraps
 from typing import TYPE_CHECKING, Literal, Self
@@ -47,7 +47,13 @@ from riko.base._iterutils import (
     raise_translated,
 )
 
-from ._aiterutils import aauto_close, as_async, async_flatten, maybe_aclosing
+from ._aiterutils import (
+    aauto_close,
+    aclose_noting,
+    as_async,
+    async_flatten,
+    maybe_aclosing,
+)
 from ._backend import (
     BrokenResourceError,
     CapacityLimiter,
@@ -398,13 +404,18 @@ class _PoolStream[S]:
 
 @asynccontextmanager
 async def _host_pool[T, S](
-    drain: _Drain[T, S], source: AnyIterable[T], *, limit: Limit, buffer: Limit
+    drain: _Drain[T, S],
+    source: AnyIterable[T],
+    *,
+    limit: Limit,
+    buffer: Limit,
+    unclosed: Sequence[object] = (),
 ) -> AsyncGenerator[AsyncIterator[S], None]:
     """
     Hosts a worker pool in its own task for the length of an ``async with`` block.
 
-    The pool's task closes ``source`` once the pool stops. Dtopping the workers mid-read
-    never cuts the source's own cleanup short.
+    Once the pool stops, its task closes ``source`` and each value in ``unclosed``.
+    Stopping the workers mid-read never cuts the cleanup short.
 
     Args:
         drain: sends results per source item. One for a map and many for a merge.
@@ -413,6 +424,7 @@ async def _host_pool[T, S](
     Keyword Args:
         limit: Number of concurrent workers (>= 1, or ``math.inf``).
         buffer: Size of the completed-results queue (>= 0, or ``math.inf``).
+        unclosed: The values a stopped or failed ``drain`` left open (default: none).
 
     Yields:
         A stream of each result ``drain`` sends, in arrival order.
@@ -424,14 +436,23 @@ async def _host_pool[T, S](
     async def run_pool(
         items: AnyIterable[T], *, task_status: TaskStatus[_PoolStream[S]]
     ) -> None:
+        primary: BaseException | None = None
+
         try:
-            async with (
-                maybe_aclosing(as_async(items)) as stream,
-                open_task_group() as pool,
-            ):
-                results = _start_pool(pool, drain, stream, limit=limit, buffer=buffer)
-                task = HostedTask(pool.cancel_scope, done)
-                task_status.started(_PoolStream(results, task))
+            async with maybe_aclosing(as_async(items)) as stream:
+                try:
+                    async with open_task_group() as pool:
+                        args = (pool, drain, stream)
+                        results = _start_pool(*args, limit=limit, buffer=buffer)
+                        task = HostedTask(pool.cancel_scope, done)
+                        task_status.started(_PoolStream(results, task))
+                except BaseException as error:
+                    primary = error
+                    raise
+                finally:
+                    close = aauto_close(as_async(()), *unclosed).aclose
+                    msg = "closing the values left open"
+                    await aclose_noting(close, msg, primary=primary)
         finally:
             done.set()
 
@@ -1068,10 +1089,18 @@ def async_merge[S](
         [0, 2, 4, 6]
 
     """
+    unclosed: list[AsyncIterator[S]] = []
 
     async def drain(items: AsyncIterable[S], sender: MemoryObjectSendStream[S]) -> None:
         with _raising_own_cancellation():
-            async with maybe_aclosing(aiter(items)) as stream:
-                await send_each(stream, sender)
+            stream = aiter(items)
 
-    return _host_pool(drain, source, limit=limit, buffer=buffer)
+            try:
+                await send_each(stream, sender)
+            except BaseException:
+                unclosed.append(stream)
+                raise
+
+            await aauto_close(stream).aclose()
+
+    return _host_pool(drain, source, limit=limit, buffer=buffer, unclosed=unclosed)
