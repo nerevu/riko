@@ -1,35 +1,36 @@
 # Upstream fixes gameplan
 
 This file is the one owner for defects and gaps in riko's dependencies that riko works
-around locally. Each entry names the dependency defect, the riko workaround, the canary
-test that detects the dependency fix, and what riko deletes once that fix ships.
+around locally. Each entry names the dependency defect, the riko workaround, the check
+that detects the dependency fix, and what riko deletes once that fix ships.
 Semantics that a feature gameplan owns (conversion helpers in `database-transforms.md`,
 cache behavior in `cache.md`, CSV writing in `artifact-conversion.md`) stay there; this
 file only tracks the dependency side.
 
 ## How tracking works
 
-- **Canaries call the dependency directly.** Every defect riko works around has a
-  strict-xfail test in `tests/internal/test_upstream.py` that calls the dependency,
-  never riko, and asserts the behavior riko needs. A test through riko would pass
-  already, because the workaround hides the defect. When a dependency release fixes the
-  defect, the canary passes unexpectedly and fails the run. A development-tool defect
-  can be exempt (see the last bullet).
-- **A new locked meza version is the trigger, and the sync is automatic.** riko resolves
-  meza from PyPI releases only (`INTERNALS.md`, meza bullet). Whenever `uv.lock` moves
-  meza, `/land` runs the canaries; each unexpected pass raises the `meza>=` floor to
-  that release and deletes the workaround, its canary, and its entry here. Nobody edits
+- **Checks call the dependency directly.** Every defect riko works around has a check
+  in `riko/cli/_upstream.py` that calls the dependency, never riko, and checks for the
+  behavior riko needs. A check through riko would pass already, because the workaround
+  hides the defect. `manage upstream` runs every check and prints its state: `present`
+  while the defect remains, `fixed` once a dependency release fixes it, `error` when
+  the check itself breaks, and `skipped` when the dependency is not installed. It
+  exits nonzero on any `fixed` or `error` check.
+- **A new locked version is the trigger, and the sync is automatic.** After a
+  successful upgrade, `manage upgrade` warns on each `fixed` or `error` check without
+  failing. Whenever `uv.lock` moves a dependency that has an entry here, `/land`'s sync
+  step runs `manage upstream`. A `fixed` check means: raise that dependency's floor to
+  the locked release, then delete the workaround, its check, and its entry here. riko
+  resolves meza from PyPI releases only (`INTERNALS.md`, meza bullet). Nobody edits
   this file by hand.
-- **A defect with no workaround** (riko lives with it) keeps its canary or tripwire
+- **A defect with no workaround** (riko lives with it) keeps its check or tripwire
   where the owning gameplan put it and gets an entry here that points at it.
 - **Upstream work** happens in the dependency's own repository, and each defect's
   issue line links its upstream report. Each entry's branch/PR line is refreshed in
   the same `/land` step from the meza checkout's branches and open pull requests, so a
   fix that is written but not yet released is not lost.
-- **A new workaround adds an entry and a canary in the same change.** `/triage` routes
-  dependency defects here. The one exception is a defect in a development tool whose
-  canary would have to run the tool as a subprocess inside the suite (basedpyright
-  entry 1): its entry says it has no canary and names the manual recheck instead.
+- **A new workaround adds an entry and a check in the same change.** `/triage` routes
+  dependency defects here.
 
 ## meza
 
@@ -43,8 +44,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   empty file (`meza/io.py`, `reader`).
 - **Workaround:** `gen_rows` (`riko/io/_sync.py`) drops that error before the first row;
   the `csv` and `fetchtable` readers both wrap their meza rows in it.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_read_csv_yields_nothing_for_an_empty_source`.
+- **Check:** `manage upstream` check
+  `read_csv_yields_nothing_for_an_empty_source`.
 - **Delete on fix:** `gen_rows` and its four call sites; keep
   `tests/internal/test_modules.py::TestCsvParser::test_empty_csv_yields_no_rows`.
 - **Upstream branch/PR:** none yet.
@@ -59,10 +60,12 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Workaround:** `Reencoder` (`riko/io/_reencode.py`) replaces meza's constructor,
   `read`, and `close` wholesale, with `gen_without_bom` (`riko/io/_reencode.py`)
   stripping the BOM from decoded text.
-- **Canaries:**
-  `tests/internal/test_upstream.py::TestMeza::test_reencoder_decodes_with_bom_removal`
-  (one row per decoding defect) and
-  `tests/internal/test_upstream.py::TestMeza::test_reencoder_close_closes_its_source`.
+- **Checks:** `manage upstream` checks
+  `reencoder_decodes_with_bom_removal[bom-latin-1]`,
+  `reencoder_decodes_with_bom_removal[bom-utf-16]`,
+  `reencoder_decodes_with_bom_removal[utf-16-le]`, and
+  `reencoder_decodes_with_bom_removal[read-n]` (one per decoding defect), and
+  `reencoder_close_closes_its_source`.
 - **Delete on fix:** the overridden methods, once every row passes; the subclass may
   stay for riko's `owner=` close hook.
 - **Upstream branch/PR:** none yet. The port is riko's `_decode`/`_gen_lines` logic.
@@ -72,7 +75,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 
 - **Defect:** `len(meza.fntools.Objectify(...))` raises `TypeError`.
 - **Workaround:** `Objectify.__len__` (`riko/coercion/_objectify.py`).
-- **Canary:** `tests/internal/test_upstream.py::TestMeza::test_objectify_has_a_length`.
+- **Check:** `manage upstream` check
+  `objectify_has_a_length`.
 - **Delete on fix:** the `__len__` override.
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/74>
@@ -81,8 +85,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 
 - **Defect:** `bytes()`/`memoryview()` on `meza.io.IterStringIO` raise `TypeError`.
 - **Workaround:** `IterStringIO.__buffer__` (`riko/io/_reencode.py`).
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_iterstringio_supports_the_buffer_protocol`.
+- **Check:** `manage upstream` check
+  `iterstringio_supports_the_buffer_protocol`.
 - **Delete on fix:** the `IterStringIO` subclass.
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/75>
@@ -95,8 +99,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   `Objectify` in `riko/coercion/_objectify.py`, the typed `chunk` pass-through
   (`riko/io/_async.py`), and the meza row casts in `csv.py`/`fetchtable.py` (whose
   removal R10 owns, `implementation-sequence.md`).
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_meza_ships_type_information`.
+- **Check:** `manage upstream` check
+  `meza_ships_type_information`.
 - **Delete on fix:** `typings/meza/` and the `Objectify` stand-in, after checking that
   meza's annotations satisfy riko's pyright and `--verifytypes` gates.
 - **Upstream branch/PR:** none yet.
@@ -107,7 +111,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Gap:** `listize` (`riko/coercion/_sequences.py`), `cast_datetime`
   (`riko/coercion/cast.py`), and `group_by` (`riko/modules/_sortutils.py`) are general
   conversion helpers. Their target semantics are owned by `database-transforms.md` §25.
-- **Canary:** none; these are features meza lacks, not defects.
+- **Check:** none; these are features meza lacks, not defects.
 - **Delete on fix:** each riko copy once meza ships its equivalent.
 - **Upstream branch/PR:** none yet.
 
@@ -118,11 +122,20 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   strings).
 - **Workaround:** `records2json` and `_SortedSetEncoder` (`riko/io/_serialization.py`)
   replace meza's converter for the `json`/`jsonl` formats and write sets sorted.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_records2json_writes_sets_sorted`.
-- **Delete on fix:** riko's `records2json` and `_SortedSetEncoder`; register meza's
-  converter in `CONVERSION_FUNCS` again (check its other options still match riko's
-  sorted keys and non-ASCII output).
+- **Other differences:** riko's `records2json` also differs from meza's in three ways,
+  each verified against meza's converter (2026-12-14):
+  - with `newline=True`, it ends every line with `\n`; meza omits the last one, so
+    appended JSON lines run together;
+  - it accepts an iterator of records; meza raises
+    `TypeError: Object of type list_iterator is not JSON serializable`;
+  - it raises `ValueError` for `newline=True` with an `indent`; meza writes each record
+    over several lines.
+- **Check:** `manage upstream` check
+  `records2json_writes_sets_sorted`.
+- **Delete on fix:** riko's `records2json` and `_SortedSetEncoder`, once meza writes
+  sets sorted and matches the three differences above (or riko keeps a thin wrapper for
+  the ones meza declines); register meza's converter in `CONVERSION_FUNCS` again (check
+  its other options still match riko's sorted keys and non-ASCII output).
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/77>
 
@@ -134,8 +147,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   decision.
 - **Workaround:** `_chunk_content` (`riko/io/_async.py`) joins each list back into a
   `str` or `bytes`.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_chunk_splits_a_str_into_strs`.
+- **Check:** `manage upstream` check
+  `chunk_splits_a_str_into_strs`.
 - **Delete on fix:** the join branches in `_chunk_content`.
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/78>
@@ -146,8 +159,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   characters rather than bytes and a full chunk for a short last one.
 - **Workaround:** `_write_destination` (`riko/runtime/_export.py`) returns a path's size
   change, or a file's position change, instead of meza's count.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_write_returns_the_bytes_written`.
+- **Check:** `manage upstream` check
+  `write_returns_the_bytes_written`.
 - **Delete on fix:** the size and position bookkeeping in `_write_destination`; keep the
   newline it adds before appending.
 - **Upstream branch/PR:** none yet.
@@ -162,10 +175,9 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   through, so the file handle's own encoder writes one mark (see entry 11 for why bytes
   cannot go to a text handle). `export` drops `bom` when the encoding writes its own
   mark.
-- **Canaries:**
-  `tests/internal/test_upstream.py::TestMeza::test_chunked_write_has_one_byte_order_mark`
-  and
-  `tests/internal/test_upstream.py::TestMeza::test_records2csv_leaves_the_mark_to_an_encoding_that_writes_one`.
+- **Checks:** `manage upstream` checks
+  `chunked_write_has_one_byte_order_mark` and
+  `records2csv_leaves_the_mark_to_an_encoding_that_writes_one`.
 - **Delete on fix:** the binary-mode one-time encoding in `_write_destination` (keep
   the mark it leaves off an append) and the encoding's `bom` drop in `export` (keep the
   drop on an append to a non-empty file).
@@ -178,8 +190,8 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   handling surfaces an unrelated `UnsupportedOperation`.
 - **Workaround:** `_write_destination` (`riko/runtime/_export.py`) encodes a path's
   content to bytes only in a binary `mode`; a text `mode` gets text.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestMeza::test_chunked_bytes_write_to_a_text_file_keeps_multibyte_characters`.
+- **Check:** `manage upstream` check
+  `chunked_bytes_write_to_a_text_file_keeps_multibyte_characters`.
 - **Delete on fix:** nothing; passing text to a text-mode handle stays correct.
 - **Upstream branch/PR:** none yet.
 
@@ -195,7 +207,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   it. riko could then resolve an append's encoding through meza, and would gain a
   detector for reads that arrive without an `encoding`; riko calls `detect_encoding`
   nowhere today, and chardet would become a direct dependency.
-- **Canary:** none; this is a feature meza lacks, not a defect.
+- **Check:** none; this is a feature meza lacks, not a defect.
 - **Delete on fix:** `resolve_append_encoding`'s mark table, once meza reports the
   order and the `meza>=` floor reaches that release.
 - **Upstream branch/PR:** none yet.
@@ -217,8 +229,8 @@ The async backend (`riko.bado`); the version is locked in `uv.lock`.
 - **Workaround:** riko's own `async_chain` and `async_chain.from_iterable`
   (`riko/bado/_aiterutils.py`) close the iterable being read and the outer iterable on
   exit, instead of re-exporting anyio's `chain`.
-- **Canary:**
-  `tests/internal/test_upstream.py::TestAnyio::test_chain_aclose_closes_the_iterable_it_is_reading`.
+- **Check:** `manage upstream` check
+  `chain_aclose_closes_the_iterable_it_is_reading`.
 - **Delete on fix:** `async_chain`'s body; re-export anyio's `chain` from
   `riko/bado/_backend.py` again; keep
   `tests/internal/test_stream_helpers.py::TestAsyncMap::test_closing_a_chain_closes_the_iterable_it_is_reading`.
@@ -239,10 +251,9 @@ The type gate (`manage lint --check-types`); the version is locked in `uv.lock`.
   (`list[typing.Any]`), quoted, and return annotations.
 - **Workaround:** `manage lint --qualified-any` (`_lint_qualified_any` in
   `riko/cli/_lint.py`, part of `--all`) fails on each such `Any` under `riko/`.
-- **Canary:** none, deliberately. Unlike the other entries, a canary here would have to
-  run basedpyright as a subprocess inside the test suite, which costs more than the
-  check it guards. Recheck by hand on a basedpyright upgrade: a module holding
-  `import typing` and `x: typing.Any` should report `reportExplicitAny`.
+- **Check:** `manage upstream` check `reportexplicitany_reports_a_qualified_any`,
+  which runs basedpyright on a module holding `import typing` and `x: typing.Any`
+  (plus a bare `Any` as a control).
 - **Delete on fix:** once basedpyright reports a qualified `Any`, delete the
   `--qualified-any` selector, its function, its tests, and this entry.
 - **Upstream branch/PR:** none yet.

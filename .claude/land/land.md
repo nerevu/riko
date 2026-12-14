@@ -19,20 +19,20 @@ judgment call for the user. `--daily` makes it a no-op when a full upgrade alrea
 succeeded today, so always run it; never skip it by recollection. The command
 itself runs in the setup call below.
 
-### Sync the meza upstream fixes
+### Sync the upstream fixes
 
-When meza's locked version changed (`git diff -- uv.lock` shows a new meza version,
-from the upgrade or from the change itself), sync
-`_docs/gameplans/upstream-fixes.md` before moving on; the user never edits it by
-hand. Run:
+When the locked version of any dependency with an entry in
+`_docs/gameplans/upstream-fixes.md` changed (`git diff -- uv.lock` shows a new
+version, from the upgrade or from the change itself), sync that file before moving
+on; the user never edits it by hand. Run:
 
 ```bash
-uv run --active --no-sync pytest -p no:cacheprovider --no-cov tests/internal/test_upstream.py -rX
+uv run --active --no-sync python -m riko.cli.manage upstream
 ```
 
-For each unexpected pass: raise the `meza>=` floor in `pyproject.toml` to the
-locked version (users on an older meza still need the workaround), delete the
-workaround the entry names, its canary, and the entry, and re-run that area's
+For each `fixed` line: raise that dependency's floor in `pyproject.toml` to the
+locked version (users on an older version still need the workaround), delete the
+workaround the entry names, its check, and the entry, and re-run that area's
 tests. Then update the entry header's floor line, and set each remaining entry's
 **Upstream branch/PR** line from `git -C ~/Documents/Projects/meza branch -a` and
 `gh pr list -R reubano/meza` (a merged or deleted branch reads "none yet" again).

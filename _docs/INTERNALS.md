@@ -295,6 +295,13 @@ sync when source is moved between package groups.
   `--daily` skips when `.cache/last-upgrade` holds today's date, which
   only a successful full upgrade and sync writes.
   `[tool.pyright] pythonPlatform = "Linux"` keeps local type checks on CI's platform.
+- **Dependency defect checks.** `manage upstream` (`riko/cli/_upstream.py`; explicit,
+  never in `--all`, never in pytest) calls each dependency riko works around directly
+  and prints one line per check: state, dependency, check, and evidence. `present`
+  (the workaround stays) and `skipped` (not installed) pass; `fixed` (the workaround
+  can go) and `error` fail. `manage upgrade` runs it in a fresh interpreter after a
+  successful sync and warns without failing. The ledger is
+  `_docs/gameplans/upstream-fixes.md`.
 - **External tripwires.** `manage lint --external` (`riko/cli/_lint_external.py`;
   explicit, never in `--all`) asks GitHub through `gh` about each slice's `waits_for`
   entries and each lane's `watch`, skipping complete and deferred slices. It prints one

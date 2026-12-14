@@ -7,7 +7,7 @@ from __future__ import annotations
 import shutil
 from datetime import date
 from subprocess import call
-from sys import exit
+from sys import executable, exit
 from typing import TYPE_CHECKING
 
 import click
@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 _UPGRADE_STAMP = ROOT_DIR / ".cache" / "last-upgrade"
 _HOOK_CONFIG = ROOT_DIR / ".pre-commit-config.yaml"
 _LOCKFILE = ROOT_DIR / "uv.lock"
+_UPSTREAM_CHECK = [executable, "-m", "riko.cli.manage", "upstream"]
 
 _uv: str | None = shutil.which("uv")
 
@@ -54,6 +55,12 @@ def _warn_bounds(pyproject: Path) -> None:
 
     for issue in issues:
         click.echo(f"Warning: {issue}")
+
+
+def _warn_upstream() -> None:
+    """Runs the dependency defect checks in a fresh interpreter, warning on failure."""
+    if call(_UPSTREAM_CHECK):
+        click.echo("Warning: a dependency defect check is fixed or failing (see above)")
 
 
 def _is_upgraded_today(stamp: Path) -> bool:
@@ -99,7 +106,9 @@ def _upgrade_command(
     With no --package, every dependency moves to the newest version
     pyproject.toml allows. Only a full upgrade that also syncs counts
     toward --daily. A successful upgrade then warns about each dependency
-    bound that PyPI or the resolver contradicts, without failing.
+    bound that PyPI or the resolver contradicts, and a successful sync runs
+    manage upstream and warns when a dependency defect check reports fixed
+    or erroring, without failing.
     """
     if not _uv:
         raise RuntimeError("uv not found")
@@ -122,6 +131,9 @@ def _upgrade_command(
 
         if not return_code:
             _warn_bounds(PYPROJECT)
+
+        if sync and not return_code:
+            _warn_upstream()
 
     exit(return_code)
 

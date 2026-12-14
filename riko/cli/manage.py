@@ -15,6 +15,7 @@ from ._logging import exception_hook, resolve_log_level
 from ._release import BACKFILL_COMMAND, MISSING_COMMAND, RELEASE_NOTES_COMMAND
 from ._test import TEST_COMMAND
 from ._upgrade import UPGRADE_COMMAND
+from ._upstream import UPSTREAM_COMMAND
 
 sys.excepthook = exception_hook
 
@@ -46,6 +47,7 @@ for _command in (
     RELEASE_NOTES_COMMAND,
     TEST_COMMAND,
     UPGRADE_COMMAND,
+    UPSTREAM_COMMAND,
 ):
     manager.add_command(_command)
 

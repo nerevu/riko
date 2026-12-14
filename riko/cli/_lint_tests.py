@@ -10,9 +10,7 @@ subject is tested in two files in one tier, a file or folder is misplaced, or a
 public test imports a private name. File sizes outside the split/merge bounds are
 reported as advice rather than failures: a long file is told to move its largest
 concept into the tier file that already tests it, and a short one is pointed at the
-smallest tier sibling sharing the most ``riko`` imports with it that it fits beside. A
-file named in ``SIZE_EXEMPT`` keeps its size on purpose (the dependency canaries are
-cited by path and stay one file).
+smallest tier sibling sharing the most ``riko`` imports with it that it fits beside.
 
 Every bound in a test file or a ``tests/_*.py`` helper (a ``timeout`` marker, a
 ``fail_after``/``move_on_after`` bound, or a ``wait``/``join``/``result``/
@@ -68,7 +66,6 @@ _LISTED_NAMES: Final = 3
 FIXTURE_DIRS = frozenset({"workflows", "pyworkflows", "dags", "typing"})
 SPLIT_LINES = 2000
 MERGE_LINES = 300
-SIZE_EXEMPT: Final[frozenset[str]] = frozenset({"test_upstream.py"})
 HISTORY_NAMES = re.compile(r"^test_(regressions?|fixes|bugs?|misc)\b")
 TIMEOUT_LADDER: Final[frozenset[int]] = frozenset({1, 2, 3, 5, 8, 10, 15, 20, 30})
 LADDER_TEXT: Final = f"{', '.join(map(str, sorted(TIMEOUT_LADDER)))} s"
@@ -697,11 +694,11 @@ def load_tier_files(tier: Path) -> list[TierFile]:
         tier: The tier folder (``tests/internal``).
 
     Returns:
-        One record per test file, except those named in ``SIZE_EXEMPT``.
+        One record per test file.
 
     """
     paths = sorted(tier.glob("test_*.py"))
-    return [TierFile.from_path(path) for path in paths if path.name not in SIZE_EXEMPT]
+    return [TierFile.from_path(path) for path in paths]
 
 
 def gen_siblings(
@@ -784,9 +781,7 @@ def _gen_file_issues(
                 message = f"public tests import supported names: {alias.name}"
                 yield LayoutIssue(path, node.lineno, message)
 
-    if path.name in SIZE_EXEMPT:
-        pass
-    elif lines > SPLIT_LINES:
+    if lines > SPLIT_LINES:
         message = (
             f"{lines} lines. Move its largest concept (the subject rows that share it) "
             "into the tier file that already owns that concept, or else into a new "
@@ -883,13 +878,11 @@ def gen_sized_files(tests_dir: Path) -> Iterator[Path]:
         tests_dir: The suite's root folder (``tests``).
 
     Yields:
-        Each tier's ``test_*.py`` file, except those named in ``SIZE_EXEMPT``.
+        Each tier's ``test_*.py`` file.
 
     """
     for tier in TIERS:
-        for path in sorted((tests_dir / tier).glob("test_*.py")):
-            if path.name not in SIZE_EXEMPT:
-                yield path
+        yield from sorted((tests_dir / tier).glob("test_*.py"))
 
 
 def _gen_tier_trees(tests_dir: Path) -> Iterator[tuple[Path, ast.Module]]:

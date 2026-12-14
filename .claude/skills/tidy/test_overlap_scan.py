@@ -400,7 +400,6 @@ CONCEPT_CLASSES = frozenset(
         "TestSyncPipeAsyncInput",
         "TestImportSurface",
         "TestConfigCodegen",
-        "TestMeza",
         "TestExamplePipelines",
         "TestConsoleScripts",
         "TestDoctestSkips",

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+import sys
 import tomllib
 from base64 import b64encode
 from contextlib import nullcontext
@@ -219,6 +220,7 @@ _REPEATED_EXTRA = (
 )
 
 SYNC = ["uv", "sync", "--active", "--locked", "--group", "dev", "--all-extras"]
+UPSTREAM = [sys.executable, "-m", "riko.cli.manage", "upstream"]
 SCRIPTS: dict[str, str] = tomllib.loads(PYPROJECT.read_text())["project"]["scripts"]
 
 DISTRIBUTIONS = {
@@ -346,14 +348,22 @@ class TestCodegenCommand:
 
 
 def _record_upgrade(
-    monkeypatch: pytest.MonkeyPatch, stamp: Path, lock_code: int = 0
+    monkeypatch: pytest.MonkeyPatch,
+    stamp: Path,
+    lock_code: int = 0,
+    upstream_code: int = 0,
 ) -> list[list[str]]:
     calls: list[list[str]] = []
     monkeypatch.setattr(_upgrade, "_UPGRADE_STAMP", stamp)
 
     def call(args: list[str]) -> int:
         calls.append(args)
-        return lock_code if args[1] == "lock" else 0
+        if args == UPSTREAM:
+            code = upstream_code
+        else:
+            code = lock_code if args[1] == "lock" else 0
+
+        return code
 
     monkeypatch.setattr(_upgrade, "_uv", "uv")
     monkeypatch.setattr(_upgrade, "call", call)
@@ -362,10 +372,14 @@ def _record_upgrade(
 
 
 UPGRADE_RUNS = [
-    pytest.param([], [_UPGRADE_ALL, SYNC], id="default"),
+    pytest.param([], [_UPGRADE_ALL, SYNC, UPSTREAM], id="default"),
     pytest.param(
         ["-p", "ruff", "--package", "pyright"],
-        [["uv", "lock", "--upgrade-package=ruff", "--upgrade-package=pyright"], SYNC],
+        [
+            ["uv", "lock", "--upgrade-package=ruff", "--upgrade-package=pyright"],
+            SYNC,
+            UPSTREAM,
+        ],
         id="packages",
     ),
     pytest.param(["--no-sync"], [_UPGRADE_ALL], id="no-sync"),
@@ -410,7 +424,7 @@ class TestUpgradeCommand:
         second = CliRunner().invoke(manager, ["upgrade", "--daily"])
 
         assert (first.exit_code, second.exit_code) == (0, 0)
-        assert calls == [["uv", "lock", "--upgrade"], SYNC]
+        assert calls == [["uv", "lock", "--upgrade"], SYNC, UPSTREAM]
         assert "already upgraded today" in second.output
 
     @pytest.mark.parametrize("args", [["-p", "ruff"], ["--no-sync"]])
@@ -433,6 +447,14 @@ class TestUpgradeCommand:
         result = CliRunner().invoke(manager, ["upgrade"])
         assert result.exit_code == 0
         assert f"Warning: {issues[0]}" in result.output
+
+    def test_upgrade_warns_about_a_fixed_dependency_defect_without_failing(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        _record_upgrade(monkeypatch, tmp_path / "stamp", upstream_code=1)
+        result = CliRunner().invoke(manager, ["upgrade"])
+        assert result.exit_code == 0
+        assert "dependency defect check is fixed or failing" in result.output
 
 
 def _record_path(calls: list[str], name: str, code: int = 0) -> Callable[[Path], int]:

@@ -158,8 +158,8 @@ prose lead-in. Read anything more in one follow-up call that batches every
 
 A defect in a dependency (meza, mezmorize, …) that riko works around belongs to
 `_docs/gameplans/upstream-fixes.md`: the local workaround is the repair, and it
-ships with an entry there plus a strict-xfail canary in
-`tests/internal/test_upstream.py` that calls the dependency directly.
+ships with an entry there plus a check in `riko/cli/_upstream.py` (run by
+`manage upstream`) that calls the dependency directly.
 
 ## 3. Decide the disposition
 

@@ -403,6 +403,7 @@ omit = [
     "*/riko/cli/_shipped_text.py",
     "*/riko/cli/_test.py",
     "*/riko/cli/_upgrade.py",
+    "*/riko/cli/_upstream.py",
 ]
 
 [tool.riko.coverage]

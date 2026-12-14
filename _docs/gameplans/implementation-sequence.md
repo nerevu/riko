@@ -4641,7 +4641,7 @@ the CI install of `examples/riko-example-ext/` (a release-readiness slice, or pa
 `extensibility.external-packages`) and the deferred registry discovery views; its
 `pipe_` prefix collision stays with correctness-audit's defect register. As the last
 batch, it closes the migration list: dependency-layers, ownership, and upstream-fixes
-stay prose with no TOML, because they hold policy or a canary ledger rather than
+stay prose with no TOML, because they hold policy or a workaround ledger rather than
 scheduled work, and any other gameplan still without a TOML gets one or joins that list.
 
 Six of these plans got their TOML ahead of their batch (2026-12-02) so each GitHub issue

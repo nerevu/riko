@@ -29,11 +29,11 @@ end through ``Pipeline``) needs no lower-level twin unless that twin checks
 something the other cannot reach.
 
 Inside a file, every test belongs to a ``Test<Subject>`` class (its async twin,
-``TestAsync<Subject>``, follows it). Twenty-one classes are named for a concept that
+``TestAsync<Subject>``, follows it). Twenty classes are named for a concept that
 spans several riko names instead: ``TestOverloadTypes``, ``TestTimeouts``,
 ``TestWorkflowFields``, ``TestWorkflowFixtures``, ``TestRequireGuards``,
 ``TestAsyncOperatorLaziness``, ``TestSyncPipeAsyncInput``, ``TestImportSurface``,
-``TestConfigCodegen``, ``TestMeza``, ``TestExamplePipelines``, ``TestConsoleScripts``,
+``TestConfigCodegen``, ``TestExamplePipelines``, ``TestConsoleScripts``,
 ``TestDoctestSkips``, ``TestCapabilityFlags``, ``TestBareDecorator``,
 ``TestModuleClose``, ``TestAppendFraming``, ``TestFailurePropagation``,
 ``TestMixedInput``, ``TestLastWins``, and ``TestTruthiness``; every other class takes a
