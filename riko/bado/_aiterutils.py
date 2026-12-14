@@ -51,7 +51,6 @@ from riko.base._iterutils import (
     auto_close,
     gen_non_null,
     has_open_resource,
-    maybe_closing,
     raise_failures,
     unique_everseen,
     warn_unclosed,
@@ -151,7 +150,9 @@ def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStrea
     return result
 
 
-async def async_flatten[T](
+# anyio.itertools.chain.from_iterable (as of AnyIO 4.16) leaves the iterable it is
+# reading open on an early exit, close, or failure. Replace once it closes it.
+def async_flatten[T](
     source: AsyncGenerator[Iterable[T], None],
 ) -> AsyncGenerator[T, None]:
     """
@@ -166,8 +167,8 @@ async def async_flatten[T](
     Args:
         source: An async generator of batches.
 
-    Yields:
-        Each item of every batch, in batch order.
+    Returns:
+        An async stream of each item of every batch, in batch order.
 
     Examples:
         >>> from riko import alist, run
@@ -180,11 +181,7 @@ async def async_flatten[T](
         [1, 2, 3]
 
     """
-    async with maybe_aclosing(source):
-        async for batch in source:
-            with maybe_closing(batch):
-                for item in batch:
-                    yield item
+    return async_chain.from_iterable(source)
 
 
 class _AsyncChain:

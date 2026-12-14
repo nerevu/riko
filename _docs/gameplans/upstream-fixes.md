@@ -222,6 +222,8 @@ The async backend (`riko.bado`); the version is locked in `uv.lock`.
 - **Delete on fix:** `async_chain`'s body; re-export anyio's `chain` from
   `riko/bado/_backend.py` again; keep
   `tests/internal/test_stream_helpers.py::TestAsyncMap::test_closing_a_chain_closes_the_iterable_it_is_reading`.
+  `async_flatten` (`riko/bado/_aiterutils.py`), which delegates to
+  `async_chain.from_iterable`, follows it onto AnyIO's `chain.from_iterable`.
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** none filed yet.
 
