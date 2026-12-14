@@ -54,6 +54,9 @@ if TYPE_CHECKING:
 logger: Logger = get_logger(__name__)
 
 
+# anyio.itertools (as of AnyIO 4.16) has no plain map. Its starmap splats each item as
+# an argument tuple. Replace once it has a map that closes its source on exhaustion, an
+# early close, or a failure.
 def amap[T, S](func: Callable[[T], S], source: AsyncIterable[T]) -> aauto_close[S]:
     """
     Applies ``func`` to each item of an async ``source`` lazily.
@@ -133,6 +136,8 @@ def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     return aauto_close(_gen_sliced(stream, stop), stream)
 
 
+# anyio.itertools (as of AnyIO 4.16) has no collector for sync and async iterables.
+# Replace (with materialize, which wraps it) once it has one that drains both.
 async def alist[T](source: AnyIterable[T]) -> list[T]:
     """
     Collects a sync or async iterable into a list.
@@ -180,6 +185,8 @@ async def materialize[T](source: AnyIterable[T]) -> Iterator[T]:
     return iter(await alist(source))
 
 
+# anyio.itertools (as of AnyIO 4.16) has no async two-argument iter. Its sentinel is a
+# marker type. Replace once it has one that matches the sentinel by type.
 async def aiter_sentinel[T, R, S](
     func: Callable[[Iterator[T]], Awaitable[R | S]],
     source: Iterable[T],
@@ -236,6 +243,9 @@ def _resolve_seed(items: Iterator[object], initial: object) -> object:
     return seed
 
 
+# anyio.functools.reduce (as of AnyIO 4.16) takes only an awaitable reducer and
+# checkpoints once per call, not after each step. Replace once it takes a sync reducer
+# and checkpoints between steps.
 @overload
 async def coop_reduce[T, S](
     func: Callable[[T, S], T], source: Iterable[S], initial: T
@@ -296,6 +306,8 @@ async def _reduce_seeded(
     return value
 
 
+# anyio.functools.reduce (as of AnyIO 4.16) takes only an awaitable reducer, not one
+# that returns a plain value. Replace once it accepts both.
 @overload
 def async_reduce[T, S](
     func: Callable[[T, S], T | Awaitable[T]], source: Iterable[S], initial: T

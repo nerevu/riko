@@ -77,6 +77,9 @@ class AsyncTeeBranch[T]:
         await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
 
 
+# anyio.itertools.tee (as of AnyIO 4.16) takes no buffer bound. A lagging branch queues
+# without limit. Its branches have no aclose to drop a branch or close the source.
+# Replace once it has both.
 class AsyncTee[T]:
     """
     Shares an async iterator among branches pulled in any order (a lagging one buffers).

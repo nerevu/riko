@@ -55,7 +55,7 @@ Split into **remove/replace now**, **reconsider**, **keep**. Locations: `_util.p
 | `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it. `anyio.itertools.chain` takes the iterables as arguments, not as a stream of them. Backs the source-order `async_flat_map`, which `AsyncExecution._abuild_envelope_stream` and the async processor wrapper call (an unordered run's `_abuild_envelope_stream` calls `async_flat_map_unordered` instead, which builds a `HostedStream` whose pool runs in a task its required `start_soon` starts: the execution's driver task). |
 | `alist`, `materialize` | `itertools.py` | **Keep** | — | Drain a sync **or** async iterable (to a list / a sync iterator). AnyIO has no collector. |
 | `aiter_sentinel` | `itertools.py` | **Keep** | — | Two-argument `iter` for an async `func`, sentinel matched by type. No AnyIO counterpart. |
-| `auto_close`, `aauto_close` | `riko/base/_iterutils.py`, `itertools.py` | **Keep** | — | Deferred-consumption close of a stream plus extra closables, close-once, `ResourceWarning` on a leaked resource (not a generator). AnyIO's `aclosing` only covers scoped use. |
+| `auto_close`, `aauto_close` | `riko/base/_iterutils.py`, `itertools.py` | **Keep** | — | Deferred-consumption close of a stream plus extra closables, close-once, `ResourceWarning` on a leaked resource (not a generator). `contextlib.aclosing` (AnyIO has none) only covers scoped use. |
 
 Already-AnyIO, no action: `Path`, `async_sleep`, task groups, memory streams,
 `CapacityLimiter`, `Semaphore`.

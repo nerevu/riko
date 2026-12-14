@@ -136,9 +136,14 @@ def is_cancel_requested() -> bool:
     return deadline is not None and deadline() == -inf
 
 
+# anyio.abc.TaskGroup (as of AnyIO 4.16) is the only way AnyIO starts a task. A root
+# task must outlive the scope that starts it. Replace once AnyIO can start a task
+# outside any task group, in a given contextvars context.
 start_root_task = asyncio.create_task
 
 
+# anyio.TaskInfo (as of AnyIO 4.16) exposes no contextvars context. Replace once it
+# exposes the context its task runs in.
 def get_task_context() -> Context:
     """
     Gets the context the current task runs in.

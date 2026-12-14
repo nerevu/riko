@@ -184,6 +184,9 @@ def async_flatten[T](
     return async_chain.from_iterable(source)
 
 
+# anyio.itertools.chain (as of AnyIO 4.16) closes only its outer iterable on an early
+# exit, close, or failure. It leaves the iterable it is reading open until garbage
+# collection. Replace once it closes both.
 class _AsyncChain:
     """
     Chains sync or async iterables into one async stream.
