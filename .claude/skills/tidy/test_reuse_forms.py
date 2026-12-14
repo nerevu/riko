@@ -19,16 +19,12 @@ sys.path.insert(0, str(Path(__file__).parent))
 import reuse_forms
 
 MAP_VALUES = """\
-def map_values(func, item, non_null: bool = False, **kwargs):
+def map_values(func, item, non_null: bool = False):
     \"\"\"Maps values.\"\"\"
     if non_null:
-        result = {
-            key: func(value, **kwargs)
-            for key, value in item.items()
-            if value is not None
-        }
+        result = {key: func(value) for key, value in item.items() if value is not None}
     else:
-        result = {key: func(value, **kwargs) for key, value in item.items()}
+        result = {key: func(value) for key, value in item.items()}
     return result
 """
 MAP_KEYS_AND_VALUES = """\

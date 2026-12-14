@@ -166,10 +166,7 @@ def compose_inner[A, B, R, **P](
 
 
 def map_values[K, V, R](
-    func: Callable[[V], R],
-    item: Mapping[K, V],
-    non_null: bool = False,
-    **kwargs: object,
+    func: Callable[[V], R], item: Mapping[K, V], non_null: bool = False
 ) -> dict[K, R]:
     """
     Applies a function to each mapping value.
@@ -180,7 +177,6 @@ def map_values[K, V, R](
 
     Keyword Args:
         non_null: Whether to drop the ``None`` values instead of transforming them.
-        kwargs: Keyword arguments passed to ``func``.
 
     Returns:
         A new dict with the same keys, in the same order, holding transformed values.
@@ -193,13 +189,9 @@ def map_values[K, V, R](
 
     """
     if non_null:
-        result = {
-            key: func(value, **kwargs)
-            for key, value in item.items()
-            if value is not None
-        }
+        result = {key: func(value) for key, value in item.items() if value is not None}
     else:
-        result = {key: func(value, **kwargs) for key, value in item.items()}
+        result = {key: func(value) for key, value in item.items()}
 
     return result
 

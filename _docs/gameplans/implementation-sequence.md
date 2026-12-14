@@ -4414,10 +4414,11 @@ a leading `_` (`_reducer` in six modules, `_cast_arg`, `_get_rate`/`_get_cross_r
 `_get_string`, `_mean`); the `riko/rss` functions and `runpipe.load_file` gained
 docstrings with doctests (`runner` became `_runner`); `riko/cli/benchmark.py` documents
 `main`, `get_chunksize`, and its case functions and made its four helpers private.
-`map_values` documents its `**kwargs` instead of dropping it; `cast_value`'s bag is
-untouched. D105, D107, and D401 stay ignored for good, since the documentation standard
-rules them out. `register_receiver` carries `# noqa: D103` until `receive.py` is deleted
-at R7's exit.
+`map_values` documented its `**kwargs` then; the 2026-12-14 reuse triage dropped them,
+since splatting an empty dict into every item call cost about 1.6x, and its two keyword
+callers pass a `partial`. `cast_value`'s bag is untouched. D105, D107, and D401 stay
+ignored for good, since the documentation standard rules them out. `register_receiver`
+carries `# noqa: D103` until `receive.py` is deleted at R7's exit.
 
 **docstring-ratchet.D101: Config type docstrings.** 56 sites; moved from R7.fan-in by
 the user (2026-11-22), because these types feed R4E's schema descriptions: the config

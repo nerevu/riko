@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Self, TypeGuard, overload
 from requests.structures import CaseInsensitiveDict
 
 from ._exceptions import build_type_message
+from ._funcutils import map_values
 from ._guards import is_known_sequence, is_mapping
 from ._iterutils import raise_translated
 from ._logging import get_logger
@@ -183,7 +184,7 @@ def _build_plain(value: object) -> object:
     elif isinstance(value, DotDict):
         plain = value.asdict()
     elif is_mapping(value):
-        plain = {k: _build_plain(v) for k, v in value.items()}
+        plain = map_values(_build_plain, value)
     elif isinstance(value, tuple):
         plain = tuple(_build_plain(v) for v in value)
     elif isinstance(value, list):

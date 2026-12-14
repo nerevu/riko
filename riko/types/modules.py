@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from time import struct_time
 from typing import (
     TYPE_CHECKING,
@@ -1103,7 +1104,7 @@ def normalize_conf_case(value: object, *, lower: bool = False) -> object:
         if is_type_value(folded):
             normalized = lowered
         else:
-            normalized = map_values(normalize_conf_case, lowered, lower=lower)
+            normalized = map_values(partial(normalize_conf_case, lower=lower), lowered)
     elif is_known_sequence(value) and not isinstance(value, struct_time):
         normalized = [normalize_conf_case(item, lower=lower) for item in value]
     else:

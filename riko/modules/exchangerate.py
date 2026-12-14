@@ -29,6 +29,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from json import load, loads
 from os import getenv
 from typing import TYPE_CHECKING, Any
@@ -70,7 +71,7 @@ DEFAULTS: Defaults = {
 }
 
 
-def _parse_rate(value: object, verbose: bool = False) -> _ParsedRate:
+def _parse_rate(verbose: bool, value: object) -> _ParsedRate:
     """Parses a currency rate, a number or numeric string, into a ``Decimal``."""
     rate, msg = Decimal("nan"), f"invalid rate: {value!r}"
 
@@ -97,7 +98,7 @@ def build_rates(*, verbose: bool = False, **rates: object) -> dict[str, _ParsedR
         its raw value. Excludes ``None`` rates. They read as absent.
 
     """
-    return map_values(_parse_rate, rates, non_null=True, verbose=verbose)
+    return map_values(partial(_parse_rate, verbose), rates, non_null=True)
 
 
 def require_rates(document: object) -> Mapping[str, object]:
