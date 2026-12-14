@@ -11,12 +11,13 @@ the saved diff, the scope's base, and the touched paths (as configured by the ti
 gate's ``leads`` in ``.claude/land/land.toml``). It runs the tidy lint selectors
 (``--manage`` plus ``lint --terms --literals --docstrings --bindings --tests
 --helpers``), ``neighborhood.py --context 2``, ``mistake_scan.py``, ``helper_order.py``,
-``reuse_scan.py --tests`` (as ``reuse_scan``, then again with ``--shapes`` as
-``reuse_shapes``), and ``simplify_scan.py`` over that diff, plus ``heading_drift.py``
-when a ``*.md`` file is touched, ``changelog_widows.py`` when ``docs/CHANGES.rst`` is,
-and ``overlap_scan.py --files`` over each touched ``tests/<tier>/test_*.py``. Each
-prints whole on stdout under its own ``--- <name>`` header (with its exit code when
-non-zero), in that order. It always exits 0; the scope owns the exit code.
+``reuse_scan.py --tests`` (as ``reuse_scan``, whose leads each carry an ``exact`` or
+``idiom`` tier, then again with ``--shapes`` as ``reuse_shapes``), and
+``simplify_scan.py`` over that diff, plus ``heading_drift.py`` when a ``*.md`` file is
+touched, ``changelog_widows.py`` when ``docs/CHANGES.rst`` is, and ``overlap_scan.py
+--files`` over each touched ``tests/<tier>/test_*.py``. Each prints whole on stdout
+under its own ``--- <name>`` header (with its exit code when non-zero), in that order.
+It always exits 0; the scope owns the exit code.
 """
 
 from __future__ import annotations

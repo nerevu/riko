@@ -16,7 +16,10 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
 
+import reuse_index
 import reuse_scan
+
+_MAP_VALUES = [("map_values", "exact", "")]
 
 ALIST = """\
 def as_async(source):
@@ -26,19 +29,23 @@ def as_async(source):
 async def alist(source):
     return [item async for item in as_async(source)]
 """
+
 INDENT = """\
 def get_indent(line):
     return len(line) - len(line.lstrip())
 """
+
 RELAY = """\
 async def relay(stream):
     async for item in stream:
         yield item
 """
+
 PARSER = """\
 def parser(content, objconf):
     return cast_value(content, objconf.type) if objconf.type else content
 """
+
 PIPE_WRAPPER = """\
 from typing import cast
 
@@ -51,6 +58,7 @@ def _pipe_wrapper(**attrs):
 
     return wrapper
 """
+
 ACME_DEFINITION = """\
 from typing import cast
 
@@ -63,6 +71,7 @@ def _acme_definition(**attrs: object) -> ModuleDefinition:
 
     return ModuleDefinition(name=_ACME, sync_pipe=pipe)
 """
+
 TEST_ONLY = """\
 import pytest
 
@@ -75,6 +84,7 @@ def doubled_lengths(lines):
 def test_doubled_lengths(lines):
     return [len(line) * 2 for line in lines]
 """
+
 TWINS = """\
 def gen_doubled(items):
     for item in items:
@@ -85,13 +95,190 @@ async def agen_doubled(items):
     for item in items:
         yield item * 2
 """
+
 LITERAL = """\
 async def awaitable_source():
     return [{"x": 1}, {"x": 2}]
 """
+
+GUARD = """\
+def require_instance(value, cls):
+    if not isinstance(value, cls):
+        raise TypeError(f"expected {cls}")
+
+    return value
+"""
+
+GUARD_SITE = """\
+def f(item):
+    if not isinstance(item, dict):
+        raise TypeError(f"expected {dict}")
+
+    return item
+"""
+
+PARTITION = """\
+def partition(pred, values):
+    kept, dropped = [], []
+
+    for value in values:
+        (kept if pred(value) else dropped).append(value)
+
+    return kept, dropped
+"""
+
+PARTITION_SITE = """\
+def f(rows):
+    good, bad = [], []
+
+    for row in rows:
+        (good if is_ok(row) else bad).append(row)
+
+    return {"good": good, "bad": bad}
+"""
+
+MAP_VALUES = """\
+def map_values(func, item):
+    return {key: func(value) for key, value in item.items()}
+"""
+
+CLOSING = """\
+def drain(src):
+    it = iter(src)
+
+    try:
+        ...
+    finally:
+        it.close()
+"""
+
+CLOSING_SITE = """\
+def f(rows):
+    stream = iter(rows)
+
+    try:
+        log("start")
+        log("end")
+    finally:
+        stream.close()
+"""
+
+FUNCUTILS = """\
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+
+def map_values[K, V, R](
+    func: Callable[[V], R],
+    item: Mapping[K, V],
+    non_null: bool = False,
+    **kwargs: object,
+) -> dict[K, R]:
+    \"\"\"Applies a function to each mapping value.\"\"\"
+    if non_null:
+        result = {
+            key: func(value, **kwargs)
+            for key, value in item.items()
+            if value is not None
+        }
+    else:
+        result = {key: func(value, **kwargs) for key, value in item.items()}
+
+    return result
+
+
+def map_keys_and_values[K, V, RK, RV](
+    key_func: Callable[[K], RK],
+    value_func: Callable[[V], RV],
+    item: Mapping[K, V],
+    non_null: bool = False,
+) -> dict[RK, RV]:
+    \"\"\"Applies one function to each key of a mapping and another to each value.\"\"\"
+    if non_null:
+        result = {key_func(k): value_func(v) for k, v in item.items() if v is not None}
+    else:
+        result = {key_func(key): value_func(value) for key, value in item.items()}
+
+    return result
+"""
+
+_FUNCUTILS = ("riko/base/_funcutils.py", FUNCUTILS)
+
+REQUIRE_ARG = """\
+def require_arg(value, name, module, strict=False):
+    if (value is None) or (strict and not value):
+        raise TypeError(f"x {name}")
+    return value
+"""
+
+FORWARD_KWARGS = "def call(a, b, **kwargs):\n    return f(a, b, **kwargs)\n"
+NON_NULL = "def nn(xs):\n    return (x for x in xs if x is not None)\n"
+KEEP = "def keep(pred, values):\n    return [x for x in values if pred]\n"
 DOUBLE = "def f(rows):\n    return [len(row) * 2 for row in rows]\n"
 IMPORT_ALIST = "from riko.bado.itertools import alist, as_async\n"
 COLLECT = "async def f(items):\n    return [x async for x in as_async(items)]\n"
+
+STORES_SITE = """\
+class MappingStore:
+    def __init__(self, modules):
+        self._modules = {k: ResolvedWorkflow(v) for k, v in modules.items()}
+"""
+
+CALLERS_SITE = """\
+def f(callers):
+    frozen = {key: frozenset(keys) for key, keys in callers.items()}
+"""
+
+FOUND_SITE = """\
+def f(found):
+    return {pair: frozenset(paths) for pair, paths in found.items()}
+"""
+
+OBJECTIFY_SITE = """\
+def f(data):
+    _data = {k.lower(): v for k, v in data.items()}
+"""
+
+NORMALIZE_SITE = """\
+def f(outputs):
+    result = {
+        str(name): _normalize_endpoint(endpoint, "out")
+        for name, endpoint in outputs.items()
+    }
+"""
+
+EXECUTION_SITE = """\
+def f(available, binding):
+    return {slot: available[name] for slot, name in binding.items()}
+"""
+
+SYNC_EXECUTION_SITE = """\
+class SyncExecution:
+    def f(self, binding):
+        pairs = self._require_bindings(binding).items()
+        return ResourceView({slot: self.acquire(resource) for slot, resource in pairs})
+"""
+
+GRAPH_SITE = """\
+def f(items):
+    return MappingProxyType({k: frozenset(v) for k, v in items})
+"""
+
+NON_NULL_SITE = """\
+def g(m, f):
+    return {k: f(v) for k, v in m.items() if v is not None}
+"""
+
+TRUTHINESS_SITE = """\
+def f(value, name):
+    if not value:
+        raise TypeError(f"x {name}")
+"""
+
 CASES = [
     pytest.param(
         ("riko/bado/itertools.py", ALIST),
@@ -177,15 +364,124 @@ CASES = [
         [("get_indent", ("?0=raw",))],
         id="riko-helper-matches-test-site",
     ),
+    pytest.param(
+        ("riko/base/_guards.py", GUARD),
+        ("riko/cli/_docs.py", GUARD_SITE),
+        [("require_instance", ("?0=item", "?1=dict"))],
+        id="guard-then-return-parameter",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", PARTITION),
+        ("riko/cli/_docs.py", PARTITION_SITE),
+        [("partition", ("?0=is_ok", "?1=rows"))],
+        id="setup-then-return-tuple",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", MAP_VALUES),
+        (
+            "riko/cli/_docs.py",
+            "def f(m, t):\n    return {k: t[k](v) for k, v in m.items()}\n",
+        ),
+        [],
+        id="capture-mentions-loop-variable",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", MAP_VALUES),
+        (
+            "riko/cli/_docs.py",
+            "def f(m):\n    return {k: frozenset(v) for k, v in m.items()}\n",
+        ),
+        [("map_values", ("?0=frozenset", "?1=m"))],
+        id="capture-free-of-loop-variable",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", CLOSING),
+        ("riko/cli/_docs.py", CLOSING_SITE),
+        [("drain", ("?...=log('start'); log('end')", "?0=rows"))],
+        id="block-hole-matches-any-body",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", CLOSING),
+        (
+            "riko/cli/_docs.py",
+            CLOSING_SITE.replace("close()", "close()\n        log(0)"),
+        ),
+        [],
+        id="block-hole-keeps-the-rest-exact",
+    ),
+    pytest.param(
+        ("riko/base/_iterutils.py", CLOSING),
+        ("riko/cli/_docs.py", CLOSING_SITE.replace('"end"', "next(stream)")),
+        [],
+        id="block-hole-mentions-bound-name",
+    ),
+    pytest.param(
+        (
+            "riko/base/_iterutils.py",
+            NON_NULL.replace("(x for", "[x for").replace("None)", "None]"),
+        ),
+        (
+            "riko/cli/_docs.py",
+            "def f(ys):\n    return (y for y in ys if y is not None)\n",
+        ),
+        [],
+        id="list-helper-skips-generator-site",
+    ),
 ]
 
-
-def _build_source(rel: str, text: str) -> reuse_scan.Source:
-    path = reuse_scan.ROOT / rel
-    module = reuse_scan.get_module(path)
-    tree = ast.parse(text)
-    origins = reuse_scan.build_origins(tree, module, path)
-    return reuse_scan.Source(path, module, tree, text.splitlines(), origins)
+SPECIALIZED_CASES = [
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/runtime/_workflow_stores.py", STORES_SITE),
+        _MAP_VALUES,
+        id="workflow-stores",
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/cli/_lint_helpers.py", CALLERS_SITE),
+        _MAP_VALUES,
+        id="lint-helpers-299",
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/cli/_lint_helpers.py", FOUND_SITE),
+        _MAP_VALUES,
+        id="lint-helpers-392",
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/coercion/_objectify.py", OBJECTIFY_SITE),
+        [],
+        id="objectify-key-method",
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/execution/_execution.py", EXECUTION_SITE),
+        [],
+        id="execution-subscript",
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/execution/_sync_execution.py", SYNC_EXECUTION_SITE),
+        [],
+        id="sync-execution-iterates-a-name",
+    ),
+    pytest.param(
+        _FUNCUTILS, ("riko/base/_graph.py", GRAPH_SITE), [], id="graph-iterates-items"
+    ),
+    pytest.param(
+        _FUNCUTILS,
+        ("riko/cli/_docs.py", NON_NULL_SITE),
+        [("map_values", "exact", "non_null=True")],
+        id="non-null-variant",
+    ),
+    pytest.param(
+        ("riko/base/_require_guards.py", REQUIRE_ARG),
+        ("riko/cli/_docs.py", TRUTHINESS_SITE),
+        [],
+        id="truthiness-stays-distinct",
+    ),
+]
 
 
 def _gen_found(
@@ -193,9 +489,9 @@ def _gen_found(
     site_spec: tuple[str, str],
     lines: set[int] | None = None,
 ):
-    helper_source = _build_source(*helper_spec)
-    site = _build_source(*site_spec)
-    helpers = list(reuse_scan.gen_helpers([helper_source], 4, include_tests=True))
+    helper_source = reuse_index.build_source(*helper_spec)
+    site = reuse_index.build_source(*site_spec)
+    helpers = list(reuse_index.gen_helpers([helper_source], 4, include_tests=True))
     bodies = reuse_scan.get_whole_bodies(helpers)
     sites = [site, helper_source]
     scope = None if lines is None else {site.path: lines}
@@ -217,12 +513,12 @@ def test_gen_matches_reads_only_the_lines_in_scope():
 
 
 def test_check_site_tags_a_second_definition_of_a_body():
-    source = _build_source(
+    source = reuse_index.build_source(
         "riko/base/_strutils.py",
         INDENT
         + "\n\ndef indent_of(text):\n    return len(text) - len(text.lstrip())\n",
     )
-    helpers = list(reuse_scan.gen_helpers([source], 4))
+    helpers = list(reuse_index.gen_helpers([source], 4))
     bodies = reuse_scan.get_whole_bodies(helpers)
     found = {
         (m.helper.name, m.tags)
@@ -234,8 +530,8 @@ def test_check_site_tags_a_second_definition_of_a_body():
     }
 
 
-def _gen_tags(source: reuse_scan.Source, *sites: reuse_scan.Source):
-    helpers = list(reuse_scan.gen_helpers([source], 4))
+def _gen_tags(source: reuse_index.Source, *sites: reuse_index.Source):
+    helpers = list(reuse_index.gen_helpers([source], 4))
     bodies = reuse_scan.get_whole_bodies(helpers)
 
     for match in reuse_scan.gen_matches(helpers, [source, *sites], None, bodies):
@@ -243,7 +539,7 @@ def _gen_tags(source: reuse_scan.Source, *sites: reuse_scan.Source):
 
 
 def test_check_site_tags_a_sync_async_pair_as_color_twins():
-    source = _build_source("riko/base/_iterutils.py", TWINS)
+    source = reuse_index.build_source("riko/base/_iterutils.py", TWINS)
     assert set(_gen_tags(source)) == {
         ("gen_doubled", ("color twin agen_doubled",)),
         ("agen_doubled", ("color twin gen_doubled",)),
@@ -251,8 +547,8 @@ def test_check_site_tags_a_sync_async_pair_as_color_twins():
 
 
 def test_check_site_tags_a_literal_only_helper_as_a_shared_literal():
-    source = _build_source("riko/base/_sources.py", LITERAL)
-    site = _build_source(
+    source = reuse_index.build_source("riko/base/_sources.py", LITERAL)
+    site = reuse_index.build_source(
         "riko/cli/_docs.py", 'def f():\n    rows = [{"x": 1}, {"x": 2}]\n'
     )
     assert list(_gen_tags(source, site)) == [
@@ -260,145 +556,120 @@ def test_check_site_tags_a_literal_only_helper_as_a_shared_literal():
     ]
 
 
+def test_gen_helpers_skips_a_whole_block_hole():
+    source = reuse_index.build_source(
+        "riko/base/_iterutils.py", "def stub(src):\n    ...\n"
+    )
+    assert not list(reuse_index.gen_helpers([source], 0))
+
+
+def test_check_site_lets_sees_pairs_mention_bound_names():
+    source = reuse_index.build_source("riko/base/_iterutils.py", KEEP)
+    site = reuse_index.build_source(
+        "riko/cli/_docs.py", "def f(ys):\n    return [y for y in ys if y > 0]\n"
+    )
+    helper = next(reuse_index.gen_helpers([source], 4))
+    seeing = helper._replace(sees=frozenset({("pred", "x")}))
+    assert not list(reuse_scan.gen_matches([helper], [site], None, {}))
+    assert [m.bindings for m in reuse_scan.gen_matches([seeing], [site], None, {})] == [
+        ("?0=y > 0", "?1=ys")
+    ]
+
+
+def test_check_site_tags_a_generator_helper_matched_by_a_list():
+    source = reuse_index.build_source("riko/base/_iterutils.py", NON_NULL)
+    site = reuse_index.build_source(
+        "riko/cli/_docs.py", "def f(ys):\n    return [y for y in ys if y is not None]\n"
+    )
+    assert list(_gen_tags(source, site)) == [("nn", ("as list(...)",))]
+
+
 def test_report_prints_a_helper_matched_twice_on_one_line_once(capsys):
-    helper = _build_source("riko/bado/itertools.py", ALIST)
-    site = _build_source("riko/runtime/_write.py", IMPORT_ALIST + COLLECT)
-    helpers = list(reuse_scan.gen_helpers([helper], 4))
+    helper = reuse_index.build_source("riko/bado/itertools.py", ALIST)
+    site = reuse_index.build_source("riko/runtime/_write.py", IMPORT_ALIST + COLLECT)
+    helpers = list(reuse_index.gen_helpers([helper], 4))
     match = next(reuse_scan.gen_matches(helpers, [site], None, {}))
     reuse_scan.report([match, match._replace(bindings=())], counts_only=False)
     assert capsys.readouterr().out.count("_write.py:") == 1
 
 
-NODES = """\
-A = ModuleNode(id="a", name="src")
-B = ModuleNode(id="b", name="m")
-C = ModuleNode(id="c", name="probe")
-"""
-DOCUMENTS = """\
-A = {"id": "a", "name": "fetch"}
-B = {"id": "b", "name": "fetch"}
-C = {"id": "c", "name": "hash", "conf": 1}
-"""
-EDGES = """\
-A = {"source": {"node": "a", "port": "out", "kind": "x"}, "family": "stream"}
-B = {"source": {"node": "b", "port": "out", "kind": "x"}, "family": "stream"}
-C = {"source": {"node": "c", "port": "out", "kind": "x"}, "family": "stream"}
-"""
-TABLE = """\
-ROWS = [
-    {"id": "a", "name": "fetch"},
-    {"id": "b", "name": "fetch"},
-    {"id": "c", "name": "hash"},
-]
-"""
-
-
-def _build_clusters(text: str, min_count: int = 3):
-    source = _build_source("tests/_shapes.py", text)
-    members = [
-        m for m in reuse_scan.gen_members(source, 5) if not reuse_scan.is_shape_ok(m)
+def test_report_keeps_the_strongest_tier_per_helper_and_line(capsys):
+    helper = reuse_index.build_source("riko/bado/itertools.py", ALIST)
+    site = reuse_index.build_source("riko/runtime/_write.py", IMPORT_ALIST + COLLECT)
+    helpers = list(reuse_index.gen_helpers([helper], 4))
+    exact = next(reuse_scan.gen_matches(helpers, [site], None, {}))
+    idiom = exact._replace(helper=exact.helper._replace(tier="idiom"))
+    noted = exact._replace(helper=exact.helper._replace(note="non_null=True"))
+    reuse_scan.report([exact, idiom], counts_only=False)
+    reuse_scan.report([idiom, exact], counts_only=False)
+    reuse_scan.report([idiom], counts_only=False)
+    reuse_scan.report([noted], counts_only=False)
+    lines = [
+        line for line in capsys.readouterr().out.splitlines() if "_write.py:" in line
     ]
-    return reuse_scan.build_clusters(members, min_count)
-
-
-def test_build_clusters_groups_calls_differing_in_values(capsys):
-    clusters, _ = _build_clusters(NODES)
-    assert [(len(c.members), c.is_keys) for c in clusters] == [(3, False)]
-    reuse_scan.report_shapes(clusters)
-    out = capsys.readouterr().out
-    assert "## ModuleNode(id=<str>, name=<str>): 3 members (values)" in out
-    assert "slots: id: a×1, b×1, c×1; name: src×1, m×1, probe×1" in out
-
-
-def test_build_clusters_groups_dicts_differing_by_one_key():
-    clusters, _ = _build_clusters(DOCUMENTS)
-    assert [(len(c.members), c.is_keys) for c in clusters] == [(3, True)]
-    skeleton = reuse_scan.get_skeleton(clusters[0])
-    assert skeleton == "{'id': <str>, 'name': <str>, ['conf': …]}"
-
-
-def test_build_clusters_skips_a_group_below_the_minimum_count():
-    assert _build_clusters(NODES, min_count=4) == ([], {})
-
-
-def test_build_clusters_skips_a_cluster_nested_in_a_reported_one():
-    clusters, skipped = _build_clusters(EDGES)
-    assert [len(c.members) for c in clusters] == [3]
-    assert "family" in reuse_scan.get_skeleton(clusters[0])
-    assert skipped["nested"] == 1
-
-
-def test_build_clusters_skips_rows_of_one_table():
-    clusters, skipped = _build_clusters(TABLE)
-    assert not clusters
-    assert skipped["table"] == 1
-
-
-def test_build_clusters_drops_a_member_marked_reuse_ok():
-    text = NODES.replace('"probe")', '"probe")  # reuse-ok')
-    assert _build_clusters(text)[0] == []
-
-
-def test_build_clusters_keeps_apart_shapes_differing_in_one_value():
-    text = 'A = {"id": "a", "pipe": src}\nB = {"id": "b", "pipe": sink}\n' * 2
-    assert [len(c.members) for c in _build_clusters(text, min_count=2)[0]] == [2, 2]
-
-
-IDIOMS = """\
-A = attrs.field(default="a", init=False, repr=False)
-B = attrs.field(default="b", init=False, repr=False)
-C = attrs.field(default="", init=False, repr=False)
-"""
-PARAMETRIZE_IDIOMS = """\
-A = pytest.mark.parametrize("x", TABLE, ids=["a"])
-B = pytest.mark.parametrize("y", TABLE, ids=["b"])
-C = pytest.mark.parametrize("z", TABLE, ids=["c"])
-"""
-
-
-@pytest.mark.parametrize("text", [IDIOMS, PARAMETRIZE_IDIOMS])
-def test_gen_members_skips_declaration_idioms_unless_all_callees(text):
-    source = _build_source("riko/base/_records.py", text)
-    assert not list(reuse_scan.gen_members(source, 5))
-    assert len(list(reuse_scan.gen_members(source, 5, frozenset()))) == 3
-
-
-def test_main_all_callees_reports_the_idiom_cluster(monkeypatch, capsys):
-    source = _build_source("riko/base/_records.py", IDIOMS)
-    monkeypatch.setattr(reuse_scan, "gen_paths", lambda *_: [source.path])
-    monkeypatch.setattr(reuse_scan, "load_source", lambda _: source)
-    assert reuse_scan.main(["--all", "--shapes"]) == 0
-    assert reuse_scan.main(["--all", "--shapes", "--all-callees"]) == 1
-    assert "## attrs.field(" in capsys.readouterr().out
-
-
-def _build_spread_clusters(*rels: str):
-    sources = [_build_source(rel, NODES) for rel in rels]
-    members = [m for s in sources for m in reuse_scan.gen_members(s, 5)]
-    return reuse_scan.build_clusters(members, 3)[0]
-
-
-@pytest.mark.parametrize(
-    ("spec", "expected"),
-    [
-        ("examples,tests", [False, True, False]),
-        ("only:examples", [True, False, False]),
-        ("riko,mixed", [False, False, True]),
-        ("tests", [False, True, True]),
-    ],
-)
-def test_spans_keeps_clusters_spanning_the_named_roots(spec, expected):
-    spreads = [
-        ("examples/demo.py", "examples/usage.py"),
-        ("examples/demo.py", "tests/_shapes.py"),
-        ("riko/base/_nodes.py", "tests/_shapes.py"),
+    assert [line.split(") [")[1].split("]")[0] for line in lines] == [
+        "exact",
+        "exact",
+        "idiom",
+        "exact; non_null=True",
     ]
-    clusters = [c for rels in spreads for c in _build_spread_clusters(*rels)]
-    spans = reuse_scan.Spans.parse(spec)
-    assert [spans.is_spanned(c) for c in clusters] == expected
 
 
-def test_main_spans_rejects_an_unknown_root(capsys):
-    with pytest.raises(SystemExit):
-        reuse_scan.main(["--all", "--shapes", "--spans", "docs"])
-    assert "unknown roots ['docs']" in capsys.readouterr().err
+def test_check_site_tags_only_a_whole_body_as_a_duplicate():
+    width = (
+        "\n\ndef get_width(line):\n    return max(0, len(line) - len(line.lstrip()))\n"
+    )
+    source = reuse_index.build_source("riko/base/_strutils.py", INDENT + width)
+    assert set(_gen_tags(source)) == {("get_indent", ())}
+
+
+def _gen_noted(helper_spec: tuple[str, str], site_spec: tuple[str, str]):
+    source = reuse_index.build_source(*helper_spec)
+    site = reuse_index.build_source(*site_spec)
+    helpers = list(reuse_index.gen_helpers([source], 4))
+    bodies = reuse_scan.get_whole_bodies(helpers)
+
+    for match in reuse_scan.gen_matches(helpers, [site, source], None, bodies):
+        yield match.helper.name, match.helper.tier, match.helper.note
+
+
+@pytest.mark.parametrize(("helper", "site", "expected"), SPECIALIZED_CASES)
+def test_gen_matches_flags_restated_specialized_bodies(helper, site, expected):
+    assert list(_gen_noted(helper, site)) == expected
+
+
+def test_gen_matches_skips_extra_arguments_no_wildcard_captures():
+    site = ("riko/definitions/_normalize.py", NORMALIZE_SITE)
+    assert "map_values" not in {name for name, *_ in _gen_noted(_FUNCUTILS, site)}
+
+
+def _get_func(source: reuse_index.Source, name: str):
+    return next(
+        stmt
+        for stmt in source.tree.body
+        if isinstance(stmt, ast.FunctionDef) and stmt.name == name
+    )
+
+
+def test_gen_built_helpers_adds_one_helper_per_variant():
+    source = reuse_index.build_source(*_FUNCUTILS)
+    func = _get_func(source, "map_values")
+    helpers = list(reuse_index.gen_built_helpers(source, func, 4))
+    assert [(h.note, h.is_expr) for h in helpers] == [
+        ("", False),
+        ("", True),
+        ("non_null=True", True),
+    ]
+    assert all(h.node is func for h in helpers)
+
+
+def test_gen_built_helpers_skips_a_variant_that_only_forwards():
+    source = reuse_index.build_source("riko/base/_funcutils.py", FORWARD_KWARGS)
+    func = _get_func(source, "call")
+    raw = reuse_index.build_helper(source, func, reuse_index.get_body(func), 0)
+    expected = [] if raw is None else [raw]
+    assert list(reuse_index.gen_built_helpers(source, func, 0)) == expected
+
+
+def test_check_site_skips_a_helper_and_its_own_variants():
+    assert not list(_gen_tags(reuse_index.build_source(*_FUNCUTILS)))

@@ -143,6 +143,10 @@ files) are indexed too, for test sites only. Each lead names the helper and what
 its wildcards bound. Adopt the helper (check 3), or mark a deliberate copy with a
 trailing `# reuse-ok: helper`; a `private: promote?` lead is a private helper wanted
 in another file, a `duplicate helper` lead a second definition of the same body.
+Each lead carries a tier. Tidy may adopt an `exact` lead mechanically. An `idiom`
+lead is a judgment call: adopt it only when the site gets shorter and the types stay
+narrow; otherwise mark `# reuse-ok: helper` or hand it back. A note in the brackets
+is the preset a specialized body assumes, or the idiom's replacement call.
 The `reuse_shapes` section (`reuse_scan.py --shapes`, also in `--leads`; run
 `--all --tests --shapes` for a sweep, or name a root such as `examples`) lists each
 cluster of near-identical dict, call, and literal constructions a changed line
