@@ -269,8 +269,8 @@ def _build_work_items(
     return [item for _, item in ranked]
 
 
-def _get_text(record: _Record, key: str) -> str:
-    """Gets a view record's text under ``key``."""
+def _require_text(record: _Record, key: str) -> str:
+    """Requires a view record's text under ``key``."""
     return require_instance(str, record.get(key), key, error=ValueError)
 
 
@@ -590,7 +590,7 @@ def _build_areas(
             "planUrl": _get_plan_doc_url(snapshot, ref),
             "work": [
                 *_build_work_items(data, snapshot, focus, *own),
-                *({**i, "landsWith": landing[_get_text(i, "id")]} for i in riders),
+                *({**i, "landsWith": landing[_require_text(i, "id")]} for i in riders),
             ],
         }
     cards = {
@@ -774,9 +774,9 @@ def _rank_shelf(row: _Record) -> tuple[bool, int, int, str]:
 
     """
     slices = _get_records(row, "slices")
-    statuses = Counter(_get_text(item, "status") for item in slices)
+    statuses = Counter(_require_text(item, "status") for item in slices)
     left = len(slices) - statuses["complete"] - statuses["deferred"]
-    return left == 0, -statuses["ready"], left, _get_text(row, "id")
+    return left == 0, -statuses["ready"], left, _require_text(row, "id")
 
 
 def _gen_shelf_plans(
@@ -1182,41 +1182,41 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
     focus = require_mapping(doc.get("focus", {}), "focus", error=ValueError)
     areas = _get_records(doc, "areas")
     cards = [card for area in areas for card in _get_records(area, "cards")]
-    phase_ids = [_get_text(phase, "id") for phase in phases]
-    milestone_ids = [_get_text(item, "id") for item in milestones]
-    area_ids = [_get_text(area, "id") for area in areas]
-    card_ids = [_get_text(card, "id") for card in cards]
-    card_refs = {_get_text(card, "ref") for card in cards}
-    next_up = [_get_text(p, "id") for p in phases if p.get("status") == "next_up"]
+    phase_ids = [_require_text(phase, "id") for phase in phases]
+    milestone_ids = [_require_text(item, "id") for item in milestones]
+    area_ids = [_require_text(area, "id") for area in areas]
+    card_ids = [_require_text(card, "id") for card in cards]
+    card_refs = {_require_text(card, "ref") for card in cards}
+    next_up = [_require_text(p, "id") for p in phases if p.get("status") == "next_up"]
     focus_status = next(
         (p.get("status") for p in phases if p.get("id") == focus.get("phase")), None
     )
     focus_phase, focus_milestone = focus.get("phase"), focus.get("milestone")
     needs = [
-        (_get_text(card, "ref"), need)
+        (_require_text(card, "ref"), need)
         for card in cards
         for need in require_listlike(card.get("needs", ()), "needs", error=ValueError)
     ]
     named = [
-        (_get_text(item, "id"), prerequisite.get("card"))
+        (_require_text(item, "id"), prerequisite.get("card"))
         for item in milestones
         for key in ("prerequisites", "enables")
         for prerequisite in _get_records(item, key)
     ]
     ends = [
-        _get_text(edge, key)
+        _require_text(edge, key)
         for edge in _get_records(doc, "areaEdges")
         for key in ("upstream", "downstream")
     ]
     plans = [*_get_records(doc, "plans"), *_get_records(doc, "lanes")]
     shelved = {
-        _get_text(plan, "id"): [
-            _get_text(s, "id") for s in _get_records(plan, "slices")
+        _require_text(plan, "id"): [
+            _require_text(s, "id") for s in _get_records(plan, "slices")
         ]
         for plan in plans
     }
     plan_ends = [
-        (plan_id, _get_text(edge, key))
+        (plan_id, _require_text(edge, key))
         for plan, plan_id in zip(plans, shelved, strict=True)
         for edge in _get_records(plan, "edges")
         for key in ("upstream", "downstream")
@@ -1228,7 +1228,7 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
     )
 
     for phase, phase_id in zip(phases, phase_ids, strict=True):
-        work = (_get_text(item, "id") for item in _get_records(phase, "work"))
+        work = (_require_text(item, "id") for item in _get_records(phase, "work"))
         yield from _gen_duplicates(f"phase {phase_id} work", *work)
 
     if focus_phase not in phase_ids:
@@ -1250,7 +1250,8 @@ def gen_forward_track_problems(doc: _Record) -> Iterator[str]:
         if card is not None and card not in card_ids
     )
     yield from (
-        f"milestone {_get_text(item, 'id')} follows unknown milestone {item['after']}"
+        f"milestone {_require_text(item, 'id')} follows unknown milestone "
+        f"{item['after']}"
         for item in milestones
         if "after" in item and item["after"] not in milestone_ids
     )

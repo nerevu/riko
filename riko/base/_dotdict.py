@@ -68,8 +68,8 @@ def _is_digits(value: str) -> bool:
     return value.isascii() and value.isdigit()
 
 
-def _index(path: str, count: int) -> int | None:
-    """Gets the index an all-ASCII-digit ``path`` names, else ``None``."""
+def _parse_index(path: str, count: int) -> int | None:
+    """Parses the index an all-ASCII-digit ``path`` names, else ``None``."""
     digits = path.lstrip("0") or "0"
     is_digits = _is_digits(path)
 
@@ -97,7 +97,7 @@ def _walk(value: object, *path: str) -> object:
         elif is_known_sequence(value):
             matched = (is_mapping(v) and match_key(v, head) is not None for v in value)
 
-            if (index := _index(head, len(value))) is not None:
+            if (index := _parse_index(head, len(value))) is not None:
                 found = _walk(value[index], *rest)
             elif not _is_digits(head) and all(matched):
                 found = _walk([_walk(v, head) for v in value], *rest)
@@ -122,7 +122,7 @@ def _rewrite(value: object, leaf: object, *path: str) -> object:
     if is_known_sequence(value) and path:
         head, *rest = path
 
-        if (index := _index(head, len(value))) is None:
+        if (index := _parse_index(head, len(value))) is None:
             msg = f"Left a sequence of {len(value)} unchanged: {head!r} is not an index"
             logger.warning(msg + " in range")
             result = MISSING

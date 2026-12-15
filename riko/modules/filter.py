@@ -62,10 +62,6 @@ COMBINE_BOOLEAN = {"and": all, "or": any}
 ALLOW_INF = False
 
 
-def _numeric_operand(value: Decimal) -> bool:
-    return value.is_finite() or (ALLOW_INF and value.is_infinite())
-
-
 def _ordered[T](
     compare: Callable[[Decimal | str, Decimal | str], bool],
 ) -> Callable[[T, T], bool]:
@@ -81,10 +77,11 @@ def _ordered[T](
     tokens compare as strings). ``nan`` is never numeric — it is unordered and
     ``Decimal`` raises when comparing it.
     """
+    _is_numeric = lambda value: value.is_finite() or (ALLOW_INF and value.is_infinite())
 
     def wrapped(*args: T) -> bool:
         casted = [cast_decimal(arg, MISSING) for arg in args]
-        numeric = [c for c in casted if isinstance(c, Decimal) and _numeric_operand(c)]
+        numeric = [c for c in casted if isinstance(c, Decimal) and _is_numeric(c)]
         is_numeric = len(numeric) == len(args)
         operands: Iterable[Decimal | str] = numeric if is_numeric else map(str, args)
         return compare(*operands)

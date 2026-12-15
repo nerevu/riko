@@ -95,15 +95,6 @@ def _names_workflow(annotation: ast.expr | None) -> bool:
     return names
 
 
-def _get_workflow_helpers(tree: ast.Module) -> frozenset[str]:
-    """Collects the functions whose return annotation names a ``Workflow``."""
-    return frozenset(
-        node.name
-        for node in ast.walk(tree)
-        if isinstance(node, FUNCTION_NODES) and _names_workflow(node.returns)
-    )
-
-
 def _holds_workflow(value: ast.expr | None, *helpers: str) -> bool:
     """
     Detects a value expression that produces a ``Workflow``.
@@ -234,7 +225,11 @@ def gen_binding_lines(source: str, *, is_python: bool = True) -> Iterator[int]:
     """
     if is_python:
         tree = ast.parse(source)
-        helpers = _get_workflow_helpers(tree)
+        helpers = frozenset(
+            node.name
+            for node in ast.walk(tree)
+            if isinstance(node, FUNCTION_NODES) and _names_workflow(node.returns)
+        )
         code_lines = _gen_tree_lines(tree, *helpers)
         lines = {*code_lines, *_gen_doctest_lines(tree, *helpers)}
     else:

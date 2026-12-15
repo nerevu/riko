@@ -114,7 +114,7 @@ class Snapshot(NamedTuple):
     version: str | None = None
 
 
-def _escape(text: str) -> str:
+def _escape_pipes(text: str) -> str:
     """Escapes a table cell's pipes."""
     return text.replace("|", r"\|")
 
@@ -130,7 +130,7 @@ def _get_label(data: PlanningData, ref: str, shown: str | None = None) -> str:
 def _link(data: PlanningData, ref: str, doc: str, shown: str | None = None) -> str:
     """Gets a ref's label linked to its Markdown home, relative to ``doc``."""
     section = data.sections.get(ref)
-    label = _escape(_get_label(data, ref, shown))
+    label = _escape_pipes(_get_label(data, ref, shown))
 
     if section is None:
         href = ""
@@ -209,14 +209,14 @@ def _render_track(data: PlanningData, doc: str, track: str) -> str:
                 f"{label} (proposed)" if node.proposed else label,
                 _get_word(data, node.id),
                 _get_day(data.get_landed(node.id)),
-                _escape(", ".join(unlocks)),
+                _escape_pipes(", ".join(unlocks)),
             )
         )
 
     return f"{build_md_table(rows)}\n"
 
 
-def _quote(text: str) -> str:
+def _quote_label(text: str) -> str:
     """Quotes a Mermaid label."""
     return f'"{text.replace('"', "#quot;")}"'
 
@@ -237,14 +237,15 @@ def _render_graph(data: PlanningData, doc: str) -> str:
         areas.setdefault(node.area if node.kind == "phase" else None, []).append(node)
 
     for area, members in sorted(areas.items(), key=lambda pair: pair[0] is None):
-        defs = [f"{ids[n.id]}[{_quote(_get_label(data, n.id))}]" for n in members]
+        defs = [f"{ids[n.id]}[{_quote_label(_get_label(data, n.id))}]" for n in members]
 
         if area is None:
             lines.extend(f"    {line}" for line in defs)
         else:
             section = data.sections.get(area)
             title = area if section is None or section.title is None else section.title
-            lines.append(f"    subgraph a_{_UNSAFE.sub('_', area)}[{_quote(title)}]")
+            _id = _UNSAFE.sub("_", area)
+            lines.append(f"    subgraph a_{_id}[{_quote_label(title)}]")
             lines.extend(f"        {line}" for line in defs)
             lines.append("    end")
 
@@ -285,8 +286,8 @@ def _render_lanes(data: PlanningData, doc: str) -> str:
         rows.append(
             (
                 _link(data, lane.id, doc),
-                "" if lane.owner is None else _escape(lane.owner),
-                "" if lane.trigger is None else _escape(lane.trigger),
+                "" if lane.owner is None else _escape_pipes(lane.owner),
+                "" if lane.trigger is None else _escape_pipes(lane.trigger),
                 ", ".join(dict.fromkeys(hosts)),
                 _get_word(data, lane.id),
             )
