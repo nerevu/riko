@@ -889,7 +889,10 @@ CLASS_HISTORY = {
             "config, not line-scannable); 2afc4ca4 (12-09 release check said a gating "
             "slice gates no milestone; a second dependency graph, not line-scannable); "
             "d11b0917 (12-10 `is_lifecycle_factory` rejected a partial of a decorated "
-            "factory; `_gen_wrapper_chain` stopped at a partial; not line-scannable)"
+            "factory; `_gen_wrapper_chain` stopped at a partial; not line-scannable); "
+            "<[DEV] Check async-extra imports in lint --tests> (12-15 a test's "
+            "type-only anyio import failed a rule only a CI grep ran; now a `lint "
+            "--tests` check)"
         ),
         (
             "no shared cause: reread the cited fix and its regression test when a "

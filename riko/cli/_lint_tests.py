@@ -29,6 +29,10 @@ A strict ``xfail`` mark in a test file or helper, whether a decorator, a
 ``pytest.param`` mark, or a module-level constant, names the exception it fails with
 today in ``raises=``.
 
+No file under the suite imports ``anyio``, ``asyncer``, or ``httpx`` directly, not even
+for a type annotation: the async extra is optional, so async primitives come from
+``riko.bado._backend``.
+
 The ``timeout`` and ``faulthandler_timeout`` globals sit on the ladder too.
 ``faulthandler_timeout`` must be below ``timeout``. A test must never read a tracked
 Markdown or prose file. A check a doc edit would fail belongs in ``manage lint --docs``.
@@ -86,6 +90,7 @@ GLOBAL_BOUNDS: Final = ("timeout", "faulthandler_timeout")
 DOC_SUFFIXES: Final = (".md", ".rst")
 DOC_DIRS: Final[frozenset[str]] = frozenset({"_docs", "docs"})
 DOC_OPENERS: Final[frozenset[str]] = frozenset({"Path", "open"})
+ASYNC_EXTRA: Final[frozenset[str]] = frozenset({"anyio", "asyncer", "httpx"})
 
 REPO_ROOTS: Final[frozenset[str]] = frozenset(
     {"ROOT_DIR", "DOCS_DIR", "PACKAGE_DIR", "TESTS_DIR", "__file__"}
@@ -552,6 +557,26 @@ def _gen_xfail_issues(path: Path, tree: ast.Module) -> Iterator[LayoutIssue]:
             yield LayoutIssue(path, node.lineno, message)
 
 
+def _gen_async_extra_issues(path: Path, tree: ast.Module) -> Iterator[LayoutIssue]:
+    """Finds the imports in one file that name an async-extra package directly."""
+    for node in gen_instances(ast.walk(tree), (ast.Import, ast.ImportFrom)):
+        match node:
+            case ast.Import(names=names):
+                modules = [alias.name for alias in names]
+            case ast.ImportFrom(module=str(module), level=0):
+                modules = [module]
+            case _:
+                modules = []
+
+        for module in modules:
+            if module.partition(".")[0] in ASYNC_EXTRA:
+                message = (
+                    f"imports {module} directly; the async extra is optional, "
+                    "so import async primitives from riko.bado._backend"
+                )
+                yield LayoutIssue(path, node.lineno, message)
+
+
 def _gen_idle_async_issues(path: Path, tree: ast.Module) -> Iterator[LayoutIssue]:
     """
     Finds the ``async def`` tests in one file that await nothing.
@@ -841,7 +866,8 @@ def gen_layout_issues(tests_dir: Path, backstop: Seconds) -> Iterator[LayoutIssu
     Beyond the layout, each bound in a test or shared helper must sit on the bound
     ladder and nest inside its outer bound, each ``subprocess`` call must set a
     timeout, each strict ``xfail`` mark must set ``raises=``, each ``async def`` test
-    must await something, and no test may read a tracked doc.
+    must await something, no test may read a tracked doc, and no file, fixtures
+    included, may import an async-extra package directly.
 
     Args:
         tests_dir: The suite's root folder (``tests``).
@@ -864,6 +890,9 @@ def gen_layout_issues(tests_dir: Path, backstop: Seconds) -> Iterator[LayoutIssu
 
     for path in sorted(tests_dir.glob("_*.py")):
         yield from _gen_helper_issues(path, backstop)
+
+    for path in sorted(tests_dir.rglob("*.py")):
+        yield from _gen_async_extra_issues(path, load_ast(path))
 
     for tier in TIERS:
         if (tests_dir / tier).is_dir():

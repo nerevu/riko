@@ -53,6 +53,12 @@ _ROW_MARK = (
 _DOC_READ = "tests never read tracked docs: {}; check it in manage lint --docs"
 _STRICT = "pytest.mark.xfail(strict=True)"
 _NO_RAISES = "strict xfail sets no raises=; name the exception it fails with today"
+
+_ASYNC_EXTRA = (
+    "imports {} directly; the async extra is optional, "
+    "so import async primitives from riko.bado._backend"
+)
+
 _PARAMETRIZE = '@pytest.mark.parametrize("v", {})'
 
 _BOUND_FRAGMENTS = (
@@ -218,6 +224,11 @@ MISPLACED_FILES = [
         "unexpected folder; tests live in public, internal, functional",
         id="stray-folder",
     ),
+    pytest.param(
+        {"typing__probe.py": "def f():\n    import httpx\n"},
+        _ASYNC_EXTRA.format("httpx"),
+        id="fixture-async-extra-import",
+    ),
 ]
 
 
@@ -334,6 +345,11 @@ IN_FILE_DEPARTURES = [
         "public tests import supported names: _hidden",
         id="private-import",
     ),
+    pytest.param(
+        "\nif TYPE_CHECKING:\n    from anyio.abc import TaskGroup\n",
+        _ASYNC_EXTRA.format("anyio.abc"),
+        id="type-only-async-extra-import",
+    ),
     *BOUND_CASES,
 ]
 
@@ -383,6 +399,12 @@ HELPER_BOUND_CASES = [
         id="subprocess",
     ),
     pytest.param(f"X_PENDING = {_STRICT}\n", [_NO_RAISES], id="xfail-constant"),
+    pytest.param(
+        "try:\n    import asyncer\nexcept ImportError:\n    asyncer = None\n",
+        [_ASYNC_EXTRA.format("asyncer")],
+        id="guarded-async-extra-import",
+    ),
+    pytest.param("from riko.bado._backend import fail_after\n", [], id="backend"),
 ]
 
 
