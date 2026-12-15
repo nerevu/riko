@@ -308,7 +308,7 @@ migration order, not a second runtime roadmap:
 | [lazy-operators · Feed-native truncate, filter, union, and uniq](#11-implementation-order) |  | Planned |
 | [bounded-reducers · Bounded tail, count, and sum reducers](#11-implementation-order) |  | Planned |
 | [send-receive · Send and receive streaming mechanics](#11-implementation-order) | R7.pubsub | Planned |
-| [bounded-split · Bounded split implementation](#11-implementation-order) | R7.fan-in | Planned |
+| [bounded-split · Bounded split implementation](#11-implementation-order) | R7.fan-in | Complete |
 | [streaming-write · StreamEncoder and streaming WriteNode](#11-implementation-order) | R5C | Planned |
 | [legacy-seams · Other eligible modules and legacy-seam minimization](#11-implementation-order) | R10.cleanup | Planned |
 | [batch-representation · Pipeline batch representation optimization](#11-implementation-order) | R8.batching | Planned |
