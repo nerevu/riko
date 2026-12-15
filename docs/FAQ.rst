@@ -698,7 +698,7 @@ or ``inf``.
   type, such as whether a stream can be closed (``512``).
 - ``RIKO_RETURN_KINDS_CACHE_SIZE``: how many pipe functions' inferred return kinds
   (a stream or a single value) are remembered (``256``).
-- ``RIKO_BENCHMARK_DELAY`` and ``RIKO_BENCHMARK_WORKERS``: the ``benchmark`` script's
+- ``RIKO_BENCHMARK_DELAY`` and ``RIKO_BENCHMARK_WORKER_CNT``: the ``benchmark`` script's
   per-item delay (``0.1``) and worker count (``0``, one per item).
 
 Why does a pipeline see no items the second time?

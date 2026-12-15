@@ -183,8 +183,9 @@ new permanent bullet here.
   held for a consumer), or `*_cache_size`. Its minimum is the smallest value that still
   makes progress: `1` for a `limit` or a tee's `buffer`, `0` (unbuffered handoff) for a
   stream's `buffer`. A *count* says how many things to create or take: plain `int`,
-  never infinite, named for the thing counted (`workers`, `threads`, `count`, `stop`),
-  never `limit` or `buffer`. A name implies its type.
+  never infinite, named for the thing counted (`worker_cnt`, `threads`, `count`,
+  `stop`), never `limit` or `buffer`; a plural noun names the objects themselves. A
+  name implies its type.
 - **One-line conditional expressions only** — use `a if cond else b` only when it
   fits on one line; otherwise bind a named variable with a plain `if`/`else`
   statement and use the name. Never splice a multi-line conditional dict into a

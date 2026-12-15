@@ -194,7 +194,7 @@ class Settings:
     strict_check_cache_size: Limit = 512
     return_kinds_cache_size: Limit = 256
     benchmark_delay: float = 0.1
-    benchmark_workers: int = 0
+    benchmark_worker_cnt: int = 0
     branch_buffer: Limit = 1024
 
 
@@ -388,8 +388,11 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         benchmark_delay=_env_float(
             source, "RIKO_BENCHMARK_DELAY", defaults.benchmark_delay
         ),
-        benchmark_workers=_env_int(
-            source, "RIKO_BENCHMARK_WORKERS", defaults.benchmark_workers, minimum=0
+        benchmark_worker_cnt=_env_int(
+            source,
+            "RIKO_BENCHMARK_WORKER_CNT",
+            defaults.benchmark_worker_cnt,
+            minimum=0,
         ),
         branch_buffer=_env_bound(
             source, "RIKO_BRANCH_BUFFER", defaults.branch_buffer, minimum=1

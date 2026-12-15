@@ -580,7 +580,7 @@ run each command's `__main__` block, and the example scripts that register modul
 also cut the `test_demo` matrix to a four-row diagonal, set the benchmark's simulated
 I/O wait from `RIKO_BENCHMARK_DELAY`, and refit loose bounds from measured durations.
 `test_benchmark` also caps the benchmark's worker pools at two through
-`RIKO_BENCHMARK_WORKERS` (uncapped by default, so benchmark numbers stay comparable
+`RIKO_BENCHMARK_WORKER_CNT` (uncapped by default, so benchmark numbers stay comparable
 across commits): ten spawned processes each re-importing riko pushed the subprocess past
 its 5 s bound when every tox environment ran in parallel.
 

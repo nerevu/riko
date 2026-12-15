@@ -347,7 +347,7 @@ class TestBenchmark:
     def test_benchmark(self):
         env = os.environ | {
             "RIKO_BENCHMARK_DELAY": "0.001",
-            "RIKO_BENCHMARK_WORKERS": "2",
+            "RIKO_BENCHMARK_WORKER_CNT": "2",
         }
         ran = run_module(
             "benchmark", entry_point=True, env=env, timeout=_BENCHMARK_TIMEOUT

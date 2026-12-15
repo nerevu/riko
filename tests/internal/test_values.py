@@ -1043,7 +1043,9 @@ ENV_OVERRIDES = [
     pytest.param("RIKO_FETCH_TIMEOUT", "-1", "fetch_timeout", 30.0, id="fetch-neg"),
     pytest.param("RIKO_FETCH_TIMEOUT", "0", "fetch_timeout", 30.0, id="fetch-0"),
     pytest.param("RIKO_BENCHMARK_DELAY", "0", "benchmark_delay", 0.0, id="delay-0"),
-    pytest.param("RIKO_BENCHMARK_WORKERS", "2", "benchmark_workers", 2, id="workers"),
+    pytest.param(
+        "RIKO_BENCHMARK_WORKER_CNT", "2", "benchmark_worker_cnt", 2, id="worker-cnt"
+    ),
     pytest.param(
         "RIKO_PARSED_DATE_CACHE_SIZE",
         "0",

@@ -17,7 +17,8 @@
 > semantics. [bado-anyio-alignment.md](bado-anyio-alignment.md) owns the
 > helper-replacement decision rule and the `_start_pool` memory-stream instrumentation
 > that specializes this plan to its audit. [testing.md](testing.md) owns
-> `test_benchmark`'s test-side knobs (`RIKO_BENCHMARK_DELAY`, `RIKO_BENCHMARK_WORKERS`).
+> `test_benchmark`'s test-side knobs (`RIKO_BENCHMARK_DELAY`,
+> `RIKO_BENCHMARK_WORKER_CNT`).
 > [cli.md](cli.md) owns the Click command contract any new command uses.
 > [release-readiness.md](release-readiness.md) and [extensibility.md](extensibility.md)
 > consume benchmark evidence as gates; they do not define how it is produced.
@@ -104,7 +105,7 @@ mixed). **Do not** use internet requests to compare schedulers — network varia
 overwhelms the signal.
 
 The matrix is additive: today's named tests keep their names and lines (§2.2); matrix
-cells get new names. `RIKO_BENCHMARK_DELAY`/`RIKO_BENCHMARK_WORKERS` remain the test
+cells get new names. `RIKO_BENCHMARK_DELAY`/`RIKO_BENCHMARK_WORKER_CNT` remain the test
 suite's knobs ([testing.md](testing.md)), uncapped by default so numbers stay comparable
 across commits.
 

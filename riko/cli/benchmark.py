@@ -41,7 +41,7 @@ type AsyncTest = AsyncFunc[object]
 NUMBER = 1
 LOOPS = 1
 DELAY = settings.benchmark_delay
-WORKERS = settings.benchmark_workers
+WORKER_CNT = settings.benchmark_worker_cnt
 UNION_ID = "union-1"
 
 REGEX_RULE = RegexRawRule(
@@ -74,7 +74,7 @@ files: list[str] = [
 urls: list[str] = [get_path(f) for f in files]
 confs: list[FetchConf] = [FetchConf({"url": url}) for url in urls]
 length: int = len(files)
-pool_length: int = min(length, WORKERS) if WORKERS else length
+pool_length: int = min(length, WORKER_CNT) if WORKER_CNT else length
 iterable: list[float] = [DELAY for _ in files]
 
 items: list[Item] = [{"title": f"a{i}"} for i in range(200)]
@@ -105,13 +105,13 @@ def build_fanin() -> Workflow:
 fanin: Workflow = build_fanin()
 
 
-def get_chunksize(length: int, workers: int) -> int:
+def get_chunksize(length: int, worker_cnt: int) -> int:
     """
     Computes items per worker task, targeting four batches per worker.
 
     Args:
         length: The number of items to spread across the pool.
-        workers: The pool size.
+        worker_cnt: The pool size.
 
     Returns:
         The batch size, never less than one.
@@ -121,7 +121,7 @@ def get_chunksize(length: int, workers: int) -> int:
         (5, 1)
 
     """
-    return (length // (workers * 4)) or 1
+    return (length // (worker_cnt * 4)) or 1
 
 
 def baseline_sync() -> list[None]:
@@ -131,10 +131,10 @@ def baseline_sync() -> list[None]:
 
 def baseline_threads() -> list[None]:
     """Sleeps once per feed across a thread pool."""
-    workers = get_worker_cnt(pool_length)
-    chunksize = get_chunksize(length, workers)
+    worker_cnt = get_worker_cnt(pool_length)
+    chunksize = get_chunksize(length, worker_cnt)
 
-    with ThreadPool(workers) as pool:
+    with ThreadPool(worker_cnt) as pool:
         result = list(pool.imap_unordered(sleep, iterable, chunksize=chunksize))
 
     return result
@@ -142,10 +142,10 @@ def baseline_threads() -> list[None]:
 
 def baseline_procs() -> list[None]:
     """Sleeps once per feed across a process pool."""
-    workers = get_worker_cnt(pool_length, threads=False)
-    chunksize = get_chunksize(length, workers)
+    worker_cnt = get_worker_cnt(pool_length, threads=False)
+    chunksize = get_chunksize(length, worker_cnt)
 
-    with Pool(workers) as pool:
+    with Pool(worker_cnt) as pool:
         result = list(pool.imap_unordered(sleep, iterable, chunksize=chunksize))
 
     return result
