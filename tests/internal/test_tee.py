@@ -11,7 +11,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from riko.bado._aiterutils import aclose_owner
 from riko.bado._async_tee import AsyncTee, AsyncTeeBranch
 from riko.bado._backend import (
     CancelScope,
@@ -23,7 +22,6 @@ from riko.bado._backend import (
 )
 from riko.bado.itertools import alist
 from riko.base._exceptions import PipelineError, PipelineStateError
-from riko.base._iterutils import close_owner
 from riko.base._tee import Tee, TeeLimits, _TeeState
 from tests import async_test
 from tests._streams import (
@@ -178,19 +176,12 @@ _ADEFERRED_CLOSES = [
 
 
 _CLOSE_FAILED = ("closing the source failed", "OSError('close failed')")
-_HAND_OVER_FAILED = (
-    "handing the source close to its owner failed",
-    "RuntimeError('the host has ended')",
-)
 
 
-# Builds the close owner from the list it records owed closes in, and what gets logged.
-_CLOSE_OWNERS = [
-    pytest.param(lambda owed: owed.append, [], id="owner"),
-    pytest.param(lambda _: None, [_CLOSE_FAILED], id="no-owner"),
-    pytest.param(
-        lambda _: refuse_start, [_HAND_OVER_FAILED, _CLOSE_FAILED], id="refusing-owner"
-    ),
+# Whether the tee gets an on_failure hook, and what gets logged.
+_FAILURE_HOOKS = [
+    pytest.param(True, [], id="hook"),
+    pytest.param(False, [_CLOSE_FAILED], id="no-hook"),
 ]
 
 
@@ -528,21 +519,15 @@ class TestTee:
         assert not thread.is_alive()
         assert (results, log) == ([[]], _PULL_CLOSE)
 
-    @pytest.mark.parametrize(("build_owner", "logged"), _CLOSE_OWNERS)
-    def test_a_failing_deferred_close_reaches_the_close_owner(
-        self, build_owner, logged, riko_warnings
+    @pytest.mark.parametrize(("hooked", "logged"), _FAILURE_HOOKS)
+    def test_a_deferred_source_close_failure_reaches_on_failure(
+        self, hooked, logged, riko_warnings
     ):
-        """The blocked reader hands a failing source close to its owner, or logs it."""
-        gate, log, results, owed = threading.Event(), [], [], []
+        """The blocked reader hands a source close failure to on_failure, or logs it."""
+        gate, log, results, failures = threading.Event(), [], [], []
         failure = OSError("close failed")
         source = _Source([0, 1], log, gate=gate, close_error=failure)
-        token = close_owner.set(build_owner(owed))
-
-        try:
-            tee = Tee(source)
-        finally:
-            close_owner.reset(token)
-
+        tee = Tee(source, on_failure=failures.append if hooked else None)
         first, _ = tee.branch(), tee.branch()
 
         thread = _start(partial(list, first), results)
@@ -559,14 +544,7 @@ class TestTee:
         assert [
             (r.getMessage(), repr(r.exc_info[1])) for r in riko_warnings.records
         ] == logged
-        assert len(owed) == int(not logged)
-
-        for close in owed:
-            with pytest.raises(OSError, match="close failed") as raised:
-                close()
-
-            assert raised.value is failure
-
+        assert failures == ([failure] if hooked else [])
         assert (results, log) == ([[]], _PULL_CLOSE)
 
     def test_closing_a_waiting_branch_ends_it_promptly(self):
@@ -1216,43 +1194,32 @@ class TestAsyncTee:
         assert (results, item.copies) == ([item], 0)
         await tee.aclose()
 
-    @pytest.mark.parametrize(("build_owner", "logged"), _CLOSE_OWNERS)
     @async_test
-    async def test_a_failing_deferred_close_reaches_the_close_owner(
-        self, build_owner, logged, riko_warnings
+    async def test_a_deferred_source_close_failure_reaches_the_reader(
+        self, riko_warnings
     ):
-        """The blocked reader hands a failing source close to its owner, or logs it."""
-        gate, log, results, owed = Event(), [], [], []
+        """The blocked reader closes the source and raises its close failure."""
+        gate, log, raised = Event(), [], []
         failure = OSError("close failed")
         source = _ASource([0, 1], log, gate=gate, close_error=failure)
-        token = aclose_owner.set(build_owner(owed))
-
-        try:
-            tee = AsyncTee(source)
-        finally:
-            aclose_owner.reset(token)
-
+        tee = AsyncTee(source)
         first, _ = tee.branch(), tee.branch()
+
+        async def read() -> None:
+            with pytest.raises(OSError, match="close failed") as caught:
+                await alist(first)
+
+            raised.append(caught.value)
 
         with fail_after(1):
             async with create_task_group() as tg:
-                tg.start_soon(_collect, alist, first, results)
+                tg.start_soon(read)
                 await source.reached.wait()
                 await tee.aclose()
                 gate.set()
 
-        assert [
-            (r.getMessage(), repr(r.exc_info[1])) for r in riko_warnings.records
-        ] == logged
-        assert len(owed) == int(not logged)
-
-        for close in owed:
-            with pytest.raises(OSError, match="close failed") as raised:
-                await close()
-
-            assert raised.value is failure
-
-        assert (results, log) == ([[]], _PULL_CLOSE)
+        assert not riko_warnings.records
+        assert (raised, log) == ([failure], _PULL_CLOSE)
 
     @async_test
     async def test_cancelling_a_waiting_consumer_leaves_siblings_reading(self):

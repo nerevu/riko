@@ -110,12 +110,20 @@ that owns the run's resources for the lifetime of the returned stream, or until 
 consumed or closed stream behaves like any exhausted Python iterator: another `for` loop
 yields nothing and `next(stream, default)` returns the default. Only iterating a started
 stream in the other mode raises `PipelineStateError`. Sync iteration pulls lazily; async
-iteration streams items as they are produced. One exception: under
-`with_execution(concurrency=N)` with `N > 1`, a sync run collects each item's whole
-output on the worker before yielding it, and an async run does so under any item limit
-(an explicit `concurrency`, `1` included, or an explicit `thread`/`inline` executor),
-so a node whose per-item output is unbounded (`forever`) does not stream there; a sync
-run at `concurrency=1` and an async run under the default settings do. `AsyncStream`s
+iteration streams items as they are produced. A mapped node streams each item's output
+in both modes, so a node whose per-item output is unbounded (`forever`) still yields.
+Under a worker pool (sync `with_execution(concurrency=N)` with `N > 1`) or an async
+item limit (an explicit `concurrency`, `1` included, or an explicit `thread`/`inline`
+executor), one result per in-flight item is read ahead, at most the pool's workers or
+the limit's items. Only the process executor collects each item's whole output on the
+worker before yielding it. Under `ordered=False`, an async run interleaves results
+across items as they arrive, while a sync run keeps each item's output contiguous,
+ordered by each item's first result. A node whose pipe runs in the other mode and
+reads its input on a worker thread holds a node thread from a budget
+(`RIKO_NODE_THREADS`) shared by every run on one event loop. A run counts the threads
+its stored workflows hold up front, and raises `InvalidPipelineError` before reading
+when it needs more than the budget, or more than the caller's own open runs leave free.
+`AsyncStream`s
 behave like ordinary async iterators — riko does not detect or recreate a consumed feed.
 (The one-shot `SyncPipe`/`AsyncPipe` instances this section used to describe were
 deleted at v1-cutover step 4, 2026-10-02.)

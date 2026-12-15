@@ -3,7 +3,8 @@
 Per-item work that synchronous and asynchronous executions run on workers.
 
 A mappable node's prepared pipe runs one item at a time on a worker thread or process.
-The node's per-item results come back in envelopes that carry their identities.
+The node's per-item results come back in envelopes that carry their identities. A
+worker process collects an item's whole output and ships it back in one piece.
 """
 
 from __future__ import annotations
@@ -17,13 +18,13 @@ from riko.base._config import as_maxsize
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import compose
+from riko.base._iterutils import maybe_closing
 from riko.definitions._nodes import CallableNode
-from riko.types._enums import Executor
 from riko.types._streams import require_stream
 from riko.types._wrappers import RunsItems
 
 from ._prepared import PreparedNode
-from ._provenance import run_tracked_item
+from ._provenance import gen_result_envelopes
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -36,12 +37,7 @@ if TYPE_CHECKING:
 
     from ._prepared import ExecutionPlan, SyncInterface
 
-__all__ = [
-    "build_item_call",
-    "build_tracked_call",
-    "require_process_safe",
-    "run_pickled_item",
-]
+__all__ = ["build_item_call", "require_process_safe", "run_pickled_item"]
 
 
 @lru_cache(maxsize=as_maxsize(config.pickled_call_cache_size))
@@ -79,7 +75,14 @@ def run_pickled_item[T](
 
     """
     call = typing.cast("ItemCall[T]", _load_call(payload, node_id))  # noqa: TID251
-    return run_tracked_item(call, node_id, identity, envelope)
+    results = call(envelope.value)
+    tracked = gen_result_envelopes(node_id, results, envelope, identity)
+
+    with maybe_closing(tracked):
+        # read in the worker since a generator can't be pickled back to the parent
+        envelopes = list(tracked)
+
+    return envelopes
 
 
 def build_item_call[T](
@@ -128,54 +131,12 @@ def build_item_call[T](
     if isinstance(item_call, RunsItems):
         _call = partial(item_call.run_item, context, extra)
     else:
-        # partial because build_tracked_call pickles for the process pool
+        # partial because the process executor pickles it
         _context = None if isinstance(node.node, CallableNode) else context
         _call = partial(item_call, context=_context, **extra)
 
     call = compose(require_stream, _call, node.module.name)
     return typing.cast("ItemCall[T]", call)  # noqa: TID251
-
-
-def build_tracked_call[T](
-    call: ItemCall[T],
-    executor: Executor = Executor.PROCESS,
-    *,
-    node_id: NodeId,
-    identity: IdentityMode | None = None,
-) -> TrackedCall[T]:
-    """
-    Builds the per-item function a worker pool runs for one mapped node.
-
-    The built function runs ``call`` on an item and wraps each result in an envelope
-    that keeps or derives the item's identity. The node's identity mode decides which.
-
-    Args:
-        call: The node's per-item call with bound configuration and call options.
-
-    Keyword Args:
-        executor: The executor whose pool runs the items.
-        node_id: Id of the node the call belongs to.
-        identity: The node's identity mode.
-
-    Returns:
-        A function that collects one item's resulting envelopes.
-
-    Examples:
-        >>> from riko import Executor
-        >>> from riko.types._feed import _ItemEnvelope
-        >>>
-        >>> envelope = _ItemEnvelope("ab", generation=("s", 0))
-        >>> tracked = build_tracked_call(list, node_id="n")
-        >>> [result.value for result in tracked(envelope)]
-        ['a', 'b']
-
-    """
-    if executor is Executor.PROCESS:
-        func = partial(run_pickled_item, pickle.dumps(call), node_id, identity)
-    else:
-        func = partial(run_tracked_item, call, node_id, identity)
-
-    return func
 
 
 def _build_process_call(
@@ -207,7 +168,8 @@ def _build_process_call(
         try:
             args = (context, node, interface)
             call: ItemCall[object] = build_item_call(*args, **extra)
-            tracked = build_tracked_call(call, node_id=node.node.id, identity=identity)
+            payload = pickle.dumps(call)
+            tracked = partial(run_pickled_item, payload, node.node.id, identity)
         except Exception as error:  # noqa: BLE001
             reason, cause = f"it cannot be pickled ({error})", error
 

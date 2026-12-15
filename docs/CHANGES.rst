@@ -28,14 +28,15 @@ New
   - configure it with ``with_context``, ``with_resource``, ``with_input_schemas``, and
     ``with_execution``
   - share a value, client, or connection across its modules with ``riko.Resource``
-  - cap its runs' ``split`` branches with ``with_execution(overrides={"branch_buffer": …})``,
-    or check them with ``with_execution(strict=True)``
+  - use ``with_execution(overrides={"branch_buffer": …})`` to cap its runs' ``split``
+    branches, or ``with_execution(strict=True)`` to check them
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
   - merge it with other pipelines with ``pipeline.union(*others)``
-  - async ``union`` and ``join`` runs read up to ``with_execution(concurrency=…)``
-    inputs concurrently, and keeps their output order
-  - a run that needs more than ``RIKO_NODE_THREADS`` threads raises before reading
+  - read up to ``with_execution(concurrency=…)`` async ``union`` and ``join`` inputs
+    concurrently
+  - a run raises before reading when it needs more than ``RIKO_NODE_THREADS``
+    threads or more than its caller's open runs leave free
 
 - ``Workflow`` graph (``RikoNode``/``PortEdge``/``Endpoint``) that a ``Pipeline`` runs:
 

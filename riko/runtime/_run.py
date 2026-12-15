@@ -13,16 +13,15 @@ from attrs import define, field
 from riko.bado._aiterutils import maybe_aclosing
 from riko.base._exceptions import PipelineStateError, get_exc_info
 from riko.base._iterutils import maybe_closing, warn_unclosed
-from riko.execution._async_execution import (
-    AsyncExecution,
-    _aclosing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
+from riko.execution._async_execution import AsyncExecution
+from riko.execution._execution import (
+    aclosing_unopened_seed,
+    aclosing_unopened_seed_on_error,
+    closing_unopened_seed,
+    closing_unopened_seed_on_error,
 )
-from riko.execution._execution import closing_unread_seed
 from riko.execution._prepared import ExecutionPlan
-from riko.execution._sync_execution import (
-    SyncExecution,
-    _closing_unopened_seed,  # pyright: ignore[reportPrivateUsage]
-)
+from riko.execution._sync_execution import SyncExecution
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Generator
@@ -49,7 +48,7 @@ def _open_run[T](
     definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
 ) -> Generator[StreamOf[T]]:
     """Sync executes a definition and yields the stream it runs."""
-    with _closing_unopened_seed(seed):
+    with closing_unopened_seed_on_error(seed):
         plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
 
     with SyncExecution(definition.context, settings=definition.settings) as execution:
@@ -64,7 +63,7 @@ async def _aopen_run[T](
     definition: PipelineDefinition[T], dispatcher: Dispatcher, seed: InputLike | None
 ) -> AsyncGenerator[AsyncStreamOf[T]]:
     """Async executes a definition and yields the stream it runs."""
-    async with _aclosing_unopened_seed(seed):
+    async with aclosing_unopened_seed_on_error(seed):
         plan = ExecutionPlan.from_workflow(definition.workflow, dispatcher)
 
     execution = AsyncExecution(definition.context, settings=definition.settings)
@@ -396,7 +395,7 @@ class _PipelineStream[T]:
             self._state = _RunState.CLOSED
 
         if state is _RunState.PENDING:
-            with closing_unread_seed(self.seed):
+            with closing_unopened_seed(self.seed):
                 pass
 
         return given is not None and suppressed
@@ -497,7 +496,7 @@ class _PipelineStream[T]:
             self._state = _RunState.CLOSED
 
         if state is _RunState.PENDING:
-            async with closing_unread_seed(self.seed, is_async=True):
+            async with aclosing_unopened_seed(self.seed):
                 pass
 
         return given is not None and suppressed

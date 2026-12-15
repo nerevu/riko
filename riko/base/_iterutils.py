@@ -1,5 +1,5 @@
 """
-General iterable composition, fan-out, interleaving, and deduplication helpers.
+Iterable composition, fan-out, interleaving, pool mapping, and deduplication helpers.
 
 Examples:
     Basic usage::
@@ -12,31 +12,24 @@ Examples:
         >>> list(stream), f.closed
         (['HI'], True)
 
-Attributes:
-    close_owner: Takes over an execution's close: runs the close at once in the calling
-        thread and catches a close's failure. The execution then raises the failure (if
-        any) on exit.
-
-        A ``Tee`` reads ``close_owner`` when created. If the tee closes while a branch
-        is reading the tee's source, the tee hands over the source's close once that
-        read ends. Without a ``close_owner``, the tee closes the source itself and only
-        logs a failure.
-
 """
 
 from __future__ import annotations
 
 import warnings
-from contextvars import ContextVar
+from collections import deque
+from collections.abc import Collection
+from functools import partial
 from inspect import isawaitable
-from itertools import chain, dropwhile, takewhile
+from itertools import chain, dropwhile, islice, takewhile
+from queue import SimpleQueue
 from types import GeneratorType
 from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
 
 from ._exceptions import InvalidPipelineError, PipelineError
 from ._guards import (
     ASYNC_CLEANUP_MSG,
-    ASYNC_CLOSE_MSG,
+    ASYNC_CLOSER_MSG,
     get_async_closer,
     get_sync_closer,
     is_known_sequence,
@@ -55,17 +48,16 @@ if TYPE_CHECKING:
         Mapping,
         Sequence,
     )
+    from concurrent.futures import Executor, Future
     from logging import Logger
 
     from riko.types._io import Closable
     from riko.types._streams import AnyIterable
     from riko.types._wrappers import Func
 
+    from ._config import Limit
+
 logger: Logger = get_logger(__name__)
-
-type CloseOwner = Callable[[Callable[[], object]], None]
-
-close_owner: ContextVar[CloseOwner | None] = ContextVar("close_owner", default=None)
 
 
 def gen_instances[T](
@@ -524,6 +516,32 @@ def sort_stably[T](items: Iterable[T]) -> tuple[T, ...]:
     return tuple(result)
 
 
+def peek[T](source: Iterable[T], n: int) -> tuple[tuple[T, ...], Iterator[T]]:
+    """
+    Reads up to ``n`` items from ``source`` without losing them.
+
+    Closing the resulting iterator does not close ``source``.
+
+    Args:
+        source: An iterable.
+        n: The most items to read ahead.
+
+    Returns:
+        The items read ahead, and an iterator over ``source``.
+
+    Examples:
+        >>> head, stream = peek(iter("abc"), 2)
+        >>> head, list(stream)
+        (('a', 'b'), ['a', 'b', 'c'])
+        >>> peek([], 2)[0]
+        ()
+
+    """
+    stream = iter(source)
+    head = tuple(islice(stream, n))
+    return head, chain(head, stream)
+
+
 def unzip[T, U](pairs: Iterable[tuple[T, U]]) -> tuple[list[T], list[U]]:
     """
     Splits pairs into a list of first elements and a list of second elements.
@@ -917,8 +935,8 @@ class auto_close[T]:  # noqa: N801
 
     Closes each closable on exhaustion, an early close, or an exception. Also closes
     ``source`` if it is closable. A ``close`` before the first read releases everything.
-    A value with no close (including ``None``) is skipped. A closed wrapper is
-    exhausted, as a closed generator is.
+    Skips values with no closer (including ``None``). Once closed, the wrapper yields
+    nothing more, like a closed generator.
 
     Use ``maybe_closing`` instead when the handle is consumed inside one ``with`` block.
     This wrapper is for a handle whose consumption is deferred.
@@ -934,7 +952,7 @@ class auto_close[T]:  # noqa: N801
 
     Keyword Args:
         bridge: Runs an awaitable to completion on an event loop. When given, a value
-            whose only close is async closes through it.
+            that can only be closed asynchronously closes through it.
 
     Warns:
         ResourceWarning: If a wrapper holding a resource (not just generators or other
@@ -989,7 +1007,7 @@ class auto_close[T]:  # noqa: N801
                 closer = get_async_closer(value)
 
                 if closer is not None and self.bridge is None:
-                    raise InvalidPipelineError(ASYNC_CLOSE_MSG)
+                    raise InvalidPipelineError(ASYNC_CLOSER_MSG)
 
             if closer is not None:
                 yield closer
@@ -1001,8 +1019,8 @@ class auto_close[T]:  # noqa: N801
         bridge: Callable[[Awaitable[object]], object] | None = None,
     ) -> None:
         self.source: Iterator[T] = iter(source)
-        owned = unique_everseen((source, *closables), id)
-        kept = (value for value in owned if value is not self.source)
+        distinct = unique_everseen((source, *closables), id)
+        kept = (value for value in distinct if value is not self.source)
         self.closables: tuple[object, ...] = tuple(kept)
         self.bridge: Callable[[Awaitable[object]], object] | None = bridge
         self._open = [True]
@@ -1116,7 +1134,7 @@ class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
         self.value = value
 
         if get_sync_closer(value) is None and get_async_closer(value) is not None:
-            raise InvalidPipelineError(ASYNC_CLOSE_MSG)
+            raise InvalidPipelineError(ASYNC_CLOSER_MSG)
 
     def __enter__(self) -> T:
         return self.value
@@ -1131,3 +1149,180 @@ class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
 
         if result is not None:
             require_value(result, ASYNC_CLEANUP_MSG)
+
+
+def _close_result[R](future: Future[R]) -> None:
+    """Closes a finished future's unread result and logs failures."""
+    close = None
+
+    if not future.cancelled() and future.exception() is None:
+        close = get_sync_closer(future.result())
+
+    if close is not None:
+        try:
+            close()
+        except Exception as failure:  # noqa: BLE001 (no reader is left to raise it to)
+            log_failures("closing a read-ahead result", failure)
+
+
+def _close_read_ahead[R](futures: Iterable[Future[R]]) -> None:
+    """
+    Closes read-ahead work no consumer will read.
+
+    Cancels work not yet started. Work already running closes its result when it
+    finishes. Closing never waits on a busy worker.
+    """
+    for future in futures:
+        if not future.cancel():
+            future.add_done_callback(_close_result)
+
+
+# Python 3.14: replace with `pool.map(func, source, buffersize=window)`
+def imap[T, R](
+    pool: Executor, func: Callable[[T], R], source: Iterable[T], buffer: Limit
+) -> Iterator[R]:
+    """
+    Generates ``func``'s results over ``source`` on ``pool``, in source order.
+
+    Like ``multiprocessing.Pool.imap``, but for an ``Executor``. Unlike
+    ``Executor.map``, maps lazily and pulls at most ``buffer`` items ahead. Closing the
+    resulting stream early either cancels read-ahead work, or closes its results once
+    they finish.
+
+    Examples:
+        >>> from concurrent.futures import ThreadPoolExecutor
+        >>>
+        >>> with ThreadPoolExecutor(2) as pool:
+        ...     list(imap(pool, abs, [-1, -2, -3], 2))
+        [1, 2, 3]
+
+    """
+    pending: deque[Future[R]] = deque()
+
+    try:
+        for item in source:
+            pending.append(pool.submit(func, item))
+
+            if len(pending) >= buffer:
+                yield pending.popleft().result()
+
+        while pending:
+            yield pending.popleft().result()
+    finally:
+        _close_read_ahead(pending)
+
+
+def imap_unordered[T, R](
+    pool: Executor, func: Callable[[T], R], source: Iterable[T], buffer: Limit
+) -> Iterator[R]:
+    """
+    Generates ``func``'s results over ``source`` on ``pool``, as they finish.
+
+    Like ``multiprocessing.Pool.imap_unordered``, but for an ``Executor``. Unlike
+    ``as_completed``, maps lazily and pulls at most ``buffer`` items ahead. Closing the
+    resulting stream early either cancels read-ahead work, or closes its results once
+    they finish.
+
+    Examples:
+        >>> from concurrent.futures import ThreadPoolExecutor
+        >>>
+        >>> with ThreadPoolExecutor(2) as pool:
+        ...     sorted(imap_unordered(pool, abs, [-1, -2, -3], 2))
+        [1, 2, 3]
+
+    """
+    done: SimpleQueue[Future[R]] = SimpleQueue()
+    pending: set[Future[R]] = set()
+
+    try:
+        for item in source:
+            future = pool.submit(func, item)
+            pending.add(future)
+            future.add_done_callback(done.put)
+
+            if len(pending) >= buffer:
+                future = done.get()
+                pending.discard(future)
+                yield future.result()
+
+        while pending:
+            future = done.get()
+            pending.discard(future)
+            yield future.result()
+    finally:
+        _close_read_ahead(pending)
+
+
+def _start_stream[T, S](func: Callable[[T], Iterable[S]], item: T) -> Iterable[S]:
+    """
+    Starts ``func(item)``'s stream by reading its first result.
+
+    A lazy stream (e.g., a fetch) does no work until it is read. Inside a worker pool,
+    this does that work on the worker instead of in the consumer. The consumer then
+    reads the rest. Closes an empty or failing stream right away. Returns collections as
+    is since they are already built (and can stay picklable).
+
+    Returns:
+        The stream, first result included, or the collection ``func`` returned.
+
+    Examples:
+        >>> stream = _start_stream(lambda x: iter([x, x * 2]), 3)
+        >>> list(stream)
+        [3, 6]
+        >>> _start_stream(lambda x: [x], 3)
+        [3]
+
+    """
+    results = func(item)
+
+    if not isinstance(results, Collection):
+        stream = auto_close(results)
+        rest = peek(stream, 1)[1]
+        results = auto_close(rest, stream)
+
+    return results
+
+
+def flat_map[T, S](
+    func: Callable[[T], Iterable[S]],
+    source: Iterable[T],
+    *,
+    ordered: bool = True,
+    pool: Executor,
+    buffer: Limit,
+) -> Iterator[S]:
+    """
+    Maps ``func`` over ``source`` on a worker pool and flattens the per-item results.
+
+    Pulls the source no more than ``buffer`` items ahead. Mapped streams can share one
+    pool and chain freely. Closing the resulting stream early cancels read-ahead work,
+    or closes its results once they finish. A worker reads only the first result of
+    each item's stream. It reads the rest as the resulting stream is read.
+
+    Args:
+        func: Returns the results for one item.
+        source: The items to map.
+
+    Keyword Args:
+        ordered: Whether items keep source order (default: True).
+        pool: Runs the item calls.
+        buffer: The most items read ahead of the consumer (``math.inf`` for no bound).
+
+    Yields:
+        Each result item, in source order when ``ordered`` and in completion order
+        otherwise.
+
+    Examples:
+        >>> from concurrent.futures import ThreadPoolExecutor
+        >>>
+        >>> with ThreadPoolExecutor(2) as pool:
+        ...     list(flat_map(lambda x: [x, x], [1, 2], pool=pool, buffer=2))
+        [1, 1, 2, 2]
+
+    """
+    mapper = imap if ordered else imap_unordered
+    mapped = mapper(pool, partial(_start_stream, func), source, buffer)
+
+    with maybe_closing(mapped):
+        for results in mapped:
+            yield from results

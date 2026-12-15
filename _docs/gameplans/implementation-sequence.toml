@@ -168,6 +168,7 @@ slices = [
   ], flips = [
     "tests/public/test_modules.py::TestReceive::test_async_receive_without_a_publisher_stops_after_max_wait",
     "tests/public/test_pipeline.py::TestPipelineSubscriptions::test_a_finished_publisher_leaves_the_subscription_open",
+    "tests/internal/test_concurrency.py::TestThreadBudget::test_async_tasks_waiting_on_each_others_threads_raise",
   ] },
   { id = "output-types", scheduled_after = ["planning-data.data-tomls", "M1"] },
   { id = "seed-handoff", scheduled_after = ["R7.fan-in", "M1"] },
@@ -178,7 +179,9 @@ slices = [
     "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises",
     "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream",
     "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup",
+    "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers",
   ] },
+  { id = "sync-fan-in", scheduled_after = ["M1"] },
 ]
 decisions = [
   { id = "task-group", settled = 2026-11-14 },

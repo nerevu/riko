@@ -1192,7 +1192,7 @@ adaptation helpers live in `riko/execution/_adapt.py` (regressions in
    bounded/executor mechanics") therefore no longer owes a bounded channel at this
    boundary. Its `collections.py` half is done: the sync executor/pool mechanics live in
    `riko/execution/_pools.py` (`PoolHandle`/`open_pool` with the bounded
-   ordered/unordered windows, since replaced by `_PoolLifetime`; `get_worker_cnt` is in
+   ordered/unordered windows, since replaced by `WorkerPool`; `get_worker_cnt` is in
    `riko/base/_config.py`), consumed by the surviving `SyncPipe`/`SyncCollection` until
    their deletion and by `with_execution(...)` after; the async bounded mapping already
    lived in `riko/bado/itertools.py`. Pool characterization tests are
@@ -1831,7 +1831,7 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
   `isasync`/`issync` (the STABLE `riko.isasync`/`riko.issync` pair, the
   `processor`/`operator`/`splitter`/`workflow` decorator option, the `WRAPPER_META`
   member, `host_isasync`, `skipif_issync`) and `is_async` (the
-  resolver/`get_pipe`/`compile_workflow`/`resolve_closer`/`queue_close` parameters,
+  resolver/`get_pipe`/`compile_workflow`/`resolve_closer`/`push_closer` parameters,
   `ValueFactoryPlan.is_async`, `Execution.is_async`) name the same boolean with no rule
   splitting them. Merge to `is_async`/`is_sync` in this slice, which already rewrites
   the decorator and resolver overloads carrying the flag; the public rename
@@ -2966,15 +2966,16 @@ lands as sub-slices, each leaving the suite green (user):
   scope; flipped both cross-task close rows. The private generator path behind
   `async_flat_map` stayed for C3b.
 - **C3b, execution host** (built 2026-12-07): each unordered map started its own root
-  task on its first read (`_HostedFlatMap`, `riko/bado/_concurrent.py`), which
-  replaced the private generator pool; flipped `[asyncio-unordered]`. C4 stage 1
-  superseded the per-stream root: the map now runs in a task the execution's driver
-  hosts. Its leaf shape (its own cancel scope, a done event, a held failure) is the
-  one C4's fan-in pullers followed. Up to `limit + 1` finished batches may wait on the
-  consumer. Acceptance rows: a mapped `MISSING` is data, not end of stream, and once
-  the host records a sibling's failure, the next read raises it, even partway through a
-  call's batch; a close never does (user, 2026-12-09: read-ahead never changes which
-  failures a consumer sees). An over-built first attempt (2026-12-06) was dropped.
+  task on its first read (`_HostedFlatMap`, `riko/bado/_concurrent.py`), which replaced
+  the private generator pool; flipped `[asyncio-unordered]`. C4 stage 1 superseded the
+  per-stream root: the map now runs in a task the execution's driver hosts. Its leaf
+  shape (its own cancel scope, a done event, a held failure) is the one C4's fan-in
+  pullers followed. Up to `limit + 1` finished batches waited on the consumer until C6,
+  which streams one result per item in flight. Acceptance rows: a mapped `MISSING` is
+  data, not end of stream, and once the host records a sibling's failure, the next read
+  raises it, even partway through a call's batch; a close never does (user, 2026-12-09:
+  read-ahead never changes which failures a consumer sees). An over-built first attempt
+  (2026-12-06) was dropped.
 - **C4, concurrent fan-in** (built 2026-12-08/09): puller tasks per fan-in input;
   `get_thread_demand` gains the fan-in width. Landed in two stages, each leaving the
   suite green (user, 2026-12-08). Stage 1, the execution driver (built 2026-12-08): an
@@ -2988,16 +2989,16 @@ lands as sub-slices, each leaving the suite green (user):
   resources see that context. Its cleanup scope is entered before any resource scope and
   gets its `shutdown_timeout` deadline only at shutdown. Shutdown runs in order
   (`Driver._unwind`): the hosted leaf tasks are cancelled and joined, then the run,
-  stream, and seed closes on the `work` stack (`AsyncExecution._queue_work`), then the
-  `resources` stack unwinds with the caller's exact exception (or the work phase's
-  failure when it raised one). `aclose()` signals the driver and waits for it, shielded
-  and bounded by `shutdown_timeout`; on timeout the driver keeps unwinding in its own
-  task. A driver that never started unwinds both stacks inline in the closing task.
-  Lifecycle entries are serialized through the driver, and the driver records an entry's
-  acquisition before it wakes the caller, so `aacquire` stays at-most-once even when the
-  acquiring caller is cancelled after entry. A resource whose own scope ends the driver
-  task stops it as if the execution had closed, and every later entry, hosted task, or
-  stop raises that failure. Unordered maps run in a task the driver starts: the
+  stream, and seed closes on the `work` stack (`AsyncExecution._push_work_callback`),
+  then the `resources` stack unwinds with the caller's exact exception (or the work
+  phase's failure when it raised one). `aclose()` signals the driver and waits for it,
+  shielded and bounded by `shutdown_timeout`; on timeout the driver keeps unwinding in
+  its own task. A driver that never started unwinds both stacks inline in the closing
+  task. Lifecycle entries are serialized through the driver, and the driver records an
+  entry's acquisition before it wakes the caller, so `aacquire` stays at-most-once even
+  when the acquiring caller is cancelled after entry. A resource whose own scope ends
+  the driver task stops it as if the execution had closed, and every later entry, hosted
+  task, or stop raises that failure. Unordered maps run in a task the driver starts: the
   execution passes `self._driver.start_soon` to `async_flat_map_unordered`
   (`riko/bado/_concurrent.py`), which builds a `HostedStream`; the per-stream root tasks
   and the execution's hosted-stream list are gone. `async_flat_map` (source order) and
@@ -3029,7 +3030,7 @@ lands as sub-slices, each leaving the suite green (user):
   cancelled mid-read only stops waiting; a hosted tee's close cancels the in-flight read
   and waits for it. Flipped the three `TestAsyncPipelineFanInParallel` ids
   (`FANIN_PENDING` is gone) and the strict xfail
-  `tests/internal/test_stream_helpers.py::TestFanIn::test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole`,
+  `tests/internal/test_fan_in.py::TestFanIn::test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole`,
   and wrote the cardinality-latch tripwire C5 owns
   (`tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`).
   Known gap: union and async `truncate` read eagerly, so a truncated union drains its
@@ -3041,39 +3042,41 @@ lands as sub-slices, each leaving the suite green (user):
 - **C5, close ownership:** the execution owns the skipped worker closes, the `AsyncTee`
   source close, and the deferred `Tee` close; the three unbounded shields go and the
   close-and-note sites fold into one sync and one async helper. Close ownership (built
-  2026-12-12): the seam is one context variable per colour (see the close-owner ruling
-  under Decided below), `close_owner` (`riko/base/_iterutils.py`) and `aclose_owner`
-  (`riko/bado/_aiterutils.py`). `Tee`, `aauto_close`, and an unhosted `AsyncTee` read
-  their owner when built, so a sync `Tee`'s deferred close on another thread still has
-  it. Each execution's `_owning_closes()` sets the variables around `run`/`arun`,
-  `build_envelope_stream`/`abuild_envelope_stream`, and each `_RunStream` read, so both
-  split tees are built inside it. The sync owner (`_record_cleanup_error`) runs a close
-  at once in the thread that hands it over and records its failure; the async owner
-  (`AsyncExecution._aclose_owner`, which wraps the close in `_arecord_cleanup_error` so
-  it holds its own failure, as a driver task must) starts it through
-  `Driver.start_close`, which runs it in the driver's outer task group, queues it until
-  an unstarted driver's group is up, and raises `PipelineStateError` once the driver has
-  stopped. An owed close runs under the driver's one shared bounded shield
-  (`Driver.close_shielded`, also behind the unwind steps and a run or stream's
-  `aclose`): the unwind deadline while the driver stops, else `shutdown_timeout` from
-  the call; a cut-off sets `timed_out`. An async owner that raises takes nothing, so the
-  close goes as if there were no owner, and a failure recorded after the execution has
-  reported its cleanup errors is logged. Only the skipped worker closes are owed (user,
-  2026-12-12): a cancelled `aauto_close.aclose()` hands its owner only the
-  `inline=False` sync closers a cancelled scope cannot start; async and inline closers
-  still run in place, forcefully, and with no owner the worker closes are still skipped.
-  The shield on `aauto_close.__anext__`'s failed or cancelled read is gone. A hosted
-  `AsyncTee` has one reader task (`_serve_reads`), started by its first read and woken
-  per read with no read-ahead, that reads and closes its source unshielded (a shield
-  there breaks a source that holds its own cancel scope) and never hands the close to an
-  owner; a close failure is held and raised from `aclose` unless a read failed, when it
-  is noted on the read error, and a cancellation is never that primary. An unhosted
-  tee's two shields are gone and its deferred close goes to the owner. A run or stream's
-  `aclose` runs on the driver's shared budget through `Driver.close_shielded`, with no
-  `fail_after` of its own, so `stream.aclose()` no longer raises `TimeoutError`; the
-  execution reports the shutdown's one `TimeoutError` when it exits (user, 2026-12-12).
-  Seven close-and-note sites now call `close_noting` (`auto_close.__next__`,
-  `to_sync.__next__`, `_close_streams`) or `aclose_noting` (`aauto_close.__anext__`,
+  2026-12-12; the seam became explicit keywords 2026-12-14, see the closer-keyword
+  ruling under Decided below): the seam is one context variable per colour (see the
+  close-owner ruling under Decided below), `run_closer` (`riko/base/_iterutils.py`) and
+  `start_async_closer` (`riko/bado/_aiterutils.py`). `Tee`, `aauto_close`, and an
+  unhosted `AsyncTee` read their owner when built, so a sync `Tee`'s deferred close on
+  another thread still has it. Each execution's `_redirecting_closers()` sets the
+  variables around `run`/`arun`, `build_envelope_stream`/`abuild_envelope_stream`, and
+  each `_RunStream` read, so both split tees are built inside it. The sync owner
+  (`_record_cleanup_error`) runs a close at once in the thread that hands it over and
+  records its failure; the async owner (`AsyncExecution._start_async_closer`, which
+  wraps the close in `_arecord_cleanup_error` so it holds its own failure, as a driver
+  task must) starts it through `Driver.start_closer`, which runs it in the driver's
+  outer task group, queues it until an unstarted driver's group is up, and raises
+  `PipelineStateError` once the driver has stopped. An owed close runs under the
+  driver's one shared bounded shield (`Driver.run_shielded`, also behind the unwind
+  steps and a run or stream's `aclose`): the unwind deadline while the driver stops,
+  else `shutdown_timeout` from the call; a cut-off sets `cancelled_caught`. An async
+  owner that raises takes nothing, so the close goes as if there were no owner, and a
+  failure recorded after the execution has reported its cleanup errors is logged. Only
+  the skipped worker closes are owed (user, 2026-12-12): a cancelled
+  `aauto_close.aclose()` hands its owner only the `inline=False` sync closers a
+  cancelled scope cannot start; async and inline closers still run in place, forcefully,
+  and with no owner the worker closes are still skipped. The shield on
+  `aauto_close.__anext__`'s failed or cancelled read is gone. A hosted `AsyncTee` has
+  one reader task (`_serve_reads`), started by its first read and woken per read with no
+  read-ahead, that reads and closes its source unshielded (a shield there breaks a
+  source that holds its own cancel scope) and never hands the close to an owner; a close
+  failure is held and raised from `aclose` unless a read failed, when it is noted on the
+  read error, and a cancellation is never that primary. An unhosted tee's two shields
+  are gone and its deferred close goes to the owner. A run or stream's `aclose` runs on
+  the driver's shared budget through `Driver.run_shielded`, with no `fail_after` of its
+  own, so `stream.aclose()` no longer raises `TimeoutError`; the execution reports the
+  shutdown's one `TimeoutError` when it exits (user, 2026-12-12). Seven close-and-note
+  sites now call `close_noting` (`auto_close.__next__`, `to_sync.__next__`,
+  `_close_streams`) or `aclose_noting` (`aauto_close.__anext__`,
   `AsyncTee._aclose_source`, `maybe_aclosing.__aexit__`, `_aclose_streams`), and
   `aclose_noting` counts no cancellation as the primary; the sync tee's
   `Tee._close_source` closes the source directly and logs a close failure through
@@ -3087,8 +3090,10 @@ lands as sub-slices, each leaving the suite green (user):
   and the `[worker]` row of
   `tests/internal/test_stream_helpers.py::TestAutoClose::test_a_cancelled_aclose_still_calls_every_later_close`,
   reshaped with an owner as `[worker-owned]` (the bare `[worker]` row now pins the
-  skipped close). `TestTee` and `TestAsyncTee`'s logged deferred-close tests became
-  `test_a_failing_deferred_close_reaches_the_close_owner`. The `[one]` row of
+  skipped close). `TestTee` and `TestAsyncTee`'s logged deferred-close tests became one
+  target-parametrized pair, since 2026-12-14
+  `test_a_deferred_source_close_failure_reaches_on_failure` and
+  `test_a_deferred_source_close_failure_reaches_the_reader`. The `[one]` row of
   `tests/public/test_pipeline_execution.py::TestAsyncPipelineFanInParallel::test_reads_of_one_split_source_share_its_context`
   still guards a source that resets a context variable on close. The all-branches
   cardinality latch landed 2026-12-13 (user: fail the splitter's input tee with the
@@ -3105,18 +3110,90 @@ lands as sub-slices, each leaving the suite green (user):
   after the pool's task group exits and before the source. The `[map-ordered]` row moved
   to R7.ordered-window (user, 2026-12-13): its pool worker reads the next window ahead,
   so the stop cancels an async-generator source mid-read, and a merged generator has the
-  same race. Known gap: a raw `pool.submit` in `riko/execution/_pools.py` does not carry
-  the owner context variable, so a tee built inside a per-item pool call keeps the
-  logging fallback.
-- **C6, R10 defects:** nested stored-workflow thread demand (lands with reservation
-  borrowing: a count alone deadlocks a parent that reserves 2 at a budget of 2) and
-  mapped-node streaming in both colors. When C6 rewrites the async execution's
-  tracked call (`run = partial(run_tracked_item, ...)` then
-  `tracked = partial(self.run_sync, run)` in `_async_execution.py`), use a per-node
-  `async def` like `call_pulled` rather than a partial inside a partial: collapsing
-  to `partial(self.run_sync, run_tracked_item, ...)` fails basedpyright (it cannot
-  partially apply `run_sync`'s ParamSpec args), and `asyncify.partial` loses the
-  element type and skips `run_sync`'s open check.
+  same race. Known gap: a raw `pool.submit` (`gen_ordered_map`/`gen_unordered_map` in
+  `riko/base/_iterutils.py` since C6) does not carry the owner context variable, so a
+  tee built inside a per-item pool call keeps the logging fallback.
+- **C6, R10 defects:** nested stored-workflow thread demand with reservation borrowing
+  (a count alone deadlocks a parent that reserves 2 at a budget of 2), and mapped-node
+  streaming in both colors (built 2026-12-13). Thread demand: `build_workflow_pipes`
+  (`riko/runtime/_workflow_pipes.py`) sets a stored workflow's async pipe's
+  `node_threads` to its own plan's async demand (0 for an empty workflow; a sync pipe
+  has none, and `_copy_wrapper_meta` in `riko/execution/_adapt.py` carries it onto an
+  adapted embed). `PreparedNode.get_nested_threads(is_async=)` reads it from the pipe
+  the run calls and from the embed its host picks (`ResolvedModule.get_run_pipe`), so a
+  stored workflow embedded in `loop` counts too, and nesting recurses.
+  `ExecutionPlan.get_thread_demand` adds `nested × limit` for a mappable node, since it
+  keeps up to `limit` items open and each runs the stored workflow (user, 2026-12-13).
+  The multiplier applies only where the run maps items: a node that takes the default
+  seed and is self-starting runs once from the placeholder, so an unseeded stored source
+  counts one run. A `math.inf` item limit with nested demand raises
+  `InvalidPipelineError` ("set a finite concurrency"). A sync-only splitter's edges into
+  one fan-in now count exactly (U + k): a source's first edge costs its demand, and each
+  further edge from a thread-holding splitter costs 1, since each branch is read on its
+  own thread. Other diamonds still over-count. Budget: `_ThreadBudget.held`
+  (`borrowed_tokens` per borrower since 2026-12-14, with AnyIO `CapacityLimiter` names)
+  counts threads per holder, which is the task that starts an async run or a sync run's
+  execution (user, 2026-12-13). `_Reservation` gains `holder`, `loop_budget`, and
+  `lendable` (a budget of the reservation's own count). The `_enclosing` context
+  variable (`riko/execution/_execution.py`) replaces `_on_node_thread`;
+  `lending_threads(reservation)` (`_redirecting_closers` until 2026-12-14) sets it
+  around a run's build and each `_RunStream` read. A run started inside another run on
+  the same event loop inherits that run's holder and borrows from its whole reservation
+  when its demand fits; it never waits there and keeps its own `CapacityLimiter`. A run
+  on another event loop, such as a sync nested run on its own portal loop, counts only
+  against that loop's budget (user, 2026-12-13: the node-thread budget is per event
+  loop, and borrowing is same-loop only). Two refusals remain: demand over the total,
+  and the holder's holdings plus demand over the total (worded "runs inside another run"
+  when nested). `_BaseExecution._reservations` and the read-from-a-node-thread refusal
+  are gone. Flipped
+  `tests/internal/test_concurrency.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`
+  and
+  `TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`;
+  the old nested short-of-threads test is now the `nested-stored-workflow` row of
+  `TestThreadBudget::test_async_chain_over_thread_budget_raises_before_reading`. Two
+  tasks that each hold a stream and open a second run at a budget of 2 still wait on
+  each other: strict xfail
+  `TestThreadBudget::test_async_tasks_waiting_on_each_others_threads_raise`, owned by
+  R7.pubsub (user, 2026-12-13). Streaming (user, 2026-12-13): a mapped node's per-item
+  call opens a stream. Concurrency covers opening it and reading its first result, and
+  the consumer pulls later results as it asks. Read-ahead is one result per item in
+  flight, at most `limit` (async) or `workers` (sync) items, with no setting. Async:
+  `_abuild_envelope_stream` maps a per-item `open_item` through `async_flat_map` (source
+  order: a window of streams opened and their first results read, then each stream
+  yielded in turn) or `async_flat_map_unordered` (a `HostedStream` whose pool drains
+  each item's stream, so results interleave across items). A budget slot is held across
+  one pull of one per-item stream, never while a result waits for the consumer, since a
+  lifetime slot deadlocks two chained mapped nodes at limit 1. The adapted-worker branch
+  of `_build_async_item_call` is a per-node `async def` (`call_pulled`) that opens the
+  stream on the worker and reads it through `to_async`, not a partial inside a partial
+  (basedpyright cannot partially apply `run_sync`'s ParamSpec args). Sync: a thread-pool
+  worker runs `start_stream` (`riko/base/_iterutils.py`), which opens the item's stream
+  and reads its first result there, and the consumer pulls the tail inline. Unordered
+  sync output keeps each item's results contiguous, ordered by first result; true sync
+  interleaving is R7.sync-fan-in. The process executor still collects each item's whole
+  output on the worker (`run_pickled_item`, into which the tracked-item runner folded):
+  a documented exception, bounded by one whole item per worker. Deleted:
+  `_build_async_tracked_call`, `arun_tracked_item`, `run_tracked_item`,
+  `build_tracked_call`, and `AsyncTrackedCall`. Flipped
+  `TestSyncPolicy::test_sync_mapped_node_output_streams_before_the_item_completes` and
+  the three rows of
+  `TestAsyncPolicy::test_async_mapped_node_output_streams_before_the_item_completes`,
+  both in `tests/internal/test_concurrency.py`. The ordered flat map's window waits for
+  every first result, so the `[ordered]` row of
+  `tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers`
+  is a strict xfail R7.ordered-window owns. Pool reshape (the conversion trigger of
+  2026-11-23): `_PoolLifetime`, `track()`, `_active`/`abandoned`, and the pool opener
+  are gone. `SyncExecution._build_pool` builds the run's one `WorkerPool`
+  (`riko/execution/_pools.py`) when the run builds its first pooled node, with no lock,
+  and its workers start on the first submit (user, 2026-12-13). At shutdown the pool
+  decides from its submitted futures alone: it waits only when every one finished
+  without being cancelled or failing, else terminates. About 1 run in 100 that closes
+  early after all its read-ahead finished therefore waits instead of terminating;
+  nothing is running then, so the outcome is the same (user, 2026-12-13). The generic
+  `flat_map(func, source, *, ordered=True, pool, window)`, with `gen_ordered_map`,
+  `gen_unordered_map`, and `start_stream`, moved to `riko/base/_iterutils.py`, the sync
+  counterpart of `async_flat_map`. A closed map cancels its unstarted read-ahead and
+  closes a running one's result once it finishes, so a close never waits on a worker.
 
 Sequencing: C2 after C1; C3b after C3a; C4 and C5 after C3b; C6's nested demand needs
 only C1, and its async streaming needs C3b.
@@ -3147,7 +3224,7 @@ Decided:
   per-stream roots into the one driver task per execution, which enters and exits the
   resources in its own task and hosts the leaf tasks beside them; stage 2 added the
   fan-in pullers and the hosted tee reads to those leaves.
-- The root is a native task from `start_root_task` in `riko/bado/_backend.py`
+- The root is a native task from `create_task` in `riko/bado/_backend.py`
   (an alias of `asyncio.create_task`); backend neutrality is not a goal
   (user). `trio.lowlevel.spawn_system_task` applies only if trio joins the test matrix.
   A parked thread running `anyio.from_thread.run(host_main, token=token)` was rejected:
@@ -3241,8 +3318,9 @@ Decided:
   is_async=False, limit=1)`; a `sequential_inputs` node sums the
   `min(limit, len(node.incoming))` largest per-edge upstream demands (`limit=1` is
   the earlier max); the async run passes its `async_policy.limit` (1 when unset), the
-  sync run keeps 1. The over-count of a sync-only splitter's edges is deliberate and
-  documented by a `THREAD_DEMANDS` row; exact accounting is C6's.
+  sync run keeps 1. C6 counts a sync-only splitter's edges exactly (U + k), pinned by
+  the `THREAD_DEMANDS` rows `splitter-branch-reads-hold-a-thread` and
+  `splitter-shares-upstream-threads`; other diamonds still over-count.
 - Pullers attach to every `sequential_inputs` node in the execution's wiring, `join`
   included, and modules are unchanged (stage 2, user, 2026-12-08). A held failure on a
   speculative branch raises only from that branch's `__anext__`, never from its close.
@@ -3304,7 +3382,7 @@ Decided:
   event; the read task closes the source on its way out. Since C5 that task is the
   tee's one reader: `aclose` stops it with a read in flight, wakes an idle one to close
   the source uncancelled, and closes in place when nothing was read. Without a host the
-  close is still deferred to the reader, which hands it to the execution's close owner
+  close is still deferred to the reader, which hands it to the execution's closer target
   when there is one. Principle: adapters own what they read; the run is a safety net
   whose later close finds the source already closed.
 - One hosted-task record (user, 2026-12-09): `HostedTask` (`riko/bado/_util.py`)
@@ -3329,7 +3407,8 @@ Decided:
   the held read and close failures, `__anext__`, and `aclose`; the hosted task's body is
   the shared `_host`, and each reader hands it only what its task sends (`send_each`,
   which the merge and map-stream drains share too, for a fan-in branch, which adds
-  admission through the `_on_start`/`_on_end` hooks; `_send_batches` for the pool), each
+  admission through the `_on_start`/`_on_end` hooks; `_send_pooled` for the pool since
+  C6), each
   named for its work. The take-clear-raise of a held failure lives once inside it, with
   no separate helper. Two agreements land first: a read failure raises only from
   `__anext__`, never from `aclose` (the 12-08 fan-in rule now also holds for the hosted
@@ -3350,32 +3429,55 @@ Decided:
   cancelled-source tripwire. It also leaves the ordered source one closer; C5 already
   deleted `CloseOnce` (`riko/bado/_concurrent.py`), so it owes no deletion (user,
   2026-12-12).
-- Close-owner seam (C5; user, 2026-12-12; built 2026-12-12): one `ContextVar` per
-  colour, `close_owner` in `riko/base/_iterutils.py` and `aclose_owner` in
-  `riko/bado/_aiterutils.py`, which the execution sets in `_owning_closes()` and each
-  wrapper reads when built, so it covers wrappers modules build themselves. Owed closes
-  run in the host (the sync owner at once in the handing thread, the async owner in the
-  driver), not in a list drained at exit. Rejected: an explicit `owe=` at about 20
-  sites, and a bounded shield on the process timeout, which ignores the per-execution
-  timeout and fails the split-source tripwire.
+- Closer seam (C5; user, 2026-12-12; built 2026-12-12; closer-keyword ruling below): one
+  `ContextVar` per colour, `run_closer` in `riko/base/_iterutils.py` and
+  `start_async_closer` in `riko/bado/_aiterutils.py`, which the execution sets in
+  `_redirecting_closers()` and each wrapper reads when built, so it covers wrappers
+  modules build themselves. Owed closes run in the host (the sync owner at once in the
+  handing thread, the async owner in the driver), not in a list drained at exit.
+  Rejected: an explicit `owe=` at about 20 sites, and a bounded shield on the process
+  timeout, which ignores the per-execution timeout and fails the split-source tripwire.
+  Reversed (user, 2026-12-14; built 2026-12-14): the recount is about 12 sites, all
+  built by the execution or by `split` through `ExecutionExtras`, so `Tee`, `AsyncTee`,
+  `to_async`, and the public `aauto_close` (keyword-only) take the target explicitly and
+  both context variables go. A tee a third-party module builds logs its deferred close
+  failure; a sync execution nested in an async one inherits no async target (the
+  inherited one would start tasks in the outer driver's group from the portal-loop
+  thread); closers still run at once in the host. Closer keywords (user, 2026-12-14):
+  `aauto_close` and `to_async` take `start_soon` (the AnyIO/Trio name, and `AsyncTee`
+  already takes one), which the async execution fills with `_start_closer`; the sync
+  `Tee` takes `on_failure` (the `sys.unraisablehook`/`threading.excepthook` shape; a
+  failure is a held-back exception), which both executions fill with `_record_failure`,
+  and `split` gets it as `ExecutionExtras.tee_on_failure`. An execution `AsyncTee` stays
+  unhosted at a concurrency of 1, and its late reader raises a close failure from its
+  own read instead of handing the closer off: hosting every tee cost about 1.35x on a
+  concurrency-1 fan-out (two loop turns per read for the task handoff, against one), and
+  a concurrency-1 run reads from one task, so a host buys nothing there. An async reader
+  always has a live awaiter; a sync reader can be a worker thread whose result was
+  abandoned, which is why the sync tee keeps the hook. Rejected: hosting every execution
+  tee; a reader that reads one item ahead (breaks no-read-ahead); switching to a reader
+  task mid-stream (breaks the source's one task). `_redirecting_closers` became
+  `lending_threads(reservation)`, which only sets `_enclosing`. A hosted read that waits
+  on its reader skips its leading yield (`checkpoint_if_cancelled`).
 
 Open, for the sub-slice that needs each (planner's recommendation first):
 
-- Sync fan-in: not in R7.fan-in; it needs puller threads and decides the `Tee` lock.
-  Give it its own slice, and say in the changelog that sync runs still pull branches
-  in turn.
-- `Tee` lock: keep it. Removing it needs sync fan-in plus narrowing `Tee` to
-  `itertools.tee`'s "not thread-safe", and a pump thread with bounded queues
-  deadlocks split → union.
-- Per-task thread holdings (C6): a precise self-check that raises when demand exceeds
-  the budget minus the current task's holdings (flips
-  `test_async_run_beside_own_open_stream_of_another_execution_raises`); the two-task
-  deadlock then needs a tripwire of its own.
+- Sync fan-in: not in R7.fan-in; it is its own slice, R7.sync-fan-in (user,
+  2026-12-13), which also decides the `Tee` lock. The changelog's fan-in bullet names
+  async runs only.
+- `Tee` lock: keep it until R7.sync-fan-in decides (see its lead-in).
 
-Risks: counting demand per edge over-counts a sync-only splitter (k·(U+1) against a
-true U + k) and may newly reject plans near the budget (the `THREAD_DEMANDS` row
-`splitter-branches-count-per-edge` in `tests/internal/test_execution_plan.py` pins the
-over-count until C6).
+Landed from this list: per-task thread holdings (C6, 2026-12-13). A run that would
+exceed the budget minus its holder's holdings raises (flipped
+`test_async_run_beside_own_open_stream_of_another_execution_raises`). The two-task
+deadlock, which fail-fast cannot see, has its own strict xfail,
+`TestThreadBudget::test_async_tasks_waiting_on_each_others_threads_raise`, owned by
+R7.pubsub.
+
+Risks: counting demand per edge still over-counts diamonds other than a sync-only
+splitter's branches into one fan-in, which C6 counts exactly (U + k), and may newly
+reject such plans near the budget. A mapped stored workflow costs `nested × limit`, so
+a high concurrency can refuse at start a plan that a lower one runs.
 
 A cancelled `aauto_close.aclose()` on an `inline=False` wrapper cannot start its
 remaining worker-run sync closes, since a cancelled scope never starts a worker; async
@@ -3383,7 +3485,7 @@ and inline closes are still called (triage 2026-11-25), but in the cancelled sco
 closer that releases in `finally` (or without awaiting) is closed, while one that awaits
 before releasing is interrupted. That is the forceful-close contract; a caller that
 needs a graceful close shields and bounds its own call. C5 hands only those skipped
-worker closes to the wrapper's close owner (user, 2026-12-12): inside an execution the
+worker closes to the wrapper's closer target (user, 2026-12-12): inside an execution the
 driver runs them under its one shared shield, bounded by `shutdown_timeout`, with no
 pending-list interim; with no owner they are still skipped. A closer whose await was
 cancelled is never handed over, since an abandoned worker close finishes on its own
@@ -3403,22 +3505,23 @@ cancel scope. Flipped
 `tests/internal/test_plan_closes.py::TestAsyncPlanClose::test_arun_bounds_a_split_source_close_by_the_shutdown_timeout`.
 
 A Tee source close deferred to the reading thread (a `close()` requested during another
-thread's read) has no caller of its own to raise to. Since C5 the tee hands it to its
-close owner: inside an execution the close runs at once on the reading thread and its
-failure joins the execution's cleanup errors, so `raise_failures` reports it under the
-one cleanup-error rule; with no owner the failure is still logged
+thread's read) has no caller of its own to raise to. Since 2026-12-14 the reading thread
+passes its failure to the tee's `on_failure` hook: inside an execution it joins the
+execution's cleanup errors, so `raise_failures` reports it under the one cleanup-error
+rule; with no hook the failure is still logged
 ([fanout-topology.md §7](fanout-topology.md#7-split-is-streaming-fan-out)). An unhosted
-`AsyncTee` hands its deferred close to the async owner the same way, and a hosted
-`AsyncTee` defers nothing: its reader closes the source, holds a close failure, and
-raises it from `aclose` (after a failed read it is noted on the read error instead; a
-cancellation is never that primary). Pinned by
-`tests/internal/test_tee.py::TestTee::test_a_failing_deferred_close_reaches_the_close_owner`
-and its `TestAsyncTee` twin. Seven hand-written close-and-note sites now call one sync
-and one async helper over `raise_failures`: `close_noting` from `to_sync.__next__` in
-`riko/execution/_adapt.py`, `auto_close.__next__` in `riko/base/_iterutils.py`, and
-`_close_streams` in `riko/execution/_sync_execution.py`, and `aclose_noting` from
-`aauto_close.__anext__` and `maybe_aclosing.__aexit__` in `riko/bado/_aiterutils.py`,
-`AsyncTee._aclose_source` in `riko/bado/_async_tee.py`, and `_aclose_streams` in
+`AsyncTee`'s reader raises the failure from its own read, and a hosted `AsyncTee` defers
+nothing: its reader closes the source, holds a close failure, and raises it from
+`aclose` (after a failed read it is noted on the read error instead; a cancellation is
+never that primary). Pinned by
+`tests/internal/test_tee.py::TestTee::test_a_deferred_source_close_failure_reaches_on_failure`
+and `TestAsyncTee::test_a_deferred_source_close_failure_reaches_the_reader`. Seven
+hand-written close-and-note sites now call one sync and one async helper over
+`raise_failures`: `close_noting` from `to_sync.__next__` in `riko/execution/_adapt.py`,
+`auto_close.__next__` in `riko/base/_iterutils.py`, and `_close_streams` in
+`riko/execution/_sync_execution.py`, and `aclose_noting` from `aauto_close.__anext__`
+and `maybe_aclosing.__aexit__` in `riko/bado/_aiterutils.py`, `AsyncTee._aclose_source`
+in `riko/bado/_async_tee.py`, and `_aclose_streams` in
 `riko/execution/_async_execution.py`. `aclose_noting` counts no cancellation as the
 primary, since its scope discards the note. The sync tee's `Tee._close_source`
 (`riko/base/_tee.py`) closes the source directly and logs a close failure through
@@ -3511,16 +3614,17 @@ Deliver:
   (`limit=1` keeps the max for sync runs and async runs without concurrency, pinned by
   `test_async_sequential_fan_in_needs_only_its_deepest_input`), while a sync-only node
   still scores one plus the max of its inputs because it reads them one at a time
-  (`test_async_interleaved_fan_in_fits_its_thread_budget`). Counting per edge
-  over-counts a sync-only splitter's branches into one fan-in
-  (`PreparedSplitter.is_thread_holder`: one node thread, on which `list(cascade)` runs);
-  exact accounting is C6's. The caller-level case has no node thread at all: one task
+  (`test_async_interleaved_fan_in_fits_its_thread_budget`). Since R7.fan-in C6 a
+  sync-only splitter's branches into one fan-in count exactly (U + k), while other
+  diamonds still over-count. The caller-level case has no node thread at all: one task
   holding an open stream of one `Pipeline` run while it opens another run, across
-  separate executions, waits forever when the budget is short (2026-12-01 deep audit),
-  so the node runner must count per-task holdings too (strict-xfail tripwire
+  separate executions, waited forever when the budget was short (2026-12-01 deep audit).
+  C6 counts holdings per task, so that run now raises (flipped
   `tests/internal/test_concurrency.py::TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`).
-  Two tasks that each hold a stream and open a second run deadlock at a budget of 2;
-  fail-fast cannot see that, so it needs a cross-task decision;
+  Two tasks that each hold a stream and open a second run still deadlock at a budget of
+  2; fail-fast cannot see that, so this slice owes a cross-task decision (strict xfail
+  `TestThreadBudget::test_async_tasks_waiting_on_each_others_threads_raise`, user,
+  2026-12-13);
 - a one-call fluent fan-in, `Pipeline.union(*pipelines)` (fanout-topology §11), wiring
   each operand's default output into one `union` node's `in`, `in:1`, … — the native
   replacement for `SyncCollection(mod, srcs)`, which today needs a hand-wired `union`
@@ -3723,11 +3827,26 @@ already deleted `CloseOnce` (user, 2026-12-12), so this slice owes no deletion.
 The window's reader must also leave no source read in flight when the consumer stops,
 since a stop that cancels an async-generator source mid-read ends it before its
 `finally` can finish (moved from R7.fan-in C5, user, 2026-12-13).
+The ordered flat map behind a mapped node (`async_flat_map`) has the same fixed-window
+shape since R7.fan-in C6: it opens a window of per-item streams, reads each first
+result, then yields the window's streams in order, so one item whose first result never
+arrives holds back a sibling that is ready (moved from R7.fan-in C6, user, 2026-12-13).
 Tripwires (strict xfail):
 `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises`,
+`TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers`'s
+`[ordered]` row,
 `TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`'s `[map-window]`
 row, and `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`'s
 `[map-ordered]` row, all in `tests/internal/test_stream_helpers.py`.
+
+**R7.sync-fan-in: Concurrent fan-in for sync runs.** A sync run pulls a `union` or
+`join` node's inputs one at a time and keeps each mapped item's output contiguous under
+`ordered=False`, where an async run reads its inputs concurrently and interleaves
+results across items. This slice gives sync runs puller threads for both, and decides
+whether `Tee` keeps its lock: removing it needs these pullers plus narrowing `Tee` to
+`itertools.tee`'s "not thread-safe", and a pump thread with bounded queues deadlocks
+split → union (moved from R7.fan-in, which left sync fan-in out; user, 2026-12-13).
+Until it lands, the changelog's fan-in bullet names async runs only.
 
 **R7.add: Execution-owned publish and subscribe.** Publish/subscribe/split use
 execution-owned topology, buffering, task ownership, and lifetime.
@@ -3947,8 +4066,8 @@ execution, and its sync twin under an async execution; the "under a sync executi
 bullet in the list below records it.
 
 **R10.walk-defects: Nested thread demand and mapped-node streaming.** The
-nested-thread-demand fix and mapped-node output streaming ride R7.fan-in, because they
-edit its shared plan walk.
+nested-thread-demand fix and mapped-node output streaming rode R7.fan-in, because they
+edit its shared plan walk; both were built in its C6 sub-slice (2026-12-13).
 
 **M2: parity fixes without waiting for the phase.** The parity batch follows the
 announcement release instead of waiting for R10's shim deletions.
@@ -4054,25 +4173,23 @@ R10 therefore owns:
   `tests/internal/test_execution_plan.py::TestAsyncAdaptEmbed::test_arun_count_first_stays_lazy_for_a_sync_only_embed`;
   the worker-held stream must also enter the node-thread demand).
 - a stored workflow's own sync-only nodes enter its parent plan's node-thread demand,
-  and its nested run is covered by the parent's reservation instead of reserving again
-  (strict-xfail tripwire
+  and its nested run on the same event loop borrows from the parent's reservation
+  instead of reserving again (built in R7.fan-in C6, 2026-12-13; flipped
   `tests/internal/test_concurrency.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`).
-  Until then a nested run that would wait for threads while its parent's node thread
-  reads it raises `InvalidPipelineError` (`_reserve_threads` in
-  `riko/execution/_execution.py`), because that wait can never end (2026-11-03
-  repo-audit triage). When the tripwire flips, re-check its neighbour
-  `TestThreadBudget::test_async_nested_run_short_of_threads_raises`: once the parent's
-  demand counts the nested threads, `arun` may raise the up-front demand error outside
-  that test's `pytest.raises` block (2026-11-12 test audit). The mechanism this replaces
-  is the `_on_node_thread` context flag and the `_run_on_node_thread` wrapper in
-  `riko/execution/_execution.py`, which today mark a worker call and let
-  `_reserve_threads` reject the unsafe nested wait; the replacement is an
-  execution-owned node runner that carries the parent's reservation into the nested run.
-  It stays in `riko/execution/`: `async_runner` in `riko/bado/_util.py` is a generic
+  A mapped stored workflow costs `nested × limit`, and a `math.inf` item limit with
+  nested demand raises `InvalidPipelineError`. The `_on_node_thread` flag and the
+  read-from-a-node-thread refusal it drove are gone; the `_enclosing` context variable
+  in `riko/execution/_execution.py` carries the parent's reservation into the nested
+  run, and `_run_on_node_thread` only runs the step. The old budget-1 nested test became
+  the `nested-stored-workflow` row of
+  `TestThreadBudget::test_async_chain_over_thread_budget_raises_before_reading`, since
+  `arun` now raises the up-front demand error (the 2026-11-12 test audit's warning). It
+  stays in `riko/execution/`: `async_runner` in `riko/bado/_util.py` is a generic
   dispatcher and never grows a node-aware option such as a node-thread flag, because
   `bado` sits below `execution` in the layer DAG and the execution owns worker
   adaptation (2026-11-21 triage). The caller-level case, a task's nested run across
-  separate executions with no node thread involved, is tracked under R7.fan-in.
+  separate executions with no node thread involved, landed with it (holdings per task);
+  the two-task deadlock is R7.pubsub's.
 - under a sync execution, an async-only node downstream of another async-only node read
   a portal-backed sync view of its input on the portal loop and failed (`portal.call`
   from the loop's own thread raises `RuntimeError`); it now takes the upstream async
@@ -4093,27 +4210,23 @@ R10 therefore owns:
   refine it via a primary-edge lookup).
 - a sync run under `with_execution(concurrency>1)`, and an async run under any item
   limit (an explicit `concurrency`, `1` included, or an explicit `thread`/`inline`
-  executor), stream a mapped node's per-item output instead of collecting it first
-  (`run_tracked_item` and its twin `arun_tracked_item` collect the node's per-item
-  results in `riko/execution/_provenance.py`), so an endless per-item source such as
-  `forever` yields its first item there as it does at sync `concurrency=1` and under the
-  default async settings (strict-xfail tripwires
+  executor), stream a mapped node's per-item output instead of collecting it first, so
+  an endless per-item source such as `forever` yields its first item there as it does at
+  sync `concurrency=1` and under the default async settings (built in R7.fan-in C6,
+  2026-12-13; flipped
   `tests/internal/test_concurrency.py::TestSyncPolicy::test_sync_mapped_node_output_streams_before_the_item_completes`
-  and
-  `tests/internal/test_concurrency.py::TestAsyncPolicy::test_async_mapped_node_output_streams_before_the_item_completes`
-  under the user ruling of the 2026-11-03 repo-audit triage: fix it with or before the
-  legacy parity slice; the async twin was found by the 2026-11-14 external audit).
-  Streaming under `ordered=True` is a semantics decision (item 2's output must wait for
-  item 1's to end), so the fix is not an interim patch. Conversion trigger (user,
-  2026-11-23): the same fix reshapes the sync pool. `_PoolLifetime`
-  (`riko/execution/_pools.py`) becomes a lazy `concurrent.futures.Executor` that opens
-  on its first `submit` and chooses wait or terminate from its pending futures,
-  replacing `track()`, `_active`/`abandoned`, and `SyncExecution._open_pool`; the
-  windowed `flat_map` turns generic
-  (`flat_map(func, source, *, ordered=True, pool, window)`) and moves to
-  `riko/base/_iterutils.py`, the sync counterpart of `async_flat_map` in
-  `riko/bado/_concurrent.py`. Until then `flat_map` stays in `_pools.py`, where it takes
-  an `open_pool` opener so a run that is never read opens no pool.
+  and the three rows of
+  `tests/internal/test_concurrency.py::TestAsyncPolicy::test_async_mapped_node_output_streams_before_the_item_completes`,
+  the user ruling of the 2026-11-03 repo-audit triage; the async twin was found by the
+  2026-11-14 external audit). Under `ordered=True` item 2's output waits for item 1's to
+  end; one result per in-flight item is read ahead, with no setting. The process
+  executor still collects each item (user, 2026-12-13). The conversion trigger (user,
+  2026-11-23) fired with it: `_PoolLifetime` became `WorkerPool`
+  (`riko/execution/_pools.py`), a `concurrent.futures.Executor` that chooses wait or
+  terminate from its submitted futures, replacing `track()`, `_active`/`abandoned`, and
+  the opener; the generic `flat_map(func, source, *, ordered=True, pool, window)` moved
+  to `riko/base/_iterutils.py`, the sync counterpart of `async_flat_map` in
+  `riko/bado/_concurrent.py`. The C6 bullet under R7.fan-in has the detail.
 
 Naming (2026-10-10 naming triage): `_materialize_terminal`/`_materialize_terminals`
 (`riko/modules/_decorators.py`) drain async terminal sub-sources for the sync conf
@@ -4158,7 +4271,11 @@ bytes, a real `seek(0)` for meza's headerless csv in `csv.py`/`fetchtable.py`) a
 `parsing/documents.py`), both in `riko/io/_sync.py`, overlap. Combining them waits for
 this phase's async-fetch streaming (2026-11-01 triage, deferred), since an async replay
 would need AnyIO's spool; fold them into one lazy replay helper then, together with the
-table-reader collapse above (design note, no tripwire).
+table-reader collapse above (design note, no tripwire). The fold also renames
+`seekable`, `opener`, and `buffer` in `riko/io/_sync.py`, since each borrows a precedent
+word for another concept: `io.IOBase.seekable()` is a predicate,
+`urllib.request.build_opener` builds an opener object, and `buffer` is the house name
+for the read-ahead bound.
 
 Audit note (2026-10-29 repo audit): `_AsyncWrapperStream`
 (`riko/modules/_decorators.py`) runs the parser again when one result is awaited twice

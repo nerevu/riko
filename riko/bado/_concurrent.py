@@ -35,25 +35,16 @@ from __future__ import annotations
 from collections.abc import AsyncIterable, AsyncIterator, Sequence
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager, nullcontext
 from functools import partial, wraps
-from typing import TYPE_CHECKING, Literal, Self
+from typing import TYPE_CHECKING, Self
 
 from riko.base._config import DEF_CONCURRENCY_LIMIT, Limit, require_limit
 from riko.base._exceptions import CancelledCallError
 from riko.base._funcutils import call_if_distinct
-from riko.base._iterutils import (
-    maybe_closing,
-    raise_failures,
-    raise_stored,
-    raise_translated,
-)
+from riko.base._iterutils import raise_failures, raise_stored, raise_translated
+from riko.base._sentinels import MISSING, MissingType
+from riko.types._streams import CoroutineObj
 
-from ._aiterutils import (
-    aauto_close,
-    aclose_noting,
-    as_async,
-    async_flatten,
-    maybe_aclosing,
-)
+from ._aiterutils import aauto_close, aclose_noting, as_async, maybe_aclosing
 from ._backend import (
     BrokenResourceError,
     CapacityLimiter,
@@ -72,7 +63,6 @@ if TYPE_CHECKING:
         AsyncGenerator,
         Awaitable,
         Callable,
-        Coroutine,
         Generator,
         Iterable,
         Iterator,
@@ -86,7 +76,7 @@ if TYPE_CHECKING:
     from ._backend import MemoryObjectReceiveStream
 
 type _Drain[T, S] = Callable[[T, MemoryObjectSendStream[S]], Awaitable[None]]
-type StartSoon = Callable[[Callable[[], Coroutine[object, object, object]]], object]
+type StartSoon = Callable[[Callable[[], CoroutineObj[object]]], object]
 
 
 def _validate_pool_bounds(limit: object, buffer: object) -> None:
@@ -121,14 +111,6 @@ def _raising_own_cancellation() -> Generator[None]:
         raise_translated(None if requested else CancelledCallError(), cause)
 
 
-async def send_each[T](
-    source: AsyncIterator[T], sender: MemoryObjectSendStream[T]
-) -> None:
-    """Sends each ``source`` item until the source ends."""
-    async for item in source:
-        await sender.send(item)
-
-
 @asynccontextmanager
 async def _open_source[T](
     source: AnyIterable[T],
@@ -145,8 +127,8 @@ async def _open_source[T](
     iterator = aiter(source) if isinstance(source, AsyncIterable) else iter(source)
 
     async with AsyncExitStack() as stack:
-        if (owner := call_if_distinct(maybe_aclosing, source, iterator)) is not None:
-            stack.push_async_exit(owner)
+        if (closing := call_if_distinct(maybe_aclosing, source, iterator)) is not None:
+            stack.push_async_exit(closing)
 
         yield iterator
 
@@ -174,6 +156,32 @@ def _cap[T, S](
     return wrapped
 
 
+async def _anext_or_missing[T](stream: AsyncIterator[T]) -> T | MissingType:
+    """Gets the next item from ``stream``, or ``MISSING`` once it is exhausted."""
+    return await anext(stream, MISSING)
+
+
+async def send_each[T](
+    source: AsyncIterator[T],
+    sender: MemoryObjectSendStream[T],
+    *,
+    budget: Semaphore | None = None,
+) -> None:
+    """
+    Sends each ``source`` item until the source ends.
+
+    Keyword Args:
+        budget: A shared cap on simultaneous pulls, or ``None`` to pull uncapped. A pull
+            holds a slot while it reads one item, never while the item is sent (default:
+            None).
+
+    """
+    pull = _anext_or_missing if budget is None else _cap(_anext_or_missing, budget)
+
+    while not isinstance(item := await pull(source), MissingType):
+        await sender.send(item)
+
+
 async def async_map[T, S](
     func: Callable[[T], Awaitable[S]],
     source: Iterable[T],
@@ -194,9 +202,8 @@ async def async_map[T, S](
         source: Iterable to map over.
 
     Keyword Args:
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            ``math.inf`` runs every call at once. Default: ``DEF_CONCURRENCY_LIMIT``
-            (16).
+        limit: Maximum number of concurrent calls (> 0, or ``math.inf``). ``math.inf``
+            runs every call at once. Default: ``DEF_CONCURRENCY_LIMIT`` (16).
 
         budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap each
             map by its own ``limit``. Never share it with an outer map whose ``func``
@@ -273,8 +280,7 @@ def _queue_item_tasks[T, S](
     source: AnyIterable[T],
     sender: MemoryObjectSendStream[T],
 ) -> Callable[
-    [MemoryObjectSendStream[S], MemoryObjectReceiveStream[T]],
-    Coroutine[object, object, None],
+    [MemoryObjectSendStream[S], MemoryObjectReceiveStream[T]], CoroutineObj[None]
 ]:
     async def feed() -> None:
         with _raising_own_cancellation():
@@ -467,25 +473,26 @@ async def _host_pool[T, S](
 
 class HostedStream[T, S]:
     """
-    Reads what ``_task`` sends from ``source``, and starts ``_task`` on the first read.
+    Runs ``send`` over ``source`` in a lazily started task and streams its output.
 
-    ``_task`` runs ``send`` over ``_source``, then closes ``_source`` once it stops. An
-    ``aclose`` before the first read closes ``_source``. Any task may call ``aclose``,
-    even repeatedly, without touching the reader task's cancel scopes. Since
-    ``_results`` is created on the first read, nothing warns when ``source`` is dropped
-    unread.
+    The task starts on the first read and closes ``source`` once it stops. An ``aclose``
+    before the first read also closes ``source``. Any task may call ``aclose``, even
+    repeatedly, without effecting the reader task's cancel scopes.
 
     Args:
-        source: The source the task reads.
+        source: What the task reads. Nothing warns when it is dropped unread.
         start_soon: Starts the one task that reads and closes the source.
-        send: Sends what ``_task`` makes of ``source`` to the sender of ``_results``.
+        send: Consumes ``source`` and sends the values each read returns.
+
+        unclosed: Values to close that a stopped or failed ``send`` left open (default:
+            none).
 
     Raises:
         Exception: Whatever ``send`` raises, from the next read and never from
-            ``aclose``; or whatever closing ``_source`` raises, from ``aclose``.
+            ``aclose``; or whatever closing ``source`` raises, from ``aclose``.
 
         CancelledCallError: From the next read, when something other than ``aclose``
-            cancelled ``_task``.
+            cancelled the task.
 
     """
 
@@ -494,13 +501,16 @@ class HostedStream[T, S]:
         source: AsyncIterator[T],
         start_soon: StartSoon,
         send: Callable[[AsyncIterator[T], MemoryObjectSendStream[S]], Awaitable[None]],
+        unclosed: Sequence[object] = (),
     ) -> None:
         self._source: aauto_close[T] = aauto_close(source)
         self._start_soon: StartSoon = start_soon
         self._send = send
+        self._unclosed: Sequence[object] = unclosed
         self._results: MemoryObjectReceiveStream[S] | None = None
         self._task: HostedTask = HostedTask()
-        self._failures: dict[Literal["read", "close"], Exception] = {}
+        self._reading_failure: Exception | None = None
+        self._closing_failure: Exception | None = None
         self._closed: bool = False
 
     def _on_start(self) -> None:
@@ -519,16 +529,17 @@ class HostedStream[T, S]:
                     await self._send(self._source.source, sender)
             finally:
                 try:
-                    await self._source.aclose()
+                    closables = (*self._unclosed, self._source)
+                    await aauto_close(as_async(()), *closables).aclose()
                 except Exception as error:  # noqa: BLE001 (raised from the close)
-                    self._failures["close"] = error
+                    self._closing_failure = error
         except Exception as failure:  # noqa: BLE001 (raised at the next read)
-            self._failures["read"] = failure
+            self._reading_failure = failure
         except get_cancelled_exc_class():
             stopped = True
 
             if not self._task.scope.cancel_called:
-                self._failures["read"] = CancelledCallError()
+                self._reading_failure = CancelledCallError()
 
             raise
         finally:
@@ -562,11 +573,6 @@ class HostedStream[T, S]:
 
         return self._results
 
-    def _raise_held(self, kind: Literal["read", "close"]) -> None:
-        """Raises the held ``kind`` failure once."""
-        if (failure := self._failures.pop(kind, None)) is not None:
-            raise_stored(failure)
-
     def __aiter__(self) -> Self:
         return self
 
@@ -576,25 +582,27 @@ class HostedStream[T, S]:
 
         results = self._open()
 
-        try:
-            return await anext(results)
-        except StopAsyncIteration:
+        if isinstance(item := await anext(results, MISSING), MissingType):
             self._closed = True
             results.close()
 
-        self._raise_held("read")
-        raise StopAsyncIteration
+            if (failure := self._reading_failure) is not None:
+                self._reading_failure = None
+                raise_stored(failure)
+
+            raise StopAsyncIteration
+
+        return item
 
     async def aclose(self) -> None:
         """
-        Closes ``_results`` once ``_task`` stops, and ``_source`` with it.
+        Closes the stream (and the source with it) once its task stops.
 
         Raises:
-            Exception: Whatever failure ``_source``'s close raises.
+            Exception: Whatever failure the source's close raises.
 
         """
-        self._closed = True
-        self._failures.pop("read", None)
+        self._closed, self._reading_failure = True, None
 
         if self._results is None:
             await self._source.aclose()
@@ -604,24 +612,33 @@ class HostedStream[T, S]:
             finally:
                 self._results.close()
 
-        self._raise_held("close")
+        if (failure := self._closing_failure) is not None:
+            self._closing_failure = None
+            raise_stored(failure)
 
 
-async def _send_batches[T, S](
-    drain: _Drain[T, Iterable[S]],
+async def _send_pooled[T, S](
+    drain: _Drain[T, S],
     limit: Limit,
     source: AsyncIterator[T],
     sender: MemoryObjectSendStream[S],
 ) -> None:
-    """Sends each finished batch's results until the pool ends."""
-    async with open_task_group() as tg:
-        batches = _start_pool(tg, drain, source, limit=limit, buffer=0)
+    """
+    Sends each pool's ``drain`` result until the pool ends.
 
-        async with batches:
-            async for batch in batches:
-                with maybe_closing(batch):
-                    for item in batch:
-                        await sender.send(item)
+    Raises:
+        Exception: The first one ``drain`` raises, with any other exceptions noted.
+
+    """
+    try:
+        async with open_task_group() as tg:
+            results = _start_pool(tg, drain, source, limit=limit, buffer=0)
+
+            async with results:
+                await send_each(results, sender)
+    except ExceptionGroup as group:
+        first, *rest = group.exceptions
+        raise_failures("draining the pool", *rest, primary=first, reraise=True)
 
 
 @asynccontextmanager
@@ -666,8 +683,7 @@ async def _host_windows[T, S](
         results: AsyncGenerator[S, None], sender: MemoryObjectSendStream[S]
     ) -> None:
         with _raising_own_cancellation():
-            async with maybe_aclosing(results) as stream:
-                await send_each(stream, sender)
+            await send_each(results, sender)
 
     async with (
         _open_source(source) as _source,
@@ -714,8 +730,8 @@ def async_map_stream[T, S](
             (default: True). When ``False``, a worker pool starts the next item as soon
             as any call finishes.
 
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            ``math.inf`` means no limit and starts each call once its item is read. With
+        limit: Maximum number of concurrent calls (> 0, or ``math.inf``). ``math.inf``
+            means no limit and starts each call once its item is read. With
             ``ordered=True``, it reads the whole source into one window. Default:
             ``DEF_CONCURRENCY_LIMIT`` (16).
 
@@ -853,37 +869,68 @@ async def _gen_windows[T, S](
                 yield result
 
 
+def _build_merge_drain[S](
+    unclosed: list[AsyncIterator[S]], budget: Semaphore | None
+) -> _Drain[AsyncIterable[S], S]:
+    """
+    Builds a pool ``drain`` that sends each result of one item's async iterable.
+
+    Returns:
+        The drain. Each pull holds a ``budget`` slot (when given) while it reads.
+
+    """
+
+    async def drain(items: AsyncIterable[S], sender: MemoryObjectSendStream[S]) -> None:
+        with _raising_own_cancellation():
+            stream = aiter(items)
+
+            try:
+                await send_each(stream, sender, budget=budget)
+            except BaseException:
+                unclosed.append(stream)
+                raise
+
+            await aauto_close(stream).aclose()
+
+    return drain
+
+
 def async_flat_map[T, S](
-    func: Callable[[T], Awaitable[Iterable[S]]],
+    func: Callable[[T], AsyncIterable[S]],
     source: AnyIterable[T],
     *,
     limit: Limit = DEF_CONCURRENCY_LIMIT,
     budget: Semaphore | None = None,
 ) -> ClosableAsyncStream[S]:
     """
-    Maps an async ``func`` over ``source`` concurrently and flattens each result.
+    Maps ``func`` over ``source`` concurrently and flattens each item's stream.
 
-    Batches keep ``source`` order. Runs each window of ``limit`` items at once, and
-    yields order batches before the next window starts. Use ``async_flat_map_unordered``
-    to yield batches in completion order instead.
+    Streams keep ``source`` order. Opens each window of ``limit`` items' streams at once
+    and reads their first results. Pulls the rest as they are read, before the next
+    window starts. Use ``async_flat_map_unordered`` to yield results as they arrive
+    instead.
+
+    Closing the resulting stream, even before its first read, closes ``source`` and
+    every open stream.
 
     Args:
-        func: An async function that returns a batch of results for each source item.
+        func: A function that returns an async iterable of results for each source item.
         source: Iterable to map over.
 
     Keyword Args:
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            ``math.inf`` reads the whole source into one window before any call starts.
+        limit: Maximum number of streams opened at once (> 0, or ``math.inf``).
+            ``math.inf`` reads the whole source into one window before any stream opens.
             Default: ``DEF_CONCURRENCY_LIMIT`` (16).
 
-        budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap the
-            map by its own ``limit``. Never share it with an outer map whose ``func``
-            starts an inner map. Once the outer calls fill every slot, the inner calls
-            they await never get one and may deadlock. A call holds a slot only while
-            ``func`` runs (default: None).
+        budget: A shared cap on simultaneous pulls (semaphore), or ``None`` to cap the
+            map by its own ``limit``. Never share it with an outer map whose item
+            streams read an inner map. Once the outer pulls fill every slot, the inner
+            pulls they await never get one and may deadlock. A pull holds a slot only
+            while it reads one result of one item's stream, never while the result waits
+            to be read (default: None).
 
     Returns:
-        A flat stream of every batch's results, in source order.
+        A flat stream of each source stream's results, in source order.
 
     Raises:
         TypeError: On the first read if ``limit`` is a bool, or neither an int nor
@@ -894,20 +941,50 @@ def async_flat_map[T, S](
     Examples:
         >>> from riko import alist, run
         >>>
-        >>> async def double_each(items):
-        ...     return [item * 2 for item in items]
+        >>> async def gen_doubles(items):
+        ...     for item in items:
+        ...         yield item * 2
         >>>
         >>> batches = [(0, 1), (2, 3)]
-        >>> run(alist, async_flat_map(double_each, batches))
+        >>> run(alist, async_flat_map(gen_doubles, batches))
         [0, 2, 4, 6]
 
     """
-    batches = _gen_windows(func, source, limit=limit, buffer=0, budget=budget)
-    return async_flatten(batches)
+    stream = aauto_close(as_async(source))
+    opened: list[AsyncIterator[S]] = []
+    pull = _cap(_anext_or_missing, budget)
+
+    async def start(item: T) -> tuple[S | MissingType, AsyncIterator[S]]:
+        results = aiter(func(item))
+        opened.append(results)
+        return await anext(results, MISSING), results
+
+    async def gen_results() -> AsyncGenerator[S, None]:
+        primary: Exception | None = None
+        windows = _gen_windows(start, stream, limit=limit, buffer=0, budget=budget)
+
+        try:
+            async with maybe_aclosing(windows) as starts:
+                async for pulled, results in starts:
+                    while not isinstance(pulled, MissingType):
+                        yield pulled
+                        pulled = await pull(results)
+
+                    opened.remove(results)
+                    await aauto_close(results).aclose()
+        except Exception as error:
+            primary = error
+            raise
+        finally:
+            close = aauto_close(as_async(()), *opened).aclose
+            msg = "closing the streams left open"
+            await aclose_noting(close, msg, primary=primary)
+
+    return aauto_close(gen_results(), stream)
 
 
 def async_flat_map_unordered[T, S](
-    func: Callable[[T], Awaitable[Iterable[S]]],
+    func: Callable[[T], AsyncIterable[S]],
     source: AnyIterable[T],
     *,
     start_soon: StartSoon,
@@ -915,30 +992,32 @@ def async_flat_map_unordered[T, S](
     budget: Semaphore | None = None,
 ) -> ClosableAsyncStream[S]:
     """
-    Maps an async ``func`` over ``source`` concurrently and flattens each result.
+    Maps ``func`` over ``source`` concurrently and flattens each item's stream.
 
-    Batches arrive in completion order. A worker pool starts the next item as soon as
-    any call finishes. The pool runs in a ``start_soon`` task of its own on the first
-    read. Use ``async_flat_map`` to keep ``source`` order instead.
+    Results arrive interleaved across items as they are produced. A worker pool opens
+    the next item's stream as soon as any stream ends. The pool runs in a ``start_soon``
+    task of its own on the first read. Use ``async_flat_map`` to keep ``source`` order
+    instead.
 
     Args:
-        func: An async function that returns a batch of results for each source item.
+        func: A function that returns an async iterable of results for each source item.
         source: Iterable to map over.
 
     Keyword Args:
         start_soon: Starts the one task that runs the worker pool and closes the source.
 
-        limit: Maximum number of concurrent calls (greater than 0, or ``math.inf``).
-            Default: ``DEF_CONCURRENCY_LIMIT`` (16).
+        limit: Maximum number of streams read at once (> 0, or ``math.inf``). Default:
+            ``DEF_CONCURRENCY_LIMIT`` (16).
 
-        budget: A shared cap on simultaneous calls (semaphore), or ``None`` to cap the
-            map by its own ``limit``. Never share it with an outer map whose ``func``
-            starts an inner map. Once the outer calls fill every slot, the inner calls
-            they await never get one and may deadlock. A call holds a slot only while
-            ``func`` runs (default: None).
+        budget: A shared cap on simultaneous pulls (semaphore), or ``None`` to cap the
+            map by its own ``limit``. Never share it with an outer map whose item
+            streams read an inner map. Once the outer pulls fill every slot, the inner
+            pulls they await never get one and may deadlock. A pull holds a slot only
+            while it reads one result of one item's stream, never while the result
+            waits to be read (default: None).
 
     Returns:
-        A flat stream of every batch's results, in completion order.
+        A flat stream of each source stream's results, in arrival order.
 
     Raises:
         TypeError: On the first read if ``limit`` is a bool, or neither an int nor
@@ -947,27 +1026,32 @@ def async_flat_map_unordered[T, S](
         ValueError: On the first read if ``limit`` is less than 1.
 
     Examples:
-        The results are sorted since batches arrive in completion order::
-
-            >>> from riko import alist, run
-            >>> from riko.bado._backend import create_task_group
-            >>>
-            >>> async def double_each(items):
-            ...     return [item * 2 for item in items]
-            >>>
-            >>> async def main():
-            ...     async with create_task_group() as tg:
-            ...         args = (double_each, [(0, 1), (2, 3)])
-            ...         start_soon = tg.start_soon
-            ...         stream = async_flat_map_unordered(*args, start_soon=start_soon)
-            ...         return sorted(await alist(stream))
-            >>>
-            >>> run(main)
-            [0, 2, 4, 6]
+        >>> from riko import alist, run
+        >>> from riko.bado._backend import create_task_group
+        >>>
+        >>> async def gen_doubles(items):
+        ...     for item in items:
+        ...         yield item * 2
+        >>>
+        >>> async def main():
+        ...     async with create_task_group() as tg:
+        ...         args = (gen_doubles, [(0, 1), (2, 3)])
+        ...         start_soon = tg.start_soon
+        ...         stream = async_flat_map_unordered(*args, start_soon=start_soon)
+        ...         return sorted(await alist(stream))
+        >>>
+        >>> run(main)
+        [0, 2, 4, 6]
 
     """
-    send = partial(_send_batches, _build_map_drain(func, budget), limit)
-    return HostedStream(as_async(source), start_soon, send)
+    unclosed: list[AsyncIterator[S]] = []
+    merge = _build_merge_drain(unclosed, budget)
+
+    async def drain(item: T, sender: MemoryObjectSendStream[S]) -> None:
+        await merge(func(item), sender)
+
+    send = partial(_send_pooled, drain, limit)
+    return HostedStream(as_async(source), start_soon, send, unclosed)
 
 
 def async_merge[S](
@@ -1034,17 +1118,5 @@ def async_merge[S](
 
     """
     unclosed: list[AsyncIterator[S]] = []
-
-    async def drain(items: AsyncIterable[S], sender: MemoryObjectSendStream[S]) -> None:
-        with _raising_own_cancellation():
-            stream = aiter(items)
-
-            try:
-                await send_each(stream, sender)
-            except BaseException:
-                unclosed.append(stream)
-                raise
-
-            await aauto_close(stream).aclose()
-
+    drain = _build_merge_drain(unclosed, None)
     return _host_pool(drain, source, limit=limit, buffer=buffer, unclosed=unclosed)

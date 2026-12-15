@@ -19,7 +19,6 @@ from riko.base._iterutils import log_failures, raise_stored
 from riko.base._tee import (
     CLOSE_SOURCE_MSG,
     DEF_TEE_LIMITS,
-    HAND_OVER_MSG,
     TeeLimits,
     TeeRead,
     _TeeState,  # pyright: ignore[reportPrivateUsage]
@@ -27,10 +26,11 @@ from riko.base._tee import (
     require_idle,
 )
 
-from ._aiterutils import aauto_close, aclose_noting, aclose_owner
+from ._aiterutils import aauto_close, aclose_noting
 from ._backend import (
     Event,
     checkpoint,
+    checkpoint_if_cancelled,
     get_cancelled_exc_class,
     get_current_task,
     is_cancel_requested,
@@ -40,7 +40,6 @@ from ._util import HostedTask
 if TYPE_CHECKING:
     from collections.abc import AsyncIterable
 
-    from ._aiterutils import ACloseOwner
     from ._concurrent import StartSoon
 
 
@@ -84,32 +83,28 @@ class AsyncTee[T]:
     """
     Shares an async iterator among branches pulled in any order (a lagging one buffers).
 
-    The async twin of ``Tee``. Pulls each upstream item once, by whichever branch first
-    asks for it. Queues (instead of drops) upstream items for every other open branch. A
-    branch that falls more than ``limits.buffer`` items behind fails the tee. You should
-    create every branch first before reading any branch. You can read branches from
-    different tasks, one consumer per branch.
+    The async twin of ``Tee``. Whichever branch asks first pulls each upstream item
+    once, and every other open branch queues it. A branch more than ``limits.buffer``
+    items behind fails the tee. You should create every branch before the first read.
+    Each branch may have its own consumer task.
 
-    Closes the source as soon as it is exhausted or fails, and drains buffered items. An
-    upstream error reaches every branch once it has drained what it queued. Every later
-    read raises it again.
+    Closes the source once it is exhausted or fails. An upstream error reaches each
+    branch after it drains its queue, and every later read raises it again. An overflow
+    or failed copy discards every buffer and fails every branch.
 
-    An overflow or a failed copy discards every buffer and fails every branch at once.
-    Closing the last branch while another task is reading upstream returns at once. That
-    reader closes the source when its read returns. A close failure then goes to the
-    tee's execution, which reports it. Outside an execution, the failure is only logged.
-    A branch closed while its consumer waits on another task's read only closes after
-    that read ends. Cancel the consumer for a prompt exit.
+    Closing the last branch during another task's upstream read returns at once. It
+    leaves that reader to close the source and raise any close failure. Closing a branch
+    while its consumer waits on another task's read only takes effect after that read
+    ends. Cancel the consumer for a prompt exit.
 
-    With ``start_soon``, the first read starts one task that reads the source and closes
-    it. Each later read wakes that task and it reads only what a branch asks for. Every
-    reader awaits it. Cancelling a reader mid-read only stops its wait. The read still
-    reaches every other branch. Closing the tee while that task reads will cancel the
-    read and return once the task has closed the source.
+    With ``start_soon``, the first read starts one task that reads (and closes) the
+    source only as branches ask. Readers await it. Cancelling a reader stops only its
+    wait, not the read. Closing the tee cancels the task's read and returns once the
+    task has closed the source.
 
-    The host waits for the task until the source is exhausted or fails, or the tee
-    closes. Cancelling the task (e.g., by its host or a deadline the source sets),
-    closes the source, and every later read raises.
+    The host waits for the task until the source ends or fails, or the tee closes.
+    Cancelling the task (e.g., by its host or a source deadline) closes the source, and
+    every later read raises.
 
     Args:
         source: The items to share.
@@ -126,7 +121,6 @@ class AsyncTee[T]:
 
     Raises:
         PipelineError: If
-
             - A branch would queue more than ``limits.buffer`` items
             - An item cannot be copied
             - Another consumer's upstream read was cancelled or interrupted.
@@ -156,12 +150,11 @@ class AsyncTee[T]:
     __slots__ = (
         "_advancer",
         "_buffers",
-        "_close_failure",
         "_error",
+        "_failure",
         "_isolate",
         "_keys",
         "_limits",
-        "_owner",
         "_read_done",
         "_reader",
         "_request",
@@ -190,11 +183,9 @@ class AsyncTee[T]:
         self._reader: HostedTask | None = None
         self._request: tuple[int, bool] | None = None
         self._wake: Event | None = None
-        self._close_failure: Exception | None = None
+        self._failure: Exception | None = None
         self._state = _TeeState.IDLE
         self._error: Exception | None = None
-        owner = aclose_owner.get() if start_soon is None else None
-        self._owner: ACloseOwner | None = owner
 
     def _require_buffer(self, key: int) -> deque[T]:
         if (buffer := self._buffers.get(key)) is None:
@@ -232,37 +223,26 @@ class AsyncTee[T]:
 
     async def _aclose_source(self, error: BaseException | None = None) -> None:
         """
-        Closes the source, or hands its close to the tee's execution.
+        Closes the source.
 
         Notes a close failure on ``error`` when ``error`` is an exception. Otherwise,
         with ``start_soon``, holds the failure for ``aclose`` to raise. Without
-        ``start_soon``, logs the failure.
+        ``start_soon``, raises the failure.
         """
-        in_place = True
+        close = self._source.aclose
 
-        if self._owner is not None and error is None:
-            try:
-                self._owner(self._source.aclose)
-            except Exception as failure:  # noqa: BLE001 (logged; closes in place)
-                log_failures(HAND_OVER_MSG, failure)
-            else:
-                in_place = False
-
-        if in_place:
-            close = self._source.aclose
-
-            try:
-                await aclose_noting(close, CLOSE_SOURCE_MSG, primary=error)
-            except get_cancelled_exc_class():
+        try:
+            await aclose_noting(close, CLOSE_SOURCE_MSG, primary=error)
+        except get_cancelled_exc_class():
+            raise
+        except Exception as failure:
+            if self._start_soon is None:
                 raise
-            except Exception as failure:  # noqa: BLE001 (held for aclose, or logged)
-                if self._start_soon is None:
-                    log_failures(CLOSE_SOURCE_MSG, failure)
-                else:
-                    self._close_failure = failure
-            except BaseException as failure:
-                log_failures(CLOSE_SOURCE_MSG, failure, primary=error)
-                raise
+
+            self._failure = failure
+        except BaseException as failure:
+            log_failures(CLOSE_SOURCE_MSG, failure, primary=error)
+            raise
 
     async def _aread(self, key: int, *, full: bool) -> TeeRead[T]:
         """
@@ -380,7 +360,10 @@ class AsyncTee[T]:
             task.done.set()
 
     async def _apull(self, key: int) -> T:
-        await checkpoint()
+        # A hosted branch with nothing queued waits for the reader task, which yields,
+        # or ends at once.
+        waits = self._start_soon is not None and not self._buffers.get(key)
+        await (checkpoint_if_cancelled() if waits else checkpoint())
 
         while not (queued := self._require_buffer(key)):
             if self._advancer is not None or self._request is not None:
@@ -477,15 +460,13 @@ class AsyncTee[T]:
         """
         Closes the source and ends every branch.
 
-        If another task is reading the source, returns without waiting, and that task
-        closes the source once the read ends. The tee's execution then raises any close
-        failure on exit. Outside an execution, the failure is logged.
-
-        With ``start_soon``, cancels any in flight read, waits for the tee's task to
-        close the source, and raises any close failure.
+        Returns without waiting if another task is reading the source. That task closes
+        the source once the read ends. With ``start_soon``, cancels any in-flight read
+        instead, and waits for the tee's task to close the source.
 
         Raises:
-            Exception: Whatever closing the source raises when no read is in flight.
+            Exception: Whatever closing the source raises. Without ``start_soon``, if
+                another task is reading the source, that task's read raises it instead.
 
         """
         self._buffers.clear()
@@ -501,6 +482,6 @@ class AsyncTee[T]:
         elif self._advancer is None:
             await self._source.aclose()
 
-        if (failure := self._close_failure) is not None:
-            self._close_failure = None
+        if (failure := self._failure) is not None:
+            self._failure = None
             raise_stored(failure)

@@ -31,19 +31,20 @@ def _call_thawed[R](func: Func[R], *args: object, **kwargs: object) -> R:
     return func(*map(thaw, args), **map_values(thaw, kwargs))
 
 
-def _require_only_close(group: BaseExceptionGroup, error: BaseException | None) -> None:
+def _require_only_generator_exit(
+    group: BaseExceptionGroup, error: BaseException | None
+) -> None:
     """
-    Requires that ``group`` only wraps the early close ``error``.
+    Requires that ``group`` only wraps the ``GeneratorExit`` ``error`` thrown into it.
 
     A task group wraps the ``GeneratorExit`` thrown into it in a group. Only that exact
-    ``error`` instance counts as the close, and only when ``error`` is a
-    ``GeneratorExit``. Any other leaf, including a ``GeneratorExit`` the resource raised
-    itself, stays. When nothing else is left, the exit stack goes on with the original
-    close.
+    ``error`` instance counts, and only when ``error`` is a ``GeneratorExit``. Any other
+    leaf, including a ``GeneratorExit`` the resource raised itself, stays. When nothing
+    else is left, the exit stack goes on with the original ``GeneratorExit``.
 
     Raises:
-        BaseExceptionGroup: ``group`` when it doesn't hold the close; else what it holds
-            beyond the close, with ``group`` as its context.
+        BaseExceptionGroup: ``group`` when it doesn't hold ``error``; else what it holds
+            beyond ``error``, with ``group`` as its context.
 
     """
     if isinstance(error, GeneratorExit):
@@ -80,9 +81,9 @@ async def exit_in_scope[T](
 
 
 @define(eq=False)
-class PassingClose[T]:
+class PassingGeneratorExit[T]:
     """
-    Exits a context manager so an early close reaches the ones entered before it.
+    Exits a context manager so a ``GeneratorExit`` reaches those entered before it.
 
     riko closes a run early by handing each exit a ``GeneratorExit``. A context manager
     that runs a task group raises that ``GeneratorExit`` back wrapped in an error group.
@@ -93,7 +94,7 @@ class PassingClose[T]:
         >>> from contextlib import ExitStack, nullcontext
         >>>
         >>> with ExitStack() as stack:
-        ...     stack.enter_context(PassingClose(nullcontext("value")))
+        ...     stack.enter_context(PassingGeneratorExit(nullcontext("value")))
         'value'
 
     """
@@ -114,27 +115,27 @@ class PassingClose[T]:
         try:
             suppressed = bool(self._cm.__exit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, error)
+            _require_only_generator_exit(group, error)
 
         return suppressed
 
 
 @define(eq=False)
-class AsyncPassingClose[T]:
+class AsyncPassingGeneratorExit[T]:
     """
-    Exits an async context manager so an early close reaches the ones entered before it.
+    Exits an async context manager so a ``GeneratorExit`` reaches earlier ones.
 
-    The async twin of ``PassingClose``.
+    The async twin of ``PassingGeneratorExit``.
 
     Examples:
         >>> from contextlib import AsyncExitStack, nullcontext
         >>> from riko.bado import run
         >>>
-        >>> value = nullcontext("value")
+        >>> passing = AsyncPassingGeneratorExit(nullcontext("value"))
         >>>
         >>> async def enter():
         ...     async with AsyncExitStack() as stack:
-        ...         return await stack.enter_async_context(AsyncPassingClose(value))
+        ...         return await stack.enter_async_context(passing)
         >>>
         >>> run(enter)
         'value'
@@ -157,7 +158,7 @@ class AsyncPassingClose[T]:
         try:
             suppressed = bool(await self._cm.__aexit__(kind, error, traceback))
         except BaseExceptionGroup as group:
-            _require_only_close(group, error)
+            _require_only_generator_exit(group, error)
 
         return suppressed
 
@@ -256,8 +257,8 @@ def build_context_manager[T](
 
 
 __all__ = [
-    "AsyncPassingClose",
-    "PassingClose",
+    "AsyncPassingGeneratorExit",
+    "PassingGeneratorExit",
     "WorkerLifecycle",
     "build_context_manager",
     "call_factory",

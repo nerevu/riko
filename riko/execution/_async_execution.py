@@ -12,7 +12,7 @@ from __future__ import annotations
 import contextvars
 import typing
 from collections.abc import AsyncIterable, AsyncIterator, Callable, Iterable
-from contextlib import AsyncExitStack, asynccontextmanager, nullcontext
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import cached_property, partial
 from itertools import repeat
 from operator import attrgetter, itemgetter
@@ -25,10 +25,11 @@ from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     Event,
     Semaphore,
+    create_task,
     get_cancelled_exc_class,
+    get_current_task,
     get_task_context,
     lowlevel,
-    start_root_task,
 )
 from riko.bado._concurrent import async_flat_map, async_flat_map_unordered
 from riko.bado._fan_in import build_fan_in
@@ -47,7 +48,6 @@ from riko.types._feed import (
     AsyncItemCall,
     AsyncOutputPorts,
     AsyncPortMap,
-    AsyncTrackedCall,
     ItemCall,
     _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
 )
@@ -76,17 +76,13 @@ from ._execution import (
     AsyncExecSteps,
     FailedAcquisition,
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
-    closing_unread_seed,
+    aclosing_unopened_seed_on_error,
+    lending_threads,
 )
 from ._prepared import NO_PIPE_MSG, ExecutionExtras, PreparedNode, PreparedSplitter
-from ._provenance import (
-    NodeProvenance,
-    agen_result_envelopes,
-    arun_tracked_item,
-    run_tracked_item,
-)
+from ._provenance import NodeProvenance, agen_result_envelopes
 from ._resource_acquisition import (
-    AsyncPassingClose,
+    AsyncPassingGeneratorExit,
     WorkerLifecycle,
     build_context_manager,
     call_factory,
@@ -96,10 +92,9 @@ from ._sync_execution import take_streams
 if TYPE_CHECKING:
     from collections import Counter
     from collections.abc import AsyncGenerator, Awaitable, Iterator
-    from contextlib import AbstractAsyncContextManager, AbstractContextManager
+    from contextlib import AbstractAsyncContextManager
     from types import TracebackType
 
-    from riko.bado._aiterutils import ACloseOwner
     from riko.bado._concurrent import StartSoon
     from riko.definitions._context import Context
     from riko.definitions._resource_definition import Resource
@@ -147,7 +142,7 @@ class _GuardedStream[T]:
 
     async def aclose(self) -> None:
         """Closes the wrapped stream."""
-        await self._driver.close_shielded(self._stream.aclose)
+        await self._driver.run_shielded(self._stream.aclose)
 
 
 async def _agen_envelopes[T](
@@ -212,23 +207,27 @@ async def _awrap[T](
         raise error
 
 
-async def _aclose_streams(primary: BaseException | None, *streams: object) -> None:
+async def _aclose_streams(
+    primary: BaseException | None, *streams: object, start_soon: StartSoon
+) -> None:
     """
-    Closes every stream and notes a failed close on ``primary`` when there is one.
+    Closes every stream and notes a closing failure on ``primary`` when there is one.
 
     A cancellation doesn't count as ``primary``, since its scope discards the note.
+    ``start_soon`` starts each sync closer that a cancellation keeps from running.
 
     Raises:
         Exception: Whatever the one failing close raises, when there is no ``primary``.
         ExceptionGroup: If several closes fail and there is no ``primary``.
 
     """
-    close = aauto_close(as_async(()), *streams, inline=False).aclose
+    empty = as_async(())
+    close = aauto_close(empty, *streams, inline=False, start_soon=start_soon).aclose
     await aclose_noting(close, "closing the splitter's streams", primary=primary)
 
 
 async def _atake_streams(
-    count: int, streams: AsyncIterable[AsyncStreamOf[object]]
+    count: int, streams: AsyncIterable[AsyncStreamOf[object]], *, start_soon: StartSoon
 ) -> list[AsyncStreamOf[object]]:
     """
     Takes up to ``count`` of a splitter's async streams.
@@ -243,19 +242,19 @@ async def _atake_streams(
             async for stream in taken:
                 _streams.append(stream)
     except BaseException as primary:
-        await _aclose_streams(primary, *_streams)
+        await _aclose_streams(primary, *_streams, start_soon=start_soon)
         raise
 
     return _streams
 
 
-def _async_queue_close[T](
+def _push_async_closer[T](
     callback: Callable[[AsyncFunc[object]], object],
     value: T,
     cleanup: Cleanup[T] | Literal[False] | None = None,
     inline: bool = False,
 ) -> None:
-    """Hands ``callback`` the value's close to await later, if it has one."""
+    """Hands ``callback`` the value's closer to await later, if it has one."""
     closer = resolve_closer(value, cleanup=cleanup, is_async=True)
 
     if closer is not None:
@@ -275,17 +274,7 @@ async def _close_in_context(
     if get_task_context() is context:
         await func()
     else:
-        await start_root_task(_close_in_context(context, func), context=context)
-
-
-@asynccontextmanager
-async def _aclosing_unopened_seed(seed: object) -> AsyncGenerator[None]:
-    """Closes a seed no execution has opened yet when the block raises."""
-    try:
-        yield
-    except BaseException:
-        async with closing_unread_seed(seed, is_async=True):
-            raise
+        await create_task(_close_in_context(context, func), context=context)
 
 
 def _gen_from[T](stream: StreamOf[T]) -> StreamOf[T]:
@@ -323,17 +312,15 @@ class _RunStream[T]:
     """
     One run's output stream that closes the streams the run registered with it.
 
-    It also carries the run's context and sync call worker. Each read runs inside
-    ``owning``, so the execution closes whatever the read builds. Closing it closes the
-    streams last built first.
+    It also carries the run's context, sync call worker, and closer starter. Each read
+    lends the run's node threads to the runs it starts. Closing it closes the streams
+    last built first.
     """
 
     context: Context | None
     _reservation: _Reservation
     worker: WorkerCall
-    _owning: Callable[[], AbstractContextManager[None]] = field(
-        default=nullcontext, alias="owning", kw_only=True
-    )
+    start_closer: StartSoon
     _steps: list[AsyncClosable] = field(factory=list, init=False)
     output: object = field(default=None, init=False)
     _closed: bool = field(default=False, init=False)
@@ -363,7 +350,8 @@ class _RunStream[T]:
 
         """
         _streams = func(*args, **kwargs)
-        streams = [to_async(self.worker, stream) for stream in _streams]
+        start_soon = self.start_closer
+        streams = [to_async(self.worker, s, start_soon=start_soon) for s in _streams]
         self.add(*streams)
         return list(map(_Taken, _streams, streams))
 
@@ -372,7 +360,7 @@ class _RunStream[T]:
 
     async def __anext__(self) -> T:
         try:
-            with self._owning():
+            with lending_threads(self._reservation):
                 item = await anext(self._output)
         except BaseException:
             self._reservation.release()
@@ -480,12 +468,12 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         suppressed, timeout, msg = False, self.settings.shutdown_timeout, SHUTDOWN_MSG
 
         try:
-            suppressed = await self._driver.stop(kind, error, traceback)
+            suppressed = await self._driver.__aexit__(kind, error, traceback)
         except (BaseExceptionGroup, Exception) as exit_error:  # noqa: BLE001 (re-raised after noting)
             self._reported = True
             raise_failures(msg, *self._cleanup_errors, primary=exit_error, reraise=True)
 
-        if self._driver.timed_out:
+        if self._driver.cancelled_caught:
             timeout_msg = f"{msg} took longer than {timeout} seconds"
             self._cleanup_errors.append(TimeoutError(timeout_msg))
 
@@ -540,7 +528,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         """
         self._require_open("add an async resource to")
-        return await self._driver.enter(AsyncPassingClose(cm))
+        return await self._driver.enter_async_context(AsyncPassingGeneratorExit(cm))
 
     async def _arecord_cleanup_error(
         self, func: AsyncFunc[object], *args: object, **kwargs: object
@@ -550,17 +538,17 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             await func(*args, **kwargs)
 
     @property
-    def _aclose_owner(self) -> ACloseOwner:
-        """Starts each async close in the driver and records its failure."""
-        return partial(self._driver.start_close, self._arecord_cleanup_error)
+    def _start_closer(self) -> StartSoon:
+        """Starts each closer in the driver and records its failure."""
+        return partial(self._driver.start_closer, self._arecord_cleanup_error)
 
-    def _queue_work(self, func: AsyncFunc[object], *args: object) -> None:
-        """Registers a run or stream close that runs before any resource exits."""
-        self._require_open("add a close to")
+    def _push_work_callback(self, func: AsyncFunc[object], *args: object) -> None:
+        """Registers a callback that closes work before the resources exit."""
+        self._require_open("add a work callback to")
         self._driver.push_work_callback(self._arecord_cleanup_error, func, *args)
 
-    def queue_async_callback(
-        self, func: AsyncFunc[object], *args: object, **kwargs: object
+    def push_async_callback(
+        self, func: AsyncFunc[object], /, *args: object, **kwargs: object
     ) -> None:
         """
         Registers an async ``func`` to run during exit-stack unwind.
@@ -577,7 +565,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         callback = self._arecord_cleanup_error
         self._driver.push_async_callback(callback, func, *args, **kwargs)
 
-    def async_queue_close[R](
+    def push_async_closer[R](
         self,
         value: R,
         cleanup: Cleanup[R] | Literal[False] | None = None,
@@ -591,14 +579,14 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             value: The value to close.
 
         Keyword Args:
-            cleanup: The cleanup to call with ``value`` in place of its own close, or
+            cleanup: The cleanup to call with ``value`` in place of its own closer, or
                 ``False`` to leave it open.
 
-            inline: Whether a sync close or cleanup runs on the event loop rather than
+            inline: Whether a sync closer or cleanup runs on the event loop rather than
                 on a worker thread.
 
         """
-        _async_queue_close(self.queue_async_callback, value, cleanup, inline=inline)
+        _push_async_closer(self.push_async_callback, value, cleanup, inline=inline)
 
     @asynccontextmanager
     async def _open_factory_value[R](
@@ -614,7 +602,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         async with AsyncExitStack() as stack:
             register = partial(stack.push_async_callback, self._arecord_cleanup_error)
-            _async_queue_close(register, value, plan.cleanup)
+            _push_async_closer(register, value, plan.cleanup)
             yield value
 
     async def _aopen[R](self, resource: Resource[R]) -> R:
@@ -626,16 +614,17 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                 value = plan.value
             case ValuePlan():
                 value = plan.value
-                self.async_queue_close(value, plan.cleanup, inline=False)
+                self.push_async_closer(value, plan.cleanup, inline=False)
             case ValueFactoryPlan():
                 cm = self._open_factory_value(plan)
-                value = await self._driver.enter(cm, record=record)
+                value = await self._driver.enter_async_context(cm, record=record)
             case SyncLifecyclePlan():
-                cm = AsyncPassingClose(WorkerLifecycle(build_context_manager(plan)))
-                value = await self._driver.enter(cm, record=record)
+                _cm = WorkerLifecycle(build_context_manager(plan))
+                cm = AsyncPassingGeneratorExit(_cm)
+                value = await self._driver.enter_async_context(cm, record=record)
             case AsyncLifecyclePlan():
-                cm = AsyncPassingClose(build_context_manager(plan))
-                value = await self._driver.enter(cm, record=record)
+                cm = AsyncPassingGeneratorExit(build_context_manager(plan))
+                value = await self._driver.enter_async_context(cm, record=record)
 
         return value
 
@@ -700,10 +689,10 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                 when the execution exits, whichever is first.
 
         """
-        async with _aclosing_unopened_seed(seed), self._driver.guard():
+        async with aclosing_unopened_seed_on_error(seed), self._driver.guard():
             _input = await as_awaitable(seed)
 
-        async with _aclosing_unopened_seed(_input):
+        async with aclosing_unopened_seed_on_error(_input):
             if isinstance(_input, AsyncIterable):
                 iterator = aiter(_input)
                 stream: AsyncStreamOf[T] = aauto_close(iterator)
@@ -711,10 +700,11 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                 iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
                 stream = to_async(maybe_async, iterator, inline=True)
 
-        queue_work = partial(self._queue_work, _close_in_context, get_task_context())
-        queue_close = partial(_async_queue_close, queue_work, inline=True)
-        call_if_distinct(queue_close, _input, iterator)
-        queue_close(stream)
+        _push_work = self._push_work_callback
+        push_work = partial(_push_work, _close_in_context, get_task_context())
+        push_closer = partial(_push_async_closer, push_work, inline=True)
+        call_if_distinct(push_closer, _input, iterator)
+        push_closer(stream)
         return stream
 
     def _build_async_item_call(
@@ -723,9 +713,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         """
         Builds a call that lazily runs one mapped node's item.
 
-        Runs synchronous pipes on a worker thread, one result per trip, or on the event-
-        loop thread when inline executor is set. Each call runs under the run's
-        ``context``.
+        Runs synchronous pipes on a worker thread. It does this by opening the item's
+        stream and reading one result per trip. It reads on the event-loop thread when
+        inline executor is set. Each call runs under the run's ``context``.
         """
         if (interface := node.async_interface) is None:
             name = node.module.name
@@ -736,10 +726,16 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             if self.settings.async_policy.inline:
                 call = compose(as_async, sync_call)
             else:
-                worker = self._worker()
+                worker, start_soon = self._worker(), self._start_closer
 
-                def call_pulled(item: object) -> AsyncStreamOf[object]:
-                    return to_async(worker, sync_call(item))
+                async def call_pulled(item: object) -> AsyncStreamOf[object]:
+                    stream = await worker(sync_call, item)
+
+                    pulled = to_async(worker, stream, start_soon=start_soon)
+
+                    async with maybe_aclosing(pulled) as results:
+                        async for result in results:
+                            yield result
 
                 call = call_pulled
         else:
@@ -762,35 +758,6 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         return call
 
-    def _build_async_tracked_call(
-        self, context: Context | None, node: PreparedNode, /, **extra: object
-    ) -> AsyncTrackedCall[object]:
-        """
-        Builds a call that eagerly runs one mapped node's envelope.
-
-        Runs synchronous pipes on a worker thread in one trip, unless inline executor is
-        set.
-        """
-        node_id = node.node.id
-
-        if (interface := node.async_interface) is None:
-            name = node.module.name
-            adapted = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
-
-            if self.settings.async_policy.inline:
-                call = self._build_async_item_call(context, node, **extra)
-                tracked = partial(arun_tracked_item, call, node_id, adapted.identity)
-            else:
-                bargs = (context, node, adapted)
-                sync_call: ItemCall[object] = build_item_call(*bargs, **extra)
-                run = partial(run_tracked_item, sync_call, node_id, adapted.identity)
-                tracked = partial(self.run_sync, run)
-        else:
-            call = self._build_async_item_call(context, node, **extra)
-            tracked = partial(arun_tracked_item, call, node_id, interface.identity)
-
-        return tracked
-
     def _to_sync[R](self, stream: AsyncStreamOf[R]) -> StreamOf[R]:
         """Pulls an async stream from a worker thread through the running event loop."""
         return to_sync(syncify, stream)
@@ -812,25 +779,25 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         early stops any in-progress calls. The stream closes its input when it ends.
         """
         node_id = node.node.id
-        context = run.context
         extra = {**named, **extras.kwargs}
+        call = self._build_async_item_call(run.context, node, **extra)
+
+        if (interface := node.async_interface) is None:
+            name = node.module.name
+            adapted = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
+            identity = adapted.identity
+        else:
+            identity = interface.identity
+
+        def open_item(parent: _ItemEnvelope[object]) -> AsyncEnvelopeStream[object]:
+            return agen_result_envelopes(node_id, call(parent.value), parent, identity)
 
         if (limit := self.settings.async_policy.limit) is None:
-            call = self._build_async_item_call(context, node, **extra)
-
-            if (interface := node.async_interface) is None:
-                name = node.module.name
-                adapted = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
-                identity = adapted.identity
-            else:
-                identity = interface.identity
-
             _envelopes = _agen_envelopes(call, node_id, identity, envelopes)
         else:
             self._require_open("map items in")
-            tracked_call = self._build_async_tracked_call(context, node, **extra)
             budget = self._concurrency_budget
-            args = (tracked_call, envelopes)
+            args = (open_item, envelopes)
 
             if self.settings.ordered:
                 _envelopes = async_flat_map(*args, limit=limit, budget=budget)
@@ -918,7 +885,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         [(raw, taken)] = await self._take_on_thread(run, take, values, **extra)
         envelope_gen = provenance.agen_envelopes(taken)
         inputs = (*named_values.streams, *others, *named.values(), source)
-        envelopes = aauto_close(envelope_gen, taken, values, *inputs, inline=False)
+        start_soon = self._start_closer
+        args = (envelope_gen, taken, values, *inputs)
+        envelopes = aauto_close(*args, inline=False, start_soon=start_soon)
         return _SyncNodeOutput(provenance, raw, envelopes)
 
     async def _abuild_splitter_ports(
@@ -969,7 +938,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         _values = _aunwrap(feed)
         named_values = extras.map_inputs(_aunwrap, named)
         count = node.splits + 1
-        name = node.module.name
+        name, start_soon = node.module.name, self._start_closer
 
         if (interface := node.async_interface) is None:
             _interface = require_non_null(node.sync_interface, NO_PIPE_MSG, name)
@@ -992,13 +961,15 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             extra = extras.build_kwargs(named_values)
             cascade = interface.call(_values, run.context, **extra)
             require = compose_inner(aauto_close, require_async_stream, name)
+            required = amap(require, cascade)
+
             async with self._driver.guard():
-                streams = await _atake_streams(count, amap(require, cascade))
+                streams = await _atake_streams(count, required, start_soon=start_soon)
 
         try:
             node.validate_streams(*streams)
         except InvalidPipelineError as primary:
-            await _aclose_streams(primary, *streams)
+            await _aclose_streams(primary, *streams, start_soon=start_soon)
             raise
 
         strict = self.settings.strict
@@ -1018,9 +989,9 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         }
 
         try:
-            await _aclose_streams(None, *(_stream for _, _stream in unread))
+            await _aclose_streams(None, *(s for _, s in unread), start_soon=start_soon)
         except Exception as primary:
-            await _aclose_streams(primary, *ports.values())
+            await _aclose_streams(primary, *ports.values(), start_soon=start_soon)
             raise
 
         return ports
@@ -1166,10 +1137,11 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                     raw = interface.call(items, run.context, **extra)
 
                     stream = require_async_stream(raw, node.module.name)
-                    results = aauto_close(stream, inline=False)
+                    start_soon = self._start_closer
+                    results = aauto_close(stream, inline=False, start_soon=start_soon)
                     envelope_gen = provenance.agen_envelopes(results)
-                    closables = (results, *named_values.streams, items)
-                    envelopes = aauto_close(envelope_gen, *closables, inline=False)
+                    args = (envelope_gen, results, *named_values.streams, items)
+                    envelopes = aauto_close(*args, inline=False, start_soon=start_soon)
 
                 ports = {OUT: envelopes}
 
@@ -1213,64 +1185,64 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                 - A workflow input is missing or invalid.
                 - The process executor is chosen.
                 - The run may hold more node threads than the event loop's budget, or
-                  more than this execution's open output streams leave free.
-                - The run is read from a node thread, e.g. a nested stored workflow,
-                  and too few threads are free.
+                  more than the calling task's open output streams leave free.
+                - The run runs inside another run on the same event loop (e.g. as a
+                  nested stored workflow) and needs more threads than what that run can
+                  lend (or the budget leaves free) beside its open output streams.
 
         """
-        async with _aclosing_unopened_seed(seed):
+        async with aclosing_unopened_seed_on_error(seed):
             self._require_open("run")
             self.settings.validate_async()
             resolved, context = self._resolve_plan(plan)
 
-        with self._owning_closes():
-            if resolved.workflow.is_empty:
-                async with _aclosing_unopened_seed(seed):
-                    start = resolved.require_seed(seed, output)
+        if resolved.workflow.is_empty:
+            async with aclosing_unopened_seed_on_error(seed):
+                start = resolved.require_seed(seed, output)
 
-                values = await self._aopen_seed(start)
-                envelopes: AsyncEnvelopeStream[T] = amap(_ItemEnvelope, values)
-            else:
-                async with _aclosing_unopened_seed(seed):
-                    endpoint = resolved.require_output(output)
-                    steps: AsyncExecSteps[object] = {}
-                    demand = resolved.get_port_demand(output)
-                    policy = self.settings.async_policy
-                    limit = 1 if policy.limit is None else policy.limit
-                    threads = resolved.get_thread_demand(
-                        output, is_async=True, limit=limit
-                    )
-                    reservation = await self._reserve_threads(threads, output)
+            values = await self._aopen_seed(start)
+            envelopes: AsyncEnvelopeStream[T] = amap(_ItemEnvelope, values)
+        else:
+            async with aclosing_unopened_seed_on_error(seed):
+                endpoint = resolved.require_output(output)
+                steps: AsyncExecSteps[object] = {}
+                demand = resolved.get_port_demand(output)
+                policy = self.settings.async_policy
+                limit = 1 if policy.limit is None else policy.limit
+                threads = resolved.get_thread_demand(output, is_async=True, limit=limit)
+                borrower = get_current_task()
+                reserve = self._reserve_threads
+                reservation = await reserve(threads, output, borrower)
 
-                worker = self._worker(limiter=reservation.limiter)
-                run: _RunStream[_ItemEnvelope[T]] = _RunStream(
-                    context, reservation, worker, owning=self._owning_closes
-                )
-                self._queue_work(run.aclose)
+            worker = self._worker(limiter=reservation.limiter)
+            rargs = (context, reservation, worker, self._start_closer)
+            run: _RunStream[_ItemEnvelope[T]] = _RunStream(*rargs)
+            self._push_work_callback(run.aclose)
 
-                try:
-                    stream = None if seed is None else await self._aopen_seed(seed)
-                    args = (resolved, steps, run)
-                    order = resolved.gen_build_order(output, seed=stream)
+            try:
+                stream = None if seed is None else await self._aopen_seed(seed)
+                _bargs = (resolved, steps, run)
+                order = resolved.gen_build_order(output, seed=stream)
 
+                with lending_threads(reservation):
                     for node_id, node_seed in order:
                         build = self._abuild_node_ports
-                        ports = await build(
-                            *args, node_id, demand=demand, seed=node_seed
-                        )
+                        bargs = (*_bargs, node_id)
+                        ports = await build(*bargs, demand=demand, seed=node_seed)
 
                         for port, _stream in ports.items():
                             key = (node_id, port)
-                            self._register_port(steps, run, key, _stream, demand[key])
+                            register = self._register_port
+                            register(steps, run, key, _stream, demand[key])
 
-                    run.output = steps[endpoint.port_key].pop()
-                except BaseException:
-                    with self._record_cleanup_errors():
-                        await self._driver.close_shielded(run.aclose)
+                run.output = steps[endpoint.port_key].pop()
+            except BaseException:
+                with self._record_cleanup_errors():
+                    await self._driver.run_shielded(run.aclose)
 
-                    raise
+                raise
 
-                envelopes = run
+            envelopes = run
 
         return envelopes
 
@@ -1295,7 +1267,8 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         calls don't count against the budget.
 
         A run takes all the threads it may need before reading anything. It waits while
-        other executions hold them.
+        other tasks hold them. A run inside another run on the same event loop, e.g. a
+        nested stored workflow, borrows from the threads that run took.
 
         Args:
             plan: The execution plan to run.
@@ -1320,15 +1293,15 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
                 - A workflow input is missing or invalid.
                 - The process executor is chosen.
                 - The run may hold more node threads than the event loop's budget, or
-                  more than this execution's open output streams leave free.
-                - The run is read from a node thread, e.g. a nested stored workflow,
-                  and too few threads are free.
+                  more than the calling task's open output streams leave free.
+                - The run runs inside another run on the same event loop (e.g. as a
+                  nested stored workflow) and needs more threads than what that run can
+                  lend (or the budget leaves free) beside its open output streams.
 
         """
-        with self._owning_closes():
-            envelopes = await self.abuild_envelope_stream(plan, output, seed=seed)
-            values = _GuardedStream(_aunwrap(envelopes), self._driver)
-            self._queue_work(values.aclose)
+        envelopes = await self.abuild_envelope_stream(plan, output, seed=seed)
+        values = _GuardedStream(_aunwrap(envelopes), self._driver)
+        self._push_work_callback(values.aclose)
 
         return values
 

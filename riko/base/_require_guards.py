@@ -1100,23 +1100,23 @@ def normalize_strs(
     return keys
 
 
-def require_finite(
-    value: float,
+def require_finite[N: float](
+    value: N,
     what: str | None = "value",
     *,
+    hint: str | None = None,
     error: type[Exception] = InvalidPipelineError,
     **_,
-) -> float:
+) -> N:
     """
-    Narrows ``value`` to a finite float.
-
-    Rejects NaN and infinity, which JSON cannot carry.
+    Requires a finite number: neither NaN nor infinite.
 
     Args:
-        value: The float to check.
+        value: The number to check.
 
     Keyword Args:
         what: The name used in the error message.
+        hint: What the error message tells the caller to do, or ``None`` for nothing.
         error: The exception raised for NaN or infinity.
 
     Returns:
@@ -1128,22 +1128,22 @@ def require_finite(
     Examples:
         >>> require_finite(1.5)
         1.5
-        >>> require_finite(float("inf"), "rate")
+        >>> require_finite(float("inf"), "rate", hint="cap it")
         Traceback (most recent call last):
             ...
-        riko.exceptions.InvalidPipelineError: ...rate must be a finite float...
+        riko.exceptions.InvalidPipelineError: ...rate must be finite, got inf; cap it
 
     """
     if isnan(value) or isinf(value):
-        msg = f"{what} must be a finite float to be JSON-native, got {value!r}"
-        raise error(msg)
+        suffix = "" if hint is None else f"; {hint}"
+        raise error(f"{what} must be finite, got {value!r}{suffix}")
 
     return value
 
 
 def require_timeout(value: float, what: str = "timeout") -> float:
     """
-    Requires ``value`` to be greater than 0, or ``inf`` for no timeout.
+    Requires ``value`` to be > 0, or ``inf`` for no timeout.
 
     Args:
         value: The timeout to check.

@@ -71,6 +71,8 @@ except ImportError:
     async def checkpoint() -> None:  # noqa: RUF029 (sync fallback stays awaitable)
         return None
 
+    checkpoint_if_cancelled = checkpoint
+
     def _run[*PosArgsT, T](
         func: Callable[[Unpack[PosArgsT]], Awaitable[T]], *args: *PosArgsT
     ) -> T:
@@ -101,7 +103,7 @@ else:
     from anyio import sleep as async_sleep
     from anyio.from_thread import BlockingPortal, start_blocking_portal
     from anyio.from_thread import run as run_from_thread
-    from anyio.lowlevel import checkpoint
+    from anyio.lowlevel import checkpoint, checkpoint_if_cancelled
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
 
@@ -117,7 +119,9 @@ def is_cancel_requested() -> bool:
     """
     Checks whether an enclosing scope has cancelled the current task.
 
-    Without async support, nothing can cancel a task, so it is always False.
+    Unlike AnyIO's ``CancelScope.cancel_called``, which reports one scope, this is the
+    task's effective state. Any enclosing scope counts, and a shield in between hides
+    it. Without async support, nothing can cancel a task, so it is always False.
 
     Examples:
         >>> from anyio import CancelScope
@@ -139,7 +143,7 @@ def is_cancel_requested() -> bool:
 # anyio.abc.TaskGroup (as of AnyIO 4.16) is the only way AnyIO starts a task. A root
 # task must outlive the scope that starts it. Replace once AnyIO can start a task
 # outside any task group, in a given contextvars context.
-start_root_task = asyncio.create_task
+create_task = asyncio.create_task
 
 
 # anyio.TaskInfo (as of AnyIO 4.16) exposes no contextvars context. Replace once it
@@ -187,7 +191,9 @@ __all__ = [
     "asyncify",
     "backend",
     "checkpoint",
+    "checkpoint_if_cancelled",
     "create_memory_object_stream",
+    "create_task",
     "create_task_group",
     "current_effective_deadline",
     "current_time",
@@ -204,5 +210,4 @@ __all__ = [
     "run",
     "run_from_thread",
     "start_blocking_portal",
-    "start_root_task",
 ]

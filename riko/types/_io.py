@@ -11,7 +11,7 @@ from riko._package import default_user_agent
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._guards import (
     ASYNC_CLEANUP_MSG,
-    ASYNC_CLOSE_MSG,
+    ASYNC_CLOSER_MSG,
     AsyncClosable,
     SyncClosable,
     get_async_closer,
@@ -52,10 +52,7 @@ def resolve_closer[T](
     """
     Resolves the way ``value`` is closed, if any.
 
-    A ``cleanup`` is bound to the value in place of its own close. Under a sync close
-    (``is_async=False``) an async cleanup, or a value whose only close is async, is
-    rejected. An async close (``True``) prefers the async close; either kind
-    (``None``) prefers the sync one.
+    Bounds ``cleanup`` to ``value`` in place of its own closer.
 
     Args:
         value: The value to close.
@@ -64,7 +61,9 @@ def resolve_closer[T](
         cleanup: The cleanup to call with ``value``, ``False`` to leave it open, or
             ``None`` for the value's own close.
 
-        is_async: Whether the close runs on an event loop, or ``None`` for either.
+        is_async: Whether the close runs on an event loop. ``False`` rejects an async
+            cleanup, or a value that can only be closed asynchronously. ``True`` prefers
+            the async closer. ``None`` prefers the sync one.
 
     Returns:
         The closer to call, or ``None`` when ``cleanup`` is ``False`` or the value has
@@ -100,7 +99,7 @@ def resolve_closer[T](
         closer = get_sync_closer(value)
 
         if closer is None and get_async_closer(value) is not None:
-            raise InvalidPipelineError(ASYNC_CLOSE_MSG)
+            raise InvalidPipelineError(ASYNC_CLOSER_MSG)
     else:
         sync_closer, async_closer = get_sync_closer(value), get_async_closer(value)
 

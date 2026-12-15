@@ -26,7 +26,7 @@ from weakref import KeyedRef
 from attrs import define, field
 
 from riko.bado._aiterutils import aauto_close, as_async, maybe_aclosing
-from riko.bado.itertools import alist, amap
+from riko.bado.itertools import amap
 from riko.base._canonical import IdentityAccumulator, IdentityDomain
 from riko.base._config import FOREVER_ITEM
 from riko.base._iterutils import auto_close, maybe_closing
@@ -35,7 +35,6 @@ from riko.types._enums import IdentityMode
 from riko.types._feed import (
     AsyncEnvelopeGenerator,
     EnvelopeGenerator,
-    EnvelopeList,
     Envelopes,
     EnvelopeStream,
     _ItemEnvelope,  # pyright: ignore[reportPrivateUsage]
@@ -46,14 +45,7 @@ from riko.types._frozendict import FrozenDict
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from riko.types._feed import (
-        AnyEnvelopes,
-        AsyncItemCall,
-        Generation,
-        Identity,
-        ItemCall,
-        Metadata,
-    )
+    from riko.types._feed import AnyEnvelopes, Generation, Identity, Metadata
     from riko.types._streams import AsyncStreamOf, StreamOf
     from riko.types._workflow import NodeId
     from riko.types._wrappers import Func
@@ -203,86 +195,6 @@ async def agen_result_envelopes[T](
                 yield _ItemEnvelope.from_parent(parent, node_id, result, index)
 
             index += 1
-
-
-def run_tracked_item[T](
-    call: ItemCall[T],
-    node_id: NodeId,
-    identity: IdentityMode | None,
-    envelope: _ItemEnvelope[T],
-) -> EnvelopeList[T]:
-    """
-    Runs a per-item call on an envelope's value and wraps each result in a new envelope.
-
-    Defined at module level so that ``partial(run_tracked_item, …)`` is picklable.
-
-    Args:
-        call: The node's per-item call.
-        node_id: Id of the node the call belongs to.
-        identity: The node's identity mode.
-        envelope: The input item's envelope.
-
-    Returns:
-        The results' envelopes.
-
-    Examples:
-        >>> from riko.types._feed import _ItemEnvelope
-        >>>
-        >>> parent = _ItemEnvelope(2, generation=("fetch", 0))
-        >>> call = lambda x: iter((x, x))
-        >>> envelopes = run_tracked_item(call, "double", None, parent)
-        >>> [envelope.value for envelope in envelopes]
-        [2, 2]
-
-    """
-    results = call(envelope.value)
-    tracked = gen_result_envelopes(node_id, results, envelope, identity)
-
-    with maybe_closing(tracked):
-        # collected into a list so they cross the pool boundary in one piece
-        envelopes = list(tracked)
-
-    return envelopes
-
-
-async def arun_tracked_item[T](
-    call: AsyncItemCall[T],
-    node_id: NodeId,
-    identity: IdentityMode | None,
-    envelope: _ItemEnvelope[T],
-) -> EnvelopeList[T]:
-    """
-    Runs an async per-item call on an envelope's value and wraps each result.
-
-    The async twin of ``run_tracked_item``. The call's results are closed either once
-    collected or when collection fails.
-
-    Args:
-        call: The node's async per-item call.
-        node_id: Id of the node the call belongs to.
-        identity: The node's identity mode.
-        envelope: The input item's envelope.
-
-    Returns:
-        The results' envelopes.
-
-    Examples:
-        >>> from riko import as_async, run
-        >>> from riko.types._feed import _ItemEnvelope
-        >>>
-        >>> parent = _ItemEnvelope(2, generation=("fetch", 0))
-        >>> args = (lambda x: as_async((x, x)), "double", None, parent)
-        >>> [envelope.value for envelope in run(arun_tracked_item, *args)]
-        [2, 2]
-
-    """
-    results = call(envelope.value)
-    stream = agen_result_envelopes(node_id, results, envelope, identity)
-
-    async with maybe_aclosing(stream):
-        envelopes = await alist(stream)
-
-    return envelopes
 
 
 @define(eq=False)

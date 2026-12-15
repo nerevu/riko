@@ -718,7 +718,10 @@ CLASS_HISTORY = {
     "races": BugClass(
         (
             "cb586961 (11-03 racing plugin loads); acfd24be (11-03 nested node-thread "
-            "waits); e01c4a58 (11-03 blocking cleanup bound)"
+            "waits); e01c4a58 (11-03 blocking cleanup bound); <[CHANGE] Reserve nested "
+            "stored-workflow threads> (12-15 an early-close test closed before the "
+            "pool had started every item; a cancelled item's stream was never opened, "
+            "fixed by a test-only start barrier)"
         ),
         (
             "run two loads/registers concurrently and check one instance is published; "

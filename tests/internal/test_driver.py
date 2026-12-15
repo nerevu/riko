@@ -24,7 +24,7 @@ from riko.base._exceptions import PipelineError, PipelineStateError
 from riko.definitions._settings import ExecutionSettings
 from riko.execution import _driver as driver_module
 from riko.execution._async_execution import AsyncExecution
-from riko.execution._driver import Driver, _Entry, _LeafHost, _Window
+from riko.execution._driver import Driver, _Entry, _LeafHost, _UnwindScope
 from riko.execution._execution import Acquired, FailedAcquisition
 from tests import async_test
 from tests._execution import failing_owner
@@ -120,7 +120,7 @@ async def _fail_resource(driver: Driver, trigger: Event) -> None:
 
 
 async def _close(driver: Driver, trigger: Event) -> None:
-    await driver.stop(None, None, None)
+    await driver.__aexit__(None, None, None)
 
 
 # Each resource that ends the driver's task: what its own entry raises, and the
@@ -166,12 +166,12 @@ class TestDriver:
         driver.push_async_callback(close)
 
         with fail_after(1):
-            assert await driver.stop(None, None, None) is False
+            assert await driver.__aexit__(None, None, None) is False
 
         assert (log, driver.is_started) == (["closed"], False)
 
         with pytest.raises(PipelineStateError):
-            await driver.enter(_Tracked(log, "late"))
+            await driver.enter_async_context(_Tracked(log, "late"))
 
         with pytest.raises(PipelineStateError):
             driver.guard()
@@ -187,10 +187,10 @@ class TestDriver:
 
         with fail_after(1):
             with pytest.raises(OSError, match="close failed"):
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
             with pytest.raises(OSError, match="close failed") as raised:
-                await driver.enter(_Tracked([], "late"))
+                await driver.enter_async_context(_Tracked([], "late"))
 
         assert (raised.value, driver.is_started) == (error, False)
 
@@ -200,9 +200,11 @@ class TestDriver:
         error = KeyError("stop")
 
         with fail_after(1):
-            first = await driver.enter(_Tracked(log, "a"), record=recorded.append)
-            second = await driver.enter(_Tracked(log, "b", suppress=True))
-            suppressed = await driver.stop(KeyError, error, None)
+            first = await driver.enter_async_context(
+                _Tracked(log, "a"), record=recorded.append
+            )
+            second = await driver.enter_async_context(_Tracked(log, "b", suppress=True))
+            suppressed = await driver.__aexit__(KeyError, error, None)
 
         assert (first, second, suppressed) == ("a", "b", True)
         assert recorded == [Acquired("a")]
@@ -218,10 +220,9 @@ class TestDriver:
             raise KeyError("record")
 
         with fail_after(1):
-            with pytest.raises(KeyError, match="record"):
-                await driver.enter(_Tracked(log, "a"), record=record)
-
-            await driver.stop(None, None, None)
+            async with driver:
+                with pytest.raises(KeyError, match="record"):
+                    await driver.enter_async_context(_Tracked(log, "a"), record=record)
 
         assert [entry[:2] for entry in log] == [("enter", "a"), ("exit", "a")]
 
@@ -236,12 +237,17 @@ class TestDriver:
 
         with fail_after(1):
             with pytest.raises(ValueError, match="enter"):
-                await driver.enter(failing(), record=recorded.append)
+                await driver.enter_async_context(failing(), record=recorded.append)
 
-            assert await driver.enter(_Tracked(log, "a", error=KeyError("a"))) == "a"
+            assert (
+                await driver.enter_async_context(
+                    _Tracked(log, "a", error=KeyError("a"))
+                )
+                == "a"
+            )
 
             with pytest.raises(KeyError):
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
         assert [type(outcome) for outcome in recorded] == [FailedAcquisition]
         assert log[-1] == ("exit", "a", None)
@@ -253,17 +259,19 @@ class TestDriver:
 
         async def enter_blocked(scope: CancelScope):
             with scope:
-                await driver.enter(_blocked(started, log), record=recorded.append)
+                await driver.enter_async_context(
+                    _blocked(started, log), record=recorded.append
+                )
 
         with fail_after(1):
-            async with create_task_group() as tg:
-                scope = CancelScope()
-                tg.start_soon(enter_blocked, scope)
-                await started.wait()
-                scope.cancel()
+            async with driver:
+                async with create_task_group() as tg:
+                    scope = CancelScope()
+                    tg.start_soon(enter_blocked, scope)
+                    await started.wait()
+                    scope.cancel()
 
-            assert await driver.enter(_Tracked(log, "a")) == "a"
-            await driver.stop(None, None, None)
+                assert await driver.enter_async_context(_Tracked(log, "a")) == "a"
 
         assert recorded == []
         assert "entered" not in log
@@ -276,24 +284,24 @@ class TestDriver:
 
         async def enter_in(scope: CancelScope, cm):
             with scope:
-                await driver.enter(cm)
+                await driver.enter_async_context(cm)
 
         async def enter_queued():
             await enter_in(queued, _Tracked(log, "queued"))
             left.set()
 
         with fail_after(1):
-            async with create_task_group() as tg:
-                tg.start_soon(enter_in, blocker, _blocked(started, log))
-                await started.wait()
-                tg.start_soon(enter_queued)
-                await checkpoint()
-                queued.cancel()
-                await left.wait()
-                blocker.cancel()
+            async with driver:
+                async with create_task_group() as tg:
+                    tg.start_soon(enter_in, blocker, _blocked(started, log))
+                    await started.wait()
+                    tg.start_soon(enter_queued)
+                    await checkpoint()
+                    queued.cancel()
+                    await left.wait()
+                    blocker.cancel()
 
-            assert await driver.enter(_Tracked(log, "a")) == "a"
-            await driver.stop(None, None, None)
+                assert await driver.enter_async_context(_Tracked(log, "a")) == "a"
 
         assert log == [("enter", "a", "unset"), ("exit", "a", None)]
 
@@ -303,7 +311,7 @@ class TestDriver:
 
         async def enter(cm):
             with pytest.raises(PipelineError) as info:
-                await driver.enter(cm)
+                await driver.enter_async_context(cm)
 
             errors.append(type(info.value))
 
@@ -313,7 +321,7 @@ class TestDriver:
                 await started.wait()
                 tg.start_soon(enter, _Tracked(log, "queued"))
                 await checkpoint()
-                assert await driver.stop(None, None, None) is False
+                assert await driver.__aexit__(None, None, None) is False
 
         assert sorted(error.__name__ for error in errors) == [
             "PipelineError",
@@ -331,10 +339,9 @@ class TestDriver:
             scope.cancel()
 
         with fail_after(1):
-            with scope:
-                await driver.enter(_Tracked(log, "a"), record=record)
-
-            await driver.stop(None, None, None)
+            async with driver:
+                with scope:
+                    await driver.enter_async_context(_Tracked(log, "a"), record=record)
 
         assert recorded == [Acquired("a")]
         assert log == [("enter", "a", "unset"), ("exit", "a", None)]
@@ -352,10 +359,10 @@ class TestDriver:
             seen.set()
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
-            driver.start_soon(leaf)
-            await seen.wait()
-            await driver.stop(None, None, None)
+            async with driver:
+                await driver.enter_async_context(_Tracked(log, "a"))
+                driver.start_soon(leaf)
+                await seen.wait()
 
         _SCOPE.reset(token)
         assert log[:2] == [("enter", "a", "driver"), ("leaf", "caller")]
@@ -373,12 +380,12 @@ class TestDriver:
             driver.start_soon(stuck)
             await started.wait()
             began = current_time()
-            assert await driver.stop(None, None, None) is False
+            assert await driver.__aexit__(None, None, None) is False
             elapsed = current_time() - began
             release.set()
             await _wait_stopped(driver)
 
-        assert driver.timed_out
+        assert driver.cancelled_caught
         assert elapsed < 0.5
 
     @async_test
@@ -397,11 +404,11 @@ class TestDriver:
                     raise
 
         with fail_after(1):
-            await driver.enter(slow_exit())
-            assert await driver.stop(None, None, None) is False
+            await driver.enter_async_context(slow_exit())
+            assert await driver.__aexit__(None, None, None) is False
             await _wait_stopped(driver)
 
-        assert driver.timed_out
+        assert driver.cancelled_caught
         assert len(exits) == 1
 
     @async_test
@@ -417,12 +424,12 @@ class TestDriver:
                 await release.wait()
 
         with fail_after(1):
-            await driver.enter(held())
+            await driver.enter_async_context(held())
             task = driver._task
             assert task is not None
 
             async with create_task_group() as tg:
-                tg.start_soon(driver.stop, None, None, None)
+                tg.start_soon(driver.__aexit__, None, None, None)
                 await exiting.wait()
                 task.cancel()
 
@@ -437,15 +444,15 @@ class TestDriver:
 
         with fail_after(1):
             driver.start_soon(leaf)
-            await driver.enter(_Tracked(log, "a"))
+            await driver.enter_async_context(_Tracked(log, "a"))
             assert driver._host is not None
             await driver._host.task.done.wait()
 
             with pytest.raises(ExceptionGroup):
                 driver.start_soon(leaf)
 
-            assert await driver.enter(_Tracked(log, "b")) == "b"
-            assert await driver.stop(None, None, None) is False
+            assert await driver.enter_async_context(_Tracked(log, "b")) == "b"
+            assert await driver.__aexit__(None, None, None) is False
 
         assert log[-2:] == [("exit", "b", None), ("exit", "a", None)]
 
@@ -458,14 +465,14 @@ class TestDriver:
             raise RuntimeError("no loop")
 
         with pytest.MonkeyPatch.context() as patch, fail_after(1):
-            patch.setattr(driver_module, "start_root_task", fail)
+            patch.setattr(driver_module, "create_task", fail)
 
             with pytest.raises(RuntimeError, match="no loop"):
-                await driver.enter(_Tracked(log, "a"))
+                await driver.enter_async_context(_Tracked(log, "a"))
 
-            assert await driver.stop(None, None, None) is False
+            assert await driver.__aexit__(None, None, None) is False
 
-        assert not driver.timed_out
+        assert not driver.cancelled_caught
 
     @async_test
     async def test_a_failing_resource_child_ends_the_driver(self):
@@ -477,13 +484,13 @@ class TestDriver:
 
         async def enter_pending(cm):
             with pytest.raises(PipelineStateError):
-                await driver.enter(cm)
+                await driver.enter_async_context(cm)
 
             pending.append(cm)
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
-            await driver.enter(failing_owner(trigger))
+            await driver.enter_async_context(_Tracked(log, "a"))
+            await driver.enter_async_context(failing_owner(trigger))
 
             async with create_task_group() as tg:
                 tg.start_soon(enter_pending, _blocked(started, log))
@@ -494,13 +501,13 @@ class TestDriver:
             await _wait_stopped(driver)
 
             with pytest.raises(ExceptionGroup) as info:
-                await driver.enter(_Tracked(log, "late"))
+                await driver.enter_async_context(_Tracked(log, "late"))
 
             with pytest.raises(ExceptionGroup):
                 driver.start_soon(leaf)
 
             with pytest.raises(ExceptionGroup):
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
         assert info.group_contains(RuntimeError, match="child failed")
         assert (len(pending), log[-1][:2]) == (2, ("exit", "a"))
@@ -530,8 +537,8 @@ class TestDriver:
                 errors.append(error)
 
         with fail_after(1):
-            await driver.enter(failing_owner(trigger))
-            await driver.enter(_Tracked(log, "b"))
+            await driver.enter_async_context(failing_owner(trigger))
+            await driver.enter_async_context(_Tracked(log, "b"))
             stream = gen()
             driver.push_work_callback(stream.aclose)
 
@@ -568,7 +575,7 @@ class TestDriver:
             log.append("released")
 
         with fail_after(1):
-            await driver.enter(scoped())
+            await driver.enter_async_context(scoped())
             driver.push_work_callback(close)
             scopes[0].cancel()
             await _wait_stopped(driver)
@@ -595,7 +602,7 @@ class TestDriver:
                 outcomes.append(error)
 
         with fail_after(1):
-            await driver.enter(resource(trigger))
+            await driver.enter_async_context(resource(trigger))
 
             async with create_task_group() as tg:
                 tg.start_soon(read)
@@ -629,8 +636,8 @@ class TestDriver:
                     await anext(gen())
 
         with fail_after(1):
-            await driver.enter(failing_owner(trigger))
-            await driver.enter(_Tracked(log, "b"))
+            await driver.enter_async_context(failing_owner(trigger))
+            await driver.enter_async_context(_Tracked(log, "b"))
 
             async with create_task_group() as tg:
                 tg.start_soon(read)
@@ -639,7 +646,7 @@ class TestDriver:
 
             await _wait_stopped(driver)
 
-        assert driver.timed_out
+        assert driver.cancelled_caught
         assert log[-1][:2] == ("exit", "b")
 
     @pytest.mark.parametrize(("build", "entry", "failure", "match"), DRIVER_ENDINGS)
@@ -650,21 +657,21 @@ class TestDriver:
         driver, log = _build_driver(), []
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
+            await driver.enter_async_context(_Tracked(log, "a"))
 
             with entry:
-                await driver.enter(build())
+                await driver.enter_async_context(build())
 
             await _wait_stopped(driver)
 
             with pytest.raises(failure, match=match):
-                await driver.enter(_Tracked(log, "late"))
+                await driver.enter_async_context(_Tracked(log, "late"))
 
             with pytest.raises(failure, match=match):
                 driver.guard()
 
             with pytest.raises(failure, match=match):
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
         assert [entry[:2] for entry in log] == [("enter", "a"), ("exit", "a")]
 
@@ -676,12 +683,12 @@ class TestDriver:
             raise _Halt
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
+            await driver.enter_async_context(_Tracked(log, "a"))
             driver.start_soon(leaf)
             await _wait_stopped(driver)
 
             with pytest.raises(BaseExceptionGroup) as info:
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
         assert info.group_contains(_Halt)
         assert log[-1][:2] == ("exit", "a")
@@ -709,7 +716,7 @@ class TestDriver:
         with fail_after(1):
             execution = AsyncExecution(settings=ExecutionSettings(concurrency=2))
             source = gen_items()
-            execution._queue_work(source.aclose)
+            execution._push_work_callback(source.aclose)
             tee = AsyncTee(source, start_soon=execution._tee_start_soon)
             branch = tee.branch()
             assert await anext(branch) == 0
@@ -741,20 +748,20 @@ class TestDriver:
             raise KeyboardInterrupt
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
+            await driver.enter_async_context(_Tracked(log, "a"))
             driver.start_soon(leaf)
             await started.wait()
             driver.push_work_callback(interrupt)
 
             with pytest.raises(KeyboardInterrupt):
-                await driver.stop(None, None, None)
+                await driver.__aexit__(None, None, None)
 
         assert log[1:3] == ["leaves", "work"]
         assert log[3][:2] == ("exit", "a")
         assert isinstance(log[3][2], KeyboardInterrupt)
 
 
-class TestStartClose:
+class TestStartCloser:
     @async_test
     async def test_an_unstarted_driver_starts_and_its_stop_waits_for_the_close(self):
         driver, log = _build_driver(), []
@@ -764,9 +771,9 @@ class TestStartClose:
             log.append("closed")
 
         with fail_after(1):
-            driver.start_close(close)
+            driver.start_closer(close)
             assert driver.is_started
-            assert await driver.stop(None, None, None) is False
+            assert await driver.__aexit__(None, None, None) is False
 
         assert log == ["closed"]
 
@@ -780,12 +787,12 @@ class TestStartClose:
             log.append("closed")
 
         async def owe():
-            driver.start_close(close)
+            driver.start_closer(close)
 
         with fail_after(1):
-            await driver.enter(_Tracked(log, "a"))
+            await driver.enter_async_context(_Tracked(log, "a"))
             getattr(driver, register)(owe)
-            assert await driver.stop(None, None, None) is False
+            assert await driver.__aexit__(None, None, None) is False
 
         assert log.count("closed") == 1
 
@@ -798,13 +805,12 @@ class TestStartClose:
             log.append("closed")
 
         with fail_after(1):
-            if started:
-                await driver.enter(_Tracked(log, "a"))
-
-            await driver.stop(None, None, None)
+            async with driver:
+                if started:
+                    await driver.enter_async_context(_Tracked(log, "a"))
 
         with pytest.raises(PipelineStateError):
-            driver.start_close(close)
+            driver.start_closer(close)
 
         assert "closed" not in log
 
@@ -820,18 +826,20 @@ class TestStartClose:
                 raise
 
         with fail_after(1):
-            driver.start_close(close)
+            driver.start_closer(close)
             await cut.wait()
-            assert driver.timed_out
-            assert await driver.stop(None, None, None) is False
+            assert driver.cancelled_caught
+            assert await driver.__aexit__(None, None, None) is False
 
     @pytest.mark.parametrize("started", [True, False], ids=["started", "unstarted"])
     @pytest.mark.parametrize(
-        ("wait", "timed_out"), [(0.01, False), (60, True)], ids=["finishes", "overruns"]
+        ("wait", "cancelled_caught"),
+        [(0.01, False), (60, True)],
+        ids=["finishes", "overruns"],
     )
     @async_test
     async def test_a_shielded_close_after_the_stop_gets_its_own_timeout(
-        self, started, wait, timed_out
+        self, started, wait, cancelled_caught
     ):
         driver, log = _build_driver(0.05), []
 
@@ -841,13 +849,16 @@ class TestStartClose:
 
         with fail_after(1):
             if started:
-                await driver.enter(_Tracked(log, "a"))
+                await driver.enter_async_context(_Tracked(log, "a"))
 
-            await driver.stop(None, None, None)
+            await driver.__aexit__(None, None, None)
             await async_sleep(0.1)
-            await driver.close_shielded(close)
+            await driver.run_shielded(close)
 
-        assert (driver.timed_out, "closed" in log) == (timed_out, not timed_out)
+        assert (driver.cancelled_caught, "closed" in log) == (
+            cancelled_caught,
+            not cancelled_caught,
+        )
 
     @async_test
     async def test_a_cancellation_the_driver_did_not_issue_lets_a_close_finish(self):
@@ -869,14 +880,14 @@ class TestStartClose:
             log.append("closed")
 
         with fail_after(1):
-            await driver.enter(held())
-            driver.start_close(close)
+            await driver.enter_async_context(held())
+            driver.start_closer(close)
             await started.wait()
             task = driver._task
             assert task is not None
 
             async with create_task_group() as tg:
-                tg.start_soon(driver.stop, None, None, None)
+                tg.start_soon(driver.__aexit__, None, None, None)
                 await exiting.wait()
                 task.cancel()
                 await checkpoint()
@@ -903,8 +914,8 @@ class TestStartClose:
             log.append("closed")
 
         with fail_after(1):
-            await driver.enter(scoped())
-            driver.start_close(close)
+            await driver.enter_async_context(scoped())
+            driver.start_closer(close)
             await started.wait()
             scopes[0].cancel()
 
@@ -915,7 +926,7 @@ class TestStartClose:
             await _wait_stopped(driver)
 
         assert log == ["closed"]
-        assert not driver.timed_out
+        assert not driver.cancelled_caught
         assert isinstance(driver._failure, PipelineError)
 
 
@@ -958,10 +969,10 @@ class TestEntry:
 
         class Racing(base):
             async def __aenter__(self) -> str:
-                entry.cancel_entry()
+                entry.cancel()
                 return await super().__aenter__()
 
-        entry = _Entry(Racing(log, "a", suppress=suppress), window=_Window())
+        entry = _Entry(Racing(log, "a", suppress=suppress), unwind_scope=_UnwindScope())
 
         with fail_after(1), pytest.raises(PipelineError, match="cancelled"):
             async with entry:
@@ -975,7 +986,7 @@ class TestEntry:
     async def test_a_cancelled_entry_past_its_cleanup_deadline_exits_its_scope(self):
         class Slow(_Shielded):
             async def __aenter__(self) -> str:
-                entry.cancel_entry()
+                entry.cancel()
                 return await super().__aenter__()
 
             async def __aexit__(self, kind, error, *_) -> bool:
@@ -983,7 +994,7 @@ class TestEntry:
                 await async_sleep(1)
                 return False
 
-        entry = _Entry(Slow([], "a"), window=_Window(), timeout=0.01)
+        entry = _Entry(Slow([], "a"), unwind_scope=_UnwindScope(), timeout=0.01)
 
         with (
             fail_after(1),

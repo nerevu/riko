@@ -168,8 +168,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
         TypeError: If ``conf`` has no ``rule`` key.
 
     Notes:
-        A rule naming a field the item lacks is skipped, leaving the item
-        untouched.
+        Skips a rule naming a field the item lacks and leaves the item untouched.
 
     Examples:
         >>> from riko import run
@@ -225,8 +224,7 @@ def pipe(*args: Any, **kwargs: object) -> Item:
         TypeError: If ``conf`` has no ``rule`` key.
 
     Notes:
-        A rule naming a field the item lacks is skipped, leaving the item
-        untouched.
+        Skips a rule naming a field the item lacks and leaves the item untouched.
 
     Examples:
         >>> rule = {"field": "content", "newval": "greeting"}

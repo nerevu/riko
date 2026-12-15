@@ -528,6 +528,17 @@ class AsyncProcessorWrapper(AsyncModuleWrapper):
 
 
 class AsyncSubPipe(AsyncModuleWrapper):
+    """
+    Describes an async wrapper that runs a stored workflow as one node.
+
+    Attributes:
+        node_threads: How many node threads one call holds at once in its caller's event
+            loop.
+
+    """
+
+    node_threads: int
+
     def __call__(self, *_: object, **__: object) -> AsyncProcessorWrapperOutput:
         raise NotImplementedError
 

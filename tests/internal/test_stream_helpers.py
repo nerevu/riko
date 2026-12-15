@@ -7,19 +7,17 @@ import gc
 import threading
 import warnings
 from asyncio import CancelledError
-from contextlib import nullcontext
-from contextvars import copy_context
+from contextlib import asynccontextmanager, nullcontext
 from functools import partial
 from math import inf
 from operator import methodcaller
 from time import perf_counter, sleep
-from typing import TYPE_CHECKING, Self
+from typing import TYPE_CHECKING
 
 import pytest
 
 from riko.bado import as_async, async_chain, run
-from riko.bado._aiterutils import aclose_owner
-from riko.bado._async_tee import AsyncTee
+from riko.bado._aiterutils import maybe_aclosing
 from riko.bado._backend import (
     BrokenResourceError,
     CancelScope,
@@ -30,6 +28,7 @@ from riko.bado._backend import (
     fail_after,
     get_cancelled_exc_class,
     lowlevel,
+    move_on_after,
 )
 from riko.bado._concurrent import (
     HostedStream,
@@ -39,7 +38,6 @@ from riko.bado._concurrent import (
     async_map_stream,
     async_merge,
 )
-from riko.bado._fan_in import FanInBranch, build_fan_in
 from riko.bado._util import (
     as_awaitable,
     async_return,
@@ -70,9 +68,10 @@ from tests import X_ROWS, async_test, skipif_sync
 from tests._resources import AsyncConnection, Connection
 from tests._streams import (
     AcloseOnlyClosable,
+    AsyncPullLog,
+    AwaitingCleanupIterator,
     BrokenClosable,
     Closable,
-    aclose_each,
     gen_items,
     refuse_start,
 )
@@ -80,6 +79,7 @@ from tests._streams import (
 if TYPE_CHECKING:
     from collections.abc import (
         AsyncGenerator,
+        AsyncIterable,
         AsyncIterator,
         Awaitable,
         Callable,
@@ -88,11 +88,8 @@ if TYPE_CHECKING:
     )
     from contextlib import AbstractAsyncContextManager
 
-    from anyio.abc import TaskGroup
-
-    from riko.bado._aiterutils import ACloseOwner
     from riko.bado._concurrent import StartSoon
-    from riko.types._streams import AnyIterable
+    from riko.types._streams import AnyIterable, ClosableAsyncStream
 
 
 async def _double(x: int) -> int:
@@ -561,13 +558,17 @@ class _FinallyClosable(AcloseOnlyClosable):
             self.closes.append(self.name)
 
 
-# Whether sync closes run on the event loop, the owner (built from a task group) that
-# takes the closes a cancelled scope can't start, the closes a cancelled aclose makes,
-# and the owner's logged refusals.
-CANCELLED_CLOSES = [
+# Whether sync closers run on the event loop, the start_soon (built from the host's own)
+# that starts the closers a cancelled scope can't run, what a cancelled aclose closes,
+# and the logged refusals.
+CLOSED_AFTER_CANCEL = [
     pytest.param(True, lambda _: None, ["first", "later", "sync"], [], id="inline"),
     pytest.param(
-        False, lambda tg: tg.start_soon, ["first", "later", "sync"], [], id="owned"
+        False,
+        lambda start_soon: start_soon,
+        ["first", "later", "sync"],
+        [],
+        id="started",
     ),
     pytest.param(False, lambda _: None, ["first", "later"], [], id="worker"),
     pytest.param(
@@ -690,7 +691,7 @@ class TestAutoClose:
     def test_a_value_it_can_only_close_asynchronously_is_refused(self, build):
         closes: list[str] = []
 
-        with pytest.raises(InvalidPipelineError, match="only close is async"):
+        with pytest.raises(InvalidPipelineError, match="only be closed asynchronously"):
             auto_close(*build(closes))
 
         assert closes == []
@@ -706,7 +707,7 @@ class TestAutoClose:
     def test_maybe_closing_refuses_a_value_it_can_only_close_asynchronously(self):
         closes: list[str] = []
 
-        with pytest.raises(InvalidPipelineError, match="only close is async"):
+        with pytest.raises(InvalidPipelineError, match="only be closed asynchronously"):
             maybe_closing(*_async_only_source(closes))
 
         assert closes == []
@@ -771,21 +772,21 @@ class TestAutoClose:
         assert closes == closed
         assert caught == []
 
-    @pytest.mark.parametrize("owned", [False, True], ids=["unowned", "owned"])
+    @pytest.mark.parametrize("starts", [False, True], ids=["skips", "starts"])
     @pytest.mark.timeout(10)
     @skipif_sync
     def test_a_cancelled_aclose_stops_waiting_for_a_worker_close(
-        self, owned: bool
+        self, starts: bool
     ) -> None:
         release = threading.Event()
         closes: list[str] = []
-        owed: list[object] = []
+        started: list[object] = []
 
         async def main() -> None:
             blocking = _BlockingClosable(release, closes)
-            context = copy_context()
-            context.run(aclose_owner.set, owed.append if owned else None)
-            wrapper = context.run(aauto_close, as_async([1]), blocking, inline=False)
+            start_soon = started.append if starts else None
+            stream = as_async([1])
+            wrapper = aauto_close(stream, blocking, inline=False, start_soon=start_soon)
             await anext(wrapper)
 
             with pytest.raises(TimeoutError), fail_after(1):
@@ -800,17 +801,17 @@ class TestAutoClose:
         while not closes and perf_counter() < deadline:
             sleep(0.01)
 
-        assert (closes, owed) == (["closed"], [])
+        assert (closes, started) == (["closed"], [])
 
     @pytest.mark.parametrize(
-        ("inline", "build_owner", "expected", "refusals"), CANCELLED_CLOSES
+        ("inline", "build_start_soon", "expected", "refusals"), CLOSED_AFTER_CANCEL
     )
     @async_test
     async def test_a_cancelled_aclose_still_calls_every_later_close(
         self,
         riko_warnings,
         inline: bool,
-        build_owner: Callable[[TaskGroup], ACloseOwner | None],
+        build_start_soon: Callable[[StartSoon], StartSoon | None],
         expected: list[str],
         refusals: list[str],
     ) -> None:
@@ -822,9 +823,9 @@ class TestAutoClose:
 
         with fail_after(1):
             async with create_task_group() as tg:
-                context = copy_context()
-                context.run(aclose_owner.set, build_owner(tg))
-                wrapper = context.run(aauto_close, first, later, sync, inline=inline)
+                start_soon = build_start_soon(tg.start_soon)
+                closables = (first, later, sync)
+                wrapper = aauto_close(*closables, inline=inline, start_soon=start_soon)
 
                 with scope:
                     await wrapper.aclose()
@@ -1000,23 +1001,29 @@ async def _forever(closed: list[bool]):
         closed.append(True)
 
 
-class _AwaitingCleanupIterator:
-    """Iterates itself forever, and awaits during its close before releasing."""
+async def _gen_doubled(x: int) -> AsyncIterator[int]:
+    yield x * 2
 
-    def __init__(self, released: list[bool]) -> None:
-        self.index, self.released = 0, released
 
-    def __aiter__(self) -> _AwaitingCleanupIterator:
-        return self
+def _flat_ordered[T, S](
+    func: Callable[[T], AsyncIterable[S]],
+    source: AnyIterable[T],
+    *,
+    start_soon,
+    **kwargs,
+) -> ClosableAsyncStream[S]:
+    return async_flat_map(func, source, **kwargs)
 
-    async def __anext__(self) -> int:
-        await lowlevel.checkpoint()
-        self.index += 1
-        return self.index
 
-    async def aclose(self) -> None:
-        await lowlevel.checkpoint()
-        self.released.append(True)
+@asynccontextmanager
+async def _open_flat(
+    build, source: AnyIterable[int]
+) -> AsyncGenerator[AsyncIterator[int]]:
+    async with create_task_group() as tg:
+        stream = build(_gen_doubled, source, start_soon=tg.start_soon, limit=1)
+
+        async with maybe_aclosing(stream):
+            yield stream
 
 
 async def _gen_awaiting_cleanup(released: list[bool]):
@@ -1094,12 +1101,12 @@ UNLIMITED_SOURCES = [
 ]
 AWAITING_CLEANUPS = [
     pytest.param(
-        _AwaitingCleanupIterator,
+        AwaitingCleanupIterator,
         lambda source: _hosted_unordered(_double, source, limit=1),
         id="map-unordered",
     ),
     pytest.param(
-        _AwaitingCleanupIterator,
+        AwaitingCleanupIterator,
         lambda source: async_merge([source], limit=1),
         id="merge",
     ),
@@ -1117,6 +1124,14 @@ AWAITING_CLEANUPS = [
             .open(source)
         ),
         id="pipeline-unordered",
+    ),
+    pytest.param(
+        _gen_awaiting_cleanup, partial(_open_flat, _flat_ordered), id="flat-ordered"
+    ),
+    pytest.param(
+        AwaitingCleanupIterator,
+        partial(_open_flat, async_flat_map_unordered),
+        id="flat-unordered",
     ),
 ]
 
@@ -1445,13 +1460,13 @@ class TestAsyncMapStream:
         assert log.index("start 2") < log.index("done 1")
 
 
-async def _batch(item: int) -> list[object]:
+async def _gen_item(item: int) -> AsyncIterator[object]:
     await lowlevel.checkpoint()
 
     if item < 0:
         raise ValueError("call failed")
 
-    return [MISSING if item == 0 else item]
+    yield item
 
 
 async def _read_failure(stream: AsyncIterator[object]) -> None:
@@ -1466,21 +1481,23 @@ def _gen_rows(closed: list[bool]) -> Iterator[int]:
         closed.append(True)
 
 
-async def _fail_mid_batch(
+async def _gen_failed(gate: Event) -> AsyncIterator[int]:
+    await gate.wait()
+    raise ValueError("call failed")
+    yield 0
+
+
+async def _fail_mid_item(
     batch: Iterable[int], start_soon: StartSoon
 ) -> HostedStream[int, int]:
-    """Reads the first row of ``batch``, then waits until a sibling call fails."""
+    """Reads the first row of ``batch``, then waits until a sibling stream fails."""
     gate = Event()
-
-    async def call(item: int) -> Iterable[int]:
-        if item:
-            await gate.wait()
-            raise ValueError("call failed")
-
-        return batch
-
-    args = (call, range(2))
-    stream = async_flat_map_unordered(*args, start_soon=start_soon, limit=2)
+    stream = async_flat_map_unordered(
+        lambda item: _gen_failed(gate) if item else as_async(batch),
+        range(2),
+        start_soon=start_soon,
+        limit=2,
+    )
 
     assert isinstance(stream, HostedStream)
     assert await anext(stream) == 0
@@ -1489,22 +1506,175 @@ async def _fail_mid_batch(
     return stream
 
 
+async def _gen_counted(item: int, count: list[int]) -> AsyncIterator[tuple[int, int]]:
+    while True:
+        count[item] += 1
+        yield item, count[item]
+
+
+async def _gen_held(item: int) -> AsyncIterator[int]:
+    if item:
+        await Event().wait()
+
+    yield item
+
+
 ENDED_FLAT_MAPS = [
     pytest.param([1], methodcaller("aclose"), id="closed-unread"),
     pytest.param([1], alist, id="drained"),
     pytest.param([-1], _read_failure, id="failed"),
+]
+FLAT_MAPS = [
+    pytest.param(_flat_ordered, id="ordered"),
+    pytest.param(async_flat_map_unordered, id="unordered"),
+]
+FLAT_MAP_CLOSE_NOTES = [
+    pytest.param(_flat_ordered, True, id="ordered"),
+    pytest.param(async_flat_map_unordered, False, id="unordered"),
+]
+FLAT_MAP_READS = [0, None, 1, 4]
+FLAT_MAP_WAITS = [
+    pytest.param(
+        _flat_ordered,
+        id="ordered",
+        marks=pytest.mark.xfail(
+            strict=True,
+            raises=TimeoutError,
+            reason="a source-order flat map waits for a whole window's first results",
+        ),
+    ),
+    pytest.param(async_flat_map_unordered, id="unordered"),
 ]
 
 
 class TestAsyncFlatMap:
     """Test ``async_flat_map`` in source order and in completion order."""
 
+    @pytest.mark.parametrize("build", FLAT_MAPS)
+    @pytest.mark.parametrize("count", [1, 2], ids=["once", "twice"])
     @async_test
-    async def test_a_missing_in_a_batch_is_data(self):
-        async with create_task_group() as tg:
-            stream = async_flat_map_unordered(_batch, [0], start_soon=tg.start_soon)
+    async def test_a_failing_item_stream_raises_its_own_error(self, build, count):
+        errors, gate, arrived = [ValueError("0"), ValueError("1")][:count], Event(), []
 
-            assert await alist(stream) == [MISSING]
+        async def gen_failing(item: int) -> AsyncIterator[int]:
+            arrived.append(item)
+
+            if len(arrived) == count:
+                gate.set()
+
+            await gate.wait()
+            raise errors[item]
+            yield item
+
+        async with create_task_group() as tg:
+            stream = build(gen_failing, range(count), start_soon=tg.start_soon, limit=2)
+
+            with pytest.raises(ValueError, match=r"^[01]") as info, fail_after(1):
+                await alist(stream)
+
+            assert info.value in (errors[:1] if build is _flat_ordered else errors)
+            await stream.aclose()
+
+        assert sorted(arrived) == list(range(count))
+
+    @pytest.mark.parametrize(("build", "noted"), FLAT_MAP_CLOSE_NOTES)
+    @async_test
+    async def test_a_failing_item_close_never_replaces_the_read_error(
+        self, build, noted
+    ):
+        error, closes = ValueError("read failed"), []
+
+        async with create_task_group() as tg:
+            func = partial(BrokenClosable, "item", closes)
+            stream = build(lambda _: func(error), [0], start_soon=tg.start_soon)
+
+            with pytest.raises(ValueError, match="read") as info, fail_after(1):
+                await alist(stream)
+
+            assert info.value is error
+
+            with nullcontext() if noted else pytest.raises(OSError, match="item"):
+                await stream.aclose()
+
+        assert bool(getattr(error, "__notes__", None)) is noted
+        assert closes == ["item"]
+
+    @pytest.mark.parametrize("build", FLAT_MAPS)
+    @async_test
+    async def test_chained_flat_maps_sharing_one_slot_complete(self, build):
+        budget = Semaphore(1)
+
+        async with create_task_group() as tg:
+            options = {"start_soon": tg.start_soon, "limit": 2, "budget": budget}
+            inner = build(lambda x: gen_items([x] * 3), range(4), **options)
+            outer = build(lambda x: gen_items([x] * 3), inner, **options)
+
+            with fail_after(1):
+                assert sorted(await alist(outer)) == [
+                    x for x in range(4) for _ in range(9)
+                ]
+
+    @pytest.mark.parametrize("build", FLAT_MAPS)
+    @async_test
+    async def test_an_endless_item_stream_yields_its_first_result(self, build):
+        closed: list[bool] = []
+
+        async with create_task_group() as tg:
+            args = (lambda _: _forever(closed), range(2))
+            stream = build(*args, start_soon=tg.start_soon, limit=2)
+
+            with fail_after(1):
+                assert await anext(stream) == 0
+                await stream.aclose()
+
+        assert closed
+
+    @pytest.mark.parametrize("build", FLAT_MAPS)
+    @pytest.mark.parametrize(
+        "reads", FLAT_MAP_READS, ids=["before", "during", "after", "drained"]
+    )
+    @async_test
+    async def test_closing_closes_the_source_and_each_opened_stream(self, build, reads):
+        source, opened = AsyncPullLog([0, 1]), list[AsyncPullLog[int]]()
+
+        def open_item(_: int) -> AsyncIterator[int]:
+            opened.append(AsyncPullLog([0, 1]))
+            held = aauto_close(_gen_held(1), opened[-1])
+            return opened[-1] if reads is not None else held
+
+        async with create_task_group() as tg:
+            stream = build(open_item, source, start_soon=tg.start_soon, limit=2)
+
+            with fail_after(1), move_on_after(0.05 if reads is None else inf):
+                pulls = 1 if reads is None else reads
+                assert len([await anext(stream) for _ in range(pulls)]) == reads
+
+            with fail_after(1):
+                await stream.aclose()
+
+        assert bool(opened) is (reads != 0)
+        assert [log.closes for log in (source, *opened)] == [1] * (1 + len(opened))
+
+    @pytest.mark.parametrize("build", FLAT_MAP_WAITS)
+    @async_test
+    async def test_yields_a_ready_item_while_a_sibling_never_answers(self, build):
+        with fail_after(1):
+            async with create_task_group() as tg:
+                stream = build(_gen_held, range(2), start_soon=tg.start_soon, limit=2)
+                assert await anext(stream) == 0
+                await stream.aclose()
+
+    @async_test
+    async def test_unordered_interleaves_endless_item_streams(self):
+        count = [0, 0]
+
+        async with create_task_group() as tg:
+            func = partial(_gen_counted, count=count)
+            stream = async_flat_map_unordered(func, range(2), start_soon=tg.start_soon)
+
+            with fail_after(1):
+                assert {(await anext(stream))[0] for _ in range(6)} == {0, 1}
+
             await stream.aclose()
 
     @pytest.mark.parametrize(("source", "end"), ENDED_FLAT_MAPS)
@@ -1515,7 +1685,9 @@ class TestAsyncFlatMap:
 
             async with create_task_group() as tg:
                 start_soon = tg.start_soon
-                stream = async_flat_map_unordered(_batch, source, start_soon=start_soon)
+                stream = async_flat_map_unordered(
+                    _gen_item, source, start_soon=start_soon
+                )
 
                 with fail_after(1):
                     await end(stream)
@@ -1536,7 +1708,8 @@ class TestAsyncFlatMap:
             warnings.simplefilter("always")
 
             async with create_task_group() as tg:
-                stream = async_flat_map_unordered(_batch, [1], start_soon=tg.start_soon)
+                start_soon = tg.start_soon
+                stream = async_flat_map_unordered(_gen_item, [1], start_soon=start_soon)
 
                 del stream
                 gc.collect()
@@ -1544,34 +1717,21 @@ class TestAsyncFlatMap:
         assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
 
     @async_test
-    async def test_a_sibling_failure_closes_the_batch_being_read(self):
+    async def test_a_sibling_failure_closes_the_item_stream_being_read(self):
         closed: list[bool] = []
 
         async with create_task_group() as tg:
             with fail_after(1):
-                stream = await _fail_mid_batch(_gen_rows(closed), tg.start_soon)
+                stream = await _fail_mid_item(_gen_rows(closed), tg.start_soon)
 
             assert closed == [True]
             await stream.aclose()
 
     @async_test
-    async def test_closing_an_unread_stream_closes_its_source(self):
-        closes: list[str] = []
-
-        async with create_task_group() as tg:
-            source = Closable("source", closes)
-            stream = async_flat_map_unordered(_batch, source, start_soon=tg.start_soon)
-
-            with fail_after(1):
-                await stream.aclose()
-
-        assert closes == ["source"]
-
-    @async_test
-    async def test_a_recorded_failure_raises_before_the_rest_of_the_batch(self):
+    async def test_a_recorded_failure_raises_before_the_rest_of_an_item_stream(self):
         async with create_task_group() as tg:
             with fail_after(1):
-                stream = await _fail_mid_batch([0, 1], tg.start_soon)
+                stream = await _fail_mid_item([0, 1], tg.start_soon)
 
             with pytest.raises(ValueError, match="call failed"):
                 await anext(stream)
@@ -1582,20 +1742,17 @@ class TestAsyncFlatMap:
         strict=True,
         raises=CancelledError,
         reason=(
-            "raising when a source cancels itself on the in-task batch path is not yet "
-            "implemented"
+            "raising when a source cancels itself under a source-order flat map is not "
+            "yet implemented"
         ),
     )
     @async_test
     async def test_an_ordered_flat_map_source_cancelled_from_within_raises(self):
         received, results = Event(), []
 
-        async def batch(item: int) -> list[int]:
-            return [item]
-
         async def collect() -> None:
             source = _gen_then_cancelled(received)
-            stream = async_flat_map(batch, source, limit=1)
+            stream = async_flat_map(_gen_doubled, source, limit=1)
 
             async for result in stream:
                 results.append(result)
@@ -1604,285 +1761,7 @@ class TestAsyncFlatMap:
         with fail_after(1), pytest.raises(CancelledCallError):
             await collect()
 
-        assert results == [1]
-
-
-class _FanInSource:
-    """A source that yields one item, then ends or waits forever, and records use."""
-
-    def __init__(
-        self,
-        *,
-        ends: bool = False,
-        error: Exception | None = None,
-        close_error: Exception | None = None,
-    ) -> None:
-        self.ends, self.error, self.close_error = ends, error, close_error
-        self.started = self.closed = self._sent = False
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> int:
-        self.started = True
-
-        if self.error is not None:
-            raise self.error
-
-        if self._sent and self.ends:
-            raise StopAsyncIteration
-
-        if self._sent:
-            await Event().wait()
-
-        self._sent = True
-        return 0
-
-    async def aclose(self) -> None:
-        self.closed = True
-
-        if self.close_error is not None:
-            raise self.close_error
-
-
-class _GatedSource:
-    """Yields ``items``, holding each read after the first until ``gate`` is set."""
-
-    def __init__(self, items: list[int]) -> None:
-        self.items, self.log = iter(items), list[str]()
-        self.reached, self.gate = Event(), Event()
-
-    def __aiter__(self) -> Self:
-        return self
-
-    async def __anext__(self) -> int:
-        if self.log:
-            self.reached.set()
-
-            try:
-                await self.gate.wait()
-            except get_cancelled_exc_class():
-                self.log.append("cancelled")
-                raise
-
-        self.log.append("read")
-
-        if (item := next(self.items, None)) is None:
-            raise StopAsyncIteration
-
-        return item
-
-    async def aclose(self) -> None:
-        self.log.append("close")
-
-
-async def _no_read(_: list[FanInBranch[int]]) -> None:
-    pass
-
-
-async def _drain_then_close(branch: FanInBranch[int]) -> None:
-    assert await alist(branch) == [0]
-    await branch.aclose()
-
-
-# Each first read: the fan-in's limit, whether its sources end, the read, and the
-# branches it leaves open.
-FAN_IN_READS = [
-    pytest.param(2, False, _no_read, set(), id="closed-before-any-read"),
-    pytest.param(2, False, lambda b: anext(b[0]), {0, 1}, id="up-to-the-limit"),
-    pytest.param(1, False, lambda b: anext(b[2]), {0, 2}, id="out-of-order"),
-    pytest.param(1, True, lambda b: alist(b[0]), {0, 1}, id="finished-admits"),
-]
-# Each end of an open, speculatively read branch: its source and what the end raises.
-FAN_IN_FAILURES = [
-    pytest.param(
-        {"error": ValueError("read failed")},
-        anext,
-        pytest.raises(ValueError, match="read failed"),
-        id="read-failure-on-read",
-    ),
-    pytest.param(
-        {"error": ValueError("read failed")},
-        methodcaller("aclose"),
-        nullcontext(),
-        id="read-failure-on-close",
-    ),
-    pytest.param(
-        {"close_error": OSError("close failed")},
-        methodcaller("aclose"),
-        pytest.raises(OSError, match="close failed"),
-        id="close-failure-on-close",
-    ),
-    pytest.param(
-        {"ends": True, "close_error": OSError("close failed")},
-        _drain_then_close,
-        pytest.raises(OSError, match="close failed"),
-        id="close-failure-after-the-last-read",
-    ),
-]
-
-
-class TestFanIn:
-    """Test ``build_fan_in`` branches reading their sources ahead."""
-
-    @pytest.mark.parametrize(("limit", "ends", "read", "opened"), FAN_IN_READS)
-    @async_test
-    async def test_a_first_read_opens_branches_in_port_order(
-        self, limit, ends, read, opened
-    ):
-        sources = [_FanInSource(ends=ends) for _ in range(3)]
-
-        async with create_task_group() as tg:
-            branches = build_fan_in(*sources, start_soon=tg.start_soon, limit=limit)
-
-            with fail_after(1):
-                await read(branches)
-                await aclose_each(*branches)
-                assert [await alist(branch) for branch in branches] == [[], [], []]
-
-        assert {port for port, source in enumerate(sources) if source.started} == opened
-        assert all(source.closed for source in sources)
-
-    @pytest.mark.parametrize(("kwargs", "end", "raises"), FAN_IN_FAILURES)
-    @async_test
-    async def test_a_held_failure_raises_only_where_it_belongs(
-        self, kwargs, end, raises
-    ):
-        sources = [_FanInSource(), _FanInSource(**kwargs)]
-
-        async with create_task_group() as tg:
-            first, second = build_fan_in(*sources, start_soon=tg.start_soon, limit=2)
-
-            with fail_after(1):
-                assert await anext(first) == 0
-
-                if "error" in kwargs:
-                    await second._task.done.wait()
-
-                with raises:
-                    await end(second)
-
-                await first.aclose()
-
-    @async_test
-    async def test_a_cancelled_host_fails_the_next_read_and_opens_no_other_branch(self):
-        sources, host = [_FanInSource(), _FanInSource()], create_task_group()
-        first, _ = build_fan_in(*sources, start_soon=host.start_soon, limit=1)
-
-        with fail_after(1):
-            async with host:
-                assert await anext(first) == 0
-                host.cancel_scope.cancel()
-
-            with pytest.raises(CancelledCallError):
-                await anext(first)
-
-        assert (sources[0].closed, sources[1].started) == (True, False)
-
-    @async_test
-    async def test_closing_an_opened_branch_lets_its_source_finish_its_cleanup(self):
-        released: list[bool] = []
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                source = _AwaitingCleanupIterator(released)
-                (branch,) = build_fan_in(source, start_soon=tg.start_soon, limit=1)
-                await anext(branch)
-                await branch.aclose()
-
-        assert released == [True]
-
-    @async_test
-    async def test_two_tasks_closing_an_unread_branch_close_its_source_once(self):
-        log: list[str] = []
-
-        class _LoggedClose(_AwaitingCleanupIterator):
-            async def aclose(self) -> None:
-                log.append("enter")
-                await async_sleep(0.01)
-                log.append("exit")
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                (branch,) = build_fan_in(_LoggedClose([]), start_soon=tg.start_soon)
-
-                async with create_task_group() as closers:
-                    closers.start_soon(branch.aclose)
-                    closers.start_soon(branch.aclose)
-
-        assert log == ["enter", "exit"]
-
-    @async_test
-    async def test_a_cancelled_close_of_an_unopened_branch_is_not_retried(self):
-        log: list[str] = []
-
-        class _LoggedClose(_AwaitingCleanupIterator):
-            async def aclose(self) -> None:
-                log.append("enter")
-                await super().aclose()
-
-        sources = [_FanInSource(), _LoggedClose([])]
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                first, second = build_fan_in(
-                    *sources, start_soon=tg.start_soon, limit=1
-                )
-
-                with CancelScope() as scope:
-                    scope.cancel()
-                    await second.aclose()
-
-                await second.aclose()
-                await first.aclose()
-
-        assert (log, sources[1].released) == (["enter"], [])
-
-    @async_test
-    async def test_an_unread_fan_in_dropped_unclosed_warns_nothing(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-
-            async with create_task_group() as tg:
-                start_soon = tg.start_soon
-                branches = build_fan_in(_FanInSource(), start_soon=start_soon, limit=1)
-
-                del branches
-                gc.collect()
-
-        assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
-
-    @async_test
-    async def test_a_failing_host_leaves_nothing_open(self):
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            source = _FanInSource()
-            (branch,) = build_fan_in(source, start_soon=refuse_start, limit=1)
-
-            with pytest.raises(RuntimeError, match="the host has ended"):
-                await anext(branch)
-
-            del branch
-            gc.collect()
-
-        assert not [w for w in caught if issubclass(w.category, ResourceWarning)]
-
-    @async_test
-    async def test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole(self):
-        source = _GatedSource([0, 1, 2])
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                tee = AsyncTee(source, start_soon=tg.start_soon)
-                first, sibling = tee.branch(), tee.branch()
-                (branch,) = build_fan_in(first, start_soon=tg.start_soon, limit=1)
-                assert await anext(branch) == 0
-                await source.reached.wait()
-                assert source.log == ["read"]
-                await branch.aclose()
-                assert source.log.count("read") == 1
-                source.gate.set()
-                assert await alist(sibling) == [0, 1, 2]
+        assert results == [2]
 
 
 class TestAsyncMerge:

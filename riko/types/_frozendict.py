@@ -169,7 +169,7 @@ def _freeze_value(  # noqa: C901
         value = value_func(value)
 
     if isinstance(value, float):
-        result = require_finite(value) if json_native else value
+        result = require_finite(value, "a JSON-native float") if json_native else value
     elif (
         value is None or isinstance(value, (str, int)) or _is_frozen(value, json_native)
     ):

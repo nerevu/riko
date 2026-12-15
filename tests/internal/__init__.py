@@ -17,7 +17,8 @@ Index (file, then the subjects it owns, in file order):
                               ModuleCategory, GenerateModuleNames, GenerateModuleIds,
                               ConfigCodegen, GenerateUserAgents, WorkflowProbes,
                               ImportSurface, GenerateVerbTables, GenerateApiSurface
-    test_concurrency.py       BuildTrackedCall, SyncPolicy, PoolLifetime, ThreadBudget
+    test_concurrency.py       RunPickledItem, SyncPolicy, PoolMapping, PoolLifetime,
+                              MappingParity, ThreadBudget
     test_definitions.py       FrozenDict, Resource, ResourceFreezing, WorkflowFields,
                               NormalizeInternals, ParsePort, RawWorkflowFields,
                               PipelineDefinitionFields, WriteOperation, NormalizeTarget,
@@ -25,11 +26,12 @@ Index (file, then the subjects it owns, in file order):
     test_docs_lint.py         Docstyle, DocsCitations, DocsTodos, LabelStragglers,
                               UnscheduledLint, RstLint, BindingLint, TermLint,
                               LiteralLint
-    test_driver.py            Driver, StartClose, Entry, LeafHost
+    test_driver.py            Driver, StartCloser, Entry, LeafHost
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
                               BuildEnvelopeStream
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
                               PreparedCall, PreparedNode
+    test_fan_in.py            FanIn
     test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss,
                               AugmentEntries, ResolveDate, Fetch, AsyncUrlOpen,
                               Reencode, ExportConverters, ChunkContent, CapabilityFlags,
@@ -57,8 +59,7 @@ Index (file, then the subjects it owns, in file order):
     test_resources.py         ResourceAcquisition, ResourceView
     test_seed_closes.py       SeedClose
     test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
-                              AsyncMapStream, AsyncFlatMap, FanIn, AsyncMerge,
-                              GatherResults
+                              AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
     test_values.py            CanonicalBytes, Digest, IdentityAccumulator, Metadata,

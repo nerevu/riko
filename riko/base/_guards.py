@@ -57,9 +57,10 @@ ASYNC_CLEANUP_MSG = (
     "an async resource cleanup runs under `for` only for a value an async factory "
     "produced. Make the factory async, or iterate with `async for`"
 )
-ASYNC_CLOSE_MSG = (
-    "a value whose only close is async cannot be closed under `for`; produce it "
-    "with an async resource factory or lifecycle, or iterate with `async for`"
+ASYNC_CLOSER_MSG = (
+    "a value that can only be closed asynchronously cannot be closed under `for`; "
+    "produce it with an async resource factory or lifecycle, or iterate with "
+    "`async for`"
 )
 
 
@@ -543,17 +544,17 @@ class AsyncClosable(Protocol):
 
 
 @lru_cache(maxsize=as_maxsize(settings.strict_check_cache_size))
-def _has_async_close(cls: type) -> bool:
+def _has_async_closer(cls: type) -> bool:
     """Whether instances of ``cls`` close asynchronously through their type."""
     return is_async_callable(getattr(cls, "close", None))
 
 
-def _is_async_close(close: object, source: object) -> TypeGuard[AsyncFunc[object]]:
-    """Whether ``source``'s ``close`` is async."""
+def _is_async_closer(closer: object, source: object) -> TypeGuard[AsyncFunc[object]]:
+    """Whether ``closer``, ``source``'s ``close`` method, is async."""
     if is_type_bound(source, "close"):
-        result = _has_async_close(type(source))
+        result = _has_async_closer(type(source))
     else:
-        result = is_async_callable(close)
+        result = is_async_callable(closer)
 
     return result
 
@@ -582,7 +583,7 @@ def get_sync_closer(value: object) -> Func[object] | None:
     closer = None
     is_sync_closable = isinstance_strict(value, SyncClosable)
 
-    if is_sync_closable and not _is_async_close(value.close, value):
+    if is_sync_closable and not _is_async_closer(value.close, value):
         closer = value.close
 
     return closer
@@ -613,7 +614,9 @@ def get_async_closer(value: object) -> AsyncFunc[object] | None:
 
     if isinstance_strict(value, AsyncClosable):
         closer = value.aclose
-    elif isinstance_strict(value, SyncClosable) and _is_async_close(value.close, value):
+    elif isinstance_strict(value, SyncClosable) and _is_async_closer(
+        value.close, value
+    ):
         closer = value.close
 
     return closer

@@ -36,6 +36,7 @@ from riko.base._recordutils import normalize_keys
 from riko.base._require_guards import (
     def_from_require,
     narrow_from_require,
+    require_finite,
     require_instance,
     require_non_null,
     require_str,
@@ -97,7 +98,7 @@ if TYPE_CHECKING:
 
     from riko.bado._concurrent import StartSoon
     from riko.base._config import Limit
-    from riko.base._tee import TeeLimits
+    from riko.base._tee import FailureHook, TeeLimits
     from riko.definitions._context import Context
     from riko.definitions._nodes import ConfInput, RunnableNode
     from riko.types._frozendict import FrozenJSON, FrozenWorkflowEdges
@@ -138,6 +139,7 @@ type ResolvedModulesInput = Mapping[NodeId, ResolvedModule]
 _MODULE_ATTRS = ("type", "subtype", "identity")
 _MODULE_FLAGS = ("loopable", "sequential_inputs")
 _DEFAULT_SPLITS = 2
+_PER_ITEM_HINT = "set a finite concurrency limit: it runs a stored workflow per item"
 _normalize_identity = def_from_require(
     require_enum, IdentityMode, what="module 'identity'"
 )
@@ -229,6 +231,9 @@ class ExecutionExtras[V]:
         tee_start_soon: Starts the one task that reads and closes a tee's source (for
             splitters).
 
+        tee_on_failure: Receives each failure to close a sync tee's source (for
+            splitters).
+
     Examples:
         >>> extras = ExecutionExtras(others=[[1]])
         >>> list(extras.kwargs)
@@ -241,6 +246,7 @@ class ExecutionExtras[V]:
     embed: ModuleWrapper | None = None
     tee_limits: TeeLimits | None = None
     tee_start_soon: StartSoon | None = None
+    tee_on_failure: FailureHook | None = None
 
     @staticmethod
     def _get_delivered(
@@ -252,6 +258,7 @@ class ExecutionExtras[V]:
             "embed": isinstance(node, ModuleNode) and node.embed is not None,
             "tee_limits": takes_tee,
             "tee_start_soon": takes_tee,
+            "tee_on_failure": takes_tee,
         }
 
     @classmethod
@@ -280,7 +287,15 @@ class ExecutionExtras[V]:
     @property
     def kwargs(
         self,
-    ) -> dict[str, Sequence[V] | ResourceView | ModuleWrapper | TeeLimits | StartSoon]:
+    ) -> dict[
+        str,
+        Sequence[V]
+        | ResourceView
+        | ModuleWrapper
+        | TeeLimits
+        | StartSoon
+        | FailureHook,
+    ]:
         """The fields that are set, keyed by name."""
         return asdict(self, recurse=False, filter=lambda _, value: value is not None)
 
@@ -475,6 +490,17 @@ class ResolvedModule:
         pipes = (self.async_pipe, self.sync_pipe)
         pipe = next(gen_non_null(pipes), None)
         return require_non_null(pipe, NO_PIPE_MSG, self.name)
+
+    def get_run_pipe(self, *, is_async: bool = False) -> AnyModuleWrapper | None:
+        """
+        Gets the pipe a run calls: its own kind if the module has one, else the other.
+
+        Keyword Args:
+            is_async: Whether the run is asynchronous (default: False).
+
+        """
+        pipes = (self.async_pipe, self.sync_pipe)
+        return next(gen_non_null(pipes if is_async else reversed(pipes)), None)
 
     @property
     def loopable(self) -> bool:
@@ -889,9 +915,11 @@ class PreparedNode(_PreparedBase):
         """
         Whether a run holds a node thread while the node reads upstream.
 
-        Only a node the run adapts does. I.e., a sync-only node under an async run, or
-        an async-only node under a sync run. It does only when it reads its whole input
-        in one call. A mappable node runs each item after reading it.
+        Only a node the run adapts does: a sync-only node under an async run, or an
+        async-only node under a sync run. It does only while it reads its whole input in
+        one call. A mappable node (one whose module runs one item at a time and that no
+        secondary input stream reaches) never does because the run reads each item, then
+        calls it.
 
         Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
@@ -899,6 +927,27 @@ class PreparedNode(_PreparedBase):
         """
         pipe = self.module.async_pipe if is_async else self.module.sync_pipe
         return pipe is None and not self.is_mappable
+
+    def get_nested_threads(self, *, is_async: bool = False) -> int:
+        """
+        Gets how many node threads a node's stored workflow holds while it runs.
+
+        Counts threads from both the run's pipe and its embed. Only a stored workflow's
+        async pipe holds any. It runs the workflow on the caller's event loop.
+
+        Keyword Args:
+            is_async: Whether the run is asynchronous (default: False).
+
+        """
+        module, embed = self.module, self.embed
+        pipes = [module.get_run_pipe(is_async=is_async)]
+
+        if embed is not None:
+            has_async = module.async_pipe is not None
+            host_is_async = (is_async and has_async) or module.sync_pipe is None
+            pipes.append(embed.get_run_pipe(is_async=host_is_async))
+
+        return sum(getattr(pipe, "node_threads", 0) for pipe in pipes)
 
     def _get_identity(self, prepared: object) -> IdentityMode | None:
         declared = prepared.identity if isinstance(prepared, DeclaresIdentity) else None
@@ -1313,18 +1362,28 @@ class ExecutionPlan:
         """
         Computes how many node threads a run of ``output`` may hold at once.
 
-        Only a node the run adapts does. I.e., a sync-only node under an async run, or
-        an async-only node under a sync run. It does only when it reads its whole input
-        in one call. In that case it holds a thread while it reads its input streams.
+        Only a node the run adapts (a sync-only node under an async run, or an async-
+        only node under a sync run) holds a thread, and only if it isn't mappable. A
+        mappable node's module runs one item at a time. No secondary input stream
+        reaches it. The run reads its input and calls it once per item. It never reads
+        upstream itself.
 
-        It needs one thread more than the max number of threads any one of its input
-        streams holds. A mappable node runs each item after it has been read. It needs
-        no threads.
+        Any other node the run adapts holds a thread while it reads its whole input in
+        one call. It needs one more thread than its busiest input stream holds.
 
-        Nodes with a ``union`` or ``join`` module read up to ``limit`` input streams at
-        once. In that case, they need as many threads as the sum of their ``limit``
-        busiest input streams. Reading one at a time needs only the max any one input
-        stream holds.
+        A node that reads its input streams in turn, such as ``union`` or ``join``,
+        reads up to ``limit`` of them at once. It needs the sum of the threads its
+        ``limit`` busiest input streams hold. It also needs a thread per branch past the
+        first it reads from a splitter the run adapts.
+
+        Any other node, mappable or not, reads its input streams together. It needs the
+        sum of the threads they hold.
+
+        A node that runs a stored workflow also needs the threads that workflow holds
+        while it runs. A mappable one runs the workflow once per item, for up to
+        ``limit`` items at once. So it needs ``limit`` times as many. But one that
+        starts on its own, with no input stream, runs the workflow just once. ``limit``
+        doesn't multiply its threads.
 
         Args:
             output: The name of the workflow output being run.
@@ -1332,11 +1391,16 @@ class ExecutionPlan:
         Keyword Args:
             is_async: Whether the run is asynchronous (default: False).
 
-            limit: How many input streams a ``union`` or ``join`` node reads at once
-                (default: 1).
+            limit: The run's concurrency limit. It caps both how many input streams a
+                node that reads them in turn reads at once, and how many items a
+                mappable node keeps open at once (default: 1).
 
         Returns:
             The most node threads held at once while the workflow output is read.
+
+        Raises:
+            InvalidPipelineError: If ``limit`` is ``math.inf`` and a mappable node runs
+                a stored workflow that holds node threads for each item.
 
         Examples:
             >>> from riko import Workflow
@@ -1355,20 +1419,39 @@ class ExecutionPlan:
 
         """
         demand: dict[NodeId, int] = {}
+        nodes = self.nodes
 
         for node_id in self.index.required[output]:
             upstream_demand = [demand[src] for src in self.index.upstream[node_id]]
-            node = self.nodes[node_id]
+            node = nodes[node_id]
 
             if node.is_thread_holder(is_async=is_async):
-                demand[node_id] = max(upstream_demand, default=0) + 1
+                held = max(upstream_demand, default=0) + 1
             elif node.sequential_inputs:
-                edges = node.incoming
-                count = limit if isinstance(limit, int) else len(edges)
-                busiest = nlargest(count, (demand[edge.source_id] for edge in edges))
-                demand[node_id] = sum(busiest)
+                edges = Counter(edge.source_id for edge in node.incoming)
+                count = limit if isinstance(limit, int) else edges.total()
+                costs: list[int] = []
+
+                for source, readers in edges.items():
+                    upstream = nodes[source]
+                    has_splits = isinstance(upstream, PreparedSplitter)
+                    holds = has_splits and upstream.is_thread_holder(is_async=is_async)
+                    costs += [demand[source], *repeat(int(holds), readers - 1)]
+
+                held = sum(nlargest(count, costs))
             else:
-                demand[node_id] = sum(upstream_demand)
+                held = sum(upstream_demand)
+
+            if isinstance(node, PreparedNode):
+                nested = node.get_nested_threads(is_async=is_async)
+                maps = not (node.takes_default_seed and node.is_self_starting)
+                _items = limit if nested > 0 and node.is_mappable and maps else 1
+                what = f"node {node_id!r} concurrency limit"
+                finite = require_finite(_items, what, hint=_PER_ITEM_HINT)
+                items = require_int(finite, what, error=InvalidPipelineError)
+                held += nested * items
+
+            demand[node_id] = held
 
         return max(demand.values(), default=0)
 

@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from logging import Logger
 
     from riko.bado._concurrent import StartSoon
+    from riko.base._tee import FailureHook
     from riko.coercion._configs import SplitObjconf
     from riko.types._streams import AsyncCascade, Cascade, Feed, Stream
     from riko.types._wrappers import PipeTuples
@@ -122,6 +123,7 @@ def parser(
     tuples: PipeTuples,
     *,
     tee_limits: TeeLimits | None = None,
+    tee_on_failure: FailureHook | None = None,
     **kwargs: object,
 ) -> Cascade:
     """
@@ -143,6 +145,9 @@ def parser(
             pipeline run passes its ``branch_buffer`` override and ``strict`` setting.
             Default: None, i.e., ``RIKO_BRANCH_BUFFER`` items, not strict.
 
+        tee_on_failure: Receives the failure when a branch's reader closes the source
+            because closing waited on its read. Default: None, i.e., logs only.
+
     Returns:
         An iterator over the branches, each a stream of every input item.
 
@@ -162,7 +167,8 @@ def parser(
     """
     buffer = settings.branch_buffer
     limits = TeeLimits(buffer=buffer) if tee_limits is None else tee_limits
-    tee = Tee(stream, isolate=bool(objconf.isolate), limits=limits)
+    isolate = bool(objconf.isolate)
+    tee = Tee(stream, isolate=isolate, limits=limits, on_failure=tee_on_failure)
     return iter(tuple(tee.branch() for _ in range(int(objconf.splits))))
 
 

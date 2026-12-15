@@ -29,7 +29,7 @@ from functools import partial, update_wrapper
 from inspect import isasyncgenfunction
 from typing import TYPE_CHECKING, Literal, NamedTuple, Protocol, overload
 
-from riko.base._config import SUBPIPE_TYPE
+from riko.base._config import DEFAULT_OUTPUT, SUBPIPE_TYPE
 from riko.base._guards import is_async_callable
 from riko.base._iterutils import sort_stably
 from riko.base._require_guards import normalize_strs
@@ -239,12 +239,11 @@ def build_workflow_pipes(
         name: The stored workflow's ``pipe_<id>`` name, used in errors.
 
     Returns:
-        The sync and async callables. Each is tagged as a stored workflow's pipe, which
-        lets ``loop`` run it without the ``conf`` and ``emit`` it passes other embeds.
+        The sync and async callables tagged as a stored workflow's pipe. This lets
+        ``loop`` run them without the ``conf`` and ``emit`` it passes other embeds.
 
     Raises:
         InvalidPipelineError: If ``flow`` cannot be planned.
-
         TypeError: If a callable is passed ``mode``; a pipe only runs.
 
     Examples:
@@ -277,10 +276,14 @@ def build_workflow_pipes(
         return arun_pipeline(definition, dispatcher, seed=item)
 
     schemas, names = flow.input_schemas, flow.dependencies
-    sync_tag = workflow(
-        subtype=subtype, is_async=False, input_schemas=schemas, dependencies=names
-    )
-    async_tag = workflow(
-        subtype=subtype, is_async=True, input_schemas=schemas, dependencies=names
-    )
-    return SubPipes(sync_tag(pipe), async_tag(async_pipe))
+    kwargs = {"subtype": subtype, "input_schemas": schemas, "dependencies": names}
+    sync_tag = workflow(is_async=False, **kwargs)
+    async_tag = workflow(is_async=True, **kwargs)
+    tagged = async_tag(async_pipe)
+
+    if plan.workflow.is_empty:
+        tagged.node_threads = 0
+    else:
+        tagged.node_threads = plan.get_thread_demand(DEFAULT_OUTPUT, is_async=True)
+
+    return SubPipes(sync_tag(pipe), tagged)

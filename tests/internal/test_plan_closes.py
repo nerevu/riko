@@ -211,11 +211,20 @@ _HOSTED_SOURCE_CLOSES = [
 def _module_tee_split_plan(source: Stream, branches: list[Stream]) -> ExecutionPlan:
     """Plans a sync-only splitter that shares ``source`` through the split module."""
 
-    def make(_: object) -> Cascade:
-        branches.extend(split_parser(source, _TWO_SPLITS, iter(())))
+    @takes_tee
+    @splitter(objectify=False)
+    def split(_stream, _: object, __: object, *, tee_on_failure=None, **___):
+        parse = partial(split_parser, tee_on_failure=tee_on_failure)
+        branches.extend(parse(source, _TWO_SPLITS, iter(())))
         return iter(branches)
 
-    return _bare_split_plan([], make)
+    dispatcher = build_dispatcher(
+        SRC_ECHO_DEFINITION, build_sync_definition(split, name="split")
+    )
+    edge = StreamEdge(Endpoint("a", "out"), Endpoint("s", "in"))
+    outputs = {"default": Endpoint("s", "out")}
+    flow = build_workflow([SRC_NODE, SPLIT_NODE], edges=(edge,), outputs=outputs)
+    return ExecutionPlan.from_workflow(flow, dispatcher)
 
 
 def _amodule_tee_split_plan(
@@ -253,7 +262,7 @@ async def _wait_for(event: ThreadEvent) -> None:
 
 
 class _SlowAcloseIterator(TwoItems):
-    """A two-item iterator whose only close, ``aclose``, outlasts shutdown."""
+    """A two-item iterator whose only closer, ``aclose``, outlasts shutdown."""
 
     async def aclose(self) -> None:
         await async_sleep(0.3)
@@ -308,14 +317,14 @@ class _CountingIterator:
 
 
 class AsyncCloseIterator(TwoItems):
-    """A two-item iterator whose only close is an ``async def close``."""
+    """A two-item iterator whose only closer is an ``async def close``."""
 
     async def close(self) -> None:
         self.closed.append("closed")
 
 
 class AcloseOnlyIterator(TwoItems):
-    """A two-item iterator whose only close is ``aclose``."""
+    """A two-item iterator whose only closer is ``aclose``."""
 
     async def aclose(self) -> None:
         self.closed.append("closed")
@@ -341,7 +350,7 @@ class FailingCloseIterator(TwoItems):
 
 
 class FailingAcloseIterator(TwoItems):
-    """A two-item iterator whose only close, ``aclose``, records itself then fails."""
+    """A two-item iterator whose only closer, ``aclose``, records itself then fails."""
 
     async def aclose(self) -> None:
         self.closed.append("closed")
@@ -378,9 +387,9 @@ def _streamed(make, closed: list[str]):
     return ExecutionPlan.from_workflow(Workflow().with_nodes(*nodes), dispatcher), None
 
 
-# Each value's only close is async: a seed, a sync pipe's returned iterator, and a
-# non-output node's stream.
-ASYNC_ONLY_CLOSES = [
+# Values that can only be closed asynchronously: a seed, a sync pipe's returned
+# iterator, and a non-output node's stream.
+ASYNC_ONLY_CLOSABLES = [
     pytest.param(_seeded, AsyncCloseIterator, id="seed-async-close"),
     pytest.param(_seeded, AcloseOnlyIterator, id="seed-aclose"),
     pytest.param(_returned, AsyncCloseIterator, id="return-async-close"),
@@ -620,7 +629,7 @@ class _ScriptedCascade:
 
 
 class _AcloseScriptedCascade(_ScriptedCascade):
-    """A scripted cascade whose only close is ``aclose``, which records itself."""
+    """A scripted cascade whose only closer is ``aclose``, which records itself."""
 
     def __init__(self, branches: list[object], closes: list[str]) -> None:
         super().__init__(branches)
@@ -747,7 +756,7 @@ SYNC_RUN_SPLIT_CLOSES = [
     pytest.param(
         _async_close_second_branch,
         InvalidPipelineError,
-        "only close is async",
+        "only be closed asynchronously",
         ["first"],
         id="async-only-close",
     ),
@@ -1041,7 +1050,7 @@ class TestPlanClose:
 
         def run_reading() -> None:
             with SyncExecution() as execution:
-                stream = run_items(execution, plan)
+                stream = run_items(execution, plan, seed=X_ROWS)
                 reader = Thread(target=list, args=(stream,))
                 reader.start()
 
@@ -1110,19 +1119,19 @@ class TestPlanClose:
 
         assert closed == []
 
-    @pytest.mark.parametrize(("build", "make"), ASYNC_ONLY_CLOSES)
+    @pytest.mark.parametrize(("build", "make"), ASYNC_ONLY_CLOSABLES)
     def test_run_rejects_a_value_whose_only_close_is_async(self, build, make) -> None:
         plan, seed = build(make, [])
 
         with (
             SyncExecution() as execution,
-            pytest.raises(InvalidPipelineError, match="only close is async"),
+            pytest.raises(InvalidPipelineError, match="only be closed asynchronously"),
         ):
             execution.run(plan, seed=seed)
 
 
 class TestAsyncPlanClose:
-    @pytest.mark.parametrize(("build", "make"), ASYNC_ONLY_CLOSES)
+    @pytest.mark.parametrize(("build", "make"), ASYNC_ONLY_CLOSABLES)
     @async_test
     async def test_arun_closes_a_value_whose_only_close_is_async(self, build, make):
         closed: list[str] = []
@@ -1199,7 +1208,7 @@ class TestAsyncPlanClose:
 
         async def run_reading() -> None:
             async with AsyncExecution() as execution:
-                stream = await arun_items(execution, plan)
+                stream = await arun_items(execution, plan, seed=X_ROWS)
 
                 async with create_task_group() as tg:
                     tg.start_soon(anext, stream, None)
@@ -1219,7 +1228,9 @@ class TestAsyncPlanClose:
 
     @skipif_sync
     @async_test
-    async def test_arun_raises_a_split_source_close_failure_deferred_by_a_read(self):
+    async def test_a_split_source_close_failure_deferred_by_a_read_reaches_the_reader(
+        self,
+    ):
         closes: list[str] = []
         source, branches = _AGatedSource(closes), []
         plan = _amodule_tee_split_plan(source, branches)
@@ -1228,14 +1239,18 @@ class TestAsyncPlanClose:
             async with AsyncExecution() as execution:
                 stream = await arun_items(execution, plan, seed=X_ROWS)
 
+                async def read() -> None:
+                    with pytest.raises(OSError, match="source close failed"):
+                        await anext(stream, None)
+
                 async with create_task_group() as tg:
-                    tg.start_soon(anext, stream, None)
+                    tg.start_soon(read)
                     await source.reached.wait()
 
                     await aclose_each(*branches)
                     source.gate.set()
 
-        with fail_after(1), pytest.raises(OSError, match="source close failed"):
+        with fail_after(1):
             await run_reading()
 
         assert closes == ["source"]

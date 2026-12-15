@@ -849,9 +849,10 @@ closes after it. To share a client you already manage, wrap it with
 A plain callable that returns the value should instead use ``Resource.from_factory``
 with an explicit ``cleanup``.
 
-Under ``for``, a resource value whose only close is async (an ``aclose`` with no
-``close``) is rejected with a message naming the fix. Produce it with an async factory
-or lifecycle (riko runs the async cleanup) or iterate with ``async for``.
+Under ``for``, rejects a resource value that can only be closed asynchronously (an
+``aclose`` with no ``close``). It logs an error message naming the fix. Create it with
+an async factory or lifecycle (riko runs the async cleanup) or iterate with
+``async for``.
 
 Fanning out a stream
 ^^^^^^^^^^^^^^^^^^^^

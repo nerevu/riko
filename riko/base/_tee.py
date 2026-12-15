@@ -25,16 +25,15 @@ import attrs
 
 from ._config import Limit, require_limit
 from ._exceptions import PipelineError, PipelineStateError
-from ._iterutils import auto_close, close_owner, fan_out, log_failures, with_cause
+from ._iterutils import auto_close, fan_out, log_failures, with_cause
 from ._require_guards import narrow_from_require
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
-    from ._iterutils import CloseOwner
+type FailureHook = Callable[[Exception], None]
 
 CLOSE_SOURCE_MSG = "closing the source"
-HAND_OVER_MSG = "handing the source close to its owner"
 BRANCH_BUFFER_MSG = (
     "a branch fell more than {} items behind its siblings; raise RIKO_BRANCH_BUFFER "
     "or the run's branch_buffer override, or read the branches together"
@@ -292,9 +291,7 @@ class Tee[T]:
 
     An overflow or a failed copy discards every buffer and fails every branch at once.
     Closing the last branch while another thread is reading upstream returns at once.
-    That reader closes the source when its read returns. A close failure then goes to
-    the tee's execution, which reports it. Outside an execution, the failure is only
-    logged.
+    That reader closes the source when its read returns.
 
     Args:
         source: The items to share.
@@ -305,6 +302,9 @@ class Tee[T]:
         limits: How many items a branch may queue, and what happens when it needs more
             (default: no bound, not strict). Unlike ``split``, ignores
             ``RIKO_BRANCH_BUFFER``. See ``TeeLimits``.
+
+        on_failure: Receives the failure when a reader closes the source because closing
+            waited on its read (default: logs it).
 
     Raises:
         PipelineError: If
@@ -336,7 +336,7 @@ class Tee[T]:
         "_keys",
         "_limits",
         "_lock",
-        "_owner",
+        "_on_failure",
         "_ready",
         "_source",
         "_state",
@@ -348,8 +348,10 @@ class Tee[T]:
         *,
         isolate: bool = False,
         limits: TeeLimits = DEF_TEE_LIMITS,
+        on_failure: FailureHook | None = None,
     ) -> None:
         self._limits = limits
+        self._on_failure = on_failure
         self._source: auto_close[T] = auto_close(source)
         self._isolate = isolate
         self._buffers: dict[int, deque[T]] = {}
@@ -359,7 +361,6 @@ class Tee[T]:
         self._advancer: int | None = None
         self._state = _TeeState.IDLE
         self._error: Exception | None = None
-        self._owner: CloseOwner | None = close_owner.get()
 
     def _require_buffer(self, key: int) -> deque[T]:
         if (buffer := self._buffers.get(key)) is None:
@@ -394,24 +395,18 @@ class Tee[T]:
             self._ready.notify_all()
 
     def _close_source(self, error: BaseException | None = None) -> None:
-        in_place = True
+        try:
+            self._source.close()
+        except BaseException as failure:
+            on_failure = self._on_failure if error is None else None
 
-        if self._owner is not None and error is None:
-            try:
-                self._owner(self._source.close)
-            except Exception as failure:  # noqa: BLE001 (logged; closes in place)
-                log_failures(HAND_OVER_MSG, failure)
+            if on_failure is not None and isinstance(failure, Exception):
+                on_failure(failure)
             else:
-                in_place = False
-
-        if in_place:
-            try:
-                self._source.close()
-            except BaseException as failure:
                 log_failures(CLOSE_SOURCE_MSG, failure, primary=error)
 
-                if not isinstance(failure, Exception):
-                    raise
+            if not isinstance(failure, Exception):
+                raise
 
     def _read(self, key: int, *, full: bool) -> TeeRead[T]:
         """Reads the next item for branch ``key``, or fails a buffered branch."""

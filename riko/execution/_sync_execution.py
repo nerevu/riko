@@ -11,7 +11,7 @@ from __future__ import annotations
 import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager, nullcontext
+from contextlib import ExitStack, nullcontext
 from functools import partial
 from inspect import isawaitable
 from itertools import islice
@@ -45,6 +45,7 @@ from riko.base._guards import (
 from riko.base._iterutils import (
     auto_close,
     close_noting,
+    flat_map,
     maybe_closing,
     partition,
     raise_failures,
@@ -72,7 +73,7 @@ from riko.types._streams import require_async_stream, require_stream
 from riko.types._workflow import OUT
 
 from ._adapt import Bridge, to_async, to_sync
-from ._concurrency import build_item_call, build_tracked_call, require_process_safe
+from ._concurrency import build_item_call, require_process_safe
 from ._execution import (
     BRANCH_COUNT_MSG,
     DEFAULT_ENVELOPES,
@@ -82,9 +83,10 @@ from ._execution import (
     FailedAcquisition,
     SyncExecSteps,
     _BaseExecution,  # pyright: ignore[reportPrivateUsage]
-    closing_unread_seed,
+    closing_unopened_seed_on_error,
+    lending_threads,
 )
-from ._pools import _PoolLifetime, flat_map  # pyright: ignore[reportPrivateUsage]
+from ._pools import WorkerPool
 from ._prepared import (
     NO_PIPE_MSG,
     AsyncInterface,
@@ -97,8 +99,8 @@ from ._resource_acquisition import build_context_manager, call_factory, exit_in_
 
 if TYPE_CHECKING:
     from collections import Counter
-    from collections.abc import Awaitable, Generator, Mapping
-    from contextlib import AbstractAsyncContextManager, AbstractContextManager
+    from collections.abc import Awaitable, Mapping
+    from contextlib import AbstractAsyncContextManager
     from types import TracebackType
 
     from anyio import CapacityLimiter as Limiter
@@ -225,31 +227,22 @@ def take_streams(
     return _streams
 
 
-def _queue_close[T](
+def _push_closer[T](
     callback: Callable[[Func[None]], object],
     value: T,
     cleanup: Cleanup[T] | Literal[False] | None = None,
     bridge: Callable[[Awaitable[object]], object] | None = None,
 ) -> None:
     """
-    Hands ``callback`` the value's close to run later, if it has one.
+    Hands ``callback`` the value's closer to run later, if it has one.
 
-    When ``bridge`` is set, prefers value's async close and runs it on its event loop.
+    When ``bridge`` is set, prefers the value's async closer and runs it on its event
+    loop.
     """
     closer = resolve_closer(value, cleanup=cleanup, is_async=bridge is not None)
 
     if closer is not None:
         callback(partial(run_bridged, closer, bridge))
-
-
-@contextmanager
-def _closing_unopened_seed(seed: object) -> Generator[None]:
-    """Closes a seed no execution has opened yet when the block raises."""
-    try:
-        yield
-    except BaseException:
-        with closing_unread_seed(seed):
-            raise
 
 
 @define(eq=False)
@@ -330,17 +323,13 @@ class _RunStream[T]:
     One run's output stream that closes the streams the run registered with it.
 
     It also carries the run's context and, when it reads async-only nodes, the node
-    threads it reserved on the portal loop. Each read runs inside ``owning``, so the
-    execution closes whatever the read builds. Closing it closes its streams last built
-    first, output first.
+    threads it reserved on the portal loop. Each read lends the node threads to the runs
+    it starts. Closing it closes its streams last built first, output first.
     """
 
     context: Context | None
     _reservation: _Reservation | None = field(default=None, alias="reservation")
     _bridge: Bridge | None = field(default=None, alias="bridge")
-    _owning: Callable[[], AbstractContextManager[None]] = field(
-        default=nullcontext, alias="owning", kw_only=True
-    )
     _steps: list[SyncClosable] = field(factory=list, init=False)
     output: object = field(default=None, init=False)
     _closed: bool = field(default=False, init=False)
@@ -365,7 +354,7 @@ class _RunStream[T]:
         """Gives the run's node threads back to the portal loop."""
         reservation, bridge = self._reservation, self._bridge
 
-        if reservation is not None and bridge is not None and reservation.held:
+        if reservation is not None and bridge is not None and not reservation.released:
             bridge(maybe_async(reservation.release))
 
     def __iter__(self) -> Self:
@@ -373,7 +362,7 @@ class _RunStream[T]:
 
     def __next__(self) -> T:
         try:
-            with self._owning():
+            with lending_threads(self._reservation):
                 item = next(self._output)
         except BaseException:
             self._release()
@@ -424,31 +413,36 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
     """
 
     _stack: ExitStack[bool] = field(factory=ExitStack[bool], init=False)
-    _pools: ExitStack = field(factory=ExitStack, init=False)
-    _lifetime: _PoolLifetime | None = field(default=None, init=False)
     _portal: BlockingPortal | None = field(default=None, init=False)
+    _pool: WorkerPool | None = field(default=None, init=False)
     is_async: ClassVar[bool] = False
 
-    def _get_lifetime(self) -> _PoolLifetime:
-        """Opens the run's one worker pool and shares it with every mapped node."""
-        if self._lifetime is None:
-            executor, workers = self.settings.sync_policy
+    def _build_pool(self) -> WorkerPool:
+        """
+        Builds the run's worker pool unless it was already built.
 
-            if workers is None:
-                action = "open a worker pool in"
-                raise PipelineStateError("sequential", action, subject="execution")
+        The first mapped node builds it on the run's thread before anything is read.
+        Every mapped node shares it. Its workers start on the first mapped item.
 
+        Raises:
+            PipelineStateError: If the execution maps items sequentially.
+
+        """
+        executor, worker_cnt = self.settings.sync_policy
+
+        if worker_cnt is None:
+            action = "open a worker pool in"
+            raise PipelineStateError("sequential", action, subject="execution")
+        elif self._pool is None:
             if executor is Executor.THREAD:
                 pool_type = ThreadPoolExecutor
             else:
                 pool_type = ProcessPoolExecutor
 
-            pool = pool_type(workers)
-            grace = self.settings.shutdown_timeout
-            lifetime = _PoolLifetime(pool, workers, grace=grace)
-            self._lifetime = self._pools.enter_context(lifetime)
+            timeout = self.settings.shutdown_timeout
+            self._pool = WorkerPool(pool_type(worker_cnt), timeout=timeout)
 
-        return self._lifetime
+        return self._pool
 
     def _open_portal(self) -> None:
         """
@@ -498,7 +492,7 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 was suppressed, is ``None``, or is a ``GeneratorExit``.
 
         """
-        self._stack.push(self._pools)
+        self._stack.push(nullcontext() if self._pool is None else self._pool)
         msg, suppressed = SHUTDOWN_MSG, False
 
         try:
@@ -607,7 +601,7 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         """
         return self.run_async(value, bounded=self._closing)
 
-    def queue_close[R](
+    def push_closer[R](
         self,
         value: R,
         cleanup: Cleanup[R] | Literal[False] | None = None,
@@ -621,20 +615,20 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
             value: The value to close.
 
         Keyword Args:
-            cleanup: The cleanup to call with ``value`` in place of its own close, or
+            cleanup: The cleanup to call with ``value`` in place of its own closer, or
                 ``False`` to leave it open.
 
             is_async: Whether ``value`` was produced on the execution's event loop. In
-                which case its async close or cleanup runs there within the shutdown
+                which case its async closer or cleanup runs there within the shutdown
                 timeout.
 
         Raises:
-            InvalidPipelineError: If ``is_async`` is unset and ``value``'s only close,
+            InvalidPipelineError: If ``is_async`` is unset and ``value``'s only closer,
                 or its ``cleanup`` is async.
 
         """
         bridge = self._await_on_loop if is_async else None
-        _queue_close(self.queue_callback, value, cleanup, bridge=bridge)
+        _push_closer(self.callback, value, cleanup, bridge=bridge)
 
     def _open[R](self, plan: ResourcePlan[R]) -> R:
         match plan:
@@ -642,14 +636,14 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 value = plan.value
             case ValuePlan():
                 value = plan.value
-                self.queue_close(value, plan.cleanup)
+                self.push_closer(value, plan.cleanup)
             case ValueFactoryPlan():
                 if not plan.is_async and is_async_callable(plan.cleanup):
                     raise InvalidPipelineError(ASYNC_CLEANUP_MSG)
 
                 raw = call_factory(plan)
                 value = self.run_async(raw) if is_awaitable(raw) else raw
-                self.queue_close(value, plan.cleanup, is_async=plan.is_async)
+                self.push_closer(value, plan.cleanup, is_async=plan.is_async)
             case SyncLifecyclePlan():
                 portal_cm = build_context_manager(plan)
                 value = self.enter_context(portal_cm)
@@ -720,10 +714,10 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 synchronously only has an async close.
 
         """
-        with _closing_unopened_seed(seed):
+        with closing_unopened_seed_on_error(seed):
             _input = self.run_async(seed) if is_awaitable(seed) else seed
 
-        with _closing_unopened_seed(_input):
+        with closing_unopened_seed_on_error(_input):
             if isinstance(_input, Iterable) or not isinstance(_input, AsyncIterable):
                 values = listize(_input)
                 iterator, is_async = iter(typing.cast("Iterable[T]", values)), False  # noqa: TID251
@@ -732,8 +726,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 iterator, is_async = self.run_async(aiter, _input), True
                 stream = self._to_sync(iterator)
 
-        call_if_distinct(self.queue_close, _input, iterator, is_async=is_async)
-        self.queue_close(stream)
+        call_if_distinct(self.push_closer, _input, iterator, is_async=is_async)
+        self.push_closer(stream)
         return stream
 
     def _to_async[R](
@@ -779,11 +773,13 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         Builds a mappable node's envelope stream by running its call once per item.
 
         When the settings allow concurrency, runs several item calls at once on the
-        run's worker pool. The resulting envelope stream closes ``envelopes``.
+        run's worker pool. A worker thread opens the node's per-item results and reads
+        the first one. Reads the rest as the stream is read. A worker process collects
+        each item's whole output. The resulting envelope stream closes ``envelopes``.
 
         Keyword Args:
-            tracked_call: The node's per-item call the process check already built, if
-                any. Built here when omitted.
+            tracked_call: The node's per-item process call the process check built, if
+                any. Without one, items run on worker threads.
 
         """
         node_id = node.node.id
@@ -792,7 +788,7 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         policy = self.settings.sync_policy
         interface = node.sync_interface
 
-        if policy.workers is None or interface is None:
+        if policy.worker_cnt is None or interface is None:
             if interface is None:
                 name = node.module.name
                 adapted = require_non_null(node.async_interface, NO_PIPE_MSG, name)
@@ -805,18 +801,20 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
             _envelopes = _gen_envelopes(call, node_id, identity, envelopes)
         else:
             self._require_open("map items in")
-            identity = interface.identity
 
-            if tracked_call is None:
+            if (func := tracked_call) is None:
                 call = build_item_call(context, node, interface, **extra)
-                args = (call, policy.executor)
-                tracked_call = build_tracked_call(
-                    *args, node_id=node_id, identity=identity
-                )
+                identity = interface.identity
 
-            ordered = self.settings.ordered
-            fargs = (tracked_call, envelopes)
-            _envelopes = flat_map(*fargs, ordered=ordered, opener=self._get_lifetime)
+                def open_item(parent: _ItemEnvelope[object]) -> EnvelopeStream[object]:
+                    results = call(parent.value)
+                    return gen_result_envelopes(node_id, results, parent, identity)
+
+                func = open_item
+
+            ordered, args = self.settings.ordered, (func, envelopes)
+            pool, buffer = self._build_pool(), policy.worker_cnt
+            _envelopes = flat_map(*args, ordered=ordered, pool=pool, buffer=buffer)
 
         return auto_close(_envelopes, envelopes)
 
@@ -910,7 +908,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         """
         node_id = node.node.id
         active = (port for port in node.output_ports if demand[node_id, port])
-        tee = Tee(envelopes, limits=self.settings.tee_limits)
+        limits, on_failure = self.settings.tee_limits, self._record_failure
+        tee = Tee(envelopes, limits=limits, on_failure=on_failure)
         feed = tee.branch()
         parents = {port: tee.branch() for port in active}
         run.add(tee, *parents.values())
@@ -997,7 +996,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         if readers == 1:
             steps[key] = [envelopes]
         else:
-            tee = Tee(envelopes, isolate=True, limits=self.settings.tee_limits)
+            limits, on_failure = self.settings.tee_limits, self._record_failure
+            tee = Tee(envelopes, isolate=True, limits=limits, on_failure=on_failure)
             branches = [tee.branch() for _ in range(readers)]
             steps[key] = [*branches]
             run.add(tee, *branches)
@@ -1131,53 +1131,52 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                   process.
                 - The run holds more node threads at once than the node-thread budget,
                   or than this execution's open output streams leave free.
+                - The run nests inside another run on the same event loop, e.g. as a
+                  stored workflow; and needs more threads than parent run can lend,
+                  or than the budget leaves free beside its open output streams.
 
         """
-        with _closing_unopened_seed(seed):
+        with closing_unopened_seed_on_error(seed):
             self._require_open("run")
             resolved, context = self._resolve_plan(plan)
 
-        with self._owning_closes():
-            if resolved.workflow.is_empty:
-                with _closing_unopened_seed(seed):
-                    start = resolved.require_seed(seed, output)
+        if resolved.workflow.is_empty:
+            with closing_unopened_seed_on_error(seed):
+                start = resolved.require_seed(seed, output)
 
-                values = self._open_seed(start)
-                items = map(_ItemEnvelope, values)
-                envelopes: EnvelopeStream[T] = auto_close(items, values)
-            else:
-                with _closing_unopened_seed(seed):
-                    endpoint = resolved.require_output(output)
-                    steps: SyncExecSteps[object] = {}
-                    demand = resolved.get_port_demand(output)
-                    threads = resolved.get_thread_demand(output, is_async=False)
+            values = self._open_seed(start)
+            items = map(_ItemEnvelope, values)
+            envelopes: EnvelopeStream[T] = auto_close(items, values)
+        else:
+            with closing_unopened_seed_on_error(seed):
+                endpoint = resolved.require_output(output)
+                steps: SyncExecSteps[object] = {}
+                demand = resolved.get_port_demand(output)
+                threads = resolved.get_thread_demand(output, is_async=False)
 
-                    if self.settings.sync_policy.executor is Executor.PROCESS:
-                        tracked_calls = require_process_safe(resolved, output, context)
-                    else:
-                        tracked_calls = {}
+                if self.settings.sync_policy.executor is Executor.PROCESS:
+                    tracked_calls = require_process_safe(resolved, output, context)
+                else:
+                    tracked_calls = {}
 
-                    if resolved.uses_portal(output):
-                        self._open_portal()
-                        reservation = self.run_async(
-                            self._reserve_threads, threads, output
-                        )
-                    else:
-                        reservation = None
+                if resolved.uses_portal(output):
+                    self._open_portal()
+                    reserve = self._reserve_threads
+                    reservation = self.run_async(reserve, threads, output, self)
+                else:
+                    reservation = None
 
-                bridge = self._await_on_loop
-                run: _RunStream[_ItemEnvelope[T]] = _RunStream(
-                    context, reservation, bridge, owning=self._owning_closes
-                )
-                self.queue_callback(run.close)
+            bridge = self._await_on_loop
+            run: _RunStream[_ItemEnvelope[T]] = _RunStream(context, reservation, bridge)
+            self.callback(run.close)
 
-                try:
-                    stream = None if seed is None else self._open_seed(seed)
-                    args = (resolved, steps, run)
+            try:
+                stream = None if seed is None else self._open_seed(seed)
+                args = (resolved, steps, run)
+                order = resolved.gen_build_order(output, seed=stream)
 
-                    for node_id, node_seed in resolved.gen_build_order(
-                        output, seed=stream
-                    ):
+                with lending_threads(reservation):
+                    for node_id, node_seed in order:
                         build = self._build_node_ports
                         ports = build(
                             *args,
@@ -1189,14 +1188,15 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
                         for port, _stream in ports.items():
                             key = (node_id, port)
-                            self._register_port(steps, run, key, _stream, demand[key])
+                            register = self._register_port
+                            register(steps, run, key, _stream, demand[key])
 
-                    run.output = steps[endpoint.port_key].pop()
-                except BaseException:
-                    self._record_cleanup_error(run.close)
-                    raise
+                run.output = steps[endpoint.port_key].pop()
+            except BaseException:
+                self._record_cleanup_error(run.close)
+                raise
 
-                envelopes = run
+            envelopes = run
 
         return envelopes
 
@@ -1237,11 +1237,15 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 - A workflow input is missing or invalid.
                 - The process executor is chosen and a node cannot be sent to a worker
                   process.
+                - The run holds more node threads at once than the node-thread budget,
+                  or than this execution's open output streams leave free.
+                - The run nests inside another run on the same event loop, e.g. as a
+                  stored workflow; and needs more threads than the parent run can lend,
+                  or than the budget leaves free beside its open output streams.
 
         """
-        with self._owning_closes():
-            values = _unwrap(self.build_envelope_stream(plan, output, seed=seed))
-            self.queue_callback(values.close)
+        values = _unwrap(self.build_envelope_stream(plan, output, seed=seed))
+        self.callback(values.close)
 
         return values
 

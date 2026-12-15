@@ -390,28 +390,27 @@ arrive in a later slice with the execution-scoped task group.
   (a cleanup failure is reported after the drain). Closing the last branch while an
   upstream advance is in flight defers the source close to the advancer and returns
   promptly; a blocking sync `next()` that cannot be interrupted gets the same deferred
-  cleanup (no public waiting API). The advancer hands a deferred close to the owning
-  execution (`close_owner`/`aclose_owner`), which reports its failure when the run
-  ends; with no owner, or an owner that raises, the advancer closes the source itself
-  and logs the failure. A hosted `AsyncTee` (one with `start_soon`) instead has one
-  reader task that both reads and closes the source: `aclose` wakes an idle reader or
-  cancels an in-flight read, waits for that task to close the source, and raises a
-  close failure from `aclose`. A closed branch ends normally (no replayed
+  cleanup (no public waiting API). The advancer closes the source after its read. A sync
+  `Tee` passes a close failure to its `on_failure` hook (an execution records it and
+  raises it when the run ends; with no hook it is logged), and an unhosted `AsyncTee`'s
+  advancer raises it from its own read. A hosted `AsyncTee` (one with `start_soon`)
+  instead has one reader task that both reads and closes the source: `aclose` wakes an
+  idle reader or cancels an in-flight read, waits for that task to close the source, and
+  raises a close failure from `aclose`. A closed branch ends normally (no replayed
   cancellation). Cancelling an async consumer that is only waiting on another task's
-  read is branch-local; cancelling the consumer whose task is reading
-  upstream interrupts that read and latches a `PipelineError` caused by the
-  cancellation, which siblings raise after draining what they queued (a hosted
-  `AsyncTee` read is not the consumer's, so cancelling it only stops its wait). Closing
-  a branch early never stops its siblings (they keep reading to the end); a caller
-  wanting all-or-nothing closes the whole pipeline. Branches expose only
-  `close()`/`aclose()`, with no weakref/GC cleanup. A fatal read is published (siblings
-  notified) before the source closes, so a blocking close never holds drained siblings;
-  the close-failure note therefore lands on the shared exception after a sibling may
-  already have raised it (visible on later inspection). `Tee._pull` publishes in a
-  `finally` from an empty default read (user 2026-11-17), so a second interrupt (Ctrl-C)
-  landing inside its `except BaseException` arm still releases `_advancer` and sibling
-  waiters never hang; they may then end without an error instead
-  (`tests/internal/test_tee.py`
+  read is branch-local; cancelling the consumer whose task is reading upstream
+  interrupts that read and latches a `PipelineError` caused by the cancellation, which
+  siblings raise after draining what they queued (a hosted `AsyncTee` read is not the
+  consumer's, so cancelling it only stops its wait). Closing a branch early never stops
+  its siblings (they keep reading to the end); a caller wanting all-or-nothing closes
+  the whole pipeline. Branches expose only `close()`/`aclose()`, with no weakref/GC
+  cleanup. A fatal read is published (siblings notified) before the source closes, so a
+  blocking close never holds drained siblings; the close-failure note therefore lands on
+  the shared exception after a sibling may already have raised it (visible on later
+  inspection). `Tee._pull` publishes in a `finally` from an empty default read (user
+  2026-11-17), so a second interrupt (Ctrl-C) landing inside its `except BaseException`
+  arm still releases `_advancer` and sibling waiters never hang; they may then end
+  without an error instead (`tests/internal/test_tee.py`
   `TestTee::test_second_interrupt_while_handling_the_first_releases_the_read`).
 - Cleanup failures beside a primary error keep the primary type, attach via
   `Exception.add_note`, and log the traceback; there is no tee-specific
@@ -438,7 +437,7 @@ arrive in a later slice with the execution-scoped task group.
   live sibling branch, so an async run with a concurrency above 1 gives each tee a host
   (`AsyncTee(..., start_soon=)`, the execution driver's), which runs each upstream read
   in a task of its own that readers await; a cancelled reader only stops waiting (proof:
-  `tests/internal/test_stream_helpers.py::TestFanIn::test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole`),
+  `tests/internal/test_fan_in.py::TestFanIn::test_closing_a_branch_mid_read_leaves_a_sibling_split_branch_whole`),
   reads stay on demand, and a close with a hosted read in flight cancels it and waits
   for its task to close the source (user, 2026-12-09). The no-host path (direct
   `AsyncTee` and `split` calls, and runs without concurrency) is unchanged. R7.fan-in's

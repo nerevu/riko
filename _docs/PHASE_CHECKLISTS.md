@@ -11,7 +11,7 @@ decisions.
 
 ## Progress tracker (authoritative)
 
-Suite: **6207 passed / 228 xfailed**. The user commits.
+Suite: **6290 passed / 208 xfailed**. The user commits.
 
 **Merge gate (`features` → `main`): the correctness-audit P0 rows are all fixed.** R1
 and R3 were repaired in place; R2 (`PyPipe.__call__` silently dropped omitted kwargs —
@@ -459,7 +459,7 @@ homes.) **Carryover:** the installed-environment aggregate `riko.generated.Modul
 Bounded parallel mapping with bounded in-flight memory:
 `async_map_stream`, ordered by default or unordered with `ordered=False`
 (`riko/bado/_concurrent.py`, in-flight memory within `limit + buffer`); a sync executor
-abstraction (now `riko/execution/_pools.py`: `_PoolLifetime`, with `get_worker_cnt` in
+abstraction (now `riko/execution/_pools.py`: `WorkerPool`, with `get_worker_cnt` in
 `riko/base/_config.py`; the `Executor` enum is in `riko/types/_enums.py`); and a
 shared-budget foundation (anyio `Semaphore` threaded through `async_map*` as opt-in
 `budget=`, wrapping **leaf** I/O to cap combined concurrency without multiplication or
@@ -474,8 +474,8 @@ the replacement.
   across every node of a run; `Context` stays an immutable environment/resource
   definition.
 - **Sync bounded window** — the sync pool maps through `Executor.submit` within a
-  bounded look-ahead window and honors `ordered` in `_PoolLifetime.flat_map`
-  (`riko/execution/_pools.py`).
+  bounded look-ahead window and honors `ordered` in `flat_map`
+  (`riko/base/_iterutils.py`).
 
 (The earlier "child `count="first"` aclose" and the `async_map_stream` early-close wart
 both **landed** under P7.5 — see P7 above.)

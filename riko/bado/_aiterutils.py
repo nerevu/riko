@@ -18,29 +18,11 @@ Examples:
         >>> run(alist, aauto_close(as_async(["a", "b"]), f)), f.closed
         (['a', 'b'], True)
 
-Attributes:
-    aclose_owner: Takes over an execution's close: starts the close in a separate task
-        that catches a close's failure, and returns at once. The execution then raises
-        the failure (if any) on exit.
-
-        An ``aauto_close`` reads ``aclose_owner`` when created, then hands over any sync
-        close that a cancelled ``aclose`` can't start. Without an ``aclose_owner``, that
-        resource stays open until garbage collected. If ``aclose_owner`` refuses the
-        close by raising (e.g., because the execution has ended), the close is skipped
-        and ``aclose`` raises the refusal.
-
-        An ``AsyncTee`` without ``start_soon`` reads ``aclose_owner`` when created. If
-        the tee closes while a branch is reading the tee's source, the tee hands over
-        the source's close once that read ends. Without an ``aclose_owner``, the tee
-        closes the source itself and only logs a failure. If ``aclose_owner`` refuses
-        the close, the tee logs the refusal and closes the source itself.
-
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterable
-from contextvars import ContextVar
 from functools import partial
 from itertools import chain
 from types import AsyncGeneratorType, GeneratorType
@@ -73,9 +55,7 @@ if TYPE_CHECKING:
     from riko.types._io import Closable
     from riko.types._streams import AnyIterable, AsyncStreamOf
 
-type ACloseOwner = Callable[[Callable[[], Awaitable[object]]], None]
-
-aclose_owner: ContextVar[ACloseOwner | None] = ContextVar("aclose_owner", default=None)
+    from ._concurrent import StartSoon
 
 
 async def _gen_paced[T](stream: Iterator[T], cooperative: bool) -> AsyncGenerator[T]:
@@ -300,36 +280,40 @@ class aauto_close[T]:  # noqa: N801
     """
     Passes ``source`` through so it closes ``closables`` when iteration ends.
 
-    The async twin of ``auto_close``. Closes each closable on exhaustion, an early
-    close, or an exception. Also closes the source when it is closable. An ``aclose``
-    before the first read releases everything. Skips values with no close (including
-    ``None``). A closed wrapper is exhausted, as a closed async generator is.
+    The async twin of ``auto_close``. Closes each closable when the source is exhausted,
+    closed early, or fails. Also closes the source when it is closable. An ``aclose``
+    before the first read releases everything. Skips values with no closer (including
+    ``None``). Once closed, this wrapper yields nothing more, like a closed async
+    generator.
 
     Use ``maybe_aclosing`` instead when the handle is consumed inside one ``async with``
     block. This wrapper is for a handle whose consumption is deferred.
 
     E.g., a parser that returns a lazy iterator over an open file keeps the file alive
     until the caller drains it. An ``async with`` block would close it before the first
-    read. When reading a derived ``source``, e.g., ``fetch.???``, pass the original
-    ``fetch`` as ``closables`` so it closes with ``source``.
+    read. When ``source`` reads from another handle, e.g., ``read(f)``, pass ``f`` as
+    ``closables`` so it closes with ``source``.
 
     Args:
         source: The items to yield.
         closables: The values closed once iteration finishes.
 
     Keyword Args:
-        inline: Whether a sync close runs on the event loop rather than a worker.
-            Abandons a worker's close if the caller is cancelled. In that case, the
+        inline: Whether a sync closer runs on the event loop rather than a worker.
+            Abandons a worker's closer if the caller is cancelled. In that case, the
             worker finishes on its own.
+
+        start_soon: Starts each task that runs a sync closer a cancelled ``aclose``
+            can't run. Default: None, i.e., ``aclose`` skips those closers.
 
     Warns:
         ResourceWarning: If a wrapper holding a resource (not just generators or other
             wrappers) is read from but garbage collected before it finishes or closes.
 
     Raises:
-        Exception: Whatever a failing close raises, once every closable has been closed.
+        Exception: Whatever a failing closer raises, once every closable is closed.
 
-        ExceptionGroup: If several closes fail. Notes a secondary close failure on the
+        ExceptionGroup: If several closers fail. Notes a secondary close failure on the
             primary error, unless it is a cancellation, whose scope discards the note.
 
     Examples:
@@ -360,7 +344,7 @@ class aauto_close[T]:  # noqa: N801
     __slots__ = (
         "_closers",
         "_open",
-        "_owner",
+        "_start_soon",
         "_started",
         "closables",
         "inline",
@@ -368,16 +352,20 @@ class aauto_close[T]:  # noqa: N801
     )
 
     def __init__(
-        self, source: AsyncIterable[T], *closables: object, inline: bool = True
+        self,
+        source: AsyncIterable[T],
+        *closables: object,
+        inline: bool = True,
+        start_soon: StartSoon | None = None,
     ) -> None:
         self.source: AsyncIterator[T] = aiter(source)
-        owned = unique_everseen((source, *closables), id)
-        kept = (value for value in owned if value is not self.source)
+        distinct = unique_everseen((source, *closables), id)
+        kept = (value for value in distinct if value is not self.source)
         self.closables: tuple[object, ...] = tuple(kept)
         self.inline: bool = inline
         self._open = [True]
         self._started: bool = False
-        self._owner: ACloseOwner | None = aclose_owner.get()
+        self._start_soon = start_soon
         values = chain([self.source], self.closables)
         closers = (resolve_closer(value, is_async=True) for value in values)
         self._closers = tuple(gen_non_null(closers))
@@ -419,21 +407,20 @@ class aauto_close[T]:  # noqa: N801
         Closes the source and each closable (closing again does nothing).
 
         Attempts closing even after a cancellation. Then propagates any remaining
-        cancellations. Interrupts a close that ``awaits`` before releasing. A sync
+        cancellations. Interrupts a closer that ``awaits`` before releasing. A sync
         closer meant for a worker thread (``inline`` not set) can't start in a cancelled
-        scope. If the wrapper was built inside an execution, that execution runs it
-        instead. Otherwise it is skipped.
+        scope. With ``start_soon``, it starts there instead. Otherwise, skips it.
 
-        Also skips what the execution refuses (e.g., because it has ended), and counts
-        it as a failed close. For a graceful close, shield and bound the call yourself,
-        i.e., ``with CancelScope(shield=True), move_on_after(timeout):``.
+        Also skips what ``start_soon`` refuses (e.g., because its task group ended), and
+        counts it as a closer that failed. To close gracefully, shield and bound the
+        call yourself, i.e., ``with CancelScope(shield=True), move_on_after(timeout):``.
 
         Raises:
             BaseException: The cancellation that interrupted the closing, with each
-                failed close noted on it.
+                close failure noted on it.
 
-            Exception: Whatever the one failing close raises.
-            ExceptionGroup: If several closes fail.
+            Exception: Whatever the one failing closer raises.
+            ExceptionGroup: If several closers fail.
 
         """
         failures: list[Exception] = []
@@ -446,15 +433,15 @@ class aauto_close[T]:  # noqa: N801
             pass
         else:
             runner = maybe_async.using(inline=self.inline, abandon_on_cancel=True)
-            _owner = None if self.inline else self._owner
+            start_soon = None if self.inline else self._start_soon
 
             for closer in self._closers:
-                owner = None if is_async_callable(closer) else _owner
+                start = None if is_async_callable(closer) else start_soon
 
                 try:
-                    if owner is not None and is_cancel_requested():
+                    if start is not None and is_cancel_requested():
                         try:
-                            owner(partial(runner, closer))
+                            start(partial(runner, closer))
                         except Exception as failure:  # noqa: BLE001 (raised after the loop)
                             failures.append(failure)
                             await runner(closer)

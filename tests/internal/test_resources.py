@@ -345,11 +345,13 @@ SYNC_ASYNC_REJECTIONS = [
         id="async-cleanup-of-a-value",
     ),
     pytest.param(
-        lambda _: Resource(_AsyncClient()), "only close is async", id="async-only-value"
+        lambda _: Resource(_AsyncClient()),
+        "only be closed asynchronously",
+        id="async-only-value",
     ),
     pytest.param(
         lambda _: Resource(_AsyncCloseClient()),
-        "only close is async",
+        "only be closed asynchronously",
         id="async-close-value",
     ),
 ]
@@ -854,7 +856,7 @@ class TestResourceAcquisition:
 
     def test_closing_notes_cleanup_failures_on_a_base_exception_group(self) -> None:
         execution = SyncExecution()
-        execution.queue_callback(_fail_cleanup)
+        execution.callback(_fail_cleanup)
         execution.acquire(Resource.from_lifecycle(_InterruptingCm()))
 
         with pytest.raises(BaseExceptionGroup) as info:
@@ -1544,7 +1546,7 @@ class TestAsyncResourceAcquisition:
     @async_test
     async def test_closing_notes_cleanup_failures_on_a_base_exception_group(self):
         execution = AsyncExecution()
-        execution.queue_callback(_fail_cleanup)
+        execution.callback(_fail_cleanup)
         await execution.aacquire(Resource.from_lifecycle(_InterruptingCm()))
 
         with pytest.raises(BaseExceptionGroup) as info:

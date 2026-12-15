@@ -80,7 +80,7 @@ reimplement.
 - Guards: the import-contract half of `manage lint --all` (the new module classifies
   into the `execution` layer), full test gate.
 - As-built: `riko/execution/_pools.py` (`PoolHandle`/`open_pool` and the bounded
-  windows, since replaced by `_PoolLifetime`; `get_worker_cnt` moved to
+  windows, since replaced by `WorkerPool`; `get_worker_cnt` moved to
   `riko/base/_config.py` and `Executor` to `riko/types/_enums.py`);
   `SyncPipe`/`SyncCollection` consume it, `PoolScope` chain sharing stays with them and
   goes at step 4, and `listpipe` stays because it depends on `riko.coercion`, which the

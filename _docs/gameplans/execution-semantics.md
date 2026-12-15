@@ -277,10 +277,10 @@ Delivery is staged over one close landscape (2026-10-31 triage). Stage 1 (landed
 closes (replacing `_has_async_close`), and `require_value` in `riko/base/_guards.py` is
 the one awaitable-rejection helper. Stage 2 (landed): one
 `run_bridged`/`maybe_async`/`asyncify` pair plus the per-execution
-`queue_close`/`async_queue_close` replace
+`push_closer`/`push_async_closer` replace
 `close_resource`/`aclose_resource`/`close_with`/`aclose_with`,
 `_adapt._maybe_close`/`_close_returned`, and the inline
-`queue_callback(x.close)`/`x.aclose` sites; it carries the rule above and a regression
+`callback(x.close)`/`x.aclose` sites; it carries the rule above and a regression
 table (seed, native return, node stream × sync/async) for values whose only close is
 async, which leaked a never-awaited coroutine before it; under sync execution a
 sync-iterable seed whose only close is `aclose()` was silently never closed (verified
@@ -338,7 +338,7 @@ primitives close every stream an execution builds, and nothing else does:
    owned by the run, while each reader closes only its own branch.
 
 Seeds close when the run is done reading them (the roots adapter over the seed owns it),
-with execution exit as the safety net; `queue_close`/`async_queue_close` keep that
+with execution exit as the safety net; `push_closer`/`push_async_closer` keep that
 exit-time close on the same close-once wrapper, plus the seed itself when the iterator
 it hands out is a different object (`CLOSING_SEEDS` rows
 `cursor-handle`/`async-cursor-handle` in `tests/internal/test_seed_closes.py`). A
@@ -1604,8 +1604,8 @@ Ordered concurrent execution uses a bounded reorder buffer. When the buffer fill
 producers/workers pause until missing earlier positions permit progress. Ordering is
 never silently relaxed.
 
-**Open gap (R7, 2026-10-20).** The sync pool (`_map_ordered` in
-`riko/execution/_pools.py`) already slides its window, but async
+**Open gap (R7, 2026-10-20).** The sync pool (`gen_ordered_map` in
+`riko/base/_iterutils.py`) already slides its window, but async
 `async_map_stream(ordered=True)` still maps fixed `limit + buffer` batches: one slow
 item holds back every result in its batch and stops new work from starting. A sliding
 window needs worker tasks alive across a `yield`. On the default async processor path

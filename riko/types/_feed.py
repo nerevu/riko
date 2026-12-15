@@ -13,7 +13,6 @@ from collections.abc import (
     AsyncGenerator,
     AsyncIterable,
     AsyncIterator,
-    Awaitable,
     Callable,
     Generator,
     Iterable,
@@ -50,7 +49,6 @@ type AsyncFeedResult[T] = FeedResult[AsyncIterable[T]]
 type AsyncEnvelopes[T] = AsyncIterable[_ItemEnvelope[T]]
 type AsyncEnvelopeStream[T] = AsyncIterator[_ItemEnvelope[T]]
 type AsyncEnvelopeGenerator[T] = AsyncGenerator[_ItemEnvelope[T], None]
-type AsyncTrackedCall[T] = Callable[[_ItemEnvelope[T]], Awaitable[EnvelopeList[T]]]
 type AsyncItemCall[T] = Callable[[T], AsyncIterator[T]]
 type AsyncPortMap[T] = dict[PortName, AsyncEnvelopeStream[T]]
 type AsyncOutputPorts[T] = dict[Port, AsyncEnvelopeStream[T]]

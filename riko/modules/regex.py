@@ -240,8 +240,7 @@ async def async_pipe(*args: Any, **kwargs: object) -> Item:
         re.error: If a rule's ``replace`` refers to a group its ``match`` lacks.
 
     Notes:
-        A rule naming a field the item lacks is skipped, leaving the item
-        untouched.
+        Skips a rule naming a field the item lacks and leaves the item untouched.
 
     Examples:
         >>> from riko import run
@@ -315,8 +314,7 @@ def pipe(*args: Any, **kwargs: object) -> Item:
         re.error: If a rule's ``replace`` refers to a group its ``match`` lacks.
 
     Notes:
-        A rule naming a field the item lacks is skipped, leaving the item
-        untouched.
+        Skips a rule naming a field the item lacks and leaves the item untouched.
 
     Examples:
         >>> item = {"content": "hello world", "title": "greeting"}

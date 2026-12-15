@@ -453,12 +453,12 @@ migrates.
 The same seam never yields to the event loop while it drains (`materialize` reads a sync
 source through `as_async(cooperative=False)`), so async `forever | truncate` through
 `Pipeline` hangs, grows without bound, and ignores a cancel scope (2026-10-29
-unboundedness audit: 566 MB after 6 s). The sync run returns at `concurrency=1`; under
-`with_execution(concurrency>1)` the sync worker pool collects each item's whole output
-before yielding it (`run_tracked_item` in `riko/execution/_provenance.py`), so it hangs
-the same way, as does the async run under any explicit `concurrency` (its twin
-`arun_tracked_item`; 2026-11-03 repo-audit triage, async twin found by the 2026-11-14
-external audit; tripwires listed under R10 in
+unboundedness audit: 566 MB after 6 s). The sync run returns at `concurrency=1`, and
+since R7.fan-in C6 (2026-12-13) also under `with_execution(concurrency>1)` and the
+async run under any explicit `concurrency`: a mapped node's per-item output streams
+there instead of being collected first, except under the process executor (2026-11-03
+repo-audit triage, async twin found by the 2026-11-14 external audit; the flipped
+tripwires are listed under R10 in
 [implementation-sequence.md](implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof)).
 Tripwire (lazy-operators and legacy-seams, strict xfail, finite source so the suite
 never hangs):

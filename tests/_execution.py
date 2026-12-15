@@ -403,7 +403,7 @@ class ClosingAsyncIterator:
 
 
 class AsyncCloseAsyncIterator:
-    """A two-item async iterator whose only close is an ``async def close``."""
+    """A two-item async iterator whose only closer is an ``async def close``."""
 
     def __init__(self, closed: list[str]) -> None:
         self.closed, self.index = closed, 0

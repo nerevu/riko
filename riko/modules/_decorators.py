@@ -165,10 +165,6 @@ if TYPE_CHECKING:
 
 logger: Logger = get_logger(__name__)
 
-type AsyncItemProcessor = Callable[
-    [ItemOrValue], Awaitable[SyncProcessorWrapperInternalOutput]
-]
-
 _SPLITTER_OPTS: frozenset[str] = frozenset(
     SplitterDecorationOptions.__required_keys__
     | SplitterDecorationOptions.__optional_keys__
@@ -863,8 +859,7 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
             call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
-                casted = call.casted
-                args = (casted.field, casted.extraction, casted.conf)
+                args = (call.casted.field, call.casted.extraction, call.casted.conf)
                 result = self.parser(*args, **call.kwargs)
                 processed = self._finish(call, result)
             else:
@@ -885,15 +880,20 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
         processed: AsyncProcessorWrapperInternalOutput
 
         if is_streamlike(item):
-            processor = partial(self.arun_item, context, extra)
-            run = typing.cast("AsyncItemProcessor", processor)  # noqa: TID251
-            processed = async_flat_map(run, as_async(item))
+
+            async def gen_processed(value: ItemOrValue) -> AsyncStreamOf[ItemOrValue]:
+                results = await self.arun_item(context, extra, value)
+
+                async with maybe_aclosing(as_async(results)) as stream:
+                    async for result in stream:
+                        yield result
+
+            processed = async_flat_map(gen_processed, as_async(item))
         else:
             call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
             if isinstance(call, _ProcessorCall):
-                casted = call.casted
-                args = (casted.field, casted.extraction, casted.conf)
+                args = (call.casted.field, call.casted.extraction, call.casted.conf)
                 parsed = self.parser(*args, **call.kwargs)
                 stream = await as_awaitable(parsed)
                 processed = auto_close(self._finish(call, stream), stream)

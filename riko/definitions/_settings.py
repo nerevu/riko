@@ -55,12 +55,12 @@ class SyncPolicy(NamedTuple):
 
     Attributes:
         executor: The effective executor (never ``AUTO``).
-        workers: The pool size, or ``None`` to run items sequentially without a pool.
+        worker_cnt: The pool size, or ``None`` to run items sequentially without a pool.
 
     """
 
     executor: Executor
-    workers: int | None
+    worker_cnt: int | None
 
 
 class AsyncPolicy(NamedTuple):
@@ -216,10 +216,10 @@ class ExecutionSettings:
 
         Examples:
             >>> ExecutionSettings().sync_policy
-            SyncPolicy(executor=<Executor.INLINE: 'inline'>, workers=None)
+            SyncPolicy(executor=<Executor.INLINE: 'inline'>, worker_cnt=None)
             >>> ExecutionSettings(concurrency=4).sync_policy
-            SyncPolicy(executor=<Executor.THREAD: 'thread'>, workers=4)
-            >>> ExecutionSettings(concurrency="auto").sync_policy.workers > 1
+            SyncPolicy(executor=<Executor.THREAD: 'thread'>, worker_cnt=4)
+            >>> ExecutionSettings(concurrency="auto").sync_policy.worker_cnt > 1
             True
 
         """
@@ -233,13 +233,13 @@ class ExecutionSettings:
             chosen = Executor.THREAD if executor is Executor.AUTO else executor
 
             if is_auto:
-                workers = get_worker_cnt(threads=chosen is Executor.THREAD)
+                worker_cnt = get_worker_cnt(threads=chosen is Executor.THREAD)
             elif isinstance(concurrency, int):
-                workers = concurrency
+                worker_cnt = concurrency
             else:
-                workers = 1
+                worker_cnt = 1
 
-            policy = SyncPolicy(chosen, workers)
+            policy = SyncPolicy(chosen, worker_cnt)
 
         return policy
 

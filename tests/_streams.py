@@ -6,7 +6,7 @@ from __future__ import annotations
 from itertools import count
 from typing import TYPE_CHECKING, Self
 
-from riko.bado._backend import async_sleep
+from riko.bado._backend import async_sleep, lowlevel
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Iterator
@@ -67,7 +67,7 @@ class Closable:
 
 
 class AcloseOnlyClosable(Closable):
-    """Stands in for a stream or file whose only close is ``aclose``."""
+    """Stands in for a stream or file whose only closer is ``aclose``."""
 
     close = None  # pyright: ignore[reportAssignmentType] (drops the sync close)
 
@@ -168,3 +168,22 @@ class ClosingIterator(TwoItems):
 
     def close(self) -> None:
         self.closed.append("closed")
+
+
+class AwaitingCleanupIterator:
+    """Iterates itself forever, and awaits during its close before releasing."""
+
+    def __init__(self, released: list[bool]) -> None:
+        self.index, self.released = 0, released
+
+    def __aiter__(self) -> AwaitingCleanupIterator:
+        return self
+
+    async def __anext__(self) -> int:
+        await lowlevel.checkpoint()
+        self.index += 1
+        return self.index
+
+    async def aclose(self) -> None:
+        await lowlevel.checkpoint()
+        self.released.append(True)

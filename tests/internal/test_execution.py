@@ -38,9 +38,7 @@ from riko.execution._provenance import (
     NodeProvenance,
     _TableProvenance,
     agen_result_envelopes,
-    arun_tracked_item,
     gen_result_envelopes,
-    run_tracked_item,
 )
 from riko.execution._sync_execution import SyncExecution, _RunStream
 from riko.runtime._pipeline import Pipeline
@@ -56,13 +54,13 @@ from riko.types.modules import (
     SortConfRule,
     TruncateConf,
 )
-from tests import ROUND_TRIPS, X_ROWS, async_test, get_envelope_values, skipif_sync
+from tests import X_ROWS, async_test, get_envelope_values, skipif_sync
 from tests._execution import RecordingSink
 from tests._lifecycle import HASH, HASH_UNORDERED
 from tests._streams import AsyncPullLog, PullLog, gen_capped_count
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Awaitable, Iterator, Sequence
+    from collections.abc import Awaitable, Sequence
 
     from riko.types._feed import Identity
     from riko.types._streams import Item, ItemOrValue
@@ -191,7 +189,7 @@ class TestSyncExecution:
             raise RuntimeError("cleanup failed")
 
         execution = SyncExecution()
-        execution.queue_callback(boom)
+        execution.callback(boom)
 
         with pytest.raises(RuntimeError, match="cleanup failed"):
             execution.close()
@@ -222,7 +220,7 @@ class TestSyncExecution:
 
                 results.append(execution.run_async(_double(21), bounded=True))
 
-            execution.queue_callback(cleanup)
+            execution.callback(cleanup)
 
         assert results == [42]
 
@@ -313,7 +311,7 @@ class TestSyncExecution:
 
         def run() -> None:
             with SyncExecution() as execution:
-                execution.queue_callback(boom)
+                execution.callback(boom)
                 raise ValueError("primary")
 
         with pytest.raises(ValueError, match="primary") as info:
@@ -378,7 +376,7 @@ class TestAsyncExecution:
             raise RuntimeError("cleanup failed")
 
         execution = AsyncExecution()
-        execution.queue_async_callback(boom)
+        execution.push_async_callback(boom)
 
         with pytest.raises(RuntimeError, match="cleanup failed"):
             await execution.aclose()
@@ -417,7 +415,7 @@ class TestAsyncExecution:
         calls: list[str] = []
 
         async with AsyncExecution() as execution:
-            execution.queue_callback(calls.append, "closed")
+            execution.callback(calls.append, "closed")
 
         assert calls == ["closed"]
 
@@ -433,7 +431,7 @@ class TestAsyncExecution:
 
         with fail_after(1):
             async with AsyncExecution(settings=settings) as execution:
-                execution.queue_async_callback(slow)
+                execution.push_async_callback(slow)
 
         assert done == [True]
 
@@ -453,7 +451,7 @@ class TestAsyncExecution:
 
         with pytest.raises(TimeoutError):
             async with AsyncExecution(settings=settings) as execution:
-                execution.async_queue_close(object(), fail_late, inline=False)
+                execution.push_async_closer(object(), fail_late, inline=False)
 
         assert perf_counter() - start < 1
         release.set()
@@ -504,7 +502,7 @@ class TestAsyncExecution:
 
             try:
                 if item == X_ROWS[1]:
-                    execution.async_queue_close(object(), cleanup)
+                    execution.push_async_closer(object(), cleanup)
                     held.set()
                     await async_sleep(inf)
             finally:
@@ -526,22 +524,24 @@ class TestAsyncExecution:
 
     @async_test
     async def test_a_run_whose_last_step_is_not_a_stream_cannot_be_read(self) -> None:
-        reservation = await _ThreadBudget(1).reserve(1)
+        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, object())
+        spare = AsyncExecution()
         run: _AsyncRunStream[object] = _AsyncRunStream(
-            None, reservation, AsyncExecution()._worker()
+            None, reservation, spare._worker(), spare._start_closer
         )
         run.output = object()
 
         with pytest.raises(TypeError, match="type AsyncIterator, not object"):
             await anext(run)
 
-        assert not reservation.held
+        assert reservation.released
 
     @async_test
     async def test_a_port_whose_stream_has_no_close_is_rejected(self) -> None:
-        reservation = await _ThreadBudget(1).reserve(1)
+        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, object())
+        spare = AsyncExecution()
         run: _AsyncRunStream[_ItemEnvelope[object]] = _AsyncRunStream(
-            None, reservation, AsyncExecution()._worker()
+            None, reservation, spare._worker(), spare._start_closer
         )
         stream = _UnclosableEnvelopes()
 
@@ -558,7 +558,7 @@ class TestAsyncExecution:
 
         async def run() -> None:
             async with AsyncExecution() as execution:
-                execution.queue_async_callback(boom)
+                execution.push_async_callback(boom)
                 raise ValueError("primary")
 
         with pytest.raises(ValueError, match="primary") as info:
@@ -598,21 +598,13 @@ class TestAsyncExecution:
             settings = ExecutionSettings(shutdown_timeout=0.05)
 
             async with AsyncExecution(settings=settings) as execution:
-                execution.queue_async_callback(slow)
+                execution.push_async_callback(slow)
                 raise ValueError("primary")
 
         with pytest.raises(ValueError, match="primary") as info:
             await run()
 
         assert "TimeoutError" in info.value.__notes__[0]
-
-
-def _chars(value: str) -> Iterator[str]:
-    return iter(value)
-
-
-def _achars(value: str) -> AsyncIterator[str]:
-    return as_async(value)
 
 
 def _root(index: int = 0, value: object = "a") -> _ItemEnvelope[object]:
@@ -710,19 +702,6 @@ class TestResultEnvelopes:
         expected = list(gen_result_envelopes("n", values, parent, identity))
         envelopes = agen_result_envelopes("n", as_async(values), parent, identity)
         assert [env async for env in envelopes] == expected
-
-    @pytest.mark.parametrize("round_trip", ROUND_TRIPS)
-    def test_tracked_item_call_round_trips(self, round_trip):
-        call = partial(run_tracked_item, _chars, "split", None)
-        envelopes = round_trip(call)(_root(value="ab"))
-        assert envelopes == list(gen_result_envelopes("split", "ab", _root(value="ab")))
-
-    @async_test
-    async def test_async_tracked_item_call_matches_sync(self):
-        parent = _ItemEnvelope.from_parent(PLACEHOLDER, "fetch", "ab")
-        expected = run_tracked_item(_chars, "split", None, parent)
-        envelopes = await arun_tracked_item(_achars, "split", None, parent)
-        assert envelopes == expected
 
 
 def _dotdicts(count: int) -> list[_ItemEnvelope[object]]:

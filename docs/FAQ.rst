@@ -675,7 +675,10 @@ or ``inf``.
 
 - ``RIKO_CONCURRENCY_LIMIT``: the default number of concurrent calls in async mapping
   and async runs (``16``; ``inf`` for no limit). Pass ``limit=inf`` to
-  ``riko.async_map`` or ``riko.async_map_stream`` to lift the cap for one call.
+  ``riko.async_map`` or ``riko.async_map_stream`` to lift the cap for one call. With
+  ``inf`` and ``concurrency="auto"``, a run raises before reading if a module calls a
+  stored workflow once per item (e.g., a ``loop`` embed). This is because each call can
+  hold threads, and with no limit on calls at once, nothing bounds the total.
 - ``RIKO_NODE_THREADS``: threads for work that cannot run natively: i.e., a sync-only
   module that reads its whole input in one call in an async run, and the sync inputs of
   an async-only module in a sync run (``40``).

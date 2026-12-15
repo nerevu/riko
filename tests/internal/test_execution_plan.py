@@ -50,7 +50,7 @@ from riko.modules.split import pipe as split_pipe
 from riko.modules.strreplace import pipe as strreplace_pipe
 from riko.runtime._module_registry import ModuleRegistry
 from riko.runtime._resolver import ResolverDispatcher, dispatcher
-from riko.runtime._workflow_pipes import workflow
+from riko.runtime._workflow_pipes import build_workflow_pipes, workflow
 from riko.runtime._workflow_resolver import workflow_resolver
 from riko.types import _frozendict as frozendict_module
 from riko.types._enums import BasicCastType, IdentityMode
@@ -190,9 +190,12 @@ _SPLITTER_CHAIN = partial(_chain_plan, _SYNC_SPLITTER, _BOTH_MODULE)
 _MAPPED_CHAIN = partial(_chain_plan, _MAPPED_MODULE, _MAPPED_MODULE)
 
 
-def _union_plan(*branches: tuple[str, ResolvedModule, str]) -> ExecutionPlan:
-    """Builds a plan feeding each ``(node id, module, port)`` branch into a union."""
-    modules = {node_id: m for node_id, m, _ in branches} | {"u": _SEQUENTIAL_UNION}
+def _fan_in_plan(
+    *branches: tuple[str, ResolvedModule, str],
+    target: ResolvedModule = _SEQUENTIAL_UNION,
+) -> ExecutionPlan:
+    """Builds a plan feeding each ``(node id, module, port)`` branch into ``target``."""
+    modules = {node_id: m for node_id, m, _ in branches} | {"u": target}
     nodes = [ModuleNode(id=k, name=m.name, conf=m.conf) for k, m in modules.items()]
     targets = ["in", *(f"in:{i}" for i in range(1, len(branches)))]
     pairs = zip(branches, targets, strict=True)
@@ -202,12 +205,83 @@ def _union_plan(*branches: tuple[str, ResolvedModule, str]) -> ExecutionPlan:
     return ExecutionPlan(build_workflow(nodes, edges=edges), modules=modules)
 
 
-_SYNC_UNION = partial(
-    _union_plan, ("a", _SYNC_MODULE, "out"), ("b", _SYNC_MODULE, "out")
-)
+_SYNC_BRANCHES = (("a", _SYNC_MODULE, "out"), ("b", _SYNC_MODULE, "out"))
+_SYNC_UNION = partial(_fan_in_plan, *_SYNC_BRANCHES)
+_SYNC_FAN_IN = partial(_fan_in_plan, *_SYNC_BRANCHES, target=_ASYNC_MODULE)
 _SPLITS_UNION = partial(
-    _union_plan, ("s", _SYNC_SPLITS, "out"), ("s", _SYNC_SPLITS, "out:1")
+    _fan_in_plan, ("s", _SYNC_SPLITS, "out"), ("s", _SYNC_SPLITS, "out:1")
 )
+
+
+def _fed_splits_union() -> ExecutionPlan:
+    """Builds a sync-only node feeding a sync-only splitter that a union reads."""
+    modules = {"a": _SYNC_MODULE, "s": _SYNC_SPLITS, "u": _SEQUENTIAL_UNION}
+    nodes = [ModuleNode(id=k, name=m.name, conf=m.conf) for k, m in modules.items()]
+    edges = [
+        StreamEdge(Endpoint("a", "out"), Endpoint("s", "in")),
+        StreamEdge(Endpoint("s", "out"), Endpoint("u", "in")),
+        StreamEdge(Endpoint("s", "out:1"), Endpoint("u", "in:1")),
+    ]
+    return ExecutionPlan(build_workflow(nodes, edges=edges), modules=modules)
+
+
+def _chain_workflow(*names: str) -> Workflow:
+    """Builds a workflow chaining one node per module name."""
+    nodes = (ModuleNode(id=f"n{i}", name=name) for i, name in enumerate(names))
+    return Workflow().with_nodes(*nodes)
+
+
+def _stored_plan(flow: Workflow, *definitions: ModuleDefinition) -> ExecutionPlan:
+    """Builds a plan of ``flow`` whose nodes include stored workflows."""
+    return ExecutionPlan.from_workflow(flow, dispatcher=build_dispatcher(*definitions))
+
+
+def _store(
+    name: str, flow: Workflow, *definitions: ModuleDefinition
+) -> ModuleDefinition:
+    """Builds module ``name`` that runs ``flow`` as a stored workflow."""
+    pipes = build_workflow_pipes(flow, build_dispatcher(*definitions), name=name)
+    return ModuleDefinition(
+        name=name, sync_pipe=pipes.sync_pipe, async_pipe=pipes.async_pipe
+    )
+
+
+# A stored workflow whose async run holds one node thread.
+_STORED = partial(_store, "stored", _chain_workflow("pass"), PASS_DEFINITION)
+
+
+def _nested_plan() -> ExecutionPlan:
+    """Builds a stored workflow read by a sync-only node."""
+    flow = _chain_workflow("stored", "pass")
+    return _stored_plan(flow, PASS_DEFINITION, _STORED())
+
+
+def _async_nested_plan() -> ExecutionPlan:
+    """Builds an async-only stored workflow read by a sync-only node."""
+    stored = evolve(_STORED(), sync_pipe=None)
+    return _stored_plan(_chain_workflow("stored", "pass"), PASS_DEFINITION, stored)
+
+
+def _doubly_nested_plan() -> ExecutionPlan:
+    """Builds a stored workflow, itself running one, read by a sync-only node."""
+    inner = _chain_workflow("stored", "pass")
+    outer = _store("outer", inner, PASS_DEFINITION, _STORED())
+    return _stored_plan(_chain_workflow("outer", "pass"), PASS_DEFINITION, outer)
+
+
+def _looped_stored_plan() -> ExecutionPlan:
+    """Builds a ``loop`` that embeds a stored workflow, read by a sync-only node."""
+    loop = ModuleNode(id="loop", name="loop", embed={"name": "stored", "conf": {}})
+    flow = Workflow().with_nodes(loop, PASS_NODE)
+    return _stored_plan(flow, _LOOP_DEFINITION, PASS_DEFINITION, _STORED())
+
+
+def _stored_source_plan() -> ExecutionPlan:
+    """Builds a lone stored workflow that starts on its own and holds two threads."""
+    stored = _store(
+        "stored", _chain_workflow("src", "pass"), SRC_DEFINITION, PASS_DEFINITION
+    )
+    return _stored_plan(_chain_workflow("stored"), stored)
 
 
 def _mismatched(attr: str, sync_value: object, async_value: object) -> dict[str, Any]:
@@ -370,8 +444,25 @@ THREAD_DEMANDS = [
     pytest.param(_SYNC_UNION, True, 1, 1, id="union-reads-one-branch-at-a-time"),
     pytest.param(_SYNC_UNION, True, 2, 2, id="union-reads-both-branches-at-once"),
     pytest.param(_SYNC_UNION, True, math.inf, 2, id="union-reads-every-branch"),
-    # The splitter holds one thread, yet each of its edges into the union counts.
-    pytest.param(_SPLITS_UNION, True, 2, 2, id="splitter-branches-count-per-edge"),
+    pytest.param(_SYNC_FAN_IN, True, 1, 2, id="fan-in-reads-branches-together"),
+    # One thread for the splitter's take and first branch, one for its second branch.
+    pytest.param(_SPLITS_UNION, True, 2, 2, id="splitter-branch-reads-hold-a-thread"),
+    # The node above the splitter holds its thread once, not once per branch.
+    pytest.param(_fed_splits_union, True, 2, 3, id="splitter-shares-upstream-threads"),
+    pytest.param(_fed_splits_union, True, math.inf, 3, id="splitter-shares-at-inf"),
+    pytest.param(_fed_splits_union, False, 2, 1, id="fed-splitter-sync-run"),
+    pytest.param(_nested_plan, True, 1, 2, id="nested-stored"),
+    pytest.param(_nested_plan, True, 2, 3, id="nested-stored-per-open-item"),
+    pytest.param(_nested_plan, False, 2, 0, id="nested-stored-sync-run"),
+    pytest.param(_async_nested_plan, True, 1, 2, id="async-only-nested"),
+    pytest.param(_async_nested_plan, False, 1, 1, id="async-only-nested-sync-run"),
+    pytest.param(_doubly_nested_plan, True, 1, 3, id="nested-in-nested"),
+    pytest.param(_doubly_nested_plan, False, 1, 0, id="nested-in-nested-sync-run"),
+    pytest.param(_looped_stored_plan, True, 2, 2, id="stored-embedded-in-loop"),
+    pytest.param(_looped_stored_plan, False, 2, 0, id="stored-in-loop-sync-run"),
+    pytest.param(_stored_source_plan, True, 16, 2, id="stored-source-runs-once"),
+    pytest.param(_stored_source_plan, True, math.inf, 2, id="stored-source-at-inf"),
+    pytest.param(_stored_source_plan, False, 16, 0, id="stored-source-sync-run"),
 ]
 
 
@@ -385,6 +476,15 @@ class TestExecutionPlan:
             plan.get_thread_demand("default", is_async=is_async, limit=limit)
             == expected
         )
+
+    def test_thread_demand_needs_a_finite_limit_for_mapped_stored_workflows(
+        self,
+    ) -> None:
+        plan = _nested_plan()
+        assert plan.get_thread_demand("default", limit=math.inf) == 0
+
+        with pytest.raises(InvalidPipelineError, match="set a finite concurrency"):
+            plan.get_thread_demand("default", is_async=True, limit=math.inf)
 
     @pytest.mark.parametrize(("build", "output", "expected"), PORTAL_USES)
     def test_uses_portal_sees_async_only_nodes_and_embeds(
@@ -836,6 +936,7 @@ class _EmbedStub:
     loopable = True
     is_async = True
     sequential_inputs = False
+    node_threads = 2
 
     def __call__(self, item=None, **kwargs):
         return iter(())
@@ -904,6 +1005,7 @@ class TestAdaptEmbed:
         assert adapted.pollable is False
         assert adapted.loopable is True
         assert adapted.is_async is not is_async
+        assert getattr(adapted, "node_threads", 0) == 2
         assert not hasattr(adapted, "__wrapped__")
 
     def test_build_resolves_nested_embed(self) -> None:

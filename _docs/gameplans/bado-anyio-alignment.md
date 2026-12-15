@@ -51,8 +51,9 @@ Split into **remove/replace now**, **reconsider**, **keep**. Locations: `_util.p
 | `coop_reduce` | `itertools.py` | **Keep** | low | Distinct semantics: sync reducer + explicit `await checkpoint()` between iterations. Real consumers (`rename`, `regex`, `refind`, `strfind`, `strreplace`, `strtransform`). AnyIO `reduce` wants an awaitable reducer — not a drop-in. |
 | `async_iter` | `itertools.py` | **Reduce usage, keep** | low | AnyIO itertools increasingly take sync iterables, cutting adapter need — but Riko's `cooperative=True` (scheduler checkpoints) is a real feature. Shift the model from "convert every sync iterable" to "adapt only when an API needs `AsyncIterable` or cooperative iteration." |
 | `async_map`, `async_map_stream` (ordered or not), `async_merge`, `async_flat_map_unordered`, `_start_pool`, `HostedStream` | `_concurrent.py` | **Keep** | — | Encode Riko's concurrency/ordering/shared-budget/streaming/backpressure semantics on top of AnyIO primitives (`create_memory_object_stream`, `create_task_group`) — the layering AnyIO itself recommends, not a reinvention. |
-| `amap` | `itertools.py` | **Keep** | — | Lazy one-iterable `map` over an async source that never closes it. `anyio.itertools` has `starmap` (tuple-splatting) but no plain `map`. Replaced three hand-written per-item loops 1:1 with no added generator layer (A/B bench flat, 2026-11-12). |
-| `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it. `anyio.itertools.chain` takes the iterables as arguments, not as a stream of them. Backs the source-order `async_flat_map`, which `AsyncExecution._abuild_envelope_stream` and the async processor wrapper call (an unordered run's `_abuild_envelope_stream` calls `async_flat_map_unordered` instead, which builds a `HostedStream` whose pool runs in a task its required `start_soon` starts: the execution's driver task). |
+| `amap` | `itertools.py` | **Keep** | — | Lazy one-iterable `map` over an async source that closes the source once it is exhausted, closed, or fails. `anyio.itertools` has `starmap` (tuple-splatting) but no plain `map`. Replaced three hand-written per-item loops 1:1 with no added generator layer (A/B bench flat, 2026-11-12). |
+| `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it, by delegating to riko's `async_chain.from_iterable` (`riko/bado/_aiterutils.py`). AnyIO's `chain.from_iterable` accepts a stream of iterables, but leaves the batch it is reading open on an early exit, close, or failure (the defect in [upstream fixes](upstream-fixes.md#anyio), anyio §1). Exported from `riko.bado.itertools`; since R7.fan-in C6 (2026-12-13) no riko helper calls it: the source-order `async_flat_map`, which `AsyncExecution._abuild_envelope_stream` and the async processor wrapper call, yields each item's stream itself (an unordered run's `_abuild_envelope_stream` calls `async_flat_map_unordered` instead, which builds a `HostedStream` whose pool runs in a task its required `start_soon` starts: the execution's driver task). |
+| `AsyncTee` | `riko/bado/_async_tee.py` | **Keep** | — | Shares one async iterator among branches pulled in any order, with a bounded lag buffer. AnyIO 4.16's `anyio.itertools.tee` takes no buffer bound and its branches have no `aclose`. |
 | `alist`, `materialize` | `itertools.py` | **Keep** | — | Drain a sync **or** async iterable (to a list / a sync iterator). AnyIO has no collector. |
 | `aiter_sentinel` | `itertools.py` | **Keep** | — | Two-argument `iter` for an async `func`, sentinel matched by type. No AnyIO counterpart. |
 | `auto_close`, `aauto_close` | `riko/base/_iterutils.py`, `itertools.py` | **Keep** | — | Deferred-consumption close of a stream plus extra closables, close-once, `ResourceWarning` on a leaked resource (not a generator). `contextlib.aclosing` (AnyIO has none) only covers scoped use. |
@@ -271,8 +272,9 @@ AnyIO.
 
 **helper-trim: Trim the subsumed helpers.** Steps 2 and 3: delete `gather_results` (no
 production caller) or rewrite it on AnyIO task handles, and inline `async_json` as
-`r.json()` in `exchangerate`. It waits for R7.fan-in, whose close-ownership work
-reshapes `riko/bado` first.
+`r.json()` in `exchangerate`. A rewrite also picks a new name, since `gather_results`
+echoes `asyncio.gather` but cancels the rest on the first error and takes one iterable.
+It waits for R7.fan-in, whose close-ownership work reshapes `riko/bado` first.
 
 **encoding-parity: One encoding precedence.** §2c: the sync and async fetch paths
 resolve a response's encoding by the same precedence, so a feed decodes the same under

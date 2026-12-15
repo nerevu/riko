@@ -689,7 +689,7 @@ def read_csv_header(path: Path, encoding: str = ENCODING) -> tuple[str, ...]:
         path: The csv file to read.
 
     Keyword Args:
-        encoding: The file's text encoding. A leading byte order mark is skipped.
+        encoding: The file's text encoding. Skips a leading byte order mark.
 
     Returns:
         The header's field names, or an empty tuple when ``path`` is missing or empty.
