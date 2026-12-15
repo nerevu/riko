@@ -6,7 +6,7 @@ Derived from the public-domain implementation by Paul Harrison.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Collection, Hashable, Iterable, Iterator, Mapping
 from graphlib import CycleError, TopologicalSorter
 from itertools import chain
 from typing import TYPE_CHECKING
@@ -140,14 +140,14 @@ def native_topological_sort[T: Hashable](
         static_order = list(ts.static_order())
     else:
         ts.prepare()
-        static_order: Sequence[T] = []
+        static_order: list[T] = []
 
         while ts.is_active():
             ready = sorted(ts.get_ready(), key=key, reverse=not reverse)
             static_order.extend(ready)
             ts.done(*ready)
 
-    return static_order if reverse else static_order[::-1]
+    return static_order if reverse else list(reversed(static_order))
 
 
 def topological_sort[T: Hashable](
