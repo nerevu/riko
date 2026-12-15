@@ -14,7 +14,7 @@ from meza import fntools as ft
 
 from riko.base._funcutils import compose_inner
 from riko.base._guards import require_mapping
-from riko.base._iterutils import raise_translated, sort_stably
+from riko.base._iterutils import peek, raise_translated, sort_stably
 from riko.base._typing import require_enum
 from riko.types._enums import Formats
 from riko.types._frozendict import thaw
@@ -282,12 +282,11 @@ def serialize_items(items: Items, fmt: Formats, **kwargs: object) -> ConversionO
     convert = _require_converter(fmt)
     thaw_mappings = compose_inner(thaw, require_mapping, what="item", error=TypeError)
     thawed = map(thaw_mappings, items)
-    first = next(thawed, None)
+    head, stream = peek(thawed, 1)
 
-    if first is None and fmt == Formats.GEOJSON:
+    if not head and fmt == Formats.GEOJSON:
         result = build_empty_geojson(**kwargs)
     else:
-        stream = thawed if first is None else chain([first], thawed)
         recorded = _RecordedItems(stream)
 
         try:

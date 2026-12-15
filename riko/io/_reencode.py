@@ -16,6 +16,7 @@ from meza.io import IterStringIO as _IterStringIO
 from meza.io import Reencoder as _Reencoder
 
 from riko.base._config import ENCODING
+from riko.base._iterutils import peek
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -71,13 +72,13 @@ def _decode(
     fromenc: str,
     remove_BOM: bool,  # noqa: N803
 ) -> tuple[Iterator[str], bool]:
-    first_line = next(f, None)
+    head, chained = peek(f, 1)
 
-    if first_line is None:
+    if not head:
         decoded: Iterator[str] = iter(())
         proper_newline = True
     else:
-        chained = chain([first_line], f)
+        first_line = head[0]
 
         if isinstance(first_line, bytes):
             decoded = iterdecode(typing.cast("Iterator[bytes]", chained), fromenc)  # noqa: TID251

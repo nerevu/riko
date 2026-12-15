@@ -45,6 +45,7 @@ from mezmorize.utils import get_cache_type
 
 from riko.base._canonical import repr_cache
 from riko.base._config import ENCODING, STREAMING_THRESHOLD_BYTES, settings
+from riko.base._iterutils import peek
 from riko.base._paths import is_http_url, normalize_url
 from riko.base._require_guards import as_timeout, require_timeout
 from riko.base._sentinels import MISSING, is_missing_type
@@ -255,12 +256,10 @@ def buffer(
         >>> spool.close()
 
     """
-    chunks = iter(f)
-    first = None
+    head, chunks = peek(f, 1)
 
     if binary is None:
-        first = next(chunks, None)
-        binary = isinstance(first, bytes)
+        binary = bool(head) and isinstance(head[0], bytes)
 
     decode = binary and encoding
     encoding = encoding or ""
@@ -268,11 +267,6 @@ def buffer(
     spool = SpooledTemporaryFile(  # noqa: SIM115
         max_size=STREAMING_THRESHOLD_BYTES, mode=mode
     )
-
-    if isinstance(first, bytes) and decode:
-        spool.write(first.decode(encoding))
-    elif first is not None:
-        spool.write(first)
 
     for chunk in chunks:
         spool.write(typing.cast("bytes", chunk).decode(encoding) if decode else chunk)  # noqa: TID251
