@@ -55,9 +55,11 @@ Prettify and codegen go before tidy so they never write a file tidy is editing, 
 before `check tidy` so the check judges the tree they left; nothing records tidy here.
 `repoint_hashes.py` repoints any memory citation an autosquash or rebase rewrote, so the
 user never does; memory lives outside the repository, so there is no repoint commit. In
-the repository it only reports a tracked citation of an unmerged commit, and
+the repository it never edits a tracked citation of a dead or unmerged commit; it
+reports each one and exits 1. Rewrite that citation without the hash (a description or
+a date), never repoint it to another unmerged sha, and rerun the setup call.
 `mistake_scan.py --remap` cites unmerged fixes in `CLASS_HISTORY` by subject, which a
-rebase keeps; it swaps in the hash once the fix is merged. It exits 1 only for a
+rebase keeps; it swaps in the hash once the fix is merged. It also exits 1 for a
 citation nothing resolves (a memory hash, a `CLASS_HISTORY` subject matching no single
 commit, or a `CLASS_HISTORY` hash of an unmerged commit): resolve that line (rewrite it
 as an `old → new` record, which it keeps, describe the dropped commit, or cite the

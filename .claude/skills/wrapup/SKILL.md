@@ -91,7 +91,9 @@ current, run both as one call in the turn after the setup call.
   `mistake_scan.py`'s `CLASS_HISTORY`. Run
   `python .claude/skills/wrapup/repoint_hashes.py` beside it: it repoints every memory
   citation (the memory directory is its default `--paths`) a rebase or fold rewrote,
-  reports any tracked doc citing an unmerged commit, then runs `mistake_scan.py
+  reports any tracked doc citing a dead or unmerged commit and exits nonzero for it
+  (rewrite that citation without the hash, as a description or a date, never repointed
+  to another unmerged sha), then runs `mistake_scan.py
   --remap`, which fills each `uncommitted (MM-DD <what>)` ref with the fix it
   describes: the fix's exact subject in angle brackets while it is unmerged
   (`<[FIX] Honor an empty skip_if field name> (12-02 ...)`), its hash once an

@@ -5,7 +5,9 @@ Purpose: after a rebase, a memory file that cites a rewritten commit names a sha
 no longer reaches. Claude repoints those citations itself, as a skill step, so the user
 never does. Repository files are only checked: a tracked file citing an unmerged
 commit (one no ``base_branches`` entry of ``.claude/land/land.toml`` reaches) would
-need a rewrite after every rebase, so it is reported instead.
+need a rewrite after every rebase, and one citing a dead commit (one neither HEAD nor
+an integration branch reaches) names nothing, so either fails the run until the
+citation is rewritten without the hash.
 Inputs: every file under ``--paths`` (default: the memory directory
 ``memory_audit.py`` audits; a bare ``--paths`` scans none), which it repoints, plus
 tracked text files under ``_docs/``, ``docs/``, ``CLAUDE.md``, ``CONTRIBUTING.rst``,
@@ -38,16 +40,19 @@ exit code; then one ``path:line sha: no fallback resolves it`` per token left al
 then one ``path:line token (missing)`` per citation-shaped token whose git object is
 missing (a backticked 7-12 character hex token with a digit and a letter, outside a
 mapping record's old side; in a ``.py`` file only on a line with a date, ``commit``,
-``landed``, or ``@``, so docstring examples stay quiet), which it never edits and which
-never changes the exit code; then one ``path:line sha: not merged`` per token of a
-tracked file naming an unmerged commit outside a mapping record's old side, which it
-never edits and which never changes the exit code. Without ``--dry-run`` it then runs
+``landed``, or ``@``, so docstring examples stay quiet) in a ``--paths`` file, which it
+never edits and which never changes the exit code; then, for each tracked file token
+outside a mapping record's old side, one ``path:line sha: dead`` per token naming a
+commit neither HEAD nor an integration branch reaches (or a citation-shaped token
+whose git object is missing)
+and one ``path:line sha: not merged`` per token naming a commit HEAD reaches but no
+integration branch does, which it never edits. Without ``--dry-run`` it then runs
 ``mistake_scan.py --remap`` for ``CLASS_HISTORY`` and prints its exit code; ``--remap``
 exits 1 for pending ``uncommitted`` refs, which is normal, so that code never becomes
 this script's. Either way it then runs ``mistake_scan.py --check-refs`` (read-only),
 which prints each ``<subject>`` ref matching no single commit and each sha ref to an
-unmerged commit. Exits 1 when a stale ``--paths`` token is left unresolved or
-``--check-refs`` fails.
+unmerged commit. Exits 1 when a stale ``--paths`` token is left unresolved, a
+tracked file cites a dead or unmerged commit, or ``--check-refs`` fails.
 Origin: user ruling 2026-11-25 ("you should always repoint hashes. not me."), run by
 /land step 1 and /wrapup step 1.
 
@@ -207,26 +212,41 @@ def load_missing_citations(texts: dict[Path, str], root: Path) -> list[str]:
     ]
 
 
-def load_unmerged(texts: dict[Path, str], root: Path) -> list[str]:
+def load_tracked_citations(texts: dict[Path, str], root: Path) -> list[str]:
     """
-    Loads each token of ``texts`` naming a commit no integration branch reaches.
+    Loads each token of ``texts`` citing a dead or unmerged commit.
 
-    Skips a mapping record's old side; finds none when no integration branch resolves.
+    A token is dead when neither HEAD nor an integration branch reaches its commit, or
+    when it is citation-shaped and its git object is missing; it is not merged when
+    HEAD reaches its commit but no integration branch does. Skips a mapping record's
+    old side; finds no unmerged token when no integration branch resolves.
     """
     merged = load_merged(root, git)
     sites = [
-        (path, number, match.group())
+        (path, number, match.group(), match.group() in set(gen_citations(path, line)))
         for path, text in texts.items()
         for number, line in enumerate(text.splitlines(), 1)
         for match in TOKEN_RE.finditer(line)
         if match.start() not in get_mapping_starts(line)
     ]
-    tokens = {token for _, _, token in sites}
-    commits = resolve_commits(tokens) if tokens and merged is not None else {}
+    commits = resolve_commits({token for _, _, token, _ in sites})
+    missing = load_missing({token for _, _, token, cited in sites if cited})
+    reached = {token: is_reachable(sha) for token, sha in commits.items()}
+    unmerged = {
+        token
+        for token, sha in commits.items()
+        if reached[token] and merged is not None and sha not in merged
+    }
+    dead = {
+        token
+        for token, sha in commits.items()
+        if not reached[token] and (merged is None or sha not in merged)
+    }
     return [
-        f"{get_shown(path, root)}:{number} {token}: not merged"
-        for path, number, token in sites
-        if token in commits and merged is not None and commits[token] not in merged
+        f"{get_shown(path, root)}:{number} {token}: "
+        + ("not merged" if token in unmerged else "dead")
+        for path, number, token, cited in sites
+        if token in dead or token in unmerged or (cited and token in missing)
     ]
 
 
@@ -497,13 +517,14 @@ def main(argv: list[str] | None = None) -> int:
     tracked, extras = load_files(root, extra)
     texts, notes = read_texts(tracked), read_texts(extras)
     moved, kept, unresolved = repoint(notes, root, args.dry_run)
-    missing = load_missing_citations({**texts, **notes}, root)
+    missing = load_missing_citations(notes, root)
+    cited = load_tracked_citations(texts, root)
 
-    for line in [*moved, *kept, *unresolved, *missing, *load_unmerged(texts, root)]:
+    for line in [*moved, *kept, *unresolved, *missing, *cited]:
         print(line)
 
     checked = run_remap(root, args.dry_run)
-    return int(bool(unresolved) or bool(checked))
+    return int(bool(unresolved) or bool(cited) or bool(checked))
 
 
 if __name__ == "__main__":

@@ -168,7 +168,7 @@ def test_returns_the_check_refs_exit(git, tmp_path, capsys, dry_run):
     assert "mistake_scan.py --check-refs exited 1" in capsys.readouterr().out
 
 
-def test_reports_but_never_edits_an_unmerged_citation_in_a_tracked_file(
+def test_fails_but_never_edits_a_dead_or_unmerged_citation_in_a_tracked_file(
     git, tmp_path, capsys
 ):
     merged = commit(git, tmp_path, "b.txt", "b\n", "Add b")
@@ -177,16 +177,37 @@ def test_reports_but_never_edits_an_unmerged_citation_in_a_tracked_file(
     land.parent.mkdir(parents=True)
     land.write_text('base_branches = ["next"]\n')
     old = commit(git, tmp_path, "c.txt", "c\n", "Add c")
-    text = f"see {old[:8]} and {merged[:8]}\n"
-    cite = commit(git, tmp_path, "docs/notes.md", text, "Cite")
+    cite = commit(git, tmp_path, "docs/notes.md", "\n", "Cite")
     rewrite(git, old, cite)
+    new = git("rev-parse", "HEAD~1")
+    text = f"see {old[:8]}, {new[:8]}, {merged[:8]}, and `{_GONE}`\n"
+    (tmp_path / "docs" / "notes.md").write_text(text)
 
-    assert repoint_hashes.main(["--paths"]) == 0
+    assert repoint_hashes.main(["--paths"]) == 1
     assert (tmp_path / "docs" / "notes.md").read_text() == text
     out = capsys.readouterr().out
-    assert f"docs/notes.md:1 {old[:8]}: not merged" in out
+    assert f"docs/notes.md:1 {old[:8]}: dead" in out
+    assert f"docs/notes.md:1 {new[:8]}: not merged" in out
+    assert f"docs/notes.md:1 {_GONE}: dead" in out
     assert merged[:8] not in out
     assert "→" not in out
+
+
+def test_passes_a_tracked_file_citing_only_merged_commits(git, tmp_path, capsys):
+    merged = commit(git, tmp_path, "b.txt", "b\n", "Add b")
+    git("checkout", "-qb", "next")
+    ahead = commit(git, tmp_path, "c.txt", "c\n", "Add c")
+    git("checkout", "-q", "-")
+    text = f"see {merged[:8]} and {ahead[:8]}\n"
+    commit(git, tmp_path, "docs/notes.md", text, "Cite")
+    land = tmp_path / ".claude" / "land" / "land.toml"
+    land.parent.mkdir(parents=True)
+    land.write_text('base_branches = ["next"]\n')
+
+    assert repoint_hashes.main(["--paths"]) == 0
+    out = capsys.readouterr().out
+    assert merged[:8] not in out
+    assert ahead[:8] not in out
 
 
 def test_repoints_an_amend_to_the_commit_with_its_amended_subject(
