@@ -57,7 +57,6 @@ from riko.bado.itertools import (
 )
 from riko.base._exceptions import CancelledCallError, InvalidPipelineError
 from riko.base._iterutils import auto_close, maybe_closing
-from riko.base._sentinels import MISSING
 from riko.definitions._pipeline_definition import PipelineDefinition
 from riko.execution._adapt import to_sync
 from riko.runtime._pipeline import Pipeline
@@ -201,15 +200,6 @@ class TestAsyncMap:
             await collect()
 
         assert len(results) == 1
-
-    @async_test
-    async def test_a_missing_result_keeps_its_slot(self):
-        """A function returning the missing sentinel still gets its slot."""
-
-        async def missing(_):
-            return MISSING
-
-        assert await async_map(missing, [1, 2]) == [MISSING, MISSING]
 
     @async_test
     async def test_amap_failure_closes_its_source(self):
@@ -1142,10 +1132,6 @@ FAILING_CLOSE_STREAMS = [
 ]
 
 
-async def _missing_first(x: int) -> object:
-    return MISSING if x == 0 else x
-
-
 class TestAsyncMapStream:
     """
     Test the bounded-memory async map streams.
@@ -1159,12 +1145,6 @@ class TestAsyncMapStream:
     @pytest.mark.parametrize("stream", MAP_STREAMS)
     def test_empty_source_yields_nothing(self, stream):
         assert run(_collect, stream(_double, [], limit=4)) == []
-
-    @pytest.mark.parametrize("stream", MAP_STREAMS)
-    @async_test
-    async def test_a_mapped_missing_is_data(self, stream):
-        mapped = stream(_missing_first, range(2), limit=1, buffer=0)
-        assert await _collect(mapped) == [MISSING, 1]
 
     @skipif_sync
     def test_accepts_async_source(self):

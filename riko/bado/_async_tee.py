@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Self
 
 from riko.base._exceptions import PipelineStateError
 from riko.base._iterutils import log_failures, raise_stored
+from riko.base._sentinels import MISSING, MissingType
 from riko.base._tee import (
     CLOSE_SOURCE_MSG,
     DEF_TEE_LIMITS,
@@ -258,20 +259,19 @@ class AsyncTee[T]:
         else:
             try:
                 if self._start_soon is None:
-                    item = await anext(self._source)
+                    item = await anext(self._source, MISSING)
                 else:
-                    try:
-                        item = await anext(self._source.source)
-                    except StopAsyncIteration:
+                    item = await anext(self._source.source, MISSING)
+
+                    if isinstance(item, MissingType):
                         await self._source.aclose()
-                        raise
-            except StopAsyncIteration:
-                read = TeeRead[T](done=True)
             except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
                 read = TeeRead[T](error=read_error)
             else:
+                if isinstance(item, MissingType):
+                    read = TeeRead[T](done=True)
                 # Siblings may have drained while the read awaited.
-                if full and is_buffered(self._buffers, key, buffer):
+                elif full and is_buffered(self._buffers, key, buffer):
                     read = TeeRead[T].from_buffer(buffer)
                 else:
                     # Reads keys after the read so branches closed by then get no copy.

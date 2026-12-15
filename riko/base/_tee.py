@@ -27,6 +27,7 @@ from ._config import Limit, require_limit
 from ._exceptions import PipelineError, PipelineStateError
 from ._iterutils import auto_close, fan_out, log_failures, with_cause
 from ._require_guards import narrow_from_require
+from ._sentinels import MISSING, MissingType
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -416,9 +417,7 @@ class Tee[T]:
             read = TeeRead[T].from_buffer(buffer)
         else:
             try:
-                item = next(self._source)
-            except StopIteration:
-                read = TeeRead[T](done=True)
+                item = next(self._source, MISSING)
             except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
                 read = TeeRead[T](error=read_error)
             else:
@@ -427,7 +426,9 @@ class Tee[T]:
                     with self._lock:
                         full = is_buffered(self._buffers, key, buffer)
 
-                if full:
+                if isinstance(item, MissingType):
+                    read = TeeRead[T](done=True)
+                elif full:
                     read = TeeRead[T].from_buffer(buffer)
                 else:
                     # Reads keys atomically so closed branches get no copy.
