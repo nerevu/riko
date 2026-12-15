@@ -82,7 +82,9 @@ that needs judgment. Open with the scanners, in one batch:
 - `python .claude/skills/tidy/simplify_scan.py --all --shapes`: thin helpers to inline,
   paired lookups, and filtered comprehensions that share one skeleton
 - `python .claude/skills/tidy/reuse_scan.py --all --tests --shapes`: code restating an
-  existing helper, and near-identical constructions
+  existing riko, stdlib, or dependency helper, and near-identical constructions
+- `python .claude/skills/tidy/precedent_scan.py --all`: unreleased names that invent
+  vocabulary a stdlib, dependency, or riko precedent already names
 - `python .claude/skills/tidy/wart_leads.py`: redundant channels, dead knobs, mode
   flags, repeated lookups
 - `uv run --active --no-sync python -m riko.cli.manage lint --helpers`: single-use

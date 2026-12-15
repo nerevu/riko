@@ -64,7 +64,18 @@ class Helper(NamedTuple):
 
     @property
     def where(self) -> str:
-        return f"{self.source.path.relative_to(ROOT)}:{self.node.lineno}"
+        path = self.source.path
+
+        if path.is_relative_to(ROOT):
+            found = f"{path.relative_to(ROOT)}:{self.node.lineno}"
+        else:
+            found = self.qualname
+
+        return found
+
+    @property
+    def qualname(self) -> str:
+        return f"{self.source.module}.{self.name}"
 
     @property
     def span(self) -> range:

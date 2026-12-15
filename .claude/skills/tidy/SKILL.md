@@ -34,8 +34,8 @@ files left out. Untracked files are inside the diff. Then, each under its own
 `--- <name>` header (with its exit code when non-zero), the outputs of the checks §1 and
 §3 open with, run side by side over that diff: `lint` (§3's lint selectors),
 `neighborhood` (the touched neighborhood below, with two lines of context around each
-reference), `mistake_scan`, `helper_order`, `reuse_scan`, `reuse_shapes`, and
-`simplify_scan` (§3's leads); plus
+reference), `mistake_scan`, `helper_order`, `reuse_scan`, `reuse_shapes`,
+`precedent_scan`, and `simplify_scan` (§3's leads); plus
 `heading_drift` when the scope touches Markdown, `changelog_widows` when it touches
 `docs/CHANGES.rst` (check 6), and `overlap_scan --files` over each touched
 `tests/<tier>/test_*.py` (check 9). Never rerun any of them by hand on the same tree.
@@ -139,7 +139,11 @@ The `reuse_scan` section (also in `--leads`) lists code that restates an existin
 helper's body instead of calling it, in both directions: added lines checked against
 every helper, and the whole tree checked against each helper the diff added or
 changed (old code that predates a new helper). Test helpers (`tests/_*.py` and test
-files) are indexed too, for test sites only. Each lead names the helper and what
+files) are indexed too, for test sites only, and so are the public functions of the
+stdlib modules and dependencies riko leans on (`reuse_library.py`: meza, AnyIO, attrs,
+dateutil, ...), whose leads name the library function's public dotted name
+instead of a path and are always `idiom` tier (a library swap must still shrink the
+code). Each lead names the helper and what
 its wildcards bound. Adopt the helper (check 3), or mark a deliberate copy with a
 trailing `# reuse-ok: helper`; a `private: promote?` lead is a private helper wanted
 in another file, a `duplicate helper` lead a second definition of the same body.
@@ -161,6 +165,16 @@ list of terms: `ROOT` (some member lies there), `only:ROOT` (every member lies i
 `only:` root), `mixed` (two or more roots). `--all --tests --shapes --spans
 examples,tests` finds constructions an example and a test both restate;
 `--spans riko,mixed` finds test or example code rebuilding a riko construction.
+
+The `precedent_scan` section (also in `--leads`) lists each unreleased name on an
+added line that invents vocabulary where a precedent already names the thing: close
+used as a noun or owner wording (`noun`), a method that renames the stdlib,
+dependency, or riko method it forwards to (`delegate`), an import bound under another
+name (`alias`), and a name a precedent ruling already settled (`ruled`, the script's
+`PRECEDENTS`). Each is a judgment call (§4): rename to the precedent the lead names,
+or hand it back with why the name differs. A new ruling on a name adds a
+`PRECEDENTS` row. Names the scanner can't judge (a new concept that has a library
+name, such as a hand-rolled `CapacityLimiter`) stay check 1's hand check.
 
 The `simplify_scan` section (also in `--leads`) lists the mechanical simplifications a
 change's added lines create or touch. An `inline` lead is a private helper whose body is

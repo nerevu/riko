@@ -1,5 +1,5 @@
 """
-Find code that restates an existing riko helper instead of calling it.
+Find code that restates an existing riko or library helper instead of calling it.
 
 Purpose: catch hand-written copies of a helper's body: new code that never learned a
 helper exists, and old code written before a new helper landed.
@@ -7,7 +7,10 @@ helper exists, and old code written before a new helper landed.
 Modules: this file holds the matcher, the command line, and the report.
 ``reuse_index.py`` loads sources and builds the helper index. ``reuse_forms.py``
 builds the specialized bodies. ``reuse_idioms.py`` holds the idiom table.
-``reuse_shapes.py`` clusters shapes for ``--shapes``.
+``reuse_shapes.py`` clusters shapes for ``--shapes``. ``reuse_library.py`` indexes the
+public functions of the stdlib modules and dependencies riko leans on (meza, AnyIO,
+attrs, ...) whenever a ``riko`` root is scanned; their leads print the library's
+dotted name in place of ``path:line``.
 
 Helpers: every module-level function under ``riko/`` (generated files and
 ``@overload`` stubs skipped), and with ``--tests`` every one under ``tests/`` too
@@ -213,6 +216,7 @@ from reuse_index import (
     load_source,
     resolve_diff,
 )
+from reuse_library import gen_library_helpers
 from reuse_shapes import MIN_COUNT, SHAPE_MIN_SIZE, Spans, report_shapes, scan_shapes
 
 if TYPE_CHECKING:
@@ -529,6 +533,7 @@ def scan(args: argparse.Namespace) -> list[Match]:
         for helper in chain(
             gen_helpers(sources, args.min_size, args.tests),
             gen_idiom_helpers(sources, args.min_size),
+            gen_library_helpers(args.min_size) if "riko" in get_roots(args) else (),
         )
         if not args.helper or helper.name in args.helper
     ]

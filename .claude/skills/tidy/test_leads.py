@@ -38,6 +38,8 @@ def test_main_prints_each_lead_for_the_touched_paths(tmp_path, capsys, monkeypat
     assert f"helper_order.py --diff-file {diff_file}" in helper_lead
     reuse_lead = leads.split("--- reuse_scan\n")[1].split("--- reuse_shapes\n")[0]
     assert "--diff-file" in reuse_lead
+    precedent_lead = leads.split("--- precedent_scan\n")[1].split("--- simplify")[0]
+    assert f"precedent_scan.py --diff-file {diff_file}" in precedent_lead
     simplify_lead = leads.split("--- simplify_scan\n")[1]
     assert f"simplify_scan.py --diff-file {diff_file}" in simplify_lead
     assert "--tests" in reuse_lead

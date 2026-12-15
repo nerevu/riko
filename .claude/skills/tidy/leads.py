@@ -12,10 +12,11 @@ gate's ``leads`` in ``.claude/land/land.toml``). It runs the tidy lint selectors
 (``--manage`` plus ``lint --terms --literals --docstrings --bindings --tests
 --helpers``), ``neighborhood.py --context 2``, ``mistake_scan.py``, ``helper_order.py``,
 ``reuse_scan.py --tests`` (as ``reuse_scan``, whose leads each carry an ``exact`` or
-``idiom`` tier, then again with ``--shapes`` as ``reuse_shapes``), and
-``simplify_scan.py`` over that diff, plus ``heading_drift.py`` when a ``*.md`` file is
-touched, ``changelog_widows.py`` when ``docs/CHANGES.rst`` is, and ``overlap_scan.py
---files`` over each touched ``tests/<tier>/test_*.py``. Each prints whole on stdout
+``idiom`` tier, then again with ``--shapes`` as ``reuse_shapes``),
+``precedent_scan.py``, and ``simplify_scan.py`` over that diff, plus
+``heading_drift.py`` when a ``*.md`` file is touched, ``changelog_widows.py`` when
+``docs/CHANGES.rst`` is, and ``overlap_scan.py --files`` over each touched
+``tests/<tier>/test_*.py``. Each prints whole on stdout
 under its own ``--- <name>`` header (with its exit code when non-zero), in that order.
 It always exits 0; the scope owns the exit code.
 """
@@ -55,6 +56,7 @@ LEAD_NAMES = (
     "helper_order",
     "reuse_scan",
     "reuse_shapes",
+    "precedent_scan",
     "simplify_scan",
     "heading_drift",
     "changelog_widows",
@@ -72,6 +74,7 @@ def build_lead_prefixes(manage: list[str]) -> dict[str, list[str]]:
         "helper_order": python,
         "reuse_scan": python,
         "reuse_shapes": python,
+        "precedent_scan": python,
         "simplify_scan": python,
         "heading_drift": python,
         "changelog_widows": python,
@@ -122,6 +125,12 @@ def build_lead_commands(
             str(diff_file),
             "--tests",
             "--shapes",
+        ],
+        "precedent_scan": [
+            *prefixes["precedent_scan"],
+            script["precedent_scan"],
+            "--diff-file",
+            str(diff_file),
         ],
         "simplify_scan": [
             *prefixes["simplify_scan"],
