@@ -284,11 +284,6 @@ async def async_read(
     return await (path.read_bytes() if binary else path.read_text(encoding))
 
 
-async def async_json(response: HTTPXResponse) -> dict[str, object]:  # noqa: RUF029 (async by contract)
-    """Parses the JSON body of ``response``."""
-    return response.json()
-
-
 async def _read_bytes(
     url: str, timeout: float, user_agent: UserAgentLike | None = None
 ) -> tuple[bytes, str, str | None]:

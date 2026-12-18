@@ -17,12 +17,12 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from functools import cached_property
-from math import isnan
+from math import inf, isnan
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 from attrs import define, field
 
-from riko.base._config import Limit, get_worker_cnt, require_int, require_limit
+from riko.base._config import Limit, get_worker_cnt, require_limit
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, build_type_message
 from riko.base._iterutils import gen_non_null
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
 
 __all__ = ["DEF_EXECUTION_SETTINGS", "AsyncPolicy", "ExecutionSettings", "SyncPolicy"]
 
-_CONCURRENCY_FORMS = "an int, 'auto', or None"
+_CONCURRENCY_FORMS = "an int, math.inf, 'auto', or None"
 _NO_OVERRIDES: FrozenDict[str, Limit] = FrozenDict()
 _OVERRIDE_GUARDS: Mapping[str, Callable[[object, str], Limit]] = {
     "branch_buffer": require_limit
@@ -69,24 +69,24 @@ class AsyncPolicy(NamedTuple):
 
     Attributes:
         limit: The limit on items in flight at once, or ``math.inf`` for no limit.
-            Shared by every loopable node. ``None`` runs items sequentially.
+            Shared by every loopable node. ``1`` runs items sequentially.
 
         inline: Whether a synchronous pipe runs on the event-loop thread instead of a
             worker thread.
 
     """
 
-    limit: Limit | None
+    limit: Limit
     inline: bool
 
 
 def _require_concurrency(
     value: object, what: str | None = "value", **_
-) -> int | Literal["auto"]:
+) -> Limit | Literal["auto"]:
     if value == "auto":
-        concurrency: int | Literal["auto"] = "auto"
+        concurrency: Limit | Literal["auto"] = "auto"
     else:
-        concurrency = require_int(value, what, expected=_CONCURRENCY_FORMS, minimum=1)
+        concurrency = require_limit(value, what, expected=_CONCURRENCY_FORMS)
 
     return concurrency
 
@@ -144,7 +144,9 @@ class ExecutionSettings:
 
         concurrency: Max number of items a module can work on at once across the whole
             run. Shared by every item-wise (loopable) node. ``"auto"`` sizes it based on
-            the machine. ``None`` runs items sequentially.
+            the machine. ``math.inf`` sets no limit on an asynchronous run, and gives a
+            synchronous run the same pool size as ``"auto"``. ``None`` runs items
+            sequentially.
 
         ordered: Whether mapped results retain source order.
 
@@ -191,7 +193,7 @@ class ExecutionSettings:
     """
 
     executor: Executor = field(default=Executor.AUTO, converter=_executor)
-    concurrency: int | Literal["auto"] | None = field(
+    concurrency: Limit | Literal["auto"] | None = field(
         default=None, converter=_concurrency
     )
     ordered: bool = field(default=True, validator=_is_bool)
@@ -209,10 +211,14 @@ class ExecutionSettings:
         """
         Where a synchronous run's per-item work runs and how wide it fans out.
 
-        ``AUTO`` maps across threads only when ``concurrency`` asks for more than
-        one item in flight; ``INLINE`` never opens a pool. An explicit thread or
-        process executor without a ``concurrency`` runs one item at a time on that
-        executor. ``concurrency="auto"`` sizes the pool from the machine's cores.
+        - ``AUTO`` maps across threads only when ``concurrency`` asks for more than
+          one item in flight
+        - ``INLINE`` never opens a pool.
+        - ``THREAD`` and ``PROCESS`` open a pool, even if ``concurrency`` is ``None``
+          (i.e., one item at a time).
+
+        ``concurrency="auto"`` sizes the pool from the machine's cores, as does
+        ``math.inf``, since a pool cannot hold unlimited workers.
 
         Examples:
             >>> ExecutionSettings().sync_policy
@@ -224,15 +230,15 @@ class ExecutionSettings:
 
         """
         executor, concurrency = self.executor, self.concurrency
-        is_auto = concurrency == "auto"
-        is_wide = is_auto or (isinstance(concurrency, int) and concurrency > 1)
+        is_sized = concurrency in ("auto", inf)
+        is_wide = is_sized or (isinstance(concurrency, int) and concurrency > 1)
 
         if executor is Executor.INLINE or (executor is Executor.AUTO and not is_wide):
             policy = SyncPolicy(Executor.INLINE, None)
         else:
             chosen = Executor.THREAD if executor is Executor.AUTO else executor
 
-            if is_auto:
+            if is_sized:
                 worker_cnt = get_worker_cnt(threads=chosen is Executor.THREAD)
             elif isinstance(concurrency, int):
                 worker_cnt = concurrency
@@ -293,17 +299,21 @@ class ExecutionSettings:
         ``INLINE`` or ``THREAD`` executor without a ``concurrency`` keeps one item
         in flight on that executor. ``INLINE`` also keeps synchronous pipes on the
         event-loop thread. ``concurrency="auto"`` keeps the default concurrency
-        limit in flight.
+        limit in flight, and ``math.inf`` sets no limit.
 
         Raises:
             InvalidPipelineError: If the settings name the process executor, which
                 asynchronous iteration cannot use.
 
         Examples:
+            >>> from math import inf
+            >>>
             >>> ExecutionSettings(concurrency=4).async_policy
             AsyncPolicy(limit=4, inline=False)
             >>> ExecutionSettings(concurrency="auto").async_policy.limit > 1
             True
+            >>> ExecutionSettings(concurrency=inf).async_policy
+            AsyncPolicy(limit=inf, inline=False)
 
         """
         self.validate_async()
@@ -311,10 +321,10 @@ class ExecutionSettings:
 
         if concurrency == "auto":
             limit = config.concurrency_limit
-        elif isinstance(concurrency, int) or executor is Executor.AUTO:
-            limit = concurrency
-        else:
+        elif concurrency is None:
             limit = 1
+        else:
+            limit = concurrency
 
         return AsyncPolicy(limit, executor is Executor.INLINE)
 

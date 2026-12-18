@@ -27,20 +27,21 @@ from riko.base._guards import (
     is_awaitable,
     require_value,
 )
+from riko.base._iterutils import raising_lone_failure
 from riko.base._logging import get_logger
-from riko.base._sentinels import MISSING, MissingType
 
 from ._backend import (
     CancelScope,
     CapacityLimiter,
     Event,
     create_task_group,
+    current_time,
     run_from_thread,
 )
 from ._backend import asyncify as _asyncify
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping
+    from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
     from logging import Logger
 
     from anyio import CapacityLimiter
@@ -73,19 +74,9 @@ async def open_task_group() -> AsyncGenerator[TaskGroup, None]:
         ValueError: bad
 
     """
-    error: BaseException | None = None
-
-    try:
+    with raising_lone_failure():
         async with create_task_group() as tg:
             yield tg
-    except BaseExceptionGroup as group:
-        if len(group.exceptions) != 1:
-            raise
-
-        error = group.exceptions[0]
-
-    if error is not None:
-        raise error
 
 
 @define(eq=False)
@@ -130,30 +121,44 @@ class HostedTask:
         await self.done.wait()
 
 
+@define
+class UnwindScope:
+    """
+    The time limit a task's shielded closes run under, and whether one hit it.
+
+    Like AnyIO's ``CancelScope`` with a writable cancelled_caught and an optional
+    shared deadline. Each close runs shielded from cancellation until ``resolve()``.
+
+    Args:
+        timeout: Seconds each close gets when no shared ``deadline`` is set.
+
+    Keyword Args:
+        deadline: When every close stops being shielded, or None to shield each close
+            for ``timeout`` seconds (default: None).
+
+        cancelled_caught: Whether a close missed its ``deadline`` or was still running
+            after ``timeout`` (default: False).
+
+    Examples:
+        >>> unwind_scope = UnwindScope(5)
+        >>> unwind_scope.deadline is None, unwind_scope.cancelled_caught
+        (True, False)
+
+    """
+
+    timeout: float
+    deadline: float | None = None
+    cancelled_caught: bool = False
+
+    def resolve(self) -> float:
+        """Resolves when the shield ends."""
+        deadline = self.deadline
+        return current_time() + self.timeout if deadline is None else deadline
+
+
 async def async_return[T](value: T, **_: object) -> T:  # noqa: RUF029 (async by contract)
     """Wraps ``value`` in an awaitable, for uniform ``await`` call sites."""
     return value
-
-
-async def gather_results[T](awaitables: Iterable[Awaitable[T]], **_: object) -> list[T]:
-    """
-    Runs ``awaitables`` concurrently, returning results in submission order.
-
-    A legitimate ``None`` result is preserved (the unfilled slot is marked with
-    ``MISSING``, not ``None``), so the output aligns with the inputs.
-
-    """
-    aws = list(awaitables)
-    results: list[T | MissingType] = [MISSING] * len(aws)
-
-    async def collect(index: int, awaitable: Awaitable[T]) -> None:
-        results[index] = await awaitable
-
-    async with open_task_group() as tg:
-        for index, awaitable in enumerate(aws):
-            tg.start_soon(collect, index, awaitable)
-
-    return [r for r in results if not isinstance(r, MissingType)]
 
 
 async def as_awaitable[T](value: T | Awaitable[T]) -> T:

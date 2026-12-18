@@ -141,6 +141,7 @@ _INVALID: list[tuple[Func[object], object]] = [
 ]
 
 _UNSORTABLE = object()
+_ITEM_ENV = "RIKO_ITEM_THREAD_LIMIT"
 _LIMIT_ENV = "RIKO_CONCURRENCY_LIMIT"
 _MIN_EAST = datetime.min.replace(tzinfo=timezone(timedelta(hours=1)))
 _MAX_WEST = datetime.max.replace(tzinfo=timezone(timedelta(hours=-1)))
@@ -1034,6 +1035,10 @@ ENV_OVERRIDES = [
     pytest.param("RIKO_NODE_THREADS", "many", "node_threads", 40, id="int-malformed"),
     pytest.param(_LIMIT_ENV, "0", "concurrency_limit", 16, id="limit-0"),
     pytest.param(_LIMIT_ENV, "inf", "concurrency_limit", inf, id="limit-inf"),
+    pytest.param(_ITEM_ENV, "4", "item_thread_limit", 4, id="item-limit"),
+    pytest.param(_ITEM_ENV, "0", "item_thread_limit", 40, id="item-limit-0"),
+    pytest.param(_ITEM_ENV, "x", "item_thread_limit", 40, id="item-limit-bad"),
+    pytest.param(_ITEM_ENV, "inf", "item_thread_limit", inf, id="item-limit-inf"),
     pytest.param("RIKO_DISCOVERY_TIMEOUT", "0", "discovery_timeout", 10, id="disc-0"),
     pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "0.5", _MIB, 0.5, id="mib-fraction"),
     pytest.param("RIKO_STREAMING_THRESHOLD_MIB", "-5", _MIB, 8.0, id="mib-negative"),

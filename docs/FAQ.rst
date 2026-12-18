@@ -622,7 +622,7 @@ across the whole run. Every ``processor`` step shares that limit. ``operators`` 
 ``with_execution`` takes three settings:
 
 - ``concurrency``: how many ``items`` can be in flight at once (default: one).
-  ``"auto"`` picks a size for you.
+  ``"auto"`` picks a size for you, and ``math.inf`` sets no limit.
 - ``executor``: where each ``item``'s work runs. ``"inline"`` runs it in the calling
   thread without workers, ``"thread"`` uses a thread pool, and ``"process"`` uses
   worker processes. The default, ``"auto"``, picks for you.
@@ -630,14 +630,19 @@ across the whole run. Every ``processor`` step shares that limit. ``operators`` 
   ``False`` to get results as they finish.
 
 When you iterate with ``for``, the default executor uses a thread pool once
-``concurrency`` > 1. ``"auto"`` concurrency sizes the pool based on the machine's number
-of cores. The pool reads ahead of the ``source`` only as far as it has free workers.
+``concurrency`` > 1. A ``concurrency`` setting of ``"auto"`` or ``math.inf`` sizes the
+pool based on the machine's number of cores. The pool reads ahead of the ``source`` only
+as far as it has free workers.
 
 When you iterate with ``async for``, async work runs on the event loop and synchronous
-work runs on worker threads (or on the event loop with ``"inline"``). ``"auto"``
-concurrency uses the ``RIKO_CONCURRENCY_LIMIT`` setting. The ``"process"`` executor
-raises an error. The branches feeding a fan-in such as ``union`` are still read one at a
-time.
+work runs on worker threads (or on the event loop with ``"inline"``). A ``concurrency``
+setting of ``"auto"`` uses ``RIKO_CONCURRENCY_LIMIT``, and ``math.inf`` lifts the cap.
+With no cap, an ordered run reads its whole ``source`` before yielding its first result.
+Avoid ``math.inf`` for a large or endless ``source``.
+
+An async run also reads the inputs of a fan-in such as ``union`` concurrently, up to the
+same ``concurrency``. The ``"process"`` executor works only with ``for``: ``async for``
+raises ``InvalidPipelineError``.
 
 .. code-block:: python
 
@@ -675,13 +680,19 @@ or ``inf``.
 
 - ``RIKO_CONCURRENCY_LIMIT``: the default number of concurrent calls in async mapping
   and async runs (``16``; ``inf`` for no limit). Pass ``limit=inf`` to
-  ``riko.async_map`` or ``riko.async_map_stream`` to lift the cap for one call. With
-  ``inf`` and ``concurrency="auto"``, a run raises before reading if a module calls a
-  stored workflow once per item (e.g., a ``loop`` embed). This is because each call can
-  hold threads, and with no limit on calls at once, nothing bounds the total.
+  ``riko.async_map`` or ``riko.async_map_stream`` to lift the cap for one call, or
+  ``concurrency=math.inf`` to ``with_execution`` to lift it for one pipeline.
+
+  With ``inf`` and ``concurrency="auto"``, or with ``concurrency=math.inf``, a run
+  raises before reading if a module calls a stored workflow once per item (e.g., a
+  ``loop`` embed). This is because each call can hold threads, and with no limit on
+  calls at once, nothing bounds the total.
 - ``RIKO_NODE_THREADS``: threads for work that cannot run natively: i.e., a sync-only
   module that reads its whole input in one call in an async run, and the sync inputs of
   an async-only module in a sync run (``40``).
+- ``RIKO_ITEM_THREAD_LIMIT``: the most worker threads a sync module or ``.map`` callable
+  may use at once while it runs per item in an async run (``40``; ``inf`` for no limit).
+  Every run on an event loop shares this limit.
 - ``RIKO_STREAMING_THRESHOLD_MIB``: the response size, in MiB, above which fetched
   content is streamed instead of buffered (``8``).
 - ``RIKO_ENCODING``: the default text encoding (``utf-8``).
@@ -693,6 +704,11 @@ or ``inf``.
 - ``RIKO_BRANCH_BUFFER``: the most items one ``split`` branch may fall behind its
   siblings before the run fails (1024; ``inf`` for no limit). To replace a pipeline
   run's cap, call ``with_execution(overrides={"branch_buffer": …})``.
+- ``RIKO_YIELD_INTERVAL``: in an async run, how many seconds some modules may run before
+  pausing so other tasks, such as a timeout, can run (``0.001``; ``0`` pauses before
+  every rule or item). It applies to modules that apply their rules one after another
+  (e.g., ``rename``, ``regex``, ``sort``), and to ``timeout`` while it reads a sync
+  source.
 - ``RIKO_EXCHANGE_API``: the ``exchangerate`` module's rates API URL.
 - ``RIKO_PICKLED_CALL_CACHE_SIZE``: how many prepared calls are cached for worker
   processes (``32``).

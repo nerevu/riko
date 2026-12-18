@@ -117,7 +117,7 @@ if TYPE_CHECKING:
 
 type WorkflowLike = Workflow | RawWorkflow | Mapping[str, object]
 type DocumentMapping = RawWorkflow | PipeDefLike | PipeDag
-type DocumentLike = str | WorkflowDocument | Workflow | DocumentMapping
+type DocumentLike = str | bytes | WorkflowDocument | Workflow | DocumentMapping
 type RawNodes = Sequence[RawNode] | Mapping[NodeId, RawNode]
 type NodeLike = RikoNode | RawNode | Mapping[str, object]
 type NodesLike = Sequence[NodeLike] | Mapping[NodeId, NodeLike]
@@ -248,10 +248,11 @@ class Workflow:
         Builds a ``Workflow`` from any workflow mapping (``WorkflowLike``).
 
         This is the one structural normalization boundary. Listed nodes get
-        ``<name>-<occurrence>`` ids, legacy port names become the canonical grammar,
-        omitted outputs default to the lone leaf node, and string input's schemas become
-        full JSON Schemas. The result is not validated. Call ``validate()`` or
-        ``parse()`` for that.
+        ``<name>-<occurrence>`` ids, legacy port names use the canonical grammar,
+        omitted outputs default to the one node that feeds no other node, and string
+        input's schemas become full JSON Schemas.
+
+        The result is not validated. Call ``validate()`` or ``parse()`` for that.
 
         Args:
             value: A mapping with ``nodes`` and optional ``edges``, ``outputs``,

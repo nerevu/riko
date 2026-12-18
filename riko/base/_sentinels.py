@@ -7,7 +7,10 @@ from enum import Enum, auto
 from typing_extensions import TypeIs
 
 
-# Python 3.15: a built-in sentinel replaces `MissingType` and its `__reduce__`
+# typing_extensions.sentinel (as of typing-extensions 4.16, basedpyright 1.40) fails
+# type checking: basedpyright rejects its repr= form in annotations, and isinstance on
+# it does not narrow. Replace once basedpyright accepts that form and narrows it, and
+# switch to the built-in sentinel once the floor reaches Python 3.15.
 class MissingType:
     def __repr__(self) -> str:
         return "<MISSING>"

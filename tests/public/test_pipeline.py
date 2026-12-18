@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from riko.bado._backend import async_sleep, fail_after, run
-from riko.bado._concurrent import async_map
+from riko.bado._map import async_map
 from riko.bado.itertools import alist, as_async
 from riko.base._config import DEF_CONCURRENCY_LIMIT, DEFAULT_OUTPUT, require_int
 from riko.base._config import settings as config

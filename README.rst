@@ -487,8 +487,9 @@ Parallel processing
 By default, ``processors`` process one ``item`` at a time. You can declare
 execution-wide concurrency on a ``Pipeline`` via ``with_execution``. This allows you
 to select where per-item work runs (``executor``), cap how much work runs at once
-(``concurrency``), and choose whether items keep their source order (``ordered``,
-True by default). ``operators`` such as ``sort`` and ``count`` are not impacted.
+(``concurrency``, set to ``math.inf`` for no cap), and choose whether items keep their
+source order (``ordered``, True by default). ``operators``, e.g., ``sort`` and
+``count``, are not impacted.
 
 Like every other ``Pipeline`` method, it derives a new ``pipeline`` rather than mutating
 the definition.

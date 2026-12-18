@@ -141,7 +141,7 @@ class PipeDag(TypedDict):
     A module ``id`` is also optional and defaults to ``sw-{n}`` (1-based listing order).
     This is practical for the concise wireless form. Supply ids when ``wires`` reference
     them. The expansion adds no ``PipeDef``-style ``output`` node: the workflow's
-    default output is its single leaf.
+    default output is its one node that feeds no other node.
     """
 
     modules: list[DagModule]

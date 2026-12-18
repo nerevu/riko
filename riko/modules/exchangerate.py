@@ -39,7 +39,7 @@ from riko.base._funcutils import map_values
 from riko.base._guards import is_mapping
 from riko.base._logging import get_logger
 from riko.base._paths import is_http_url
-from riko.io._async import async_get, async_json, async_url_read
+from riko.io._async import async_get, async_url_read
 from riko.io._sync import Fetch
 from riko.types._enums import BasicCastType
 
@@ -206,7 +206,7 @@ async def async_parser(
         r = await async_get(
             objconf.url, params=objconf.param, user_agent=objconf.user_agent
         )
-        _rates = require_rates(await async_json(r))
+        _rates = require_rates(r.json())
     else:
         content = await async_url_read(
             objconf.url, encoding=objconf.encoding, user_agent=objconf.user_agent

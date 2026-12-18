@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from typing import TYPE_CHECKING, overload
 
 from attrs import define
@@ -13,7 +13,7 @@ from riko.base._funcutils import map_values
 from riko.types._frozendict import thaw
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable
+    from collections.abc import Awaitable, Generator
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
     from types import TracebackType
 
@@ -31,31 +31,32 @@ def _call_thawed[R](func: Func[R], *args: object, **kwargs: object) -> R:
     return func(*map(thaw, args), **map_values(thaw, kwargs))
 
 
-def _require_only_generator_exit(
-    group: BaseExceptionGroup, error: BaseException | None
-) -> None:
+@contextmanager
+def _requiring_only_generator_exit(error: BaseException | None) -> Generator[None]:
     """
-    Requires that ``group`` only wraps the ``GeneratorExit`` ``error`` thrown into it.
+    Requires that an exception group raised inside holds only ``error``.
 
-    A task group wraps the ``GeneratorExit`` thrown into it in a group. Only that exact
-    ``error`` instance counts, and only when ``error`` is a ``GeneratorExit``. Any other
-    leaf, including a ``GeneratorExit`` the resource raised itself, stays. When nothing
-    else is left, the exit stack goes on with the original ``GeneratorExit``.
+    ``error`` is the ``GeneratorExit`` a task group wraps in an exception group and
+    hands to an exit. When the group holds only ``error``, this passes the original
+    ``GeneratorExit`` to the context managers entered before.
 
     Raises:
-        BaseExceptionGroup: ``group`` when it doesn't hold ``error``; else what it holds
-            beyond ``error``, with ``group`` as its context.
+        BaseExceptionGroup: The group when ``error`` isn't a ``GeneratorExit``; else a
+            new group of everything but ``error``, even including a ``GeneratorExit``
+            the resource raised itself (a different object).
 
     """
-    if isinstance(error, GeneratorExit):
-        if (rest := group.split(lambda leaf: leaf is error)[1]) is not None:
-            raise rest
-    else:
-        raise group
+    try:
+        yield
+    except BaseExceptionGroup as group:
+        if not isinstance(error, GeneratorExit):
+            raise
+        elif (rest := group.split(lambda leaf: leaf is error)[1]) is not None:
+            raise rest from None
 
 
 async def exit_in_scope[T](
-    scope: CancelScope,
+    cleanup: CancelScope,
     cm: AbstractAsyncContextManager[T],
     kind: type[BaseException] | None,
     error: BaseException | None,
@@ -64,8 +65,8 @@ async def exit_in_scope[T](
     """
     Exits ``cm``, then the cancel scope entered before it.
 
-    Replaces ``scope``'s cancellation with the exception ``cm`` raised on exit, e.g., a
-    deadline set on it.
+    Replaces ``cleanup``'s cancellation with the exception ``cm`` raised on exit, e.g.,
+    a deadline set on it.
 
     Returns:
         Whether ``cm`` suppressed ``error``.
@@ -74,7 +75,7 @@ async def exit_in_scope[T](
     suppressed = False
 
     with ExitStack() as stack:
-        stack.push(scope.__exit__)
+        stack.push(cleanup.__exit__)
         suppressed = bool(await cm.__aexit__(kind, error, traceback))
 
     return suppressed
@@ -112,10 +113,8 @@ class PassingGeneratorExit[T]:
     ) -> bool:
         suppressed = False
 
-        try:
+        with _requiring_only_generator_exit(error):
             suppressed = bool(self._cm.__exit__(kind, error, traceback))
-        except BaseExceptionGroup as group:
-            _require_only_generator_exit(group, error)
 
         return suppressed
 
@@ -155,10 +154,8 @@ class AsyncPassingGeneratorExit[T]:
     ) -> bool:
         suppressed = False
 
-        try:
+        with _requiring_only_generator_exit(error):
             suppressed = bool(await self._cm.__aexit__(kind, error, traceback))
-        except BaseExceptionGroup as group:
-            _require_only_generator_exit(group, error)
 
         return suppressed
 

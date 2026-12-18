@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+import math
 from contextlib import asynccontextmanager, nullcontext, suppress
 from contextvars import ContextVar, copy_context
+from itertools import repeat
+from time import sleep
 from typing import TYPE_CHECKING
 
 import pytest
@@ -20,14 +23,20 @@ from riko.bado._backend import (
     fail_after,
     get_cancelled_exc_class,
 )
+from riko.bado._util import UnwindScope
 from riko.base._exceptions import PipelineError, PipelineStateError
 from riko.definitions._settings import ExecutionSettings
 from riko.execution import _driver as driver_module
 from riko.execution._async_execution import AsyncExecution
-from riko.execution._driver import Driver, _Entry, _LeafHost, _UnwindScope
+from riko.execution._driver import Driver, _Entry, _LeafHost
 from riko.execution._execution import Acquired, FailedAcquisition
 from tests import async_test
-from tests._execution import failing_owner
+from tests._execution import (
+    build_definition_plan,
+    build_sync_definition,
+    failing_owner,
+    tag_source,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
@@ -559,7 +568,7 @@ class TestDriver:
         assert errors[0].split(RuntimeError)[1] is None
 
     @async_test
-    async def test_a_resource_ending_the_driver_while_idle_finishes_an_awaiting_close(
+    async def test_a_resource_ending_an_idle_driver_does_not_cancel_an_awaiting_close(
         self,
     ):
         driver, log, scopes = _build_driver(), [], []
@@ -860,18 +869,70 @@ class TestStartCloser:
             not cancelled_caught,
         )
 
+    @pytest.mark.parametrize("during_unwind", [False, True], ids=["before", "during"])
     @async_test
-    async def test_a_cancellation_the_driver_did_not_issue_lets_a_close_finish(self):
-        driver, log, exiting = _build_driver(), [], Event()
-        started, release = Event(), Event()
+    async def test_a_started_closer_finishes_before_the_resources_exit(
+        self, during_unwind
+    ):
+        driver, log = _build_driver(), []
+
+        async def close():
+            await async_sleep(0.05)
+            log.append("closed")
+
+        async def start_close():
+            driver.start_closer(close)
+
+        with fail_after(1):
+            await driver.enter_async_context(_Tracked(log, "a"))
+
+            if during_unwind:
+                driver.push_work_callback(start_close)
+            else:
+                driver.start_closer(close)
+
+            await driver.__aexit__(None, None, None)
+
+        assert log[1:] == ["closed", ("exit", "a", None)]
+
+    @async_test
+    async def test_a_deferred_close_precedes_the_resources_exit(self) -> None:
+        log: list[str] = []
 
         @asynccontextmanager
-        async def held() -> AsyncGenerator[str, None]:
+        async def resource() -> AsyncGenerator[str, None]:
             try:
-                yield "held"
+                yield "handle"
             finally:
-                exiting.set()
-                await Event().wait()
+                log.append("resource exited")
+
+        @tag_source
+        def endless(_items=None, **_):
+            try:
+                yield from repeat({"n": 0})
+            finally:
+                sleep(0.1)
+                log.append("closed")
+
+        plan = build_definition_plan(build_sync_definition(endless))
+
+        with fail_after(2):
+            async with AsyncExecution() as execution:
+                await execution.enter_async_context(resource())
+                stream = await execution.arun(plan)
+
+                with CancelScope() as scope:
+                    async for _ in stream:
+                        scope.cancel()
+
+        assert log == ["closed", "resource exited"]
+
+    @async_test
+    async def test_a_cancellation_the_driver_did_not_issue_does_not_cancel_a_close(
+        self,
+    ):
+        driver, log = _build_driver(), []
+        started, release, unwinding = Event(), Event(), Event()
 
         async def close():
             started.set()
@@ -879,8 +940,12 @@ class TestStartCloser:
             await checkpoint()
             log.append("closed")
 
+        async def mark_unwinding():
+            unwinding.set()
+
         with fail_after(1):
-            await driver.enter_async_context(held())
+            await driver.enter_async_context(_Tracked(log, "a"))
+            driver.push_work_callback(mark_unwinding)
             driver.start_closer(close)
             await started.wait()
             task = driver._task
@@ -888,16 +953,16 @@ class TestStartCloser:
 
             async with create_task_group() as tg:
                 tg.start_soon(driver.__aexit__, None, None, None)
-                await exiting.wait()
+                await unwinding.wait()
                 task.cancel()
                 await checkpoint()
                 release.set()
                 await _wait_stopped(driver)
 
-        assert log == ["closed"]
+        assert "closed" in log
 
     @async_test
-    async def test_a_resource_ending_the_driver_lets_an_owed_close_finish(self):
+    async def test_a_resource_ending_the_driver_does_not_cancel_an_owed_close(self):
         driver, log, scopes = _build_driver(), [], []
         started, release = Event(), Event()
 
@@ -972,7 +1037,9 @@ class TestEntry:
                 entry.cancel()
                 return await super().__aenter__()
 
-        entry = _Entry(Racing(log, "a", suppress=suppress), unwind_scope=_UnwindScope())
+        entry = _Entry(
+            Racing(log, "a", suppress=suppress), unwind_scope=UnwindScope(math.inf)
+        )
 
         with fail_after(1), pytest.raises(PipelineError, match="cancelled"):
             async with entry:
@@ -994,7 +1061,7 @@ class TestEntry:
                 await async_sleep(1)
                 return False
 
-        entry = _Entry(Slow([], "a"), unwind_scope=_UnwindScope(), timeout=0.01)
+        entry = _Entry(Slow([], "a"), unwind_scope=UnwindScope(0.01))
 
         with (
             fail_after(1),

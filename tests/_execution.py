@@ -3,15 +3,19 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass, field
 from inspect import isasyncgenfunction, iscoroutinefunction
+from threading import Lock, Thread, get_ident
 from typing import TYPE_CHECKING, Self, cast
 
 from riko.bado._backend import create_task_group
 from riko.bado.itertools import as_async
+from riko.base._iterutils import sort_stably
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import ModuleNode, StreamEdge
-from riko.definitions._settings import DEF_EXECUTION_SETTINGS
+from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
 from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.execution._async_execution import AsyncExecution
@@ -30,13 +34,14 @@ if TYPE_CHECKING:
         AsyncGenerator,
         AsyncIterator,
         Awaitable,
+        Callable,
         Generator,
         Iterable,
+        Mapping,
         Sequence,
     )
 
     from riko.bado._backend import Event
-    from riko.definitions._settings import ExecutionSettings
     from riko.definitions._workflow_definition import Outputs
     from riko.types._frozendict import FrozenDict
     from riko.types._streams import AsyncItemGenerator, Item
@@ -62,6 +67,9 @@ SPLIT_NODE = ModuleNode(id="s", name="split")
 UNION_NODE = ModuleNode(id="u", name="union")
 Q_CONF = cast("Conf", freeze({"attrs": {"key": "q", "value": {"input": "q"}}}))
 Q_NODE = ModuleNode(id="b", name="itembuilder", conf=Q_CONF)
+ITEMS = [{"x": x} for x in range(20)]
+TWO_ITEMS = freeze(ITEMS[:2])
+TWO_WORKERS = ExecutionSettings(concurrency=2)
 
 
 def _mark(func: Func[object]) -> None:
@@ -460,3 +468,39 @@ PASS_DEFINITION = build_sync_definition(passthrough_pipe, name="pass")
 RELAY_DEFINITION = build_sync_definition(relay_pipe, name="relay")
 M_ARELAY_DEFINITION = build_async_definition(arelay_pipe, name="m")
 ECHO_DEFINITION = build_sync_definition(echo_pipe, name="echo")
+
+
+def get_item_key(item: Mapping[str, object]) -> tuple[tuple[str, object], ...]:
+    """Gets a sort key over ``item``'s fields that ignores their order."""
+    return sort_stably(item.items())
+
+
+def run_on_worker(func: Callable[[], None]) -> Thread:
+    """Runs ``func`` on a daemon thread and waits up to five seconds for it to end."""
+    worker = Thread(target=func, daemon=True)
+    worker.start()
+    worker.join(timeout=5)
+    return worker
+
+
+@dataclass
+class ThreadGauge:
+    """Counts the threads running a held block at once, and their peak."""
+
+    peak: int = 0
+    depths: Counter[int] = field(default_factory=Counter)
+    lock: Lock = field(default_factory=Lock)
+
+    @contextmanager
+    def held(self) -> Generator[None]:
+        thread = get_ident()
+
+        with self.lock:
+            self.depths[thread] += 1
+            self.peak = max(self.peak, len(+self.depths))
+
+        try:
+            yield
+        finally:
+            with self.lock:
+                self.depths[thread] -= 1

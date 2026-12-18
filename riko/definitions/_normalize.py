@@ -362,8 +362,8 @@ def normalize_outputs(
     """
     Normalizes the workflow outputs (endpoints keyed by name).
 
-    Omitted outputs default to the lone leaf node's ``out`` port, or to none when
-    several nodes are leaves.
+    Omitted outputs default to the ``out`` port of the one node that feeds no other
+    node. When several nodes feed no other node, they default to none.
 
     Args:
         raw: The authored outputs keyed by name, or ``None`` when omitted.

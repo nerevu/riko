@@ -232,7 +232,10 @@ def _json_freeze_items[K](
     return map_keys_and_values(freeze_key, freeze_item, item)
 
 
-# Python 3.15: the built-in `frozendict` replaces this class (keep `from_frozen`)
+# types.MappingProxyType (as of Python 3.14) is the only built-in read-only mapping,
+# and it views its source without copying it, freezing container values, or hashing.
+# Replace with the built-in frozendict once the floor reaches Python 3.15. Keep
+# `from_frozen` for value freezing.
 @attrs.define(frozen=True, slots=True, eq=False, repr=False, init=False)
 class FrozenDict[K, V](Mapping[K, V]):
     """

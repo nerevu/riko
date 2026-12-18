@@ -35,7 +35,7 @@ from functools import reduce
 from itertools import chain
 from typing import TYPE_CHECKING, Any
 
-from riko.bado.itertools import async_reduce
+from riko.bado.itertools import coop_reduce
 from riko.base._guards import is_mapping
 from riko.base._iterutils import gen_non_null
 from riko.base._logging import get_logger
@@ -123,7 +123,7 @@ async def async_parser(
         {'content': 4}
 
     """
-    return await async_reduce(_reducer, list(reversed(rules)), stream)
+    return await coop_reduce(_reducer, list(reversed(rules)), stream)
 
 
 def parser(

@@ -59,6 +59,7 @@ EXECUTOR_SPELLINGS = [
 RESETTABLE_SETTINGS = [
     pytest.param("executor", "thread", id="executor"),
     pytest.param("concurrency", 4, id="concurrency"),
+    pytest.param("concurrency", inf, id="unbounded-concurrency"),
     pytest.param("ordered", True, id="ordered"),
     pytest.param("event_sink", RecordingSink(), id="event-sink"),
     pytest.param("shutdown_timeout", 2.5, id="shutdown-timeout"),
@@ -76,6 +77,7 @@ INVALID_SETTINGS = [
     ),
     pytest.param({"concurrency": 0}, ValueError, None, id="zero-concurrency"),
     pytest.param({"concurrency": "4"}, TypeError, None, id="string-concurrency"),
+    pytest.param({"concurrency": 2.5}, TypeError, None, id="fractional-concurrency"),
     pytest.param({"concurrency": "max"}, TypeError, None, id="named-concurrency"),
     pytest.param(
         {"concurrency": True}, TypeError, "must be an int", id="bool-concurrency"

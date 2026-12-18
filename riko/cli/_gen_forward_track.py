@@ -653,6 +653,7 @@ def _place_shelf(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Cel
     """
     rows = {ref: placement.row for ref, placement in _place(graph, order).items()}
     sizes = {ref: len(nx.descendants(graph, ref)) for ref in order}
+    positions = {ref: index for index, ref in enumerate(order)}
     columns: dict[str, int] = {}
     entered: set[str] = set()
     slots = count()
@@ -666,7 +667,7 @@ def _place_shelf(graph: nx.DiGraph[str], order: Sequence[str]) -> dict[str, _Cel
                 if child not in columns
                 and entered.issuperset(graph.predecessors(child))
             ),
-            key=order.index,
+            key=positions.__getitem__,
         )
         ranked = sorted(
             (child for child in ready if graph.in_degree(child) == 1),

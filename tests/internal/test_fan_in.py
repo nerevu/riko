@@ -200,7 +200,7 @@ class TestFanIn:
         assert (sources[0].closed, sources[1].started) == (True, False)
 
     @async_test
-    async def test_closing_an_opened_branch_lets_its_source_finish_its_cleanup(self):
+    async def test_closing_an_opened_branch_does_not_cancel_its_source_cleanup(self):
         released: list[bool] = []
 
         with fail_after(1):

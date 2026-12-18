@@ -15,6 +15,8 @@ from typing import Literal, NewType
 
 from typing_extensions import TypeIs
 
+from riko.base._config import Limit
+
 type ModuleNameLike = str | ModuleName
 type StrLike = str | Iterable[str]
 type FmtLike = Formats | str
@@ -22,7 +24,7 @@ type BackendLike = Backends | str
 type ExecutorLike = Executor | str
 type IdentityModeLike = IdentityMode | str
 type DocumentShapeLike = DocumentShape | str
-type ConcurrencyLike = int | Literal["auto"]
+type ConcurrencyLike = Limit | Literal["auto"]
 type UserAgentLike = UserAgent | CustomUserAgent | str
 type FeedTypeLike = FeedType | str
 

@@ -30,7 +30,8 @@ from functools import reduce
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
-from riko.bado.itertools import async_reduce, coop_reduce
+from riko.bado._backend import areduce
+from riko.bado.itertools import coop_reduce
 from riko.base._dotdict import DotDict
 from riko.base._funcutils import resolve_default
 from riko.base._logging import get_logger
@@ -127,7 +128,7 @@ async def async_parser(
 
         return rewritten
 
-    return await async_reduce(areducer, _process_rules(rules), item)
+    return await areduce(areducer, _process_rules(rules), item)
 
 
 def parser(

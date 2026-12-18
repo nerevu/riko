@@ -449,7 +449,24 @@ class _AwaitingCloseSeed:
 
 class TestAsyncSeedClose:
     @async_test
-    async def test_a_cancelled_open_block_lets_the_seed_finish_closing(self) -> None:
+    async def test_a_cancelled_execution_closes_an_unclosed_run_without_a_failure(
+        self, riko_warnings
+    ) -> None:
+        closed: list[str] = []
+        plan = build_doubler_plan("double")
+
+        with fail_after(1), CancelScope() as scope:
+            async with AsyncExecution() as execution:
+                run = await execution.arun(plan, seed=_agen_closing_seed(closed))
+                assert await anext(cast("AsyncItemGenerator", run)) == {"x": 2}
+                scope.cancel()
+                await async_sleep(0)
+
+        assert closed == _CLOSED
+        assert riko_warnings.records == []
+
+    @async_test
+    async def test_a_cancelled_open_block_does_not_cancel_the_seed_close(self) -> None:
         log: list[str] = []
 
         with fail_after(1), CancelScope() as scope:
@@ -461,7 +478,7 @@ class TestAsyncSeedClose:
         assert log == ["aclose-start", "released"]
 
     @async_test
-    async def test_a_stuck_seed_close_ends_at_the_shutdown_timeout(self) -> None:
+    async def test_a_stuck_seed_close_is_cut_off_at_the_shutdown_timeout(self) -> None:
         log: list[str] = []
         pipeline = Pipeline().with_execution(shutdown_timeout=0.05)
         seed = _AwaitingCloseSeed(log, wait=60)

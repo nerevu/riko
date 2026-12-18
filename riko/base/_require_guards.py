@@ -858,7 +858,7 @@ def require_nonblank_str(
 def _validate_form_leaves(
     leaves: tuple[object, ...], classes: tuple[type, ...], arms: tuple[object, ...]
 ) -> None:
-    """Validates that a form's leaves are all classes, TypedDicts, or Literals."""
+    """Validates that each union member of a form is a class, TypedDict, or Literal."""
     if _aliases := tuple(gen_instances(leaves, TypeAliasType)):
         aliases = ", ".join(map(repr, _aliases))
         msg = f"alias {aliases} refers to a name that is not available at runtime, "

@@ -34,7 +34,7 @@ longer a single-use helper is reported as stale so the list cannot rot.
 from __future__ import annotations
 
 import ast
-from collections import Counter, defaultdict
+from collections import Counter, defaultdict, deque
 from itertools import chain, starmap
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -51,6 +51,7 @@ _SELF_NAMES = frozenset({"self", "cls"})
 
 KEPT_HELPERS: frozenset[tuple[str, str]] = frozenset(
     {
+        ("riko/bado/_concurrent.py", "HostedStream._host"),
         ("riko/base/_tee.py", "Tee._advance"),
         ("riko/definitions/_serialize.py", "_parse_document"),
         ("riko/execution/_async_execution.py", "AsyncExecution._aacquire_entry"),
@@ -127,10 +128,10 @@ def _get_base_name(base: ast.expr) -> str | None:
 
 def _gen_lineage(key: str, bases: Mapping[str, tuple[str, ...]]) -> Iterator[str]:
     """Walks ``key`` and each same-module class it inherits from."""
-    pending, seen = [key], set[str]()
+    pending, seen = deque([key]), set[str]()
 
     while pending:
-        if (current := pending.pop(0)) in bases and current not in seen:
+        if (current := pending.popleft()) in bases and current not in seen:
             seen.add(current)
             yield current
             pending.extend(bases[current])
