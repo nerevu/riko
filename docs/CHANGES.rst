@@ -31,6 +31,7 @@ New
   - use ``with_execution(overrides={"branch_buffer": …})`` to cap its runs' ``split``
     branches, or ``with_execution(strict=True)`` to check them
   - call it with items, iterate it, or use ``pipeline.open()`` as a context manager
+  - async runs only support asyncio and raise ``RuntimeError`` on Trio
   - fan it out into branches with ``pipeline.split(splits, *, isolate=True)``
   - merge it with other pipelines with ``pipeline.union(*others)``
   - read up to ``with_execution(concurrency=…)`` async ``union`` and ``join`` inputs

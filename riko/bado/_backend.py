@@ -208,6 +208,33 @@ def get_task_context() -> Context:
     return task.get_context()
 
 
+def require_asyncio() -> None:
+    """
+    Requires the caller to run on an asyncio event loop.
+
+    Async pipeline runs start native asyncio tasks. They cannot run on another AnyIO
+    backend such as Trio.
+
+    Raises:
+        RuntimeError: If no asyncio event loop is running.
+
+    Examples:
+        >>> import asyncio
+        >>>
+        >>> async def check():
+        ...     return require_asyncio()
+        >>>
+        >>> asyncio.run(check())
+
+    """
+    try:
+        asyncio.current_task()
+    except RuntimeError as error:
+        msg = "Async pipelines run only on asyncio, and no asyncio event loop is "
+        msg += "running. Run them with the asyncio backend, e.g. "
+        raise RuntimeError(msg + "anyio.run(main, backend='asyncio').") from error
+
+
 __all__ = [
     "AsyncClient",
     "BlockingPortal",
@@ -249,6 +276,7 @@ __all__ = [
     "islice",
     "lowlevel",
     "move_on_after",
+    "require_asyncio",
     "run",
     "run_from_thread",
     "start_blocking_portal",
