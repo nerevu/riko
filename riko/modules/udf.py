@@ -75,11 +75,12 @@ async def async_parser(
         >>> from itertools import repeat
         >>> from riko import run
         >>>
-        >>> async def main():
-        ...     func = lambda item: {"y": item["x"] + 3}
-        ...     print(await async_parser({"x": 0}, None, None, func=func))
+        >>> func = lambda item: {"y": item["x"] + 3}
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser({"x": 0}, None, None, func=func)
+        >>>
+        >>> print(run(main))
         {'y': 3}
 
     """

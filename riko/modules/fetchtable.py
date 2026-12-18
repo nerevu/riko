@@ -83,16 +83,16 @@ async def async_parser(
         >>> from riko.base._config import ENCODING
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     url = get_path("spreadsheet.csv")
-        ...     conf = {
-        ...         "url": url, "sanitize": True, "skip_rows": 0,
-        ...         "encoding": ENCODING}
-        ...     objconf = Objectify(conf)
-        ...     result = await async_parser(None, None, objconf, stream={})
-        ...     print(next(result)["mileage"])
+        >>> url = get_path("spreadsheet.csv")
+        >>> conf = {
+        ...     "url": url, "sanitize": True, "skip_rows": 0,
+        ...     "encoding": ENCODING}
+        >>> objconf = Objectify(conf)
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(None, None, objconf, stream={})
+        >>>
+        >>> print(next(run(main))["mileage"])
         7213
 
     """

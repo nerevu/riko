@@ -707,8 +707,7 @@ is caught unless it also gains one).
   >>> from riko import run
   >>>
   >>> async def main():
-  ...     result = async_pipe(items)
-  ...     print(await anext(result))
+  ...     return await async_parser(None, None, objconf, stream=items, assign="y")
   >>>
   >>> run(main)
   ```
@@ -778,24 +777,23 @@ The canonical async doctest form is:
 Examples:
     >>> from riko import run
     >>>
-    >>> async def main():
-    ...     items = ({"x": x} for x in range(5))
-    ...     result = async_pipe(items)
-    ...     print(await anext(result))
-    >>>
-    >>> run(main)
+    >>> items = ({"x": x} for x in range(5))
+    >>> result = async_pipe(items)
+    >>> run(anext, result)
     {'count': 5}
 ```
 
-`run` forwards positional arguments to the coroutine function, so an example that
-only collects a stream or awaits one positional call drops the wrapper:
+Setup that needs no running loop (dicts, `Objectify`, rules, building a stream or pipe)
+goes at top level. `run` forwards positional arguments to the coroutine function, so an
+example that only collects a stream or awaits one positional call needs no wrapper:
 `run(alist, stream)`, `run(anext, stream)`, `run(async_parser, None, None, objconf)`.
-Keep `async def main()` when the example needs `async with`, keyword arguments,
-several awaits, or shows the function used inside async code. The `run(` call may
-sit anywhere on the line; the skip still finds it. Consume the result on that same
-line (`run(anext, stream).value`, `[e.value for e in run(alist, stream)]`): the
-skip is per example, so a later line that reads a name the `run(` line bound fails
-with `NameError` without the extra.
+Keep `async def main()` only when the example needs `async with`, `async for` that does
+more than collect the stream, a task group, keyword arguments to the awaited call,
+several awaits sharing state, or shows the function used inside async code. The `run(`
+call may sit anywhere on the line; the skip still finds it. Consume the result on that
+same line (`run(anext, stream).value`, `[e.value for e in run(alist, stream)]`): the
+skip is per example, so a later line that reads a name the `run(` line bound fails with
+`NameError` without the extra.
 
 Do not reintroduce `FakeReactor` / Deferred scaffolding.
 

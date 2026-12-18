@@ -83,13 +83,13 @@ async def async_parser(
         >>> from riko import run
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     item = {"content": "hello world"}
-        ...     rule = {"field": "content", "newval": "greeting"}
-        ...     result = await async_parser(item, [Objectify(rule)], None, stream=item)
-        ...     print(result)
+        >>> item = {"content": "hello world"}
+        >>> rule = {"field": "content", "newval": "greeting"}
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(item, [Objectify(rule)], None, stream=item)
+        >>>
+        >>> print(run(main))
         {'greeting': 'hello world'}
 
     """

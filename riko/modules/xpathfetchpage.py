@@ -69,7 +69,6 @@ async def async_parser(
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-        >>> from traceback import format_exc
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
@@ -84,24 +83,10 @@ async def async_parser(
         >>> kwargs = {"stream": {}}
         >>>
         >>> async def main():
-        ...     xml_url = get_path("ouseful.xml")
-        ...     xml_conf = {"url": xml_url, "xpath": "/rss/channel/item"}
-        ...     xml_objconf = Objectify(xml_conf)
-        ...     xml_args = (None, None, xml_objconf)
-        ...     html_url = get_path("sciencedaily.html")
-        ...     html_conf = {"url": html_url, "xpath": "/html/head/title"}
-        ...     html_objconf = Objectify(html_conf)
-        ...     html_args = (None, None, html_objconf)
-        ...     kwargs = {"stream": {}}
-        ...
-        ...     try:
-        ...         xml_stream = await async_parser(*xml_args, **kwargs)
-        ...         html_stream = await async_parser(*html_args, **kwargs)
-        ...         print(next(xml_stream)["title"][:44])
-        ...         print(next(html_stream)["content"])
-        ...     except Exception as e:
-        ...         logger.error(e)
-        ...         logger.error(format_exc())
+        ...     xml_stream = await async_parser(*xml_args, **kwargs)
+        ...     html_stream = await async_parser(*html_args, **kwargs)
+        ...     print(next(xml_stream)["title"][:44])
+        ...     print(next(html_stream)["content"])
         >>>
         >>> run(main)
         Running “Native” Data Wrangling Applications
@@ -211,27 +196,16 @@ async def async_pipe(*args: Any, **kwargs: object) -> Stream:
         TypeError: If ``conf`` has no ``url`` key.
 
     Examples:
-        >>> from traceback import format_exc
         >>> from riko import get_path, run
         >>>
-        >>> async def main():
-        ...     xml_url = get_path("ouseful.xml")
-        ...     xml_conf = {"url": xml_url, "xpath": "/rss/channel/item"}
-        ...     html_url = get_path("sciencedaily.html")
-        ...     html_conf = {"url": html_url, "xpath": "/html/head/title"}
-        ...
-        ...     try:
-        ...         xml_stream = async_pipe(conf=xml_conf)
-        ...         html_stream = async_pipe(conf=html_conf)
-        ...         print((await anext(xml_stream))["guid"]["content"])
-        ...         print((await anext(html_stream))["content"])
-        ...     except Exception as e:
-        ...         logger.error(e)
-        ...         logger.error(format_exc())
-        >>>
-        >>> run(main)
-        http://blog.ouseful.info/?p=12065
-        Help Page -- ScienceDaily
+        >>> xml_url = get_path("ouseful.xml")
+        >>> xml_conf = {"url": xml_url, "xpath": "/rss/channel/item"}
+        >>> html_url = get_path("sciencedaily.html")
+        >>> html_conf = {"url": html_url, "xpath": "/html/head/title"}
+        >>> run(anext, async_pipe(conf=xml_conf))["guid"]["content"]
+        'http://blog.ouseful.info/?p=12065'
+        >>> run(anext, async_pipe(conf=html_conf))["content"]
+        'Help Page -- ScienceDaily'
 
     """
     parsed = await async_parser(*args, **kwargs)

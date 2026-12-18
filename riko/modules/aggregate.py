@@ -93,14 +93,14 @@ async def async_parser(
         >>> from itertools import repeat
         >>> from riko import run
         >>>
-        >>> async def main():
-        ...     func = lambda stream: ({"y": item["x"] + 3} for item in stream)
-        ...     stream = ({"x": x} for x in range(5))
-        ...     tuples = zip(stream, repeat(None))
-        ...     result = await async_parser(stream, None, tuples, func=func)
-        ...     print(next(result))
+        >>> func = lambda stream: ({"y": item["x"] + 3} for item in stream)
+        >>> stream = ({"x": x} for x in range(5))
+        >>> tuples = zip(stream, repeat(None))
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(stream, None, tuples, func=func)
+        >>>
+        >>> print(next(run(main)))
         {'y': 3}
 
     """

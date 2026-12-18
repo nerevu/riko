@@ -1379,7 +1379,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
             A pipe callable that takes an item and pipe options.
 
         Examples:
-            >>> from riko import run, is_sync
+            >>> from riko import run
             >>>
             >>> opts = {
             ...     "ftype": "text", "extract": "times", "listize": True,
@@ -1405,10 +1405,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
             >>> async def main():
             ...     return await wrapped_async_pipe(item, **kwargs)
             >>>
-            >>> if is_sync:
-            ...     print('say "hello world" three times!')
-            ... else:
-            ...     run(main)
+            >>> print(next(run(main)))
             say "hello world" three times!
 
         """
@@ -1540,7 +1537,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
                 processor-only ``skip_if`` or the ``embed`` keyword argument.
 
         Examples:
-            >>> from riko import async_return, is_sync, run
+            >>> from riko import async_return, run
             >>>
             >>> @operator(emit=False)
             ... def pipe1(stream, objconf, tuples, **kwargs):
@@ -1572,18 +1569,9 @@ class operator[B: bool](Module[B]):  # noqa: N801
             >>> next(pipe2(items, **kwargs))
             {'content': 4}
             >>>
-            >>> async def main():
-            ...     r1 = async_pipe1(items, **kwargs)
-            ...     print(await anext(r1))
-            ...     r2 = async_pipe2(items, **kwargs)
-            ...     print(await anext(r2))
-            >>>
-            >>> if is_sync:
-            ...     {"content": 'say "hello world" three times!'}
-            ...     {"content": 4}
-            ... else:
-            ...     run(main)
+            >>> run(anext, async_pipe1(items, **kwargs))
             {'content': 'say "hello world" three times!'}
+            >>> run(anext, async_pipe2(items, **kwargs))
             {'content': 4}
 
         """
@@ -1770,7 +1758,7 @@ class operator[B: bool](Module[B]):  # noqa: N801
             A pipe callable that takes a stream and pipe options.
 
         Examples:
-            >>> from riko import run, is_sync
+            >>> from riko import run
             >>>
             >>> opts = {
             ...     "ftype": "text", "extract": "times", "listize": True,
@@ -1807,18 +1795,9 @@ class operator[B: bool](Module[B]):  # noqa: N801
             >>> wrapped_async_pipe1 = async_wrapper(async_pipe1)
             >>> wrapped_async_pipe2 = async_wrapper(async_pipe2)
             >>>
-            >>> async def main():
-            ...     r1 = wrapped_async_pipe1(items, **kwargs)
-            ...     print(await anext(r1))
-            ...     r2 = wrapped_async_pipe2(items, **kwargs)
-            ...     print(await anext(r2))
-            >>>
-            >>> if is_sync:
-            ...     {"content": 'say "hello world" three times!'}
-            ...     {"content": 4}
-            ... else:
-            ...     run(main)
+            >>> run(anext, wrapped_async_pipe1(items, **kwargs))
             {'content': 'say "hello world" three times!'}
+            >>> run(anext, wrapped_async_pipe2(items, **kwargs))
             {'content': 4}
 
         """

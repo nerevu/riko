@@ -87,15 +87,15 @@ async def async_parser(
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     url = get_path("cnn.html")
-        ...     conf = {"url": url, "start": "<title>", "end": "</title>"}
-        ...     objconf = Objectify(conf)
-        ...     kwargs = {"stream": {}, "assign": "content"}
-        ...     result = await async_parser(None, None, objconf, **kwargs)
-        ...     print(next(result)[:32])
+        >>> url = get_path("cnn.html")
+        >>> conf = {"url": url, "start": "<title>", "end": "</title>"}
+        >>> objconf = Objectify(conf)
+        >>> kwargs = {"stream": {}, "assign": "content"}
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(None, None, objconf, **kwargs)
+        >>>
+        >>> print(next(run(main))[:32])
         CNN.com International - Breaking
 
     """
