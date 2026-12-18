@@ -9,6 +9,11 @@ scope_excludes = [
     "riko/types/_module_ids.py",
 ]
 
+# Relocks to the newest allowed releases and syncs the venv (`gates.py upgrade`,
+# once a day before the gates); `--daily` also skips after a same-day manual run.
+[upgrade]
+command = "uv run --active --no-sync python -m riko.cli.manage upgrade --daily"
+
 [ratchet]
 file = "pyproject.toml"
 key = "uncovered"

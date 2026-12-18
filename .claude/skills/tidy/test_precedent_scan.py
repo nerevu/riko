@@ -156,7 +156,7 @@ def test_gen_delegates_skips_a_callee_its_class_defines():
 
 def test_gen_leads_skips_a_kept_name():
     source = "def f(xs, window=4): ...\n"
-    path = precedent_scan.ROOT / "riko" / "bado" / "_concurrent.py"
+    path = precedent_scan.ROOT / "riko" / "bado" / "_map.py"
     assert _leads(source)
     assert not list(precedent_scan.gen_leads(path, ast.parse(source), set()))
 

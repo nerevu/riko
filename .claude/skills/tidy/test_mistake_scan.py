@@ -211,7 +211,8 @@ CLEAN_CASES = [
         id="narrowed-close",
     ),
     pytest.param(
-        "def f(limit):\n    return limit or 10  # mistake-ok: RM101\n", id="suppressed"
+        "def f(limit):\n    return limit or 10  # intentional: truthiness\n",
+        id="suppressed",
     ),
     pytest.param(
         "class Tee:\n    def close(self):\n        pass\n\n"

@@ -125,8 +125,9 @@ shadowing `partial`-bound parameters, unguarded settings casts) and for a second
 verify each against check 4's bar (truthiness is a finding only when a falsy
 value is realistic for that field; a `0` the docstring names as a sentinel is
 not) and the rule's own message, then sort into §4's buckets. A lead you rule
-safe gets a trailing `# mistake-ok: RMnnn` only when it would recur on every
-edit of that line; otherwise just drop it. `mistake_scan.py --classes` prints
+safe gets a trailing `# intentional: <class>` (the rule's class name, e.g.
+`# intentional: truthiness`) only when it would recur on every edit of that line;
+otherwise just drop it. `mistake_scan.py --classes` prints
 each class's rules or audit probe and the shapes ruled safe; /triage adds a
 fix's ref to its class when it lands (the count is derived from the refs).
 

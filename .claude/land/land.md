@@ -9,15 +9,11 @@ point can collide with mezmorize's).
 
 ### Upgrade dependencies
 
-`manage upgrade --daily` (not wrapped: `--daily` is its own once-a-day marker)
-re-resolves `uv.lock` to the newest allowed versions and syncs the active
-environment, so a new ruff, basedpyright, or runtime release breaks here instead of in
-CI (CI installs the lock with `--locked` and never upgrades). A `uv.lock` diff is
-part of the change — keep it, and name upgraded packages in the report. If an
-upgrade breaks a gate, fixing the code is the default; holding a package back is a
-judgment call for the user. `--daily` makes it a no-op when a full upgrade already
-succeeded today, so always run it; never skip it by recollection. The command
-itself runs in the setup call below.
+`gates.py upgrade` runs the `[upgrade]` command in `land.toml`, `manage upgrade
+--daily`, in the setup call below; the shared skill's "Upgrade dependencies" rules
+apply. The command keeps `--daily`, so a same-day upgrade run by hand (which writes
+only riko's `.cache/last-upgrade`) makes it a no-op. A new ruff, basedpyright, or
+runtime release is the usual breakage.
 
 ### Sync the upstream fixes
 
@@ -43,7 +39,7 @@ Name every deleted workaround in the report.
 One Bash call runs, in order:
 
 ```bash
-uv run --active --no-sync python -m riko.cli.manage upgrade --daily
+python ~/.claude/skills/land/gates.py upgrade
 python .claude/skills/wrapup/repoint_hashes.py
 python ~/.claude/skills/land/gates.py run prettify
 python ~/.claude/skills/land/gates.py run codegen   # only when codegen applies

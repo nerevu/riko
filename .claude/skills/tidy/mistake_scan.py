@@ -140,7 +140,9 @@ Inputs:
     paths          restrict to these files/directories
 
 Truthiness and frozen-record rules skip ``riko/cli`` (flags and argv, not data).
-Suppress a reviewed site with a trailing ``# mistake-ok: RM101`` comment, not
+Suppress a reviewed site with a trailing comment naming the rule's class, e.g.
+``# intentional: truthiness`` (several: ``# intentional: truthiness, close``), the
+shape of ``# noqa:``, not
 ``noqa``: ``ruff --fix`` strips unknown ``noqa`` codes.
 
 Outputs: leads grouped by class, most-often-fixed class first (``CLASS_HISTORY`` cites
@@ -214,7 +216,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FROZEN_TWINS_SOURCE = ROOT / "riko" / "types" / "_frozendict.py"
 GENERATED = {"_configs.py", "_names.py", "_module_ids.py"}
 SAVED_DIFF = re.compile(r"written to (\S+);")
-SUPPRESS = re.compile(r"#\s*mistake-ok:\s*([A-Z0-9, ]+)")
+SUPPRESS = re.compile(r"#\s*intentional:\s*([a-z][a-z-]*(?:\s*,\s*[a-z][a-z-]*)*)")
 VALUE_NAME = re.compile(
     r"(count|limit|timeout|offset|start|stop|end|length|value|default|port|seed|key|"
     r"field|replace|sep|delim|num|index|idx|amount|step|width|size|delay|interval|"
@@ -365,7 +367,9 @@ CLASS_HISTORY = {
             "line-scannable); 481ac20a (12-10 an async open block's close skipped the "
             "shielded, bounded shutdown; a caller-task close, not line-scannable); "
             "74213548 (12-11 async_chain inner close; a wrapped iterable's own close, "
-            "not line-scannable; found by close probe)"
+            "not line-scannable; found by close probe); <[FIX] Clean up a cancelled "
+            "async temp folder> (12-16 async temp dir cancel leak; an unshielded "
+            "cleanup await, not line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "
@@ -595,7 +599,9 @@ CLASS_HISTORY = {
             "count check; missing bound); fdb50489 (12-01 ruff format timeout; RM602 "
             "flags the unchanged `run()` line); bd9d5dd1 (12-03 date cache raises a "
             "fresh copy; a cached exception re-raised grows its traceback, no static "
-            "shape)"
+            "shape); <[FIX] Hold one total per group in keyed reducers> (12-16 keyed "
+            "count/sum hold one total per group; items held by a grouping, not "
+            "line-scannable)"
         ),
         "run each wait, read, and pool against a source that never answers",
         (
@@ -647,7 +653,13 @@ CLASS_HISTORY = {
             "chain; found by failure-propagation probe); 3c830c99 (12-11 an async run "
             "lost a map error when the seed's close also failed; contextlib aclosing "
             "let the close failure replace it, now a banned api; found by "
-            "failure-propagation probe)"
+            "failure-propagation probe); <[CHANGE] Host per-item work and closes per "
+            "task> (12-16 raise_stored kept a handled error as a context-free stored "
+            "error's context; found by failure-propagation probe); <[CHANGE] Host "
+            "per-item work and closes per task> (12-16 log_failures logged every "
+            "earlier note again); <[CHANGE] Host per-item work and closes per task> "
+            "(12-19 a refused closer start counted as a close failure after its "
+            "in-place close succeeded; not line-scannable)"
         ),
         (
             "make a worker, task, or cleanup step die or raise, once and twice, and "
@@ -670,9 +682,9 @@ CLASS_HISTORY = {
             "open, or resource cleanup, alone and paired with a failing cleanup or "
             "seed close; two failing resource exits, alone and with a failing mapped "
             "call; drained or closed early, inline, thread, and process, both colors; "
-            "a dead worker process; a mapped call cancelled from within; a caller's "
-            "cancellation; a tee's interrupted copy is unit-tested in "
-            "tests/internal/test_tee.py)"
+            "a dead worker process; a mapped call cancelled from within; a raised "
+            "failure never has its own task group as context; a caller's cancellation; "
+            "a tee's interrupted copy is unit-tested in tests/internal/test_tee.py)"
         ),
     ),
     "hash-order": BugClass(
@@ -687,7 +699,8 @@ CLASS_HISTORY = {
         (
             "274265b1 (10-21 run-pipe -t); e13819c4 (10-28 export writer/converter "
             "options); 516ee2ab (11-05 user agent over HTTP); a1a3d661 (12-01 --where "
-            "paths with spaces)"
+            "paths with spaces); <[CHANGE] Host per-item work and closes per task> "
+            "(12-15 sync map fn on a worker under async)"
         ),
         (
             "trace each caller-supplied option (keyword, flag, header, conf key) from "
@@ -778,12 +791,12 @@ CLASS_HISTORY = {
         "an empty csv/jsonl/json export writing its empty document",
         (
             "tests/public/test_write.py::TestAppendFraming (partial: export and the "
-            "write module, both colors; csv and jsonl in each utf-8/utf-16 encoding "
-            "and bom, binary and text, split appends against one whole write and onto "
-            "files another tool wrote, unterminated, lf/crlf, with or without a mark, "
-            "either utf-16 byte order, a reordered csv header; Pipeline.write rows "
-            "wait for write nodes to run; utf-32 files and session utf-16 appends "
-            "still need the probe)"
+            "write module, both colors; csv and jsonl in utf-8 and cp500, binary and "
+            "text, split appends against one whole write and onto files another tool "
+            "wrote, unterminated, lf/crlf, with or without a utf-8 mark, a reordered "
+            "csv header; an append with bom or in a byte-order-mark or UTF-16/UTF-32 "
+            "encoding raises before writing; Pipeline.write rows wait for write nodes "
+            "to run)"
         ),
     ),
     "colors": BugClass(
@@ -1874,11 +1887,9 @@ def scan_file(path: Path) -> list[Lead]:
         text = lines[lead.line - 1] if 0 < lead.line <= len(lines) else ""
         suppressed = SUPPRESS.search(text)
 
-        if suppressed is None or not any(
-            lead.code.startswith(c.strip())
-            for c in suppressed.group(1).split(",")
-            if c.strip()
-        ):
+        kinds = () if suppressed is None else suppressed.group(1).split(",")
+
+        if lead.kind not in {kind.strip() for kind in kinds}:
             kept.append(lead)
 
     return kept
