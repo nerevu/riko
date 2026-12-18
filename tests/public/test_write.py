@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
+from riko.bado._backend import CancelScope, checkpoint
 from riko.base._exceptions import InvalidPipelineError, UnsupportedTargetError
 from riko.base._funcutils import map_values
 from riko.definitions._nodes import ModuleNode, StreamEdge, WriteNode
@@ -43,7 +44,7 @@ type Split = tuple[int, ...]
 
 _RECORDS: list[Item] = [{"x": 0, "y": "é"}, {"y": "b", "x": 1}, {"x": 2, "y": "c"}]
 _SPLITS = ((3,), (0, 3), (3, 0), (1, 2), (2, 1), (1, 0, 2), (1, 1, 1))
-_ENCODINGS = ("utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be")
+_ENCODINGS = ("utf-8", "cp500")
 _INCREMENTAL = ["csv", "jsonl"]
 _SEED_TEXTS = {"csv": "y,x\r\na,0", "jsonl": '{"x": 0, "y": "a"}'}
 _SEED_TAILS = {"unterminated": "", "lf": "\n", "crlf": "\r\n"}
@@ -52,9 +53,7 @@ _SEED_TAILS = {"unterminated": "", "lf": "\n", "crlf": "\r\n"}
 _SEED_ENCODINGS = (
     ("utf-8", "", "utf-8", "utf-8", "utf-8"),
     ("utf-8-bom", "﻿", "utf-8", "utf-8", "utf-8-sig"),
-    ("utf-16-le-bom", "﻿", "utf-16-le", "utf-16", "utf-16"),
-    ("utf-16-be-bom", "﻿", "utf-16-be", "utf-16", "utf-16"),
-    ("utf-16-le", "", "utf-16-le", "utf-16-le", "utf-16-le"),
+    ("cp500", "", "cp500", "cp500", "cp500"),
 )
 
 JSON_BYTES = b'[{"x": 0}, {"x": 1}, {"x": 2}]'
@@ -392,18 +391,11 @@ class _UnseekableText(StringIO):
 # Formats appended onto a file whose last line has no line ending, and their options.
 UNTERMINATED_APPENDS = [
     pytest.param("csv", {"skip_header": True}, b"x\r\n0", b"x\r\n0\n1\r\n", id="csv"),
-    pytest.param(
-        "csv",
-        {"skip_header": True, "bom": True},
-        b"x\r\n0",
-        b"x\r\n0\n1\r\n",
-        id="csv-bom",
-    ),
     pytest.param("jsonl", {}, b'{"x": 0}', b'{"x": 0}\n{"x": 1}\n', id="jsonl"),
 ]
 
 
-_APPEND_ENCODINGS = ("utf-8", "utf-16-le", "utf-16-be", "utf-8-sig", "utf-16")
+_APPEND_ENCODINGS = ("utf-8", "cp500")
 
 # A jsonl append in each encoding to a file whose last line ends with or lacks a
 # newline, and an empty append, which leaves an unterminated file unchanged.
@@ -416,19 +408,35 @@ ENCODED_APPENDS = [
     pytest.param("utf-8", "", [], id="empty"),
 ]
 
-_MARKED_FORMATS = (
-    ("jsonl", {}, '{"x": 0}', '{"x": 0}\n{"x": 1}\n'),
-    ("csv", {"skip_header": True}, "x\r\n0\r\n", "x\r\n0\r\n1\r\n"),
+_MARKED_OPTIONS = (
+    ("utf-16", {"encoding": "utf-16"}),
+    ("utf-32", {"encoding": "utf-32"}),
+    ("utf-8-sig", {"encoding": "utf-8-sig"}),
+    ("utf16-alias", {"encoding": "UTF16"}),
+    ("utf-16-le", {"encoding": "utf-16-le"}),
+    ("utf-16-be-alias", {"encoding": "UTF_16BE"}),
+    ("utf-32-be", {"encoding": "utf-32-be"}),
+    ("bom", {"bom": True}),
+    ("bom-utf-16-le", {"bom": True, "encoding": "utf-16-le"}),
 )
 
-# A ``utf-16``/``utf-32`` append to a file whose byte order mark names either order,
-# in a binary and a text mode.
+# An append with ``bom``, or in a byte-order-mark or UTF-16/UTF-32 encoding, in a
+# binary and a text mode.
 MARKED_APPENDS = [
-    pytest.param(family, order, mode, *case, id=f"{family}-{order}-{mode}-{case[0]}")
-    for family in ("utf-16", "utf-32")
-    for order in ("be", "le")
+    pytest.param(mode, options, id=f"{name}-{mode}")
+    for name, options in _MARKED_OPTIONS
     for mode in ("ab", "a")
-    for case in _MARKED_FORMATS
+]
+
+_FRESH_MARKED_OPTIONS = (("utf-16", {"encoding": "utf-16"}), ("bom", {"bom": True}))
+_FRESH_STATES = ((False, "missing"), (True, "empty"))
+
+# A marked append onto a missing or an empty file, which writes one leading mark.
+FRESH_MARKED_APPENDS = [
+    pytest.param(options, is_empty, mode, id=f"{name}-{state}-{mode}")
+    for name, options in _FRESH_MARKED_OPTIONS
+    for is_empty, state in _FRESH_STATES
+    for mode in ("ab", "a")
 ]
 
 TEXT_CHUNKS = {"mode": "w", "chunksize": 4}
@@ -529,20 +537,31 @@ class TestExportFormats:
         write_only_jsonl.chmod(0o600)
         assert write_only_jsonl.read_bytes() == WRITE_ONLY_BYTES
 
-    @pytest.mark.parametrize(
-        ("family", "order", "mode", "typ", "kwargs", "existing", "expected"),
-        MARKED_APPENDS,
-    )
-    def test_append_continues_the_files_byte_order(
-        self, tmp_path, family, order, mode, typ, kwargs, existing, expected
+    @pytest.mark.parametrize(("mode", "options"), MARKED_APPENDS)
+    def test_a_marked_append_to_a_non_empty_file_raises_before_writing(
+        self, tmp_path, mode, options
     ):
-        path = tmp_path / f"out.{typ}"
-        codec = f"{family}-{order}"
-        seed = f"\ufeff{existing}".encode(codec)
+        path = tmp_path / "out.csv"
+        seed = "x\r\n0\r\n".encode(str(options.get("encoding", "utf-8")))
         path.write_bytes(seed)
-        count = export([{"x": 1}], typ, str(path), mode=mode, encoding=family, **kwargs)
-        assert path.read_bytes() == f"\ufeff{expected}".encode(codec)
-        assert count == path.stat().st_size - len(seed)
+
+        with pytest.raises(ValueError, match="Cannot append to a non-empty file"):
+            export([{"x": 1}], "csv", str(path), mode=mode, **options)
+
+        assert path.read_bytes() == seed
+
+    @pytest.mark.parametrize(("options", "is_empty", "mode"), FRESH_MARKED_APPENDS)
+    def test_a_marked_append_to_a_fresh_file_writes_one_mark(
+        self, tmp_path, options, is_empty, mode
+    ):
+        whole, path = tmp_path / "whole.csv", tmp_path / "out.csv"
+        export([{"x": 1}], "csv", str(whole), mode=mode.replace("a", "w"), **options)
+
+        if is_empty:
+            path.touch()
+
+        export([{"x": 1}], "csv", str(path), mode=mode, **options)
+        assert path.read_bytes() == whole.read_bytes()
 
     def test_an_empty_append_never_reads_the_file(self, write_only_jsonl):
         assert export([], "jsonl", str(write_only_jsonl), mode="ab") == 0
@@ -723,7 +742,7 @@ class TestAsyncWriteIterables:
 
 
 class TestGetTempPath:
-    """A kept temporary path starts unoccupied and survives the context's exit."""
+    """A temporary path starts unoccupied, and only a kept one survives the exit."""
 
     @pytest.fixture(autouse=True)
     def isolated_tempdir(self, monkeypatch, tmp_path):
@@ -745,6 +764,19 @@ class TestGetTempPath:
             temp_path.write_text("x")
 
         assert temp_path.exists()
+
+    @async_test
+    async def test_async_dir_is_removed_on_cancel(self):
+        paths: list[Path] = []
+
+        with CancelScope() as scope:
+            async with async_get_temp_path("items.csv") as temp_path:
+                paths.append(temp_path)
+                temp_path.write_text("x")
+                scope.cancel()
+                await checkpoint()
+
+        assert not paths[0].parent.exists()
 
 
 class TestWriteMode:
@@ -876,19 +908,17 @@ def _build_foreign_expected(
     return [*seeded, *(cells if typ == "csv" else plain)]
 
 
-# Each appendable format in each encoding, plus a csv whose ``bom`` option adds a mark.
+# Each appendable format in each encoding without a byte order mark.
 EXPORT_APPENDS = [
     *(
         pytest.param(typ, {"encoding": encoding}, id=f"{typ}-{encoding}")
         for typ in _INCREMENTAL
         for encoding in _ENCODINGS
-    ),
-    pytest.param("csv", {"bom": True}, id="csv-bom"),
-    pytest.param("csv", {"bom": True, "encoding": "utf-16-le"}, id="csv-bom-utf-16-le"),
+    )
 ]
 
 # A file another tool wrote: a csv header in another column order, any line ending or
-# none, and a byte order mark or none, in either utf-16 byte order.
+# none, and a utf-8 byte order mark or none.
 FOREIGN_APPENDS = [
     pytest.param(
         typ,
