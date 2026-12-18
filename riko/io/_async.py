@@ -22,16 +22,18 @@ from codecs import getincrementaldecoder
 from contextlib import asynccontextmanager
 from io import BufferedIOBase, BytesIO, StringIO, TextIOBase, TextIOWrapper
 from pathlib import Path
-from shutil import rmtree
-from tempfile import mkdtemp
 from typing import TYPE_CHECKING, Literal, overload
 
 from meza.fntools import chunk as _chunk
 from typing_extensions import TypeIs
 
-from riko.bado._backend import AsyncClient, NamedTemporaryFile, async_open
+from riko.bado._backend import (
+    AsyncClient,
+    NamedTemporaryFile,
+    TemporaryDirectory,
+    async_open,
+)
 from riko.bado._backend import Path as AsyncPath
-from riko.bado._util import asyncify
 from riko.base._config import ENCODING, settings
 from riko.base._logging import get_logger
 from riko.base._paths import is_http_url, normalize_url
@@ -600,13 +602,8 @@ def async_get_temp_file() -> NamedTemporaryFile[bytes]:
 @asynccontextmanager
 async def _gen_temp_path(filename: str, delete: bool) -> AsyncGenerator[Path]:
     """Generates an unoccupied path in a fresh directory that is removed on exit."""
-    tmpdir = Path(await asyncify(mkdtemp))
-
-    try:
-        yield tmpdir / filename
-    finally:
-        if delete:
-            await asyncify(rmtree, tmpdir, ignore_errors=True)
+    async with TemporaryDirectory(delete=delete) as tmpdir:
+        yield Path(tmpdir, filename)
 
 
 def async_get_temp_path(

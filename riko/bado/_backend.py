@@ -50,6 +50,7 @@ except ImportError:
     NamedTemporaryFile: object = None
     Path: object = None
     Semaphore: type | None = None
+    TemporaryDirectory: object = None
     TimeoutException: type[Exception] | None = None
     async_open: Func[object] = lambda *_, **_kw: None
     async_sleep: Func[object] = lambda *_, **_kw: None
@@ -89,6 +90,7 @@ else:
         NamedTemporaryFile,
         Path,
         Semaphore,
+        TemporaryDirectory,
         create_memory_object_stream,
         create_task_group,
         current_effective_deadline,
@@ -185,6 +187,7 @@ __all__ = [
     "NamedTemporaryFile",
     "Path",
     "Semaphore",
+    "TemporaryDirectory",
     "TimeoutException",
     "async_open",
     "async_sleep",
