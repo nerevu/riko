@@ -65,7 +65,7 @@ from tests._lifecycle import HASH, HASH_UNORDERED
 from tests._streams import AsyncPullLog, PullLog, gen_capped_count
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Sequence
+    from collections.abc import Awaitable, Callable, Coroutine, Sequence
 
     from riko.types._feed import Identity
     from riko.types._streams import Item, ItemOrValue
@@ -353,7 +353,31 @@ class _UnclosableEnvelopes:
         raise StopAsyncIteration
 
 
+# Async execution entry points, each driven without a running event loop.
+ASYNC_ENTRIES = [
+    pytest.param(AsyncExecution.__aenter__, id="aenter"),
+    pytest.param(
+        lambda ex: ex.arun(
+            ExecutionPlan.from_workflow(_TRUNCATE_2.workflow, dispatcher), seed=X_ROWS
+        ),
+        id="arun",
+    ),
+]
+
+
 class TestAsyncExecution:
+    @skipif_sync
+    @pytest.mark.parametrize("enter", ASYNC_ENTRIES)
+    def test_async_entry_requires_asyncio(
+        self, enter: Callable[[AsyncExecution], Coroutine[None, None, object]]
+    ) -> None:
+        coro = enter(AsyncExecution())
+
+        with pytest.raises(RuntimeError, match="run only on asyncio"):
+            coro.send(None)
+
+        coro.close()
+
     @async_test
     async def test_async_exit_stack_unwinds_lifo(self) -> None:
         events: list[str] = []

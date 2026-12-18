@@ -31,6 +31,7 @@ from riko.bado._backend import (
     get_current_task,
     get_task_context,
     lowlevel,
+    require_asyncio,
 )
 from riko.bado._concurrent import async_flat_map, async_flat_map_unordered
 from riko.bado._fan_in import build_fan_in
@@ -449,6 +450,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         return None if limit <= 1 else self._driver.start_soon
 
     async def __aenter__(self) -> Self:
+        require_asyncio()
         return self
 
     async def _aunwind(
@@ -1367,6 +1369,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             RuntimeError: If no asyncio event loop is running, e.g. on Trio.
 
         """
+        require_asyncio()
         envelopes = await self.abuild_envelope_stream(plan, output, seed=seed)
         values = _GuardedStream(_aunwrap(envelopes), self._driver)
         self._push_work_callback(values.aclose)
