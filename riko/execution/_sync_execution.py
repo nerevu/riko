@@ -19,6 +19,7 @@ from operator import attrgetter, itemgetter
 from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 
 from attrs import define, field
+from more_itertools import partition
 
 from riko.bado._aiterutils import aauto_close
 from riko.bado._backend import CancelScope, fail_after, start_blocking_portal
@@ -37,13 +38,7 @@ from riko.base._guards import (
     is_async_callable,
     is_awaitable,
 )
-from riko.base._iterutils import (
-    auto_close,
-    close_noting,
-    flat_map,
-    maybe_closing,
-    partition,
-)
+from riko.base._iterutils import auto_close, close_noting, flat_map, maybe_closing
 from riko.base._require_guards import require_instance, require_non_null
 from riko.base._tee import Tee
 from riko.coercion._sequences import listize
@@ -942,7 +937,7 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         strict = self.settings.strict
         pairs = zip(node.output_ports, streams, strict=True)
-        read, unread = partition(compose(parents.__contains__, itemgetter(0)), pairs)
+        unread, read = partition(compose(parents.__contains__, itemgetter(0)), pairs)
 
         def wrap(
             port: Port, stream: StreamOf[object]

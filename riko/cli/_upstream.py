@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import click
 from meza import convert as cv
-from meza.fntools import Objectify, chunk
+from meza.fntools import Objectify
 from meza.io import IterStringIO, Reencoder, read_csv, write
 
 try:
@@ -179,11 +179,6 @@ def _probe_type_information() -> bool:
 def _probe_records2json_sets() -> bool:
     """Checks that meza's ``records2json`` writes sets sorted."""
     return cv.records2json([{"t": {1, 8}}]).read() == '[{"t": [1, 8]}]'
-
-
-def _probe_chunk_str() -> bool:
-    """Checks that meza's ``chunk`` splits a str into strs."""
-    return list(chunk("abcdef", 3)) == ["abc", "def"]
 
 
 def _probe_write_bytes_written() -> bool:
@@ -371,9 +366,6 @@ CHECKS: tuple[UpstreamCheck, ...] = (
         "meza",
         _probe_records2json_sets,
         (AssertionError,),
-    ),
-    UpstreamCheck(
-        "chunk_splits_a_str_into_strs", "meza", _probe_chunk_str, (AssertionError,)
     ),
     UpstreamCheck(
         "write_returns_the_bytes_written",

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Literal, overload
 
 from meza.fntools import chunk as _chunk
+from more_itertools import sliced
 from typing_extensions import TypeIs
 
 from riko.bado._backend import (
@@ -59,9 +60,6 @@ if TYPE_CHECKING:
 
 logger: Logger = get_logger(__name__)
 
-type TextChunk = str | list[str]
-type BinaryChunk = bytes | list[int]
-type Chunk = TextChunk | BinaryChunk
 type WriteContent = AnyStr | IOFileLike | Iterable[str] | Iterable[bytes]
 
 _MODE_KINDS = frozenset("rwxa")
@@ -81,26 +79,15 @@ def _is_open_mode(mode: str) -> TypeIs[OpenBinaryMode | OpenTextMode]:
 
 @overload
 def chunk(
-    content: str, chunksize: int | None = None, *args: int, **kwargs: int
-) -> Iterator[list[str]]: ...
-@overload
-def chunk(
     content: TextIOBase, chunksize: int | None = None, *args: int, **kwargs: int
 ) -> Iterator[str]: ...
-@overload
-def chunk(
-    content: bytes, chunksize: int | None = None, *args: int, **kwargs: int
-) -> Iterator[list[int]]: ...
 @overload
 def chunk(
     content: BufferedIOBase, chunksize: int | None = None, *args: int, **kwargs: int
 ) -> Iterator[bytes]: ...
 def chunk(
-    content: AnyStr | IOFileLike,
-    chunksize: int | None = None,
-    *args: int,
-    **kwargs: int,
-) -> Iterator[Chunk]:
+    content: IOFileLike, chunksize: int | None = None, *args: int, **kwargs: int
+) -> Iterator[AnyStr]:
     """
     Splits content into chunks by delegating to :func:`meza.fntools.chunk`.
 
@@ -116,15 +103,7 @@ def chunk(
         kwargs: Extra keyword arguments forwarded to meza.
 
     Yields:
-        Each chunk; a bare ``str``/``bytes`` for a file-like source (read via
-        ``.read``), or a ``list`` of characters or ints for a ``str``/``bytes``
-        source.
-
-    Examples:
-        >>> list(chunk("abcdef", 3))
-        [['a', 'b', 'c'], ['d', 'e', 'f']]
-        >>> list(chunk(b"abcdef", 3))
-        [[97, 98, 99], [100, 101, 102]]
+        Each chunk as read from the file-like source via ``.read``.
 
     """
     return _chunk(content, chunksize, *args, **kwargs)
@@ -162,15 +141,9 @@ def _chunk_content(
         ['ab', 'cd']
 
     """
-    if isinstance(content, str):
-        for raw in chunk(content, chunksize):
-            yield "".join(raw)
-    elif isinstance(content, TextIOBase):
-        yield from chunk(content, chunksize)
-    elif isinstance(content, bytes):
-        for raw in chunk(content, chunksize):
-            yield bytes(raw)
-    elif isinstance(content, BufferedIOBase):
+    if isinstance(content, str | bytes):
+        yield from sliced(content, chunksize or len(content) or 1)
+    elif isinstance(content, TextIOBase | BufferedIOBase):
         yield from chunk(content, chunksize)
     else:
         yield from content

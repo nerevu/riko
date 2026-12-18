@@ -28,6 +28,8 @@ from queue import SimpleQueue
 from types import GeneratorType
 from typing import TYPE_CHECKING, Literal, NoReturn, Self, overload
 
+from more_itertools import takewhile_inclusive, unique_everseen
+
 from ._exceptions import InvalidPipelineError, PipelineError
 from ._guards import (
     ASYNC_CLEANUP_MSG,
@@ -111,47 +113,6 @@ def gen_nested_mappings(value: object) -> Iterator[Mapping[str, object]]:
     elif is_known_sequence(value):
         for child in value:
             yield from gen_nested_mappings(child)
-
-
-@overload
-def unique_everseen[T](content: Iterable[T]) -> Iterator[T]: ...
-@overload
-def unique_everseen[T](
-    content: Iterable[T], keyfunc: Callable[[T], object]
-) -> Iterator[T]: ...
-def unique_everseen[T](
-    content: Iterable[T], keyfunc: Callable[[T], object] | None = None
-) -> Iterator[T]:
-    """
-    Deduplicates elements while preserving first-seen order.
-
-    With ``keyfunc``, two elements are duplicates when their stringified keys match;
-    without it, when the elements themselves match.
-
-    Args:
-        content: The source iterable.
-
-    Keyword Args:
-        keyfunc: Optional function producing a uniqueness key per element.
-
-    Yields:
-        Each element the first time its key is seen.
-
-    Examples:
-        >>> list(unique_everseen("ABBcCaD", str.lower))
-        ['A', 'B', 'c', 'D']
-        >>> list(unique_everseen([1, 1, 2, 3, 2]))
-        [1, 2, 3]
-
-    """
-    seen: set[object] = set()
-
-    for element in content:
-        key = element if keyfunc is None else str(keyfunc(element))
-
-        if key not in seen:
-            seen.add(key)
-            yield element
 
 
 def _get_value(
@@ -410,58 +371,18 @@ def betwix[T](
         ['C', 'D', 'E']
 
     """
-
-    def inc_takewhile(
-        predicate: Callable[[T], bool], _iter: Iterable[T]
-    ) -> Iterator[T]:
-        for x in _iter:
-            yield x
-
-            if not predicate(x):
-                break
-
     get_pred = lambda sentinel: lambda x: sentinel not in x
     pred = get_pred(stop)
     first = dropwhile(get_pred(start), iterable) if start else iterable
 
     if stop and inc:
-        last: Iterator[T] = inc_takewhile(pred, first)
+        last: Iterator[T] = takewhile_inclusive(pred, first)
     elif stop:
         last = takewhile(pred, first)
     else:
         last = iter(first)
 
     return last
-
-
-def partition[T](
-    predicate: Callable[[T], bool] | None, values: Iterable[T]
-) -> tuple[list[T], list[T]]:
-    """
-    Splits an iterable into matching and non-matching lists by a predicate.
-
-    Args:
-        predicate: The test applied to each element. ``None`` tests truthiness.
-        values: The source iterable.
-
-    Returns:
-        A ``(matching, non_matching)`` pair of lists, each preserving order.
-
-    Examples:
-        >>> partition(lambda n: n % 2 == 0, [1, 2, 3, 4])
-        ([2, 4], [1, 3])
-        >>> partition(None, [0, 1, "", "x"])
-        ([1, 'x'], [0, ''])
-
-    """
-    matching: list[T] = []
-    non_matching: list[T] = []
-    test = bool if predicate is None else predicate
-
-    for item in values:
-        (matching if test(item) else non_matching).append(item)
-
-    return matching, non_matching
 
 
 def gen_mismatches[V, K](

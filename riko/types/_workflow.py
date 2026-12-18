@@ -19,7 +19,6 @@ Examples:
 
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
 from itertools import chain
@@ -28,6 +27,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NewType, Required, TypedDict
 
 from attrs import define, field
+from more_itertools import map_reduce
 from typing_extensions import TypeIs
 
 from riko.base._funcutils import map_values
@@ -384,12 +384,7 @@ class WorkflowIndex:
     def _freeze_edges(
         self, key: Callable[[WorkflowEdge], NodeId]
     ) -> FrozenWorkflowEdgeCollection:
-        grouped: dict[NodeId, list[WorkflowEdge]] = defaultdict(list)
-
-        for edge in self.edges:
-            grouped[key(edge)].append(edge)
-
-        return freeze(grouped)
+        return freeze(map_reduce(self.edges, key))
 
     @cached_property
     def incoming(self) -> FrozenWorkflowEdgeCollection:

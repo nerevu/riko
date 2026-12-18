@@ -1137,7 +1137,7 @@ call. Malformed structure raises `InvalidPipelineError`; an empty node set is le
 Shared plumbing is reused, not reinvented: the legacy
 `_INPUT`/`_OUTPUT`/`_OTHER`/`output` tokens are `riko/base/_config` constants
 (`INPUT_PORT`/`OUTPUT_PORT`/`OTHER_PORT`/`OUTPUT_MODULE`) also consumed by `_normalize`;
-the module and edge splits use `partition` from `riko/base/_iterutils`. Tests:
+the module and edge splits use more-itertools' `partition`. Tests:
 `tests/public/test_workflow.py` plus module doctests.
 
 ## Subscription lifecycle — `subscribe` / `publish`

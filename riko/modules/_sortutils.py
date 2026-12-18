@@ -12,7 +12,6 @@ Attributes:
 
 from __future__ import annotations
 
-from collections import defaultdict
 from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping
 from datetime import UTC, date, tzinfo
 from datetime import datetime as dt
@@ -20,6 +19,8 @@ from decimal import Decimal
 from math import inf, isnan
 from time import struct_time
 from typing import TYPE_CHECKING, Literal, TypeVar
+
+from more_itertools import map_reduce
 
 from riko.base._guards import is_mapping
 from riko.base._logging import get_logger
@@ -345,9 +346,4 @@ def group_by[T: Mapping[str, object] | PrimitiveValue](
 
     """
     group_key = build_group_key(attr, default, ignore_case)
-    groups = defaultdict(list)
-
-    for item in content:
-        groups[group_key(item)].append(item)
-
-    return groups.items()
+    return map_reduce(content, group_key).items()
