@@ -288,6 +288,8 @@ def map_keys_and_values[K, V, RK, RV](
     Examples:
         >>> map_keys_and_values(str.lower, len, {"A": "xy", "b": ""})
         {'a': 2, 'b': 0}
+        >>> map_keys_and_values(str.lower, len, {"A": "xy", "b": None}, non_null=True)
+        {'a': 2}
 
     """
     if non_null:

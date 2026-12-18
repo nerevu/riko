@@ -155,6 +155,8 @@ GOLDEN_BYTES = {
     "none": (None, b'["none",null]'),
     "float": (1.0, b'["float","1.0"]'),
     "decimal": (Decimal("1.00"), b'["dec","1"]'),
+    "decimal-nan": (Decimal("NaN"), b'["dec","nan"]'),
+    "decimal-negative-infinity": (Decimal("-Infinity"), b'["dec","-inf"]'),
     "bytes": (b"\x00\xff", b'["bytes","00ff"]'),
     "list": ([1, 2], b'["list",[["int","1"],["int","2"]]]'),
     "tuple": ((1, 2), b'["tup",[["int","1"],["int","2"]]]'),
