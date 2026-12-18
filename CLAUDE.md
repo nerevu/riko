@@ -185,7 +185,8 @@ new permanent bullet here.
   stream's `buffer`. A *count* says how many things to create or take: plain `int`,
   never infinite, named for the thing counted (`worker_cnt`, `threads`, `count`,
   `stop`), never `limit` or `buffer`; a plural noun names the objects themselves. A
-  name implies its type.
+  name implies its type. The public `concurrency` setting is a bound under its
+  documented name.
 - **One-line conditional expressions only** — use `a if cond else b` only when it
   fits on one line; otherwise bind a named variable with a plain `if`/`else`
   statement and use the name. Never splice a multi-line conditional dict into a

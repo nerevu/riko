@@ -77,6 +77,7 @@ KEPT: dict[tuple[str, str], str] = {
     ("riko/base/_canonical.py", "_canon_struct_time"): "member of the _canon_* family",
     ("riko/cli/_gen_verbs.py", "_render_md"): "twin of _render_rst",
     ("riko/coercion/cast.py", "_cast_decimal"): "narrows cast_decimal for CAST_SWITCH",
+    ("riko/runtime/_export.py", "_has_byte_order"): "export is already at C90 9",
 }
 
 

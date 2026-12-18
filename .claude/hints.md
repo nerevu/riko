@@ -119,5 +119,5 @@ shape the change builds puts its `probe:` into the plan's tests. At verify, run
 `python .claude/skills/tidy/mistake_scan.py <changed files>` (it scans the lines
 changed since `HEAD`, untracked files whole) and check each lead against its class's
 `safe:` list before declaring done. A lead ruled safe gets a trailing
-`# mistake-ok: RMnnn` only when it would recur on every edit of that line; otherwise
+`# intentional: <class>` only when it would recur on every edit of that line; otherwise
 drop it.

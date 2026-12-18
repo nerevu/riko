@@ -98,7 +98,7 @@ CONTAINER_METHODS = frozenset(
 )
 SKIPPED_METHODS = re.compile(r"^(__\w+__|visit_\w+)$")
 KEPT = {
-    ("riko/bado/_concurrent.py", "window"): (
+    ("riko/bado/_map.py", "window"): (
         "batch size of the fixed-window helper the lazy ordered window replaces"
     )
 }
