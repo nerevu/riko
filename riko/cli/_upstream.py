@@ -18,7 +18,9 @@ runs the same checks after a successful upgrade and warns about each such check.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
+from contextlib import suppress
 from functools import partial
 from importlib.resources import files
 from inspect import GEN_CLOSED, getgeneratorstate
@@ -41,10 +43,12 @@ except ImportError:
     anyio = None
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import AsyncGenerator, Callable, Iterable
 
+    from anyio import TaskInfo
     from anyio.itertools import Chain
 
+type Batched = Callable[[Iterable[int], int], AsyncGenerator[tuple[int, ...]]]
 type UpstreamState = Literal["present", "fixed", "error", "skipped"]
 
 _ACTIONABLE: frozenset[UpstreamState] = frozenset({"fixed", "error"})
@@ -227,6 +231,30 @@ async def _probe_chain_aclose(chain: Chain) -> bool:
     return getgeneratorstate(tracked) == GEN_CLOSED
 
 
+async def _probe_batched_aclose(batched: Batched) -> bool:
+    """Checks that closing AnyIO's ``batched`` early closes its source."""
+    tracked = (number for number in range(4))
+    stream = batched(tracked, 2)
+    await anext(stream)
+    await stream.aclose()
+    return getgeneratorstate(tracked) == GEN_CLOSED
+
+
+async def _probe_pending_cancellation(get_current_task: Callable[[], TaskInfo]) -> bool:
+    """Checks that AnyIO sees a cancellation asyncio has already delivered."""
+    seen = False
+
+    with suppress(TimeoutError):
+        async with asyncio.timeout(0):
+            try:
+                await asyncio.sleep(1)
+            except asyncio.CancelledError:
+                seen = get_current_task().has_pending_cancellation()
+                raise
+
+    return seen
+
+
 def _probe_qualified_any() -> bool:
     """
     Checks that basedpyright's ``reportExplicitAny`` reports a qualified ``Any``.
@@ -267,6 +295,23 @@ def _run_chain_aclose() -> bool:
         raise RuntimeError("anyio not installed")
 
     return anyio.run(_probe_chain_aclose, anyio.itertools.chain)
+
+
+def _run_batched_aclose() -> bool:
+    """Runs the AnyIO ``batched`` probe in an event loop."""
+    if anyio is None:
+        raise RuntimeError("anyio not installed")
+
+    return anyio.run(_probe_batched_aclose, anyio.itertools.batched)
+
+
+def _run_pending_cancellation() -> bool:
+    """Runs the AnyIO pending cancellation probe in an asyncio event loop."""
+    if anyio is None:
+        raise RuntimeError("anyio not installed")
+
+    probe = _probe_pending_cancellation
+    return anyio.run(probe, anyio.get_current_task, backend="asyncio")
 
 
 CHECKS: tuple[UpstreamCheck, ...] = (
@@ -358,6 +403,20 @@ CHECKS: tuple[UpstreamCheck, ...] = (
         "chain_aclose_closes_the_iterable_it_is_reading",
         "anyio",
         _run_chain_aclose,
+        (AssertionError,),
+        anyio is not None,
+    ),
+    UpstreamCheck(
+        "batched_aclose_closes_its_source",
+        "anyio",
+        _run_batched_aclose,
+        (AssertionError,),
+        anyio is not None,
+    ),
+    UpstreamCheck(
+        "has_pending_cancellation_sees_a_delivered_cancel",
+        "anyio",
+        _run_pending_cancellation,
         (AssertionError,),
         anyio is not None,
     ),

@@ -37,10 +37,16 @@ from typing import (
 
 from attrs import define, fields_dict
 
-from riko.bado._aiterutils import aauto_close, as_async, async_iter, maybe_aclosing
-from riko.bado._concurrent import async_flat_map
+from riko.bado._aiterutils import (
+    aauto_close,
+    as_async,
+    async_flatten,
+    async_iter,
+    maybe_aclosing,
+)
+from riko.bado._map import gen_windows
 from riko.bado._util import amap_values, as_awaitable
-from riko.bado.itertools import materialize
+from riko.bado.itertools import alist, materialize
 from riko.base._dotdict import DotDict
 from riko.base._guards import (
     get_async_closer,
@@ -881,14 +887,16 @@ class _PreparedProcessor(_PreparedCall["processor[bool]"]):
 
         if is_streamlike(item):
 
-            async def gen_processed(value: ItemOrValue) -> AsyncStreamOf[ItemOrValue]:
+            async def collect(value: ItemOrValue) -> list[ItemOrValue]:
                 results = await self.arun_item(context, extra, value)
 
                 async with maybe_aclosing(as_async(results)) as stream:
-                    async for result in stream:
-                        yield result
+                    collected = await alist(stream)
 
-            processed = async_flat_map(gen_processed, as_async(item))
+                return collected
+
+            windows = gen_windows(collect, as_async(item))
+            processed = async_flatten(windows)
         else:
             call = self._start(typing.cast("ItemOrValue", item), context, **extra)  # noqa: TID251
 
@@ -1395,8 +1403,7 @@ class processor[B: bool](Module[B]):  # noqa: N801
             >>> wrapped_async_pipe = async_wrapper(async_pipe)
             >>>
             >>> async def main():
-            ...     result = await wrapped_async_pipe(item, **kwargs)
-            ...     print(next(result))
+            ...     return await wrapped_async_pipe(item, **kwargs)
             >>>
             >>> if is_sync:
             ...     print('say "hello world" three times!')

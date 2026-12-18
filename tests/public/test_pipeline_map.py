@@ -425,6 +425,15 @@ class TestAsyncPipelineMap:
         pipeline = Pipeline().map(_ascaled)
         assert [item async for item in pipeline(X_ROWS)] == [2, 4]
 
+    @pytest.mark.parametrize(
+        "execution", [{}, {"executor": "inline"}, {"concurrency": 2}]
+    )
+    @async_test
+    async def test_async_iteration_awaits_a_sync_callables_awaitable(self, execution):
+        mapped = Pipeline().map(_defer_scaled)
+        pipeline = mapped.with_execution(**execution)
+        assert [item async for item in pipeline(X_ROWS)] == [2, 4]
+
     @async_test
     async def test_async_iteration_runs_a_sync_callable(self):
         pipeline = Pipeline().map(len)

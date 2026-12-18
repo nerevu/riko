@@ -25,21 +25,25 @@ from __future__ import annotations
 from collections.abc import AsyncIterable
 from functools import partial
 from itertools import chain
+from time import monotonic
 from types import AsyncGeneratorType, GeneratorType
 from typing import TYPE_CHECKING, Self
 
+from more_itertools import unique_everseen
+
+from riko.base._config import settings
 from riko.base._guards import is_async_callable
 from riko.base._iterutils import (
+    CLOSE_STREAM_MSG,
     auto_close,
     gen_non_null,
     has_open_resource,
     raise_failures,
-    unique_everseen,
     warn_unclosed,
 )
 from riko.types._io import resolve_closer
 
-from ._backend import async_sleep, get_cancelled_exc_class, is_cancel_requested
+from ._backend import checkpoint, get_cancelled_exc_class, is_cancel_requested
 from ._util import maybe_async
 
 if TYPE_CHECKING:
@@ -59,10 +63,14 @@ if TYPE_CHECKING:
 
 
 async def _gen_paced[T](stream: Iterator[T], cooperative: bool) -> AsyncGenerator[T]:
-    """Streams a sync iterator's items and optionally pauses between yields."""
+    """Converts a sync stream and optionally yields control during long runs."""
+    interval = settings.yield_interval
+    yielded = monotonic()
+
     for item in stream:
-        if cooperative:
-            await async_sleep(0)
+        if cooperative and monotonic() - yielded >= interval:
+            await checkpoint()
+            yielded = monotonic()
 
         yield item
 
@@ -81,8 +89,8 @@ def async_iter[T](source: Iterable[T], cooperative: bool = False) -> aauto_close
         source: The sync iterable to wrap.
 
     Keyword Args:
-        cooperative: Yield control before item so concurrent tasks (e.g., a timeout) can
-            run (default: False).
+        cooperative: Yield control once ``RIKO_YIELD_INTERVAL`` seconds pass without
+            yielding so concurrent tasks (e.g., a timeout) can run (default: False).
 
     Returns:
         An async stream of each item of ``source`` in order.
@@ -108,7 +116,8 @@ def as_async[T](source: AnyIterable[T], cooperative: bool = False) -> AsyncStrea
         source: A sync or async iterable.
 
     Keyword Args:
-        cooperative: Yield control before each sync ``source`` item so concurrent tasks
+        cooperative: While reading a sync ``source``, yield control once
+            ``RIKO_YIELD_INTERVAL`` seconds pass without yielding so concurrent tasks
             (e.g., a timeout) can run (default: False).
 
     Returns:
@@ -140,9 +149,6 @@ def async_flatten[T](
 
     Closes ``source`` and the batch being read when the flattened stream is exhausted,
     closed early, or fails. A concurrent mapper's in-flight calls stop with it.
-
-    Use ``async_merge`` instead to drain concurrently when each batch is itself an async
-    iterable.
 
     Args:
         source: An async generator of batches.
@@ -227,7 +233,6 @@ class _AsyncChain:
 async def aclose_noting(
     close: Callable[[], Awaitable[object]],
     msg: str,
-    *,
     primary: BaseException | None = None,
 ) -> None:
     """
@@ -385,7 +390,7 @@ class aauto_close[T]:  # noqa: N801
             await self.aclose()
             raise
         except BaseException as primary:
-            await aclose_noting(self.aclose, "closing the stream", primary=primary)
+            await aclose_noting(self.aclose, CLOSE_STREAM_MSG, primary=primary)
             raise
 
         return item
@@ -408,8 +413,9 @@ class aauto_close[T]:  # noqa: N801
 
         Attempts closing even after a cancellation. Then propagates any remaining
         cancellations. Interrupts a closer that ``awaits`` before releasing. A sync
-        closer meant for a worker thread (``inline`` not set) can't start in a cancelled
-        scope. With ``start_soon``, it starts there instead. Otherwise, skips it.
+        closer meant for a worker thread (``inline`` not set) can't run in a cancelled
+        scope. With ``start_soon``, it runs it in a task of its own instead. Otherwise,
+        it skips it.
 
         Also skips what ``start_soon`` refuses (e.g., because its task group ended), and
         counts it as a closer that failed. To close gracefully, shield and bound the
@@ -452,7 +458,7 @@ class aauto_close[T]:  # noqa: N801
                 except BaseException as error:  # noqa: BLE001 (raised after the loop)
                     interrupted = error if interrupted is None else interrupted
 
-        raise_failures("closing the stream", *failures, primary=interrupted)
+        raise_failures(CLOSE_STREAM_MSG, *failures, primary=interrupted)
 
         if interrupted is not None:
             raise interrupted
@@ -506,7 +512,7 @@ class maybe_aclosing[T: Closable | AnyIterable[object]]:  # noqa: N801
     ) -> None:
         if (closer := resolve_closer(self.stream, is_async=True)) is not None:
             close = partial(maybe_async, closer)
-            await aclose_noting(close, "closing the stream", primary=error)
+            await aclose_noting(close, CLOSE_STREAM_MSG, primary=error)
 
 
 async_chain: _AsyncChain = _AsyncChain()

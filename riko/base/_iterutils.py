@@ -1,5 +1,5 @@
 """
-Iterable composition, fan-out, interleaving, pool mapping, and deduplication helpers.
+Iterable composition, fan-out, interleaving, and pool mapping helpers.
 
 Examples:
     Basic usage::
@@ -19,6 +19,8 @@ from __future__ import annotations
 import warnings
 from collections import deque
 from collections.abc import Collection
+from contextlib import contextmanager
+from contextvars import copy_context
 from functools import partial
 from inspect import isawaitable
 from itertools import chain, dropwhile, islice, takewhile
@@ -43,12 +45,14 @@ if TYPE_CHECKING:
     from collections.abc import (
         Awaitable,
         Callable,
+        Generator,
         Iterable,
         Iterator,
         Mapping,
         Sequence,
     )
     from concurrent.futures import Executor, Future
+    from contextvars import Context
     from logging import Logger
 
     from riko.types._io import Closable
@@ -58,6 +62,8 @@ if TYPE_CHECKING:
     from ._config import Limit
 
 logger: Logger = get_logger(__name__)
+
+CLOSE_STREAM_MSG = "closing the stream"
 
 
 def gen_instances[T](
@@ -674,6 +680,15 @@ def raise_stored(failure: BaseException) -> NoReturn:
         ... except OSError as error:
         ...     error.__cause__, error.__context__
         (None, TimeoutError('connection timed out'))
+        >>>
+        >>> try:
+        ...     try:
+        ...         raise ValueError("bad item")
+        ...     except ValueError:
+        ...         raise_stored(OSError("read failed"))
+        ... except OSError as error:
+        ...     error.__cause__, error.__context__
+        (None, None)
 
     """
     context = failure.__context__
@@ -681,8 +696,7 @@ def raise_stored(failure: BaseException) -> NoReturn:
     try:
         raise failure
     finally:
-        if context is not None:
-            failure.__context__ = context
+        failure.__context__ = context
 
 
 def raise_translated(error: BaseException | None, cause: BaseException) -> NoReturn:
@@ -760,8 +774,8 @@ def log_failures(
         if primary is None:
             logger.warning(f"{msg} failed", exc_info=failure)
         else:
-            primary.add_note(f"{msg} also failed: {failure!r}")
-            logger.warning(" ".join(primary.__notes__), exc_info=failure)
+            primary.add_note(note := f"{msg} also failed: {failure!r}")
+            logger.warning(note, exc_info=failure)
 
 
 @overload
@@ -773,7 +787,7 @@ def raise_failures(
     msg: str,
     *failures: Exception,
     primary: BaseException | None = None,
-    reraise: Literal[False] = ...,
+    reraise: bool = ...,
 ) -> None: ...
 def raise_failures(
     msg: str,
@@ -835,8 +849,66 @@ def raise_failures(
         raise_stored(primary)
 
 
+@contextmanager
+def raising_lone_failure() -> Generator[None]:
+    """
+    Raises an exception group's lone failure as itself with its own context.
+
+    Use this when, e.g., a task group's singular task failed. Several failures still
+    arrive together as an ``ExceptionGroup``. To always raise the first failure, use
+    ``raising_first_failure``.
+
+    Examples:
+        >>> with raising_lone_failure():
+        ...     raise ExceptionGroup("one", [ValueError("bad")])
+        Traceback (most recent call last):
+        ValueError: bad
+
+    """
+    try:
+        yield
+    except BaseExceptionGroup as group:
+        if len(group.exceptions) != 1:
+            raise
+
+        raise_stored(group.exceptions[0])
+
+
+@contextmanager
+def raising_first_failure(msg: str) -> Generator[None]:
+    """
+    Raises an exception group's first failure, with each other failure noted on it.
+
+    Use this where callers expect one error however many tasks failed. To keep several
+    failures together as a group, use ``raising_lone_failure``. Ignores groups holding
+    something other than an ``Exception`` (e.g., a cancellation).
+
+    Args:
+        msg: What caused the failures.
+
+    Raises:
+        Exception: The group's first failure.
+
+    Examples:
+        >>> group = ExceptionGroup("two", [ValueError("bad"), OSError("worse")])
+        >>>
+        >>> try:
+        ...     with raising_first_failure("mapping"):
+        ...         raise group
+        ... except ValueError as error:
+        ...     error.__notes__
+        ["mapping also failed: OSError('worse')"]
+
+    """
+    try:
+        yield
+    except ExceptionGroup as group:
+        first, *rest = group.exceptions
+        raise_failures(msg, *rest, primary=first, reraise=True)
+
+
 def close_noting(
-    close: Callable[[], object], msg: str, *, primary: BaseException | None = None
+    close: Callable[[], object], msg: str, primary: BaseException | None = None
 ) -> None:
     """
     Closes a resource and raises its failure unless given ``primary`` to note it on.
@@ -1042,7 +1114,7 @@ class auto_close[T]:  # noqa: N801
             self.close()
             raise
         except BaseException as primary:
-            close_noting(self.close, "closing the stream", primary=primary)
+            close_noting(self.close, CLOSE_STREAM_MSG, primary=primary)
             raise
 
         return item
@@ -1092,7 +1164,7 @@ class auto_close[T]:  # noqa: N801
                 except Exception as error:  # noqa: BLE001 (raised after the loop)
                     failures.append(error)
 
-        raise_failures("closing the stream", *failures)
+        raise_failures(CLOSE_STREAM_MSG, *failures)
 
 
 class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
@@ -1145,7 +1217,7 @@ class maybe_closing[T: Closable | AnyIterable[object]]:  # noqa: N801
         try:
             result = None if closer is None else closer()
         except Exception as failure:  # noqa: BLE001 (noted on the primary or re-raised)
-            raise_failures("closing the stream", failure, primary=error)
+            raise_failures(CLOSE_STREAM_MSG, failure, primary=error)
 
         if result is not None:
             require_value(result, ASYNC_CLEANUP_MSG)
@@ -1177,7 +1249,8 @@ def _close_read_ahead[R](futures: Iterable[Future[R]]) -> None:
             future.add_done_callback(_close_result)
 
 
-# Python 3.14: replace with `pool.map(func, source, buffersize=window)`
+# concurrent.futures.Executor.map (as of Python 3.14) leaves read-ahead results open on
+# an early close. Replace by passing buffersize=as_maxsize(buffer) once it closes them.
 def imap[T, R](
     pool: Executor, func: Callable[[T], R], source: Iterable[T], buffer: Limit
 ) -> Iterator[R]:
@@ -1253,14 +1326,38 @@ def imap_unordered[T, R](
         _close_read_ahead(pending)
 
 
+class InContext[T]:
+    """Reads and closes ``source`` in one ``contextvars`` context, on any thread."""
+
+    __slots__ = ("context", "source")
+
+    def __init__(self, context: Context, source: auto_close[T]) -> None:
+        self.context: Context = context
+        self.source: auto_close[T] = source
+
+    def __iter__(self) -> Self:
+        return self
+
+    def __next__(self) -> T:
+        return self.context.run(next, self.source)
+
+    def close(self) -> None:
+        """Closes ``source`` in the context it is read in."""
+        self.context.run(self.source.close)
+
+
 def _start_stream[T, S](func: Callable[[T], Iterable[S]], item: T) -> Iterable[S]:
     """
     Starts ``func(item)``'s stream by reading its first result.
 
     A lazy stream (e.g., a fetch) does no work until it is read. Inside a worker pool,
     this does that work on the worker instead of in the consumer. The consumer then
-    reads the rest. Closes an empty or failing stream right away. Returns collections as
-    is since they are already built (and can stay picklable).
+    reads the rest. Each read and the close run in one copy of the context ``func``
+    started in. A context variable set in one read stays set, and can be reset, in
+    the next.
+
+    Closes an empty or failing stream right away. Returns collections as is since they
+    are already built (and picklable).
 
     Returns:
         The stream, first result included, or the collection ``func`` returned.
@@ -1273,12 +1370,13 @@ def _start_stream[T, S](func: Callable[[T], Iterable[S]], item: T) -> Iterable[S
         [3]
 
     """
-    results = func(item)
+    context = copy_context()
+    results = context.run(func, item)
 
     if not isinstance(results, Collection):
         stream = auto_close(results)
-        rest = peek(stream, 1)[1]
-        results = auto_close(rest, stream)
+        rest = context.run(peek, stream, 1)[1]
+        results = auto_close(InContext(context, auto_close(rest, stream)))
 
     return results
 
@@ -1296,8 +1394,11 @@ def flat_map[T, S](
 
     Pulls the source no more than ``buffer`` items ahead. Mapped streams can share one
     pool and chain freely. Closing the resulting stream early cancels read-ahead work,
-    or closes its results once they finish. A worker reads only the first result of
-    each item's stream. It reads the rest as the resulting stream is read.
+    or closes its results once they finish.
+
+    A worker reads only the first result of each item's stream. The consumer's thread
+    reads the rest as the resulting stream is read. ``func``'s stream must not depend on
+    which thread reads it (e.g., thread-locals).
 
     Args:
         func: Returns the results for one item.

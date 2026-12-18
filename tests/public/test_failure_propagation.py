@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 from concurrent.futures.process import BrokenProcessPool
@@ -21,7 +22,7 @@ from riko.runtime._pipeline import Pipeline
 from tests import async_test
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterator
+    from collections.abc import AsyncIterator, Generator, Iterator
     from pathlib import Path
 
     from riko.types._streams import Item
@@ -45,15 +46,24 @@ _EXECUTIONS = {
     "thread-unordered": {"executor": "thread", "concurrency": 2, "ordered": False},
     "process": {"executor": "process", "concurrency": 2},
 }
+_DEFAULT_EXECUTIONS = {
+    "default": {},
+    "one": {"concurrency": 1},
+    "thread-default": {"executor": "thread"},
+}
+_ALL_EXECUTIONS = _EXECUTIONS | _DEFAULT_EXECUTIONS
 
 
 def _gen_seed(
-    *, fail_read: bool = False, fail_close: bool = False
+    *, fail_read: bool = False, fail_close: bool = False, cancel_read: bool = False
 ) -> Generator[Record]:
     try:
         for item in _SRC:
             if fail_read and item["x"] == 1:
                 raise InjectedError("seed")
+
+            if cancel_read and item["x"] == 1:
+                raise get_cancelled_exc_class()
 
             yield item
     except GeneratorExit:
@@ -87,6 +97,23 @@ async def _cancel_once(item: Record, **_: object) -> Record:
         raise get_cancelled_exc_class()
 
     return item
+
+
+async def _stall(item: Record, **_: object) -> Record:
+    await async_sleep(inf)
+    return item
+
+
+async def _read_under_timeout(stream: AsyncIterator[Record]) -> None:
+    async with asyncio.timeout(0.05):
+        await alist(stream)
+
+
+async def _read_until_cancelled(stream: AsyncIterator[Record]) -> None:
+    task = asyncio.create_task(alist(stream))
+    await async_sleep(0.05)
+    task.cancel()
+    await task
 
 
 def _die(item: Record, **_: object) -> Record:
@@ -131,7 +158,7 @@ def _build_pipeline(
             resource = Resource.from_factory(factory, cleanup=each)
             mapped = mapped.with_resource(name, resource)
 
-    return mapped.with_execution(**_EXECUTIONS[execution])
+    return mapped.with_execution(**_ALL_EXECUTIONS[execution])
 
 
 def _build_union(
@@ -180,13 +207,25 @@ def _gen_raised(error: BaseException) -> Iterator[BaseException]:
         yield error
 
 
+def _is_held_by_context(error: BaseException) -> bool:
+    """Whether ``error``'s context is a group that holds ``error`` itself."""
+    context = error.__context__
+    return isinstance(context, BaseExceptionGroup) and error in context.exceptions
+
+
 def _check_raised(
     error: BaseException,
     *required: str,
     kinds: tuple[type[BaseException], ...] = (InjectedError,),
 ) -> None:
-    """Checks ``error`` raises only ``kinds`` and loses no failure that fired."""
-    assert all(isinstance(raised, kinds) for raised in _gen_raised(error)), error
+    """
+    Checks ``error`` raises only ``kinds`` and loses no failure that fired.
+
+    A raised failure never has the group that held it as its context.
+    """
+    raised = list(_gen_raised(error))
+    assert all(isinstance(each, kinds) for each in raised), error
+    assert not any(_is_held_by_context(each) for each in raised), error
     assert {*required, *_FIRED} <= set(_gen_reachable_names(error)), error
 
 
@@ -275,12 +314,19 @@ DEAD_WORKERS = [
     pytest.param({"fail_close": True}, id="seed-close"),
 ]
 
-# A run whose mapped call cancels itself, alone and with a seed whose close fails.
+# A run whose mapped call cancels itself, alone and with a seed whose close fails, and
+# a run whose seed cancels itself while one item at a time is read.
 CANCELLED_CALLS = [
-    pytest.param(execution, seed, id=f"{case_id}-{execution}")
-    for case_id, seed in (("alone", {}), ("seed-close", {"fail_close": True}))
-    for execution in _EXECUTIONS
-    if execution != "process"
+    *(
+        pytest.param(execution, _cancel_once, seed, id=f"{case_id}-{execution}")
+        for case_id, seed in (("alone", {}), ("seed-close", {"fail_close": True}))
+        for execution in _ALL_EXECUTIONS
+        if execution != "process"
+    ),
+    *(
+        pytest.param(execution, _keep, {"cancel_read": True}, id=f"seed-{execution}")
+        for execution in ("inline", "one")
+    ),
 ]
 
 # A run its caller cancels whose resource cleanup or seed close fails.
@@ -292,6 +338,16 @@ CANCELLED_RUNS = [
     )
     for execution in _EXECUTIONS
     if execution != "process"
+]
+
+# A run its caller ends with an asyncio timeout or task cancel while its call waits.
+NATIVELY_CANCELLED_RUNS = [
+    pytest.param(execution, read, kind, id=f"{case_id}-{execution}")
+    for case_id, read, kind in (
+        ("timeout", _read_under_timeout, TimeoutError),
+        ("cancel", _read_until_cancelled, asyncio.CancelledError),
+    )
+    for execution in ("default", "one", "inline", "thread")
 ]
 
 # A union of independent sources whose first or last source fails to open, alone and
@@ -420,6 +476,16 @@ class TestAsyncFailurePropagation:
         assert raised == reachable, error
         assert all(f"InjectedError('{name}')" in caplog.text for name in logged)
 
+    @pytest.mark.parametrize(("execution", "read", "kind"), NATIVELY_CANCELLED_RUNS)
+    @async_test
+    async def test_a_native_cancellation_reaches_the_caller(
+        self, execution, read, kind
+    ):
+        pipeline = _build_pipeline(execution, _stall)
+
+        with pytest.raises(kind):
+            await read(pipeline(_gen_seed()))
+
     @pytest.mark.parametrize(
         ("execution", "build", "seed", "required"), ASYNC_DRAINED_FAILURES
     )
@@ -434,10 +500,12 @@ class TestAsyncFailurePropagation:
 
         _check_raised(caught.value, *required)
 
-    @pytest.mark.parametrize(("execution", "seed"), CANCELLED_CALLS)
+    @pytest.mark.parametrize(("execution", "fn", "seed"), CANCELLED_CALLS)
     @async_test
-    async def test_a_call_cancelled_from_within_fails_the_run(self, execution, seed):
-        pipeline = _build_pipeline(execution, _cancel_once)
+    async def test_a_call_cancelled_from_within_fails_the_run(
+        self, execution, fn, seed
+    ):
+        pipeline = _build_pipeline(execution, fn)
 
         with pytest.raises(CancelledCallError) as caught:
             await alist(pipeline(_gen_seed(**seed)))

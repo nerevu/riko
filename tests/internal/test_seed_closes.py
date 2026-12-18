@@ -449,7 +449,7 @@ class _AwaitingCloseSeed:
 
 class TestAsyncSeedClose:
     @async_test
-    async def test_a_cancelled_open_block_lets_the_seed_finish_closing(self) -> None:
+    async def test_a_cancelled_open_block_does_not_cancel_the_seed_close(self) -> None:
         log: list[str] = []
 
         with fail_after(1), CancelScope() as scope:
@@ -461,7 +461,7 @@ class TestAsyncSeedClose:
         assert log == ["aclose-start", "released"]
 
     @async_test
-    async def test_a_stuck_seed_close_ends_at_the_shutdown_timeout(self) -> None:
+    async def test_a_stuck_seed_close_is_cut_off_at_the_shutdown_timeout(self) -> None:
         log: list[str] = []
         pipeline = Pipeline().with_execution(shutdown_timeout=0.05)
         seed = _AwaitingCloseSeed(log, wait=60)

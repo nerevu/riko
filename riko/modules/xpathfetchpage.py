@@ -73,6 +73,16 @@ async def async_parser(
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
+        >>> xml_url = get_path("ouseful.xml")
+        >>> xml_conf = {"url": xml_url, "xpath": "/rss/channel/item"}
+        >>> xml_objconf = Objectify(xml_conf)
+        >>> xml_args = (None, None, xml_objconf)
+        >>> html_url = get_path("sciencedaily.html")
+        >>> html_conf = {"url": html_url, "xpath": "/html/head/title"}
+        >>> html_objconf = Objectify(html_conf)
+        >>> html_args = (None, None, html_objconf)
+        >>> kwargs = {"stream": {}}
+        >>>
         >>> async def main():
         ...     xml_url = get_path("ouseful.xml")
         ...     xml_conf = {"url": xml_url, "xpath": "/rss/channel/item"}

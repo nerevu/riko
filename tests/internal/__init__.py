@@ -18,7 +18,7 @@ Index (file, then the subjects it owns, in file order):
                               ConfigCodegen, GenerateUserAgents, WorkflowProbes,
                               ImportSurface, GenerateVerbTables, GenerateApiSurface
     test_concurrency.py       RunPickledItem, SyncPolicy, PoolMapping, PoolLifetime,
-                              MappingParity, ThreadBudget
+                              MappingParity
     test_definitions.py       FrozenDict, Resource, ResourceFreezing, WorkflowFields,
                               NormalizeInternals, ParsePort, RawWorkflowFields,
                               PipelineDefinitionFields, WriteOperation, NormalizeTarget,
@@ -28,7 +28,7 @@ Index (file, then the subjects it owns, in file order):
                               LiteralLint
     test_driver.py            Driver, StartCloser, Entry, LeafHost
     test_execution.py         SyncExecution, ResultEnvelopes, NodeProvenance,
-                              BuildEnvelopeStream
+                              BuildEnvelopeStream, ItemThreadLimit
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
                               PreparedCall, PreparedNode
     test_fan_in.py            FanIn
@@ -58,10 +58,11 @@ Index (file, then the subjects it owns, in file order):
                               CompositeStore, ResolvedWorkflow, TargetRegistry
     test_resources.py         ResourceAcquisition, ResourceView
     test_seed_closes.py       SeedClose
-    test_stream_helpers.py    AsyncMap, AsyncReduce, AutoClose, RequireCloser,
-                              AsyncMapStream, AsyncFlatMap, AsyncMerge, GatherResults
+    test_stream_helpers.py    AsyncMap, CoopReduce, CooperativeYields, LogFailures,
+                              AutoClose, RequireCloser, AsyncMapStream, AsyncFlatMap
     test_suite_layout.py      GenerateTierIndex, TestsLint, Timeouts, DoctestSkips
     test_tee.py               Tee
+    test_thread_budget.py     ThreadBudget
     test_values.py            CanonicalBytes, Digest, IdentityAccumulator, Metadata,
                               ItemEnvelope, FeedResult, ReprCache, CastDatetime,
                               CastValue, OverloadTypes, ResolveCastType, DefItemgetter,

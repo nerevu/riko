@@ -13,10 +13,10 @@ Index (file, then the subjects it owns, in file order):
     test_module_close.py           ModuleClose
     test_modules.py                Input, Filter, Datebuilder, Itembuilder, Rename,
                                    Regex, Subelement, Hash, Uniq, Slugify, Strtransform,
-                                   Join, Union, Sort, Count, Sum, Receive, Send,
-                                   AsyncAggregate, Udf, RequiredOperands, ListModules,
-                                   ModuleMetadata, Processor, AsyncOperator,
-                                   EnumMemberName, GenerateModuleNames
+                                   Join, Union, Sort, Count, Sum, KeyedReducers,
+                                   Receive, Send, AsyncAggregate, Udf, RequiredOperands,
+                                   ListModules, ModuleMetadata, Processor,
+                                   AsyncOperator, EnumMemberName, GenerateModuleNames
     test_pipeline.py               PipelineConstruction, PipelineChaining,
                                    ModuleNameEnum, PipelineIteration, OutputParity,
                                    PipelineReiteration, AsyncSourceAdapter, AsyncMap,

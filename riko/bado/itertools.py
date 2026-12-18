@@ -9,8 +9,7 @@ The helpers come in two families, categorized by their prefix:
     concurrency: ``alist``, ``amap``, ``aiter_sentinel``, ``aauto_close``.
 
   - ``async_<name>`` helper: has no same-named sync twin and adds async machinery. E.g.,
-    awaiting a reducer (``async_reduce``) or adapting a sync iterable (``async_iter``).
-    The concurrent mappers and merger live in ``riko.bado._concurrent``.
+    adapting a sync iterable (``async_iter``).
 
 Examples:
     Basic usage::
@@ -26,25 +25,18 @@ Examples:
 from __future__ import annotations
 
 import typing
+from time import monotonic
 from typing import TYPE_CHECKING, overload
 
+from riko.base._config import settings
 from riko.base._logging import get_logger
 from riko.base._sentinels import MISSING, MissingType, is_missing_type
 
 from ._aiterutils import aauto_close, as_async, async_flatten, async_iter
-from ._backend import checkpoint
-from ._util import maybe_async
+from ._backend import checkpoint, islice
 
 if TYPE_CHECKING:
-    from collections.abc import (
-        AsyncGenerator,
-        AsyncIterable,
-        AsyncIterator,
-        Awaitable,
-        Callable,
-        Iterable,
-        Iterator,
-    )
+    from collections.abc import AsyncIterable, Awaitable, Callable, Iterable, Iterator
     from logging import Logger
 
     from riko.types._streams import AnyIterable, AsyncStreamOf
@@ -99,17 +91,6 @@ def amap[T, S](func: Callable[[T], S], source: AsyncIterable[T]) -> aauto_close[
     return aauto_close((func(item) async for item in stream), stream)
 
 
-async def _gen_sliced[T](stream: AsyncIterator[T], stop: int) -> AsyncGenerator[T]:
-    """Streams at most ``stop`` items of an async iterator."""
-    for _ in range(stop):
-        item = await anext(stream, MISSING)
-
-        if isinstance(item, MissingType):
-            break
-
-        yield item
-
-
 def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     """
     Takes the first ``stop`` items of an async ``source`` lazily.
@@ -125,6 +106,9 @@ def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
     Returns:
         An async stream of at most ``stop`` items, in source order.
 
+    Raises:
+        ValueError: On the first read if ``stop`` is negative.
+
     Examples:
         >>> from riko import as_async, run
         >>>
@@ -133,7 +117,7 @@ def aislice[T](source: AsyncIterable[T], stop: int) -> aauto_close[T]:
 
     """
     stream = aiter(source)
-    return aauto_close(_gen_sliced(stream, stop), stream)
+    return aauto_close(islice(stream, stop), stream)
 
 
 # anyio.itertools (as of AnyIO 4.16) has no collector for sync and async iterables.
@@ -243,9 +227,9 @@ def _resolve_seed(items: Iterator[object], initial: object) -> object:
     return seed
 
 
-# anyio.functools.reduce (as of AnyIO 4.16) takes only an awaitable reducer and
-# checkpoints once per call, not after each step. Replace once it takes a sync reducer
-# and checkpoints between steps.
+# anyio.functools.reduce (as of AnyIO 4.16) takes only an awaitable reducer and never
+# yields between steps. Replace once it takes a sync reducer and yields during long
+# reductions.
 @overload
 async def coop_reduce[T, S](
     func: Callable[[T, S], T], source: Iterable[S], initial: T
@@ -258,10 +242,11 @@ async def coop_reduce(
     func: Func[object], source: Iterable[object], initial: object = MISSING
 ) -> object:
     """
-    Reduces ``source`` with a sync ``func`` while yielding control between steps.
+    Reduces ``source`` with a sync ``func`` while yielding control during long runs.
 
-    Use ``async_reduce`` instead when ``func`` is async. This one checkpoints after each
-    sync step so concurrent tasks (e.g., a timeout) can run.
+    Use ``anyio.functools.reduce`` instead when ``func`` is async. This one yields to
+    the event loop once ``RIKO_YIELD_INTERVAL`` seconds pass without yielding. Allows
+    concurrent tasks (e.g., a timeout) to run without a yield after every step.
 
     Args:
         func: A two-argument reducer, e.g. ``lambda x, y: x + y``.
@@ -286,72 +271,17 @@ async def coop_reduce(
     """
     items = iter(source)
     value = _resolve_seed(items, initial)
+    interval = settings.yield_interval
+    yielded = monotonic()
 
     for item in items:
+        if monotonic() - yielded >= interval:
+            await checkpoint()
+            yielded = monotonic()
+
         value = func(value, item)
-        await checkpoint()
 
     return value
-
-
-async def _reduce_seeded(
-    func: Func[object], items: Iterator[object], initial: object
-) -> object:
-    """Reduces ``items`` from ``initial`` or the first ``items``."""
-    value = _resolve_seed(items, initial)
-
-    for item in items:
-        value = await maybe_async(func, value, item)
-
-    return value
-
-
-# anyio.functools.reduce (as of AnyIO 4.16) takes only an awaitable reducer, not one
-# that returns a plain value. Replace once it accepts both.
-@overload
-def async_reduce[T, S](
-    func: Callable[[T, S], T | Awaitable[T]], source: Iterable[S], initial: T
-) -> Awaitable[T]: ...
-@overload
-def async_reduce[T](
-    func: Callable[[T, T], T | Awaitable[T]],
-    source: Iterable[T],
-    initial: MissingType = ...,
-) -> Awaitable[T]: ...
-def async_reduce(
-    func: Func[object], source: Iterable[object], initial: object = MISSING
-) -> Awaitable[object]:
-    """
-    Reduces ``source`` with ``func`` and awaits each awaitable result.
-
-    Use ``coop_reduce`` instead for a sync ``func`` over a large ``source``. This one
-    never yields control between sync steps.
-
-    Args:
-        func: A two-argument sync or async reducer.
-        source: The items to reduce.
-
-    Keyword Args:
-        initial: Starting accumulator value, ``None`` included. When omitted, consumes
-            the first item as the starting value.
-
-    Returns:
-        The final accumulated value.
-
-    Raises:
-        TypeError: When awaited, if ``source`` is empty and no ``initial`` is given.
-
-    Examples:
-        >>> from riko import run
-        >>>
-        >>> async def add(x, y):
-        ...     return x + y
-        >>>
-        >>> run(async_reduce, add, range(5))
-        10
-
-    """
-    return _reduce_seeded(func, iter(source), initial)
 
 
 __all__ = [
@@ -363,7 +293,6 @@ __all__ = [
     "as_async",
     "async_flatten",
     "async_iter",
-    "async_reduce",
     "coop_reduce",
     "materialize",
 ]

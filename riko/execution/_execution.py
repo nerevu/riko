@@ -9,6 +9,7 @@ scope a run's acquired resources and adapted work.
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections import Counter
 from contextlib import (
     AsyncExitStack,
@@ -20,7 +21,7 @@ from contextlib import (
 from contextvars import ContextVar
 from functools import partial
 from inspect import iscoroutine
-from typing import TYPE_CHECKING, Any, ClassVar, Never, Self, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Never, Self, overload
 
 from attrs import Factory, define, field
 
@@ -30,7 +31,7 @@ from riko.bado._util import async_runner, asyncify
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
 from riko.base._funcutils import map_values, resolve_default
-from riko.base._iterutils import log_failures, maybe_closing
+from riko.base._iterutils import log_failures, maybe_closing, raise_failures
 from riko.definitions._context import Context
 from riko.definitions._settings import DEF_EXECUTION_SETTINGS, ExecutionSettings
 from riko.types._streams import is_item_or_iterable
@@ -47,6 +48,7 @@ if TYPE_CHECKING:
     from contextlib import AbstractAsyncContextManager, AbstractContextManager
 
     from anyio import CapacityLimiter as Limiter
+    from anyio import TaskInfo
     from anyio.from_thread import BlockingPortal
     from anyio.lowlevel import RunVar
 
@@ -65,9 +67,13 @@ type SyncExecSteps[T] = dict[PortKey, list[EnvelopeStream[T]]]
 type AsyncExecSteps[T] = dict[PortKey, list[AsyncEnvelopeStream[T]]]
 type Acquisition[T] = Acquired[T] | FailedAcquisition
 type Acquisitions = dict[Resource[Any], Acquisition[Any]]
+type _Borrower = TaskInfo | _BaseExecution[ExitStack[bool]]
 
 _budgets: RunVar[_ThreadBudget] | None = (
     None if lowlevel is None else lowlevel.RunVar("node_threads")
+)
+_item_limiters: RunVar[Limiter] | None = (
+    None if lowlevel is None else lowlevel.RunVar("item_threads")
 )
 _enclosing: ContextVar[_Reservation | None] = ContextVar(
     "enclosing_reservation", default=None
@@ -194,74 +200,23 @@ class FailedAcquisition:
 
 
 @define(eq=False)
-class _ThreadBudget:
-    """
-    Shares one event loop's node threads among the executions running on it.
-
-    A run takes every thread it may hold at once before it reads anything. No run waits
-    for a thread while holding threads another run is waiting for. Named after AnyIO's
-    ``CapacityLimiter``, whose tokens are node threads here. ``borrowed_tokens`` counts
-    the threads each borrower (a task or an execution) holds.
-    """
-
-    total_tokens: int
-    available_tokens: int = field(
-        default=Factory(lambda self: self.total_tokens, takes_self=True), init=False
-    )
-    borrowed_tokens: Counter[object] = field(factory=Counter, init=False)
-    _released: Event = field(factory=Event, init=False)
-
-    async def acquire_on_behalf_of(
-        self, count: int, borrower: object, loop_budget: _ThreadBudget | None = None
-    ) -> _Reservation:
-        """
-        Waits until ``count`` node threads are free, then takes them all at once.
-
-        Args:
-            count: The number of node threads to take.
-            borrower: What holds the threads.
-
-        Keyword Args:
-            loop_budget: The event loop's budget the threads count against (default:
-                this budget).
-
-        """
-        while count and self.available_tokens < count:
-            await self._released.wait()
-
-        self.available_tokens -= count
-        self.borrowed_tokens += Counter({borrower: count})
-        return _Reservation(self, count, borrower, resolve_default(loop_budget, self))
-
-    def release_on_behalf_of(self, count: int, borrower: object) -> None:
-        """Gives back ``count`` node threads and wakes the runs waiting for them."""
-        self.available_tokens += count
-        self.borrowed_tokens -= Counter({borrower: count})
-        released, self._released = self._released, Event()
-        released.set()
-
-
-@define(eq=False)
-class _Reservation:
+class _Reservation(ABC):
     """
     The node threads one run holds until its output stream closes.
 
     Attributes:
+        ``budget``: The reserving event loop's budget. A run nested inside this one
+            borrows from it only when they share the same event loop.
+
         ``limiter``: caps the run's node threads at the number it reserved. Is built on
-            the event loop that reserves it.
-
-        ``loop_budget``: The ``limiter`` reserving event loop's budget. The threads
-            count against it even when they are borrowed from another reservation.
-
-        ``lendable``: What a run started in this reservation's ``lending_threads``
-            block on the same event loop borrows from (when its threads fit there).
+            the event loop that reserves it. A run started in this reservation's
+            ``lending_threads`` block on the same event loop borrows the threads it has
+            free.
 
     """
 
     budget: _ThreadBudget
     count: int
-    borrower: object
-    loop_budget: _ThreadBudget
     released: bool = field(default=False, init=False)
     limiter: Limiter = field(
         init=False,
@@ -269,16 +224,16 @@ class _Reservation:
             lambda self: CapacityLimiter(max(self.count, 1)), takes_self=True
         ),
     )
-    lendable: _ThreadBudget = field(
-        init=False,
-        default=Factory(lambda self: _ThreadBudget(self.count), takes_self=True),
-    )
+
+    @abstractmethod
+    def _give_back(self) -> None:
+        """Gives the threads back to where they came from."""
 
     def release(self) -> None:
-        """Gives the threads back to the budget. A repeated call does nothing."""
+        """Gives the threads back. A repeated call does nothing."""
         if not self.released:
             self.released = True
-            self.budget.release_on_behalf_of(self.count, self.borrower)
+            self._give_back()
 
     def __enter__(self) -> Self:
         return self
@@ -289,8 +244,85 @@ class _Reservation:
         self.release()
 
 
+@define(eq=False)
+class _TopLevelReservation(_Reservation):
+    """Threads taken from a run's event loop's budget."""
+
+    borrower: _Borrower
+
+    def _give_back(self) -> None:
+        self.budget.release_on_behalf_of(self.count, self.borrower)
+
+
+@define(eq=False)
+class _NestedReservation(_Reservation):
+    """
+    Threads taken from a nested run's parent run's ``limiter``.
+
+    Lowers ``lender``'s total by ``count`` until the reservation is released.
+    """
+
+    lender: Limiter
+
+    @classmethod
+    def from_lender(cls, lender: Limiter, count: int, budget: _ThreadBudget) -> Self:
+        """Builds a reservation that takes ``count`` free threads from ``lender``."""
+        lender.total_tokens -= count
+        return cls(budget, count, lender)
+
+    def _give_back(self) -> None:
+        self.lender.total_tokens += self.count
+
+
+@define(eq=False)
+class _ThreadBudget:
+    """
+    Caps how many node threads the runs on one event loop may reserve between them.
+
+    Like ``anyio.CapacityLimiter``, but a borrower takes several tokens (here, threads)
+    at once, all or none, which no AnyIO or stdlib primitive does. Holds no threads,
+    only counts. A run reserves every thread it may need at once, before it reads
+    anything. Two runs then can't deadlock by each holding threads the other needs.
+
+    A borrower (i.e., task that starts a run, or a synchronous execution) reserves
+    threads. ``reserved_threads`` counts the threads each borrower has reserved.
+    """
+
+    total_threads: int
+    available_threads: int = field(
+        default=Factory(lambda self: self.total_threads, takes_self=True), init=False
+    )
+    reserved_threads: Counter[_Borrower] = field(factory=Counter, init=False)
+    _released: Event = field(factory=Event, init=False)
+
+    async def acquire_on_behalf_of(
+        self, count: int, borrower: _Borrower
+    ) -> _TopLevelReservation:
+        """
+        Waits until ``count`` node threads are free, then takes them all at once.
+
+        Args:
+            count: The number of node threads to take.
+            borrower: What holds the threads.
+
+        """
+        while count > 0 and self.available_threads < count:
+            await self._released.wait()
+
+        self.available_threads -= count
+        self.reserved_threads += Counter({borrower: count})
+        return _TopLevelReservation(self, count, borrower)
+
+    def release_on_behalf_of(self, count: int, borrower: _Borrower) -> None:
+        """Gives back ``count`` node threads and wakes the runs waiting for them."""
+        self.available_threads += count
+        self.reserved_threads -= Counter({borrower: count})
+        released, self._released = self._released, Event()
+        released.set()
+
+
 def _resolve_thread_budget() -> _ThreadBudget:
-    """Finds the running event loop's node-thread budget and starts it on first use."""
+    """Resolves the running event loop's node-thread budget."""
     if _budgets is None:
         raise RuntimeError("anyio is required to run async executions")
     elif (budget := _budgets.get(None)) is None:
@@ -298,6 +330,23 @@ def _resolve_thread_budget() -> _ThreadBudget:
         _budgets.set(budget)
 
     return budget
+
+
+def resolve_item_limiter() -> Limiter:
+    """
+    Resolves the running event loop's limiter on per-item worker-thread calls.
+
+    Sized by ``RIKO_ITEM_THREAD_LIMIT``. Per-item sync calls in an async run share it,
+    apart from AnyIO's default limiter. A call that starts its own worker-thread call
+    never waits on a thread the per-item calls hold.
+    """
+    if _item_limiters is None:
+        raise RuntimeError("anyio is required to run async executions")
+    elif (limiter := _item_limiters.get(None)) is None:
+        limiter = CapacityLimiter(config.item_thread_limit)
+        _item_limiters.set(limiter)
+
+    return limiter
 
 
 def _event_sink[S: (ExitStack[bool], AsyncExitStack[bool])](
@@ -386,6 +435,39 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
         else:
             self._cleanup_errors.append(failure)
 
+    @overload
+    def _report_cleanup_errors(
+        self, primary: BaseException, *, reraise: Literal[True]
+    ) -> Never: ...
+    @overload
+    def _report_cleanup_errors(
+        self, primary: BaseException | None, *, reraise: Literal[False] = ...
+    ) -> None: ...
+    def _report_cleanup_errors(
+        self, primary: BaseException | None, *, reraise: bool = False
+    ) -> None:
+        """
+        Reports the saved cleanup failures once the execution shuts down.
+
+        Args:
+            primary: The error that stays primary, if any.
+
+        Keyword Args:
+            reraise: Whether to raise ``primary`` after noting failures (default:
+                False).
+
+        Raises:
+            BaseException: ``primary``, when ``reraise`` is True.
+            Exception: The cleanup failure, when there is one and no ``primary``.
+
+            ExceptionGroup: The cleanup failures, when there are several and no
+                ``primary``.
+
+        """
+        self._reported, failures = True, self._cleanup_errors
+        _reraise = reraise and primary is not None
+        raise_failures(SHUTDOWN_MSG, *failures, primary=primary, reraise=_reraise)
+
     @contextmanager
     def _record_cleanup_errors(self) -> Generator[None]:
         """
@@ -436,17 +518,18 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
         return await asyncify(func, *args, **kwargs)
 
     async def _reserve_threads(
-        self, demand: int, output: OutputName, borrower: object
+        self, demand: int, output: OutputName, borrower: _Borrower
     ) -> _Reservation:
         """
         Reserves every node thread a run may hold at once before it reads anything.
 
         A run nested inside another run on the same event loop (e.g. as a stored
-        workflow) holds its threads in the parent run's borrower. The child run borrows
-        its threads from the parent run's reservation when it has enough. It never waits
-        there for them.
+        workflow) borrows all its threads at once from the parent run. It can take only
+        the parent's free threads (those which neither the parent's own nodes nor other
+        child runs hold). It never waits for them, and never takes them from the event
+        loop's budget.
 
-        Otherwise, it takes threads from the event loop's budget. There it waits while
+        Any other run takes threads from the event loop's budget. There it waits while
         other borrowers hold them. Each event loop has its own budget. A synchronous run
         inside a sync-only module runs on an event loop of its own, so it never borrows
         from or waits on the enclosing run's threads.
@@ -454,7 +537,9 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
         Args:
             demand: The max number of node threads the run may hold at once.
             output: The name of the workflow output being run.
-            borrower: What holds the threads: the task that starts the run/execution.
+
+            borrower: The task that holds the threads and starts the run or synchronous
+                execution.
 
         Returns:
             The run's reservation. It is released when its output stream closes or the
@@ -462,50 +547,38 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
 
         Raises:
             InvalidPipelineError: If ``demand`` exceeds the event loop's node-thread
-                budget, or what the borrower's open output streams leave free.
+                budget, what the borrower's open output streams leave free, or (for a
+                nested run) what the parent run's reservation has free.
 
         """
-        budget, outer = _resolve_thread_budget(), _enclosing.get()
-
-        if outer is None or outer.loop_budget is not budget:
-            enclosing, _borrower = None, borrower
-        else:
-            enclosing, _borrower = outer, outer.borrower
-
-        held, total = budget.borrowed_tokens[_borrower], budget.total_tokens
+        budget, enclosing = _resolve_thread_budget(), _enclosing.get()
         kind = "an async" if self.is_async else "a synchronous"
+        lead = f"workflow output {output!r} may hold {demand} threads at once for "
+        lead += f"modules without {kind} implementation"
 
-        if enclosing is not None and demand <= enclosing.lendable.available_tokens:
-            lender = enclosing.lendable
+        held, total = budget.reserved_threads[borrower], budget.total_threads
+        reservation: _Reservation
+
+        if enclosing is not None and enclosing.budget is budget:
+            free = enclosing.limiter.available_tokens if enclosing.count > 0 else 0
+
+            if demand > free:
+                msg = f"{lead}, but it runs inside another run that has only {free} of "
+                msg += "its reserved threads free. A nested run uses only those."
+                raise InvalidPipelineError(msg)
+
+            args = (enclosing.limiter, demand, budget)
+            reservation = _NestedReservation.from_lender(*args)
         elif demand > total:
-            msg = (
-                f"workflow output {output!r} may hold {demand} threads at once for "
-                f"modules without {kind} implementation. The node-thread budget is "
-                f"{total}. Raise RIKO_NODE_THREADS, or shorten the chain of such "
-                "modules."
-            )
-            raise InvalidPipelineError(msg)
-        elif held + demand > total and enclosing is None:
-            msg = (
-                f"workflow output {output!r} may hold {demand} threads at once for "
-                f"modules without {kind} implementation. The caller's open output "
-                f"streams already hold {held} of the node-thread budget of {total}. "
-                "Close them first, or raise RIKO_NODE_THREADS."
-            )
+            msg = f"{lead}, over the node-thread budget of {total}. Raise "
+            msg += "RIKO_NODE_THREADS, or shorten the chain of such modules."
             raise InvalidPipelineError(msg)
         elif held + demand > total:
-            msg = (
-                f"workflow output {output!r} runs inside another run, for example as a "
-                f"nested stored workflow. It may hold {demand} threads at once, but "
-                f"its parent's open output streams already hold {held} of the "
-                f"node-thread budget of {total}. It cannot wait for threads its parent "
-                "holds, so raise RIKO_NODE_THREADS."
-            )
-            raise InvalidPipelineError(msg)
+            msg = f"{lead}, but the caller's open output streams already hold {held} of"
+            msg += f" the node-thread budget of {total}. Close them first, or raise "
+            raise InvalidPipelineError(msg + "RIKO_NODE_THREADS.")
         else:
-            lender = budget
-
-        reservation = await lender.acquire_on_behalf_of(demand, _borrower, budget)
+            reservation = await budget.acquire_on_behalf_of(demand, borrower)
 
         if demand:
             try:

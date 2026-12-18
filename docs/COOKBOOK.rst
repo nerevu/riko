@@ -1213,6 +1213,11 @@ Keep the following execution behaviors in mind:
   ``RIKO_BRANCH_BUFFER`` items (1024 by default) behind its siblings. A run that falls
   further behind fails (see `Splitting into branches`_). To replace a pipeline run's
   cap, call ``with_execution(overrides={"branch_buffer": …})``.
+- In an async run, a module that applies its rules one after another (e.g., ``rename``,
+  ``regex``, ``sort``) lets other tasks, such as a ``timeout``, run once
+  ``RIKO_YIELD_INTERVAL`` seconds pass (``0.001`` by default). Raising it to ``0.005``
+  speeds up a multi-rule ``sort`` of a large ``stream`` by a few percent, but a
+  ``timeout`` may then fire up to 5 ms late.
 - ``publish``/``subscribe`` raise ``NotImplementedError`` until local subscriptions land
   (see `Fanning out a stream`_).
 - Don't infer that parallel execution is faster. Measure the actual workload;

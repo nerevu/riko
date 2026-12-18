@@ -366,7 +366,9 @@ class PipelineDefinition(Generic[T_co]):  # noqa: UP046
 
             concurrency: Max number of items a module can work on at once across the
                 whole run. Shared by every item-wise (loopable) node. ``"auto"`` sizes
-                it based on the machine. Default: None, i.e., sequential processing.
+                it based on the machine. ``math.inf`` sets no limit on an asynchronous
+                run, and gives a synchronous run the same pool size as ``"auto"``.
+                Default: None, i.e., sequential processing.
 
             ordered: Whether mapped results retain source order (default: True).
 

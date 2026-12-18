@@ -52,6 +52,7 @@ except ImportError:
     Semaphore: type | None = None
     TemporaryDirectory: object = None
     TimeoutException: type[Exception] | None = None
+    areduce: Func[object] | None = None
     async_open: Func[object] = lambda *_, **_kw: None
     async_sleep: Func[object] = lambda *_, **_kw: None
     asyncify: Func[object] = lambda *_, **_kw: None
@@ -61,9 +62,11 @@ except ImportError:
     current_effective_deadline: Func[float] | None = None
     current_time: Func[float] | None = None
     fail_after: Func[object] | None = None
-    gather_results: Func[object] = lambda *_, **_kw: None
+    gather: Func[object] | None = None
+    gather_map: Func[object] | None = None
     get_cancelled_exc_class: Func[type[BaseException]] | None = None
     get_current_task: Func[object] | None = None
+    islice: Func[object] | None = None
     lowlevel: object = None
     move_on_after: Func[object] | None = None
     run_from_thread: Func[object] = lambda *_, **_kw: None
@@ -96,15 +99,19 @@ else:
         current_effective_deadline,
         current_time,
         fail_after,
+        gather,
         get_cancelled_exc_class,
         get_current_task,
         lowlevel,
         move_on_after,
     )
+    from anyio import amap as gather_map
     from anyio import open_file as async_open
     from anyio import sleep as async_sleep
     from anyio.from_thread import BlockingPortal, start_blocking_portal
     from anyio.from_thread import run as run_from_thread
+    from anyio.functools import reduce as areduce
+    from anyio.itertools import islice
     from anyio.lowlevel import checkpoint, checkpoint_if_cancelled
     from anyio.streams.memory import MemoryObjectReceiveStream, MemoryObjectSendStream
     from httpx import AsyncClient, HTTPStatusError, TimeoutException
@@ -117,13 +124,42 @@ is_sync: bool = backend == "empty"
 is_async: bool = not is_sync
 
 
+def _is_task_cancelling() -> bool:
+    """
+    Checks whether something has called ``cancel()`` on the current asyncio task.
+
+    Outside a running event loop there is no task, so it is False.
+
+    Examples:
+        >>> _is_task_cancelling()
+        False
+
+    """
+    try:
+        task = asyncio.current_task()
+    except RuntimeError:
+        task = None
+
+    return task is not None and task.cancelling() > 0
+
+
+# anyio.TaskInfo.has_pending_cancellation (as of AnyIO 4.16) doesn't recognize
+# asyncio.Task.cancel() (e.g., inside an except after asyncio.timeout fires).
+# Replace once it reports native cancellations.
 def is_cancel_requested() -> bool:
     """
-    Checks whether an enclosing scope has cancelled the current task.
+    Checks whether an enclosing scope or the task's caller has cancelled the task.
 
-    Unlike AnyIO's ``CancelScope.cancel_called``, which reports one scope, this is the
-    task's effective state. Any enclosing scope counts, and a shield in between hides
-    it. Without async support, nothing can cancel a task, so it is always False.
+    A shielded scope hides an enclosing scope's cancel, but not one from the task's
+    caller:
+
+    - **Scope cancels.** Unlike AnyIO's ``CancelScope.cancel_called``, which reports one
+      scope, this reports the cancel for any scope at or above the caller (up to the
+      nearest shielded scope).
+    - **Caller cancels.** A native ``task.cancel()`` targets the task, not a scope. This
+      reports the cancel even inside a shield.
+
+    Without async support, nothing can cancel a task, so it is always False.
 
     Examples:
         >>> from anyio import CancelScope
@@ -138,8 +174,8 @@ def is_cancel_requested() -> bool:
         (False, True)
 
     """
-    deadline = current_effective_deadline
-    return deadline is not None and deadline() == -inf
+    scoped = (deadline := current_effective_deadline) is not None and deadline() == -inf
+    return scoped or _is_task_cancelling()
 
 
 # anyio.abc.TaskGroup (as of AnyIO 4.16) is the only way AnyIO starts a task. A root
@@ -189,6 +225,7 @@ __all__ = [
     "Semaphore",
     "TemporaryDirectory",
     "TimeoutException",
+    "areduce",
     "async_open",
     "async_sleep",
     "asyncify",
@@ -201,13 +238,15 @@ __all__ = [
     "current_effective_deadline",
     "current_time",
     "fail_after",
-    "gather_results",
+    "gather",
+    "gather_map",
     "get_cancelled_exc_class",
     "get_current_task",
     "get_task_context",
     "is_async",
     "is_cancel_requested",
     "is_sync",
+    "islice",
     "lowlevel",
     "move_on_after",
     "run",

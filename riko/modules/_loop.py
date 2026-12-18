@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterable
 from functools import partial
+from itertools import islice
 from typing import TYPE_CHECKING
 
 from riko.bado._aiterutils import as_async, maybe_aclosing
@@ -46,9 +47,7 @@ def _take_first(results: Items) -> Stream:
     releases those resources as soon as the loop moves to the next parent.
     """
     with maybe_closing(iter(results)) as stream:
-        for item in stream:
-            yield item
-            break
+        yield from islice(stream, 1)
 
 
 def _take[T: Feed](results: T, count: CountValues | None = "all") -> T:

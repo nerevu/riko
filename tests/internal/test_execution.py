@@ -5,11 +5,12 @@ from __future__ import annotations
 
 import gc
 from contextlib import aclosing, asynccontextmanager, contextmanager, nullcontext
+from dataclasses import replace
 from functools import partial
 from math import inf
 from threading import Event as ThreadEvent
-from threading import get_ident
-from time import perf_counter
+from threading import Lock, get_ident
+from time import perf_counter, sleep
 from typing import TYPE_CHECKING
 
 import pytest
@@ -19,16 +20,20 @@ from riko.bado._backend import (
     async_sleep,
     create_task_group,
     fail_after,
+    get_current_task,
     lowlevel,
+    run_from_thread,
 )
 from riko.bado.itertools import as_async
 from riko.base._canonical import IdentityAccumulator, IdentityDomain
+from riko.base._config import settings as config
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import PipelineStateError
 from riko.base._sentinels import MISSING
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge
 from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
+from riko.execution import _execution
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._async_execution import _RunStream as _AsyncRunStream
 from riko.execution._execution import _NullEventSink, _ThreadBudget
@@ -524,7 +529,7 @@ class TestAsyncExecution:
 
     @async_test
     async def test_a_run_whose_last_step_is_not_a_stream_cannot_be_read(self) -> None:
-        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, object())
+        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, get_current_task())
         spare = AsyncExecution()
         run: _AsyncRunStream[object] = _AsyncRunStream(
             None, reservation, spare._worker(), spare._start_closer
@@ -538,7 +543,7 @@ class TestAsyncExecution:
 
     @async_test
     async def test_a_port_whose_stream_has_no_close_is_rejected(self) -> None:
-        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, object())
+        reservation = await _ThreadBudget(1).acquire_on_behalf_of(1, get_current_task())
         spare = AsyncExecution()
         run: _AsyncRunStream[_ItemEnvelope[object]] = _AsyncRunStream(
             None, reservation, spare._worker(), spare._start_closer
@@ -1061,3 +1066,80 @@ class TestAsyncBuildEnvelopeStream:
     async def test_matches_a_sync_run(self, pipeline) -> None:
         expected = _multiset(_feed(pipeline, _FEED_SEED))
         assert _multiset(await _afeed(pipeline, _FEED_SEED)) == expected
+
+
+class _PeakGauge:
+    """Counts the item calls running at once, and their peak."""
+
+    def __init__(self) -> None:
+        self.running = self.peak = 0
+        self.lock = Lock()
+
+    def __call__(self, item: Item) -> Item:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+
+        sleep(0.02)
+
+        with self.lock:
+            self.running -= 1
+
+        return item
+
+
+async def _sleep_on_a_default_thread() -> None:
+    to_thread = pytest.importorskip("anyio.to_thread")
+
+    with fail_after(1):
+        await to_thread.run_sync(sleep, 0.01)
+
+
+def _sleep_on_a_nested_thread(item: Item) -> Item:
+    run_from_thread(_sleep_on_a_default_thread)
+    return item
+
+
+@pytest.fixture
+def item_threads(monkeypatch):
+    def set_limit(total: float) -> None:
+        limiters = lowlevel.RunVar("item_threads")
+        monkeypatch.setattr(_execution, "_item_limiters", limiters, raising=False)
+        patched = replace(config, item_thread_limit=total)
+        monkeypatch.setattr(_execution, "config", patched)
+
+    return set_limit
+
+
+class TestItemThreadLimit:
+    @async_test
+    async def test_async_item_calls_peak_at_the_item_limit(self, item_threads):
+        item_threads(2)
+        gauge = _PeakGauge()
+        pipeline = Pipeline().map(gauge).with_execution(concurrency=8)
+        seed = [{"x": index} for index in range(16)]
+
+        with fail_after(5):
+            result = [item async for item in pipeline(seed)]
+
+        assert (result, gauge.peak) == (seed, 2)
+
+    @async_test
+    async def test_async_item_calls_leave_the_default_threads_free(self, item_threads):
+        # Each call waits on a thread from AnyIO's default limiter, so the calls must
+        # not hold every thread that limiter allows.
+        to_thread = pytest.importorskip("anyio.to_thread")
+        item_threads(4)
+        default = to_thread.current_default_thread_limiter()
+        total, default.total_tokens = default.total_tokens, 4
+        mapped = Pipeline().map(_sleep_on_a_nested_thread)
+        pipeline = mapped.with_execution(concurrency=8)
+        seed = [{"x": index} for index in range(16)]
+
+        try:
+            with fail_after(5):
+                result = [item async for item in pipeline(seed)]
+        finally:
+            default.total_tokens = total
+
+        assert result == seed

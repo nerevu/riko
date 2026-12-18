@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 from attrs import asdict, define, evolve, field, fields_dict
 
 from riko.bado._aiterutils import aauto_close, as_async
-from riko.bado._util import async_partial
+from riko.bado._util import maybe_async
 from riko.base._config import DEFAULT_OUTPUT, require_int
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values, resolve_default
@@ -593,7 +593,7 @@ def _gen_item_result(
     yield require_value(result, _AWAITABLE_RESULT)
 
 
-async def _agen_item_result[T](
+async def agen_item_result[T](
     fn: Func[T | Awaitable[T]],
     /,
     item: object = None,
@@ -602,9 +602,12 @@ async def _agen_item_result[T](
     resources: Mapping[str, object] | None = None,
     **kwargs: FrozenJSON,
 ) -> AsyncStreamOf[T]:
-    """The async twin of ``_gen_item_result``: an async ``fn`` is awaited."""
-    call = async_partial(fn, **kwargs, **normalize_mapping(resources))
-    yield await call(item)
+    """
+    Applies a callable node's ``fn`` to exactly one item and awaits an awaitable result.
+
+    The async twin of ``_gen_item_result``.
+    """
+    yield await maybe_async(fn, item, **kwargs, **normalize_mapping(resources))
 
 
 def _gen_stream_results[T](
@@ -641,9 +644,10 @@ def _agen_stream_results[T](
 
     The async twin of ``_gen_stream_results``; the stream may be async or sync.
     """
-    call = async_partial(fn, **kwargs, **normalize_mapping(resources))
+    options = {**kwargs, **normalize_mapping(resources)}
     stream = as_async(items)
-    return aauto_close((await call(item) async for item in stream), stream)
+    results = (await maybe_async(fn, item, **options) async for item in stream)
+    return aauto_close(results, stream)
 
 
 @define(frozen=True, slots=True)
@@ -719,12 +723,18 @@ def _resolve_callable[T](
     """
     Resolves the module a callable node runs as.
 
-    An async ``fn`` has no synchronous implementation, so synchronous iteration bridges
-    it the way it bridges any async-only module. The node's keyword arguments are the
-    module's configuration, so their input references resolve like a module node's.
+    Bridges async-only modules and async ``fn`` to support synchronous iteration. Runs
+    sync-only modules and sync ``fn`` on a worker thread to support asynchronous
+    iteration (unless the inline executor is set).
     """
     module = ResolvedModule.from_dispatcher(dispatcher, _CALLABLE_MODULE, node.kwargs)
-    return evolve(module, sync_pipe=None) if is_async_callable(node.fn) else module
+
+    if is_async_callable(node.fn):
+        resolved = evolve(module, sync_pipe=None)
+    else:
+        resolved = evolve(module, async_pipe=None)
+
+    return resolved
 
 
 def _parse_splits(value: FrozenJSON | None) -> int:
@@ -1001,7 +1011,7 @@ class PreparedNode(_PreparedBase):
             if isinstance(node := self.node, CallableNode):
                 conf = self.module.conf
                 stream_args = (_agen_stream_results, node.fn)
-                item_args = (_agen_item_result, node.fn)
+                item_args = (agen_item_result, node.fn)
 
                 # partials, not closures because it is sent to the process pool
                 call = partial(*stream_args, **conf)

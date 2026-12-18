@@ -1,37 +1,31 @@
 # vim: sw=4:ts=4:expandtab
-"""Provides internal tests for worker pools, mapping policy, and thread budgets."""
+"""Provides internal tests for worker pools and mapping policy."""
 
 from __future__ import annotations
 
 import pickle  # noqa: S403
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
-from contextlib import contextmanager, nullcontext, suppress
-from dataclasses import dataclass, field, replace
+from contextlib import nullcontext, suppress
+from contextvars import ContextVar
+from dataclasses import replace
 from functools import partial
-from itertools import chain, groupby, pairwise, repeat
+from itertools import groupby, repeat
 from math import inf
 from os import getpid, kill
 from pathlib import Path
 from signal import SIG_IGN, SIGTERM, signal
-from threading import Barrier, Event, Lock, Thread, Timer, get_ident
+from threading import Barrier, Event, Timer, get_ident
 from time import perf_counter, sleep
 from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from riko.bado._backend import Event as AsyncEvent
-from riko.bado._backend import (
-    async_sleep,
-    create_task_group,
-    fail_after,
-    lowlevel,
-    move_on_after,
-)
+from riko.bado._backend import CancelScope, async_sleep, fail_after, move_on_after
 from riko.base._config import get_worker_cnt
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
-from riko.base._iterutils import flat_map, imap, imap_unordered, sort_stably
+from riko.base._iterutils import flat_map, imap, imap_unordered
 from riko.definitions import _settings as settings_module
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
@@ -39,7 +33,7 @@ from riko.definitions._nodes import ModuleNode, StreamEdge
 from riko.definitions._resource_definition import Resource
 from riko.definitions._settings import AsyncPolicy, ExecutionSettings, SyncPolicy
 from riko.definitions._workflow_definition import Workflow
-from riko.execution import _concurrency, _execution, _sync_execution
+from riko.execution import _concurrency, _sync_execution
 from riko.execution._async_execution import AsyncExecution
 from riko.execution._concurrency import _load_call, run_pickled_item
 from riko.execution._pools import WorkerPool
@@ -47,16 +41,18 @@ from riko.execution._prepared import ExecutionPlan
 from riko.execution._provenance import PLACEHOLDER
 from riko.execution._sync_execution import SyncExecution
 from riko.modules import join, union
+from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
-from riko.runtime._workflow_pipes import build_workflow_pipes
 from riko.types._enums import Executor
 from riko.types._feed import _ItemEnvelope
 from riko.types._frozendict import freeze
 from riko.types._workflow import Endpoint
-from tests import async_test, get_envelope_values, skipif_sync
+from tests import async_test, get_envelope_values
 from tests._execution import (
-    ECHO_DEFINITION,
-    arelay_pipe,
+    ITEMS,
+    TWO_ITEMS,
+    TWO_WORKERS,
+    ThreadGauge,
     arun_plan,
     build_async_definition,
     build_chain_plan,
@@ -65,15 +61,17 @@ from tests._execution import (
     build_sync_definition,
     build_workflow,
     echo_pipe,
+    get_item_key,
     mark_async_loopable,
     mark_loopable,
+    run_on_worker,
     run_plan,
     tag_source,
 )
 from tests._streams import AsyncPullLog, PullLog
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterator
+    from collections.abc import Generator, Iterator
 
     from riko.types._wrappers import Func
 
@@ -84,9 +82,7 @@ _THREAD = {"executor": "thread"}
 _ITEM_LIMITS = ({"concurrency": 1}, {"concurrency": 2}, _THREAD)
 _LONG_ITEMS = [{"x": x} for x in range(10_000)]
 _FAN_ROWS = [{"n": n} for n in range(50)]
-ITEMS = [{"x": x} for x in range(20)]
-TWO_ITEMS = freeze(ITEMS[:2])
-TWO_WORKERS = ExecutionSettings(concurrency=2)
+_CURRENT: ContextVar[object] = ContextVar("current", default=None)
 TWO_PROCESSES = ExecutionSettings(executor="process", concurrency=2)
 TOKEN_ROWS = freeze([{"content": f"{n}a,{n}b,{n}c"} for n in range(8)])
 LIMIT = config.concurrency_limit
@@ -95,20 +91,18 @@ _INLINE_POLICY = SyncPolicy(INLINE, None)
 THREADS, PROCS = get_worker_cnt(threads=True), get_worker_cnt(threads=False)
 
 
-def _key(item):
-    return sort_stably(item.items())
+def _gen_current_twice(item, **_):
+    token = _CURRENT.set(item["x"])
+
+    try:
+        yield {"x": _CURRENT.get()}
+        yield {"x": _CURRENT.get()}
+    finally:
+        _CURRENT.reset(token)
 
 
 def _pair(item: str) -> Iterator[str]:
     return iter((item, item))
-
-
-def _run_on_worker(func: Callable[[], None]) -> Thread:
-    """Runs ``func`` on a daemon thread and waits up to five seconds for it to end."""
-    worker = Thread(target=func, daemon=True)
-    worker.start()
-    worker.join(timeout=5)
-    return worker
 
 
 class TestRunPickledItem:
@@ -203,27 +197,6 @@ PROCESS_REFUSALS = [
 ]
 
 
-@dataclass
-class _ThreadGauge:
-    """Counts the blocks of code running at once, and their peak."""
-
-    active: int = 0
-    peak: int = 0
-    lock: Lock = field(default_factory=Lock)
-
-    @contextmanager
-    def held(self) -> Generator[None]:
-        with self.lock:
-            self.active += 1
-            self.peak = max(self.peak, self.active)
-
-        try:
-            yield
-        finally:
-            with self.lock:
-                self.active -= 1
-
-
 SYNC_UNORDERED_SETTINGS = [
     pytest.param(ExecutionSettings(concurrency=2, ordered=False), id="thread"),
     pytest.param(
@@ -253,6 +226,14 @@ SYNC_POLICIES = [
         id="process-auto",
     ),
     pytest.param({**_INLINE, "concurrency": "auto"}, _INLINE_POLICY, id="inline-auto"),
+    pytest.param({"concurrency": inf}, SyncPolicy(THREAD, THREADS), id="inf"),
+    pytest.param(
+        {**_THREAD, "concurrency": inf}, SyncPolicy(THREAD, THREADS), id="thread-inf"
+    ),
+    pytest.param(
+        {**_PROCESS, "concurrency": inf}, SyncPolicy(PROCESS, PROCS), id="process-inf"
+    ),
+    pytest.param({**_INLINE, "concurrency": inf}, _INLINE_POLICY, id="inline-inf"),
 ]
 
 
@@ -296,7 +277,9 @@ class TestSyncPolicy:
         expected = run_plan(plan, seed=ITEMS)
         result = run_plan(plan, settings=ExecutionSettings(concurrency=4), seed=ITEMS)
 
-        assert Counter(map(_key, result)) == Counter(map(_key, expected))
+        assert Counter(map(get_item_key, result)) == Counter(
+            map(get_item_key, expected)
+        )
         assert opened == [(Executor.THREAD, 4)]
         assert released == ["close"]
 
@@ -315,8 +298,8 @@ class TestSyncPolicy:
         settings = TWO_PROCESSES
         result = run_plan(plan, settings=settings, seed=ITEMS)
 
-        assert Counter(map(_key, result)) == Counter(
-            map(_key, run_plan(plan, seed=ITEMS))
+        assert Counter(map(get_item_key, result)) == Counter(
+            map(get_item_key, run_plan(plan, seed=ITEMS))
         )
         assert opened == [(Executor.PROCESS, 2)]
 
@@ -451,7 +434,7 @@ class TestSyncPolicy:
                 next(stream)
                 stream.close()
 
-        assert not _run_on_worker(consume).is_alive(), (
+        assert not run_on_worker(consume).is_alive(), (
             "chained mapped nodes deadlocked on the shared pool"
         )
         assert len(source.pulled) <= 2 * concurrency + 1
@@ -529,7 +512,7 @@ class TestSyncPolicy:
 
     @pytest.mark.parametrize("ordered", [False, True])
     def test_sync_pool_opens_at_most_a_window_of_item_streams(self, ordered) -> None:
-        gauge = _ThreadGauge()
+        gauge = ThreadGauge()
 
         def fan(item, **_):
             with gauge.held():
@@ -592,6 +575,42 @@ class TestSyncPolicy:
             next(stream)
             assert len(outputs.pulled) < 50
             stream.close()
+
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    def test_sync_mapped_node_keeps_one_context_across_an_item_s_results(
+        self, ordered
+    ) -> None:
+        plan = build_definition_plan(
+            build_sync_definition(mark_loopable(_gen_current_twice), name="fan")
+        )
+        settings = ExecutionSettings(executor="thread", concurrency=2, ordered=ordered)
+
+        with SyncExecution(settings=settings) as execution:
+            result = list(execution.run(plan, seed=TWO_ITEMS))
+            assert sorted(item["x"] for item in result) == [0, 0, 1, 1]
+
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    def test_sync_mapped_node_sees_the_caller_s_context_in_isolation(
+        self, ordered
+    ) -> None:
+        def fan(item, **_):
+            seen = _CURRENT.get()
+            _CURRENT.set(item["x"])
+            yield {"x": seen}
+
+        plan = build_definition_plan(
+            build_sync_definition(mark_loopable(fan), name="fan")
+        )
+        settings = ExecutionSettings(executor="thread", concurrency=2, ordered=ordered)
+        token = _CURRENT.set("caller")
+
+        try:
+            with SyncExecution(settings=settings) as execution:
+                result = list(execution.run(plan, seed=TWO_ITEMS))
+                assert [item["x"] for item in result] == ["caller", "caller"]
+                assert _CURRENT.get() == "caller"
+        finally:
+            _CURRENT.reset(token)
 
 
 def _mark_and_block(directory: str) -> None:
@@ -738,7 +757,7 @@ class TestPoolLifetime:
         (worker,) = pool._processes.values()
         pool.submit(sleep, 5)
         sleep(0.2)
-        assert not _run_on_worker(lifetime.terminate).is_alive()
+        assert not run_on_worker(lifetime.terminate).is_alive()
         assert (worker.is_alive(), worker.exitcode) == (False, -SIGTERM)
 
     @pytest.mark.slow
@@ -771,7 +790,7 @@ class TestPoolLifetime:
 
 
 ASYNC_POLICIES = [
-    pytest.param({}, AsyncPolicy(None, False), id="default"),
+    pytest.param({}, AsyncPolicy(1, False), id="default"),
     pytest.param(_INLINE, AsyncPolicy(1, True), id="inline"),
     pytest.param(_THREAD, AsyncPolicy(1, False), id="thread"),
     pytest.param({"concurrency": "auto"}, AsyncPolicy(LIMIT, False), id="auto"),
@@ -779,6 +798,10 @@ ASYNC_POLICIES = [
     pytest.param({**_THREAD, "concurrency": 3}, AsyncPolicy(3, False), id="thread-3"),
     pytest.param(
         {**_INLINE, "concurrency": "auto"}, AsyncPolicy(LIMIT, True), id="inline-auto"
+    ),
+    pytest.param({"concurrency": inf}, AsyncPolicy(inf, False), id="inf"),
+    pytest.param(
+        {**_INLINE, "concurrency": inf}, AsyncPolicy(inf, True), id="inline-inf"
     ),
 ]
 
@@ -792,6 +815,20 @@ def _thread_probe():
 
     definition = build_sync_definition(mark_loopable(probe), name="probe")
     return threads, build_definition_plan(definition)
+
+
+def _map_probe(barrier: Barrier | None = None):
+    threads: list[int] = []
+
+    def probe(item):
+        threads.append(get_ident())
+
+        if barrier is not None:
+            barrier.wait()
+
+        return item
+
+    return threads, Pipeline().map(probe).workflow
 
 
 # A mappable node, one that reads its whole input in one call, and no nodes.
@@ -827,7 +864,7 @@ MIXED_PORT_FAN_INS = [
 ]
 
 
-def _build_gauged_fan(gauge: _ThreadGauge) -> ModuleDefinition:
+def _build_gauged_fan(gauge: ThreadGauge) -> ModuleDefinition:
     def fan(item, **_):
         with gauge.held():
             yield from (item, item)
@@ -835,7 +872,7 @@ def _build_gauged_fan(gauge: _ThreadGauge) -> ModuleDefinition:
     return build_sync_definition(mark_loopable(fan), name="fan")
 
 
-def _build_async_gauged_fan(gauge: _ThreadGauge) -> ModuleDefinition:
+def _build_async_gauged_fan(gauge: ThreadGauge) -> ModuleDefinition:
     async def fan(item, **_):
         with gauge.held():
             yield item
@@ -847,6 +884,11 @@ def _build_async_gauged_fan(gauge: _ThreadGauge) -> ModuleDefinition:
 GAUGED_FANS = [
     pytest.param(_build_gauged_fan, id="sync-only"),
     pytest.param(_build_async_gauged_fan, id="async"),
+]
+PAUSED_CLOSE_LIMITS = [
+    pytest.param({"concurrency": 1, "ordered": False}, id="unordered-1"),
+    pytest.param({"concurrency": 2, "ordered": False}, id="unordered-2"),
+    pytest.param({"concurrency": 2}, id="ordered-2"),
 ]
 
 
@@ -865,7 +907,9 @@ class TestAsyncPolicy:
         plan = build_definition_plan(definition)
         result = await arun_plan(plan, settings=TWO_WORKERS, seed=ITEMS)
 
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS * 2))
+        assert Counter(map(get_item_key, result)) == Counter(
+            map(get_item_key, ITEMS * 2)
+        )
 
     @async_test
     async def test_infinite_concurrency_limit_maps_without_a_cap(
@@ -884,7 +928,7 @@ class TestAsyncPolicy:
         result = await arun_plan(plan, settings=settings, seed=ITEMS)
 
         assert settings.async_policy.limit == inf
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
+        assert Counter(map(get_item_key, result)) == Counter(map(get_item_key, ITEMS))
 
     @async_test
     async def test_async_concurrency_is_one_ceiling_across_nodes(self) -> None:
@@ -907,7 +951,7 @@ class TestAsyncPolicy:
             plan, settings=ExecutionSettings(concurrency=3), seed=ITEMS
         )
 
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
+        assert Counter(map(get_item_key, result)) == Counter(map(get_item_key, ITEMS))
         assert 1 < peak <= 3
 
     @async_test
@@ -915,7 +959,7 @@ class TestAsyncPolicy:
         threads, plan = _thread_probe()
         result = await arun_plan(plan, settings=TWO_WORKERS, seed=ITEMS)
 
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
+        assert Counter(map(get_item_key, result)) == Counter(map(get_item_key, ITEMS))
         assert len(threads) == len(ITEMS)
         assert get_ident() not in threads
 
@@ -927,7 +971,31 @@ class TestAsyncPolicy:
         settings = ExecutionSettings(executor="inline", concurrency=2)
         result = await arun_plan(plan, settings=settings, seed=ITEMS)
 
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS))
+        assert Counter(map(get_item_key, result)) == Counter(map(get_item_key, ITEMS))
+        assert set(threads) == {get_ident()}
+
+    @async_test
+    async def test_async_concurrency_runs_sync_map_calls_on_worker_threads(
+        self,
+    ) -> None:
+        threads, flow = _map_probe(Barrier(3, timeout=2))
+        settings = ExecutionSettings(concurrency=3)
+        result = await arun_plan(flow, settings=settings, seed=ITEMS[:6])
+
+        assert Counter(map(get_item_key, result)) == Counter(
+            map(get_item_key, ITEMS[:6])
+        )
+        assert get_ident() not in threads
+
+    @async_test
+    async def test_async_inline_executor_runs_sync_map_calls_on_the_loop_thread(
+        self,
+    ) -> None:
+        threads, flow = _map_probe()
+        settings = ExecutionSettings(executor="inline", concurrency=2)
+        result = await arun_plan(flow, settings=settings, seed=ITEMS)
+
+        assert Counter(map(get_item_key, result)) == Counter(map(get_item_key, ITEMS))
         assert set(threads) == {get_ident()}
 
     @pytest.mark.parametrize("build", PROCESS_REFUSED_PLANS)
@@ -1015,6 +1083,92 @@ class TestAsyncPolicy:
 
         assert result == expected
 
+    @pytest.mark.parametrize("is_async", [True, False], ids=["async", "sync"])
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    @pytest.mark.parametrize("kwargs", _ITEM_LIMITS)
+    @async_test
+    async def test_async_mapped_node_keeps_one_context_across_an_item_s_results(
+        self, kwargs, ordered, is_async
+    ) -> None:
+        async def fan(item, **_):
+            token = _CURRENT.set(item["x"])
+
+            try:
+                with CancelScope():
+                    yield {"x": _CURRENT.get()}
+                    await async_sleep(0)
+                    yield {"x": _CURRENT.get()}
+            finally:
+                _CURRENT.reset(token)
+
+        if is_async:
+            definition = build_async_definition(mark_async_loopable(fan), name="fan")
+        else:
+            definition = build_sync_definition(mark_loopable(_gen_current_twice))
+
+        plan = build_definition_plan(definition)
+        settings = ExecutionSettings(**kwargs, ordered=ordered)
+
+        with fail_after(2):
+            result = await arun_plan(plan, seed=TWO_ITEMS, settings=settings)
+
+        assert sorted(item["x"] for item in result) == [0, 0, 1, 1]
+
+    @pytest.mark.parametrize("kwargs", PAUSED_CLOSE_LIMITS)
+    @async_test
+    async def test_async_mapped_node_closes_an_item_in_its_task_after_a_pause(
+        self, kwargs, is_async
+    ) -> None:
+        resets: list[bool] = []
+
+        def record_reset(token) -> None:
+            try:
+                _CURRENT.reset(token)
+            except ValueError:
+                resets.append(False)
+            else:
+                resets.append(True)
+
+        async def fan(item, **_):
+            token = _CURRENT.set(item["x"])
+
+            try:
+                for _ in range(3):
+                    yield {"x": _CURRENT.get()}
+                    await async_sleep(0.01)
+            finally:
+                record_reset(token)
+
+        def sync_fan(item, **_):
+            token = _CURRENT.set(item["x"])
+
+            try:
+                for _ in range(3):
+                    yield {"x": _CURRENT.get()}
+                    sleep(0.01)
+            finally:
+                record_reset(token)
+
+        if is_async:
+            definition = build_async_definition(mark_async_loopable(fan), name="fan")
+        else:
+            definition = build_sync_definition(mark_loopable(sync_fan), name="fan")
+
+        plan = build_definition_plan(definition)
+
+        with fail_after(2):
+            async with AsyncExecution(
+                settings=ExecutionSettings(**kwargs)
+            ) as execution:
+                stream = await execution.arun(plan, seed=[{"x": x} for x in range(3)])
+                await anext(stream)
+                await anext(stream)
+                await async_sleep(0.05)
+                await stream.aclose()  # pyright: ignore[reportAttributeAccessIssue]
+
+        assert resets
+        assert all(resets)
+
     @pytest.mark.parametrize("kwargs", _ITEM_LIMITS)
     @async_test
     async def test_async_mapped_node_output_streams_before_the_item_completes(
@@ -1067,7 +1221,7 @@ class TestAsyncPolicy:
     async def test_async_mapping_opens_at_most_a_limit_of_item_streams(
         self, build, ordered
     ) -> None:
-        gauge = _ThreadGauge()
+        gauge = ThreadGauge()
         plan = build_definition_plan(build(gauge))
         settings = ExecutionSettings(concurrency=2, ordered=ordered)
         assert len(await arun_plan(plan, settings=settings, seed=ITEMS)) == 40
@@ -1182,7 +1336,7 @@ def _get_outcome(result: list | ValueError, *, ordered: bool) -> object:
     if isinstance(result, ValueError):
         outcome = (type(result), str(result))
     else:
-        keys = list(map(_key, result))
+        keys = list(map(get_item_key, result))
         outcome = keys if ordered else sorted(keys)
 
     return outcome
@@ -1218,651 +1372,3 @@ class TestMappingParity:
 
         expected, outcome = (_get_outcome(r, ordered=ordered) for r in results)
         assert outcome == expected
-
-
-def _passthru(stream, **_):
-    yield from stream
-
-
-_passthru.type = "operator"  # pyright: ignore[reportFunctionMemberAccess]
-_PASSTHRU = build_sync_definition(_passthru, name="passthru")
-
-
-def _gauged_plan(gauge: _ThreadGauge, depth: int) -> ExecutionPlan:
-    def gauged(stream, **_):
-        iterator = iter(stream)
-
-        while True:
-            with gauge.held():
-                item = next(iterator, None)
-                sleep(0.001)
-
-            if item is None:
-                break
-
-            yield item
-
-    gauged.type = "operator"  # pyright: ignore[reportFunctionMemberAccess]
-    definition = build_sync_definition(gauged, name="gauged")
-    nodes = [ModuleNode(id=f"n{i}", name="gauged") for i in range(depth)]
-    return ExecutionPlan.from_workflow(
-        Workflow().with_nodes(*nodes), dispatcher=build_dispatcher(definition)
-    )
-
-
-def _passthru_plan(depth: int) -> ExecutionPlan:
-    nodes = [ModuleNode(id=f"n{i}", name="passthru") for i in range(depth)]
-    return ExecutionPlan.from_workflow(
-        Workflow().with_nodes(*nodes), dispatcher=build_dispatcher(_PASSTHRU)
-    )
-
-
-def _nested_plan(*, behind_union: bool = False) -> ExecutionPlan:
-    """
-    Plans a stored workflow of one sync-only node, read by a sync-only node.
-
-    With ``behind_union``, a ``union`` reads the stored workflow's output twice, and
-    the sync-only node reads the union.
-    """
-    inner = Workflow().with_nodes(ModuleNode(id="i", name="passthru"))
-    pipes = build_workflow_pipes(inner, build_dispatcher(_PASSTHRU))
-    stored = ModuleDefinition(
-        name="stored", sync_pipe=pipes.sync_pipe, async_pipe=pipes.async_pipe
-    )
-    fan_in = ModuleDefinition(
-        name="union", sync_pipe=union.pipe, async_pipe=union.async_pipe
-    )
-    stored_node, reader = (
-        ModuleNode(id="s", name="stored"),
-        ModuleNode(id="p", name="passthru"),
-    )
-    nodes = (stored_node, reader)
-
-    if behind_union:
-        edges = (
-            StreamEdge(Endpoint("s", "out"), Endpoint("u", "in")),
-            StreamEdge(Endpoint("s", "out"), Endpoint("u", "in:1")),
-            StreamEdge(Endpoint("u", "out"), Endpoint("p", "in")),
-        )
-        fan_in_node = ModuleNode(id="u", name="union")
-        flow = build_workflow([stored_node, fan_in_node, reader], edges=edges)
-    else:
-        flow = Workflow().with_nodes(*nodes)
-
-    dispatcher = build_dispatcher(_PASSTHRU, stored, fan_in)
-    return ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
-
-
-def _alternating_plan(pairs: int) -> ExecutionPlan:
-    """Plans ``pairs`` sync-only passthroughs, each read by an async-only relay."""
-    relay = build_async_definition(arelay_pipe, name="relay")
-    names = ("passthru", "relay") * pairs
-    nodes = [ModuleNode(id=f"n{i}", name=name) for i, name in enumerate(names)]
-    return ExecutionPlan.from_workflow(
-        Workflow().with_nodes(*nodes), dispatcher=build_dispatcher(_PASSTHRU, relay)
-    )
-
-
-@pytest.fixture
-def node_threads(monkeypatch):
-    def set_budget(total: int) -> None:
-        budgets = lowlevel.RunVar("node_threads")
-        monkeypatch.setattr(_execution, "_budgets", budgets)
-        patched = replace(config, node_threads=total)
-        monkeypatch.setattr(_execution, "config", patched)
-
-    return set_budget
-
-
-THREAD_BUDGET_OVERFLOWS = [
-    pytest.param(
-        config.node_threads,
-        partial(_alternating_plan, config.node_threads + 1),
-        id="default-budget",
-    ),
-    pytest.param(4, partial(_alternating_plan, 5), id="small-budget"),
-]
-ASYNC_THREAD_BUDGET_OVERFLOWS = [
-    *THREAD_BUDGET_OVERFLOWS,
-    pytest.param(1, _nested_plan, id="nested-stored-workflow"),
-]
-NESTED_AT_BUDGET = [
-    pytest.param(_nested_plan, True, 1, id="ordered"),
-    pytest.param(_nested_plan, False, 1, id="unordered"),
-    pytest.param(partial(_nested_plan, behind_union=True), True, 2, id="behind-union"),
-]
-
-
-SEQUENTIAL_FAN_INS = [
-    pytest.param(union, "in:1", 6, id="union"),
-    pytest.param(join, "in:other", 9, id="join"),
-]
-
-
-class TestThreadBudget:
-    @async_test
-    async def test_async_long_alternating_chain_completes(self, node_threads) -> None:
-        # Under AsyncExecution each sync-only node holds a node thread, so a chain
-        # within the node-thread budget must still get a thread each.
-        node_threads(45)
-        plan = _alternating_plan(45)
-        assert plan.get_thread_demand("default", is_async=True) == 45
-        result: list = []
-
-        with fail_after(5):
-            async with AsyncExecution() as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-                result = [item async for item in stream]
-
-        assert result == ITEMS[:2]
-
-    @async_test
-    async def test_async_mapped_sync_chain_holds_no_node_threads(
-        self, node_threads
-    ) -> None:
-        node_threads(1)
-        nodes = [ModuleNode(id=f"n{i}", name="echo") for i in range(3)]
-        plan = ExecutionPlan.from_workflow(
-            Workflow().with_nodes(*nodes), dispatcher=build_dispatcher(ECHO_DEFINITION)
-        )
-
-        with fail_after(1):
-            result = await arun_plan(plan, settings=TWO_WORKERS, seed=TWO_ITEMS)
-
-        assert Counter(map(_key, result)) == Counter(map(_key, ITEMS[:2]))
-
-    @async_test
-    async def test_async_runs_share_the_node_thread_budget(self, node_threads) -> None:
-        node_threads(6)
-        gauge = _ThreadGauge()
-        plan = _gauged_plan(gauge, 3)
-        results: list[list] = []
-
-        async def consume() -> None:
-            results.append(
-                await arun_plan(plan, settings=ExecutionSettings(), seed=ITEMS[:5])
-            )
-
-        with fail_after(2):
-            async with create_task_group() as tg:
-                for _ in range(4):
-                    tg.start_soon(consume)
-
-        assert results == [ITEMS[:5]] * 4
-        assert 0 < gauge.peak <= 6
-
-    @pytest.mark.parametrize("reads", [1, 0], ids=["after-read", "before-read"])
-    @async_test
-    async def test_async_closed_stream_returns_its_node_threads(
-        self, node_threads, reads
-    ) -> None:
-        node_threads(3)
-        plan = _passthru_plan(3)
-        result: list = []
-
-        with fail_after(1):
-            async with AsyncExecution() as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-
-                for _ in range(reads):
-                    await anext(stream)
-
-                await stream.aclose()  # pyright: ignore[reportAttributeAccessIssue]
-                rerun = await execution.arun(plan, seed=TWO_ITEMS)
-                result = [item async for item in rerun]
-
-        assert result == ITEMS[:2]
-
-    @async_test
-    async def test_async_closing_while_waiting_for_threads_keeps_the_budget(
-        self, node_threads
-    ) -> None:
-        node_threads(1)
-        plan = _passthru_plan(1)
-        errors: list[type[BaseException]] = []
-        waiter = AsyncExecution()
-
-        async def wait_for_threads() -> None:
-            try:
-                await waiter.arun(plan, seed=TWO_ITEMS)
-            except PipelineStateError as error:
-                errors.append(type(error))
-
-        with fail_after(1):
-            async with AsyncExecution() as borrower, create_task_group() as tg:
-                held = await borrower.arun(plan, seed=TWO_ITEMS)
-                await anext(held)
-                tg.start_soon(wait_for_threads)
-                await async_sleep(0.05)
-                await waiter.aclose()
-                await held.aclose()  # pyright: ignore[reportAttributeAccessIssue]
-
-        assert errors == [PipelineStateError]
-        assert _execution._resolve_thread_budget().available_tokens == 1
-
-    @async_test
-    async def test_async_interleaved_fan_in_fits_its_thread_budget(
-        self, node_threads
-    ) -> None:
-        # Each pull runs on its own, so a node interleaving its input streams still
-        # reads them one at a time: the deepest input chain sets the demand, not their
-        # sum.
-        node_threads(3)
-
-        @tag_source
-        def src(_items=None, **_):
-            yield from ITEMS[:3]
-
-        def zipped(items, others=None, **_):
-            yield from chain.from_iterable(zip(items, *(others or ()), strict=False))
-
-        dispatcher = build_dispatcher(
-            build_sync_definition(src),
-            _PASSTHRU,
-            build_sync_definition(zipped, name="zip"),
-        )
-        names = {"a": "src", "a1": "passthru", "b": "src", "b1": "passthru", "z": "zip"}
-        nodes = [ModuleNode(id=id_, name=name) for id_, name in names.items()]
-        edges = (
-            StreamEdge(Endpoint("a", "out"), Endpoint("a1", "in")),
-            StreamEdge(Endpoint("b", "out"), Endpoint("b1", "in")),
-            StreamEdge(Endpoint("a1", "out"), Endpoint("z", "in")),
-            StreamEdge(Endpoint("b1", "out"), Endpoint("z", "in:1")),
-        )
-        flow = build_workflow(nodes, edges=edges)
-        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
-
-        with fail_after(1):
-            result = await arun_plan(plan, settings=ExecutionSettings())
-
-        assert result == list(
-            chain.from_iterable(zip(ITEMS[:3], ITEMS[:3], strict=True))
-        )
-
-    @pytest.mark.parametrize(("module", "port", "count"), SEQUENTIAL_FAN_INS)
-    @async_test
-    async def test_async_sequential_fan_in_needs_only_its_deepest_input(
-        self, node_threads, module, port, count
-    ) -> None:
-        # Two 25-node sync chains would need 50 threads if read together, but the
-        # module finishes one input before it starts the other, so 25 fit in 40.
-        node_threads(40)
-
-        @tag_source
-        def src(_items=None, **_):
-            yield from ITEMS[:3]
-
-        dispatcher = build_dispatcher(
-            build_sync_definition(src),
-            _PASSTHRU,
-            ModuleDefinition(
-                name="fan_in", sync_pipe=module.pipe, async_pipe=module.async_pipe
-            ),
-        )
-        chains = [
-            [
-                ModuleNode(id=f"{side}{i}", name="passthru" if i else "src")
-                for i in range(25)
-            ]
-            for side in "ab"
-        ]
-        fan_in = ModuleNode(id="f", name="fan_in")
-        edges = [
-            StreamEdge(Endpoint(x.id, "out"), Endpoint(y.id, "in"))
-            for x, y in chain.from_iterable(map(pairwise, chains))
-        ]
-        edges += [
-            StreamEdge(Endpoint(chains[0][-1].id, "out"), Endpoint("f", "in")),
-            StreamEdge(Endpoint(chains[1][-1].id, "out"), Endpoint("f", port)),
-        ]
-        flow = build_workflow([*chains[0], *chains[1], fan_in], edges=tuple(edges))
-        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
-
-        with fail_after(2):
-            result = await arun_plan(plan, settings=ExecutionSettings())
-
-        assert plan.get_thread_demand("default", is_async=True) == 25
-        assert len(result) == count
-
-    @pytest.mark.parametrize(("budget", "build"), ASYNC_THREAD_BUDGET_OVERFLOWS)
-    @async_test
-    async def test_async_chain_over_thread_budget_raises_before_reading(
-        self, node_threads, budget, build
-    ) -> None:
-        node_threads(budget)
-        read: list = []
-
-        def source():
-            read.append(True)
-            yield from ITEMS[:2]
-
-        with fail_after(1):
-            async with AsyncExecution() as execution:
-                with pytest.raises(InvalidPipelineError, match="RIKO_NODE_THREADS"):
-                    await execution.arun(build(), seed=source())
-
-        assert read == []
-
-    @async_test
-    async def test_async_run_beside_own_open_stream_over_budget_raises(
-        self, node_threads
-    ) -> None:
-        node_threads(3)
-        plan = _passthru_plan(2)
-        rest: list = []
-
-        with fail_after(1):
-            async with AsyncExecution() as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-                await anext(stream)
-
-                with pytest.raises(InvalidPipelineError, match="open output streams"):
-                    await execution.arun(plan, seed=TWO_ITEMS)
-
-                rest = [item async for item in stream]
-
-        assert rest == ITEMS[1:2]
-
-    @skipif_sync
-    @pytest.mark.timeout(8)
-    def test_sync_long_alternating_chain_completes(self, node_threads) -> None:
-        # Each async-only relay pulls its sync input on a node thread, so a chain within
-        # the node-thread budget must still get a thread each.
-        node_threads(45)
-        plan = _alternating_plan(45)
-        result: list = []
-
-        def consume() -> None:
-            with SyncExecution() as execution:
-                result.extend(execution.run(plan, seed=TWO_ITEMS))
-
-        assert not _run_on_worker(consume).is_alive()
-        assert plan.get_thread_demand("default", is_async=False) == 45
-        assert result == ITEMS[:2]
-
-    @skipif_sync
-    @pytest.mark.timeout(1)
-    @pytest.mark.parametrize(("budget", "build"), THREAD_BUDGET_OVERFLOWS)
-    def test_sync_chain_over_thread_budget_raises_before_reading(
-        self, node_threads, budget, build
-    ) -> None:
-        node_threads(budget)
-        read: list = []
-        match = "without a synchronous implementation.*RIKO_NODE_THREADS"
-
-        def source():
-            read.append(True)
-            yield from ITEMS[:2]
-
-        with (
-            SyncExecution() as execution,
-            pytest.raises(InvalidPipelineError, match=match),
-        ):
-            execution.run(build(), seed=source())
-
-        assert read == []
-
-    @skipif_sync
-    @pytest.mark.timeout(8)
-    @pytest.mark.parametrize("reads", [1, 0], ids=["after-read", "before-read"])
-    def test_sync_closed_stream_returns_its_node_threads(
-        self, node_threads, reads
-    ) -> None:
-        node_threads(3)
-        plan = _alternating_plan(3)
-        result: list = []
-
-        def consume() -> None:
-            with SyncExecution() as execution:
-                stream = execution.run(plan, seed=TWO_ITEMS)
-
-                for _ in range(reads):
-                    next(stream)
-
-                stream.close()  # pyright: ignore[reportAttributeAccessIssue]
-                result.extend(execution.run(plan, seed=TWO_ITEMS))
-
-        assert not _run_on_worker(consume).is_alive()
-        assert result == ITEMS[:2]
-
-    @skipif_sync
-    @pytest.mark.timeout(8)
-    def test_sync_failed_stream_returns_its_node_threads(self, node_threads) -> None:
-        node_threads(3)
-        plan = _alternating_plan(3)
-        result: list = []
-
-        def source():
-            yield ITEMS[0]
-            raise ValueError("source failed")
-
-        def consume() -> None:
-            with SyncExecution() as execution:
-                envelopes = execution.build_envelope_stream(plan, seed=source())
-
-                with pytest.raises(ValueError, match="source failed"):
-                    list(envelopes)
-
-                result.extend(execution.run(plan, seed=TWO_ITEMS))
-
-        assert not _run_on_worker(consume).is_alive()
-        assert result == ITEMS[:2]
-
-    @skipif_sync
-    @pytest.mark.timeout(8)
-    def test_sync_run_beside_own_open_stream_over_budget_raises(
-        self, node_threads
-    ) -> None:
-        node_threads(3)
-        plan = _alternating_plan(2)
-        rest: list = []
-
-        def consume() -> None:
-            with SyncExecution() as execution:
-                stream = execution.run(plan, seed=TWO_ITEMS)
-                next(stream)
-
-                with pytest.raises(InvalidPipelineError, match="open output streams"):
-                    execution.run(plan, seed=TWO_ITEMS)
-
-                rest.extend(stream)
-
-        assert not _run_on_worker(consume).is_alive()
-        assert rest == ITEMS[1:2]
-
-    @pytest.mark.parametrize(("build", "ordered", "copies"), NESTED_AT_BUDGET)
-    @async_test
-    async def test_async_mapped_stored_workflow_fits_its_exact_budget(
-        self, node_threads, build, ordered, copies
-    ) -> None:
-        node_threads(3)
-        plan = build()
-        settings = ExecutionSettings(concurrency=2, ordered=ordered)
-        expected = ITEMS[:2] * copies
-        result: list = []
-
-        with fail_after(2):
-            async with AsyncExecution(settings=settings) as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-                result = [item async for item in stream]
-
-        budget = _execution._resolve_thread_budget()
-        assert plan.get_thread_demand("default", is_async=True, limit=2) == 3
-        assert Counter(map(_key, result)) == Counter(map(_key, expected))
-        assert (budget.available_tokens, budget.borrowed_tokens) == (3, Counter())
-
-    @async_test
-    async def test_async_run_without_node_threads_holds_none(self) -> None:
-        plan = build_chain_plan("hash")
-        budget = _execution._resolve_thread_budget()
-        result: list = []
-
-        async with AsyncExecution() as execution:
-            stream = await execution.arun(plan, seed=TWO_ITEMS)
-            assert dict(budget.borrowed_tokens) == {}
-            result = [item async for item in stream]
-
-        assert plan.get_thread_demand("default", is_async=True) == 0
-        assert len(result) == len(TWO_ITEMS)
-        assert dict(budget.borrowed_tokens) == {}
-
-    @pytest.mark.timeout(2)
-    @pytest.mark.parametrize(("build", "ordered", "copies"), NESTED_AT_BUDGET)
-    def test_sync_mapped_stored_workflow_holds_no_node_threads(
-        self, build, ordered, copies
-    ) -> None:
-        # A synchronous stored workflow runs its own event loop, so it takes nothing
-        # from its parent's.
-        plan = build()
-        settings = ExecutionSettings(concurrency=2, ordered=ordered)
-        expected = ITEMS[:2] * copies
-        result: list = []
-
-        with SyncExecution(settings=settings) as execution:
-            result = list(execution.run(plan, seed=TWO_ITEMS))
-
-        assert plan.get_thread_demand("default", is_async=False, limit=2) == 0
-        assert Counter(map(_key, result)) == Counter(map(_key, expected))
-
-    @async_test
-    async def test_async_nested_run_beyond_what_its_parent_lends_raises(
-        self, node_threads
-    ) -> None:
-        # The parent's demand can't see a run its module opens, so it lends one
-        # thread to a nested run that needs two.
-        node_threads(2)
-
-        async def nest(stream, **_):
-            async with AsyncExecution() as execution:
-                nested = await execution.arun(_passthru_plan(2), seed=stream)
-
-                async for item in nested:
-                    yield item
-
-        nest.type = "operator"  # pyright: ignore[reportFunctionMemberAccess]
-        dispatcher = build_dispatcher(
-            _PASSTHRU, build_async_definition(nest, name="nest")
-        )
-        nodes = (ModuleNode(id="n", name="nest"), ModuleNode(id="p", name="passthru"))
-        flow = Workflow().with_nodes(*nodes)
-        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
-        assert plan.get_thread_demand("default", is_async=True) == 1
-
-        with fail_after(1):
-            async with AsyncExecution() as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-
-                with pytest.raises(InvalidPipelineError, match="inside another run"):
-                    _ = [item async for item in stream]
-
-    @async_test
-    async def test_async_parent_lends_nothing_to_a_run_on_another_loop(
-        self, node_threads
-    ) -> None:
-        # A synchronous run inside a sync-only module runs its own event loop, so it
-        # takes its threads from that loop's budget, never from the parent's.
-        node_threads(2)
-        inner = _alternating_plan(1)
-        lent: list[tuple[int, Counter[object]]] = []
-        counted: list[tuple[int, Counter[object]]] = []
-
-        def nest(stream, **_):
-            parent = _execution._enclosing.get()
-            assert parent is not None
-            lendable = parent.lendable
-
-            for item in stream:
-                with SyncExecution() as execution:
-                    nested = execution.run(inner, seed=[item])
-                    lent.append(
-                        (lendable.available_tokens, Counter(lendable.borrowed_tokens))
-                    )
-                    counted.append(
-                        (budget.available_tokens, Counter(budget.borrowed_tokens))
-                    )
-                    yield from nested
-
-        nest.type = "operator"  # pyright: ignore[reportFunctionMemberAccess]
-        dispatcher = build_dispatcher(build_sync_definition(nest, name="nest"))
-        flow = Workflow().with_nodes(ModuleNode(id="n", name="nest"))
-        plan = ExecutionPlan.from_workflow(flow, dispatcher=dispatcher)
-        assert inner.get_thread_demand("default", is_async=False) == 1
-        budget = _execution._resolve_thread_budget()
-        result: list = []
-        opened: list[tuple[int, Counter[object]]] = []
-
-        with fail_after(2):
-            async with AsyncExecution() as execution:
-                stream = await execution.arun(plan, seed=TWO_ITEMS)
-                opened.append(
-                    (budget.available_tokens, Counter(budget.borrowed_tokens))
-                )
-                result = [item async for item in stream]
-
-        assert result == ITEMS[:2]
-        assert lent == [(1, Counter())] * 2
-        assert counted == opened * 2
-        assert (budget.available_tokens, budget.borrowed_tokens) == (2, Counter())
-
-    def test_thread_budget_without_anyio_raises(self, monkeypatch) -> None:
-        monkeypatch.setattr(_execution, "_budgets", None)
-
-        with pytest.raises(RuntimeError, match="anyio is required"):
-            _execution._resolve_thread_budget()
-
-    @async_test
-    async def test_async_run_beside_own_open_stream_of_another_execution_raises(
-        self, node_threads
-    ) -> None:
-        node_threads(1)
-        plan = _passthru_plan(1)
-
-        with fail_after(1):
-            async with AsyncExecution() as outer, AsyncExecution() as inner:
-                stream = await outer.arun(plan, seed=TWO_ITEMS)
-                await anext(stream)
-
-                with pytest.raises(InvalidPipelineError, match="RIKO_NODE_THREADS"):
-                    await inner.arun(plan, seed=TWO_ITEMS)
-
-    @pytest.mark.xfail(
-        strict=True,
-        raises=TimeoutError,
-        reason="failing fast when two tasks each wait for threads the other's open "
-        "stream holds is not yet implemented",
-    )
-    @async_test
-    async def test_async_tasks_waiting_on_each_others_threads_raise(
-        self, node_threads
-    ) -> None:
-        node_threads(2)
-        plan = _passthru_plan(1)
-        holding: list[bool] = []
-        both_hold = AsyncEvent()
-        refused: list[bool] = []
-
-        async def hold_then_rerun() -> None:
-            async with AsyncExecution() as outer, AsyncExecution() as inner:
-                stream = await outer.arun(plan, seed=TWO_ITEMS)
-                await anext(stream)
-                holding.append(True)
-
-                if len(holding) == 2:
-                    both_hold.set()
-
-                await both_hold.wait()
-
-                try:
-                    await inner.arun(plan, seed=TWO_ITEMS)
-                except InvalidPipelineError:
-                    refused.append(True)
-
-        with fail_after(1):
-            async with create_task_group() as tg:
-                tg.start_soon(hold_then_rerun)
-                tg.start_soon(hold_then_rerun)
-
-        assert refused
-
-    def test_nested_stored_workflow_threads_enter_the_parent_demand(self) -> None:
-        assert _nested_plan().get_thread_demand("default", is_async=True) == 2

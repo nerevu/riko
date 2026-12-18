@@ -7,6 +7,7 @@ import asyncio
 import itertools
 import re
 from collections.abc import AsyncIterable, AsyncIterator, Awaitable, Iterator
+from contextvars import ContextVar
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from functools import wraps
@@ -941,6 +942,26 @@ class TestAsyncProcessor:
         stream = async_shout({"content": "hi"}, assign="content")
         assert isinstance(stream, AsyncIterator)
         assert [item async for item in stream] == [{"content": "HI"}]
+
+    @async_test
+    async def test_a_stream_call_reads_each_item_s_results_in_one_task(self):
+        current: ContextVar[object] = ContextVar("current", default=None)
+        resets: list[object] = []
+
+        def parser(item, *_, **__):
+            token = current.set(item)
+
+            try:
+                yield {"content": "a"}
+                yield {"content": "b"}
+            finally:
+                current.reset(token)
+                resets.append(item)
+
+        async_parse = processor(emit=True, is_async=True)(parser)
+        result = [item async for item in async_parse([{"x": 1}, {"x": 2}])]
+        assert len(result) == 4
+        assert len(resets) == 2
 
     @async_test
     async def test_awaiting_the_call_returns_the_whole_stream(self):

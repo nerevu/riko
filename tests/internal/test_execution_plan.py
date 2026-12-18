@@ -25,6 +25,7 @@ from riko.definitions import _workflow_definition as workflow_definitions
 from riko.definitions._context import Context
 from riko.definitions._module_definition import ModuleDefinition
 from riko.definitions._nodes import CallableNode, ModuleNode, StreamEdge, WriteNode
+from riko.definitions._settings import ExecutionSettings
 from riko.definitions._workflow_definition import Workflow
 from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.execution import _prepared as prepared_module
@@ -485,6 +486,16 @@ class TestExecutionPlan:
 
         with pytest.raises(InvalidPipelineError, match="set a finite concurrency"):
             plan.get_thread_demand("default", is_async=True, limit=math.inf)
+
+    @async_test
+    async def test_arun_at_unbounded_concurrency_refuses_mapped_stored_workflows(
+        self,
+    ) -> None:
+        settings = ExecutionSettings(concurrency=math.inf)
+
+        async with AsyncExecution(settings=settings) as execution:
+            with pytest.raises(InvalidPipelineError, match="set a finite concurrency"):
+                await arun_items(execution, _nested_plan(), seed=[{"x": 1}])
 
     @pytest.mark.parametrize(("build", "output", "expected"), PORTAL_USES)
     def test_uses_portal_sees_async_only_nodes_and_embeds(
@@ -1490,12 +1501,13 @@ class TestPreparedNode:
         assert interface is not None
         assert interface.identity is expected
 
+    @pytest.mark.parametrize("attr", [_SYNC, _ASYNC], ids=["sync", "async"])
     @pytest.mark.parametrize(("identity", "expected"), CALLABLE_IDENTITIES)
     def test_a_callable_node_reports_its_result_identity(
-        self, identity, expected
+        self, identity, expected, attr
     ) -> None:
         node = CallableNode(id="a", name="len", fn=len, identity=identity)
-        interface = PreparedNode(node, _HASH).sync_interface
+        interface = getattr(PreparedNode(node, _BOTH_MODULE), attr)
         assert interface is not None
         assert interface.identity is expected
 

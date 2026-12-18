@@ -75,7 +75,6 @@ def get_worker_cnt(length: int = 0, *, threads: bool = True) -> int:
 def require_int(
     value: object,
     what: str | None = "value",
-    *,
     expected: str = "an integer",
     error: type[Exception] = TypeError,
     minimum: int | None = None,
@@ -117,7 +116,10 @@ def require_int(
 
 
 def require_limit(
-    value: object, what: str | None = "limit", *, minimum: int = 1
+    value: object,
+    what: str | None = "limit",
+    minimum: int = 1,
+    expected: str = "an integer or math.inf",
 ) -> Limit:
     """
     Requires a whole-number limit of at least ``minimum``, or ``math.inf``.
@@ -128,6 +130,7 @@ def require_limit(
     Keyword Args:
         what: The name the error messages give the limit (default: "limit").
         minimum: The smallest whole number allowed (default: 1).
+        expected: Accepted type forms (default: "an integer or math.inf").
 
     Returns:
         The limit, unchanged.
@@ -150,7 +153,6 @@ def require_limit(
     if isinstance(value, float) and value == inf:
         limit: Limit = value
     else:
-        expected = "an integer or math.inf"
         limit = require_int(value, what, expected=expected, minimum=minimum)
 
     return limit
@@ -183,6 +185,7 @@ class Settings:
 
     concurrency_limit: Limit = 16
     node_threads: int = 40
+    item_thread_limit: Limit = 40
     streaming_threshold_mib: float = 8.0
     encoding: str = "utf-8"
     discovery_timeout: int = 10
@@ -196,6 +199,7 @@ class Settings:
     benchmark_delay: float = 0.1
     benchmark_worker_cnt: int = 0
     branch_buffer: Limit = 1024
+    yield_interval: float = 0.001
 
 
 def _warn_ignored(key: str, raw: object, expected: str) -> None:
@@ -343,6 +347,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         node_threads=_env_int(
             source, "RIKO_NODE_THREADS", defaults.node_threads, minimum=0
         ),
+        item_thread_limit=_env_bound(
+            source, "RIKO_ITEM_THREAD_LIMIT", defaults.item_thread_limit, minimum=1
+        ),
         streaming_threshold_mib=_env_float(
             source,
             "RIKO_STREAMING_THRESHOLD_MIB",
@@ -396,6 +403,9 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         ),
         branch_buffer=_env_bound(
             source, "RIKO_BRANCH_BUFFER", defaults.branch_buffer, minimum=1
+        ),
+        yield_interval=_env_float(
+            source, "RIKO_YIELD_INTERVAL", defaults.yield_interval
         ),
     )
 

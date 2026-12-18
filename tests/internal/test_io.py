@@ -28,8 +28,7 @@ from requests.exceptions import ChunkedEncodingError, HTTPError, Timeout
 from riko._package import __version__
 from riko.bado import as_async, run
 from riko.bado._aiterutils import maybe_aclosing
-from riko.bado._backend import HTTPStatusError, TimeoutException, async_sleep
-from riko.bado._util import gather_results
+from riko.bado._backend import HTTPStatusError, TimeoutException, async_sleep, gather
 from riko.base._exceptions import PipelineStateError, UnsupportedTargetError
 from riko.base._user_agents import DESKTOP_USER_AGENTS, MOBILE_USER_AGENTS
 from riko.definitions._targets import build_write
@@ -828,7 +827,7 @@ class TestAsyncUrlOpen:
             else:
                 outcomes.append("entered")
 
-        await gather_results([enter(), enter()])
+        await gather(enter(), enter())
         assert sorted(outcomes) == ["entered", "refused"]
         assert [buffer.closed for buffer in opened] == [True]
 

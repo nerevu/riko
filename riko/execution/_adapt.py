@@ -16,7 +16,8 @@ from riko.bado._aiterutils import aauto_close
 from riko.bado._util import maybe_async
 from riko.bado.itertools import aiter_sentinel
 from riko.base._exceptions import InvalidPipelineError
-from riko.base._iterutils import close_noting
+from riko.base._guards import is_async_callable
+from riko.base._iterutils import CLOSE_STREAM_MSG, InContext, auto_close, close_noting
 from riko.base._sentinels import MISSING, MissingType
 from riko.definitions._wrapping import stamp_wrapper_meta
 from riko.types._io import resolve_closer
@@ -27,6 +28,7 @@ from ._prepared import NO_PIPE_MSG
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from contextvars import Context
 
     from riko.bado._concurrent import StartSoon
     from riko.types._streams import Item
@@ -105,7 +107,7 @@ class to_sync[T]:  # noqa: N801
             self.close()
             raise StopIteration from None
         except BaseException as primary:
-            close_noting(self.close, "closing the stream", primary=primary)
+            close_noting(self.close, CLOSE_STREAM_MSG, primary=primary)
             raise
 
         return item
@@ -131,19 +133,27 @@ def to_async[T](
     func: WorkerCall,
     stream: Iterator[T],
     *,
+    context: Context | None = None,
     inline: bool = False,
     start_soon: StartSoon | None = None,
 ) -> aauto_close[T]:
     """
     Reads a blocking stream from async code, then closes the stream.
 
-    Exhausting, failing, or closing the result closes ``stream``.
+    Exhausting, failing, or closing the result closes ``stream``. With ``context``,
+    reads and closes ``stream`` in it. A context variable the stream sets in one read
+    keeps its value in the next, where the stream can also reset it.
 
     Args:
         func: Runs a blocking callable off the event loop.
         stream: The synchronous iterator to read.
 
     Keyword Args:
+        context: The one context to read and close ``stream`` in. Each stream needs
+            its own, since two threads can't run in one context at once. An async
+            closer runs on the event loop outside ``context``. Default: None, i.e.,
+            each read runs in the context of the worker that runs it.
+
         inline: Whether to run ``stream``'s close on the event loop instead of a worker.
 
         start_soon: Starts the task that runs ``stream``'s closer when a cancelled
@@ -161,8 +171,18 @@ def to_async[T](
         [1, 2]
 
     """
-    pulled = aiter_sentinel(partial(func, _next_or_missing), stream, MissingType)
-    return aauto_close(pulled, stream, inline=inline, start_soon=start_soon)
+    closer = resolve_closer(stream, is_async=True)
+    read = (
+        _next_or_missing if context is None else partial(context.run, _next_or_missing)
+    )
+
+    if context is None or closer is None or is_async_callable(closer):
+        closable: object = stream
+    else:
+        closable = auto_close(InContext(context, auto_close(stream)))
+
+    pulled = aiter_sentinel(partial(func, read), stream, MissingType)
+    return aauto_close(pulled, closable, inline=inline, start_soon=start_soon)
 
 
 def _copy_wrapper_meta(

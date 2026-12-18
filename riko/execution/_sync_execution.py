@@ -21,13 +21,8 @@ from typing import TYPE_CHECKING, ClassVar, Literal, Self, overload
 from attrs import define, field
 
 from riko.bado._aiterutils import aauto_close
-from riko.bado._backend import (
-    CancelScope,
-    current_time,
-    fail_after,
-    start_blocking_portal,
-)
-from riko.bado._util import as_awaitable, maybe_async, run_bridged
+from riko.bado._backend import CancelScope, fail_after, start_blocking_portal
+from riko.bado._util import UnwindScope, as_awaitable, maybe_async, run_bridged
 from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import (
     InvalidPipelineError,
@@ -48,7 +43,6 @@ from riko.base._iterutils import (
     flat_map,
     maybe_closing,
     partition,
-    raise_failures,
 )
 from riko.base._require_guards import require_instance, require_non_null
 from riko.base._tee import Tee
@@ -77,7 +71,6 @@ from ._concurrency import build_item_call, require_process_safe
 from ._execution import (
     BRANCH_COUNT_MSG,
     DEFAULT_ENVELOPES,
-    SHUTDOWN_MSG,
     Acquired,
     Acquisition,
     FailedAcquisition,
@@ -258,18 +251,18 @@ class _PortalLifecycle[T]:
     """
 
     _cm: AbstractAsyncContextManager[T]
-    _timeout: float
+    _unwind_scope: UnwindScope
     _errors: list[Exception]
-    _scope: CancelScope | None = field(default=None, init=False)
+    _cleanup: CancelScope | None = field(default=None, init=False)
 
     async def __aenter__(self) -> T:
-        self._scope = scope = CancelScope()
-        scope.__enter__()
+        self._cleanup = cleanup = CancelScope()
+        cleanup.__enter__()
 
         try:
             value = await self._cm.__aenter__()
         except BaseException as error:
-            scope.__exit__(*get_exc_info(error))
+            cleanup.__exit__(*get_exc_info(error))
             raise
 
         return value
@@ -280,12 +273,13 @@ class _PortalLifecycle[T]:
         error: BaseException | None,
         traceback: TracebackType | None,
     ) -> bool | None:
-        scope = require_non_null(self._scope, "the lifecycle was never entered")
-        scope.deadline = current_time() + self._timeout
-        suppressed = await exit_in_scope(scope, self._cm, kind, error, traceback)
+        cleanup = require_non_null(self._cleanup, "the lifecycle was never entered")
+        cleanup.deadline = self._unwind_scope.resolve()
+        suppressed = await exit_in_scope(cleanup, self._cm, kind, error, traceback)
 
-        if scope.cancelled_caught:
-            msg = f"closing the lifecycle took longer than {self._timeout} seconds"
+        if cleanup.cancelled_caught:
+            timeout = self._unwind_scope.timeout
+            msg = f"closing the lifecycle took longer than {timeout} seconds"
             self._errors.append(TimeoutError(msg))
 
         return suppressed
@@ -493,16 +487,14 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
 
         """
         self._stack.push(nullcontext() if self._pool is None else self._pool)
-        msg, suppressed = SHUTDOWN_MSG, False
+        suppressed = False
 
         try:
             suppressed = self._stack.__exit__(kind, error, traceback)
         except (BaseExceptionGroup, Exception) as exit_error:  # noqa: BLE001 (re-raised after noting)
-            self._reported = True
-            raise_failures(msg, *self._cleanup_errors, primary=exit_error, reraise=True)
+            self._report_cleanup_errors(exit_error, reraise=True)
 
-        primary, self._reported = None if suppressed else error, True
-        raise_failures(msg, *self._cleanup_errors, primary=primary)
+        self._report_cleanup_errors(None if suppressed else error)
         return suppressed
 
     def close(
@@ -596,8 +588,8 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         """
         Awaits ``value`` on the portal loop.
 
-        Cleanup is bounded by the shutdown timeout, so reads stay unbounded until the
-        execution starts to close.
+        Reads are unbounded. Once the execution is closing, each wait is bounded by the
+        shutdown timeout.
         """
         return self.run_async(value, bounded=self._closing)
 
@@ -648,9 +640,9 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
                 portal_cm = build_context_manager(plan)
                 value = self.enter_context(portal_cm)
             case AsyncLifecyclePlan():
-                timeout = self.settings.shutdown_timeout
+                unwind_scope = UnwindScope(self.settings.shutdown_timeout)
                 cm = build_context_manager(plan)
-                bounded_cm = _PortalLifecycle(cm, timeout, self._cleanup_errors)
+                bounded_cm = _PortalLifecycle(cm, unwind_scope, self._cleanup_errors)
                 portal_cm = self.portal.wrap_async_context_manager(bounded_cm)
                 value = self.enter_context(portal_cm)
 

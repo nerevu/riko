@@ -3,16 +3,18 @@
 Worker pool for per-item work in synchronous executions.
 
 An execution spreads a mappable node's items across one shared thread or process pool.
-Its workers start on the first item. A run that is never read starts none. A worker
-thread opens a node's per-item results and reads the first one. The consumer reads the
-rest as it asks for them. A worker process collects an item's whole output instead. A
-worker process that dies fails the run with ``BrokenProcessPool`` rather than leaving
-it waiting.
+A run that is never read starts none. A worker thread opens a node's per-item results,
+in the consumer's context variables, and reads the first one. The consumer reads the
+rest as it asks for them.
+
+A worker process collects an item's whole output instead. A dead worker process fails
+the run with ``BrokenProcessPool`` rather than leaving it waiting.
 """
 
 from __future__ import annotations
 
 from concurrent.futures import Executor, Future, ProcessPoolExecutor
+from contextvars import copy_context
 from math import inf
 from typing import TYPE_CHECKING, override
 
@@ -72,8 +74,17 @@ class WorkerPool(Executor):
     def submit[R, **P](
         self, fn: Callable[P, R], /, *args: P.args, **kwargs: P.kwargs
     ) -> Future[R]:
-        """Schedules ``fn(*args, **kwargs)`` on the pool."""
-        future = self.pool.submit(fn, *args, **kwargs)
+        """
+        Schedules ``fn(*args, **kwargs)`` on the pool.
+
+        A worker thread runs ``fn`` in a copy of the caller's ``contextvars`` context,
+        like ``asyncio.to_thread``. A worker process starts from its own context.
+        """
+        if isinstance(self.pool, ProcessPoolExecutor):
+            future = self.pool.submit(fn, *args, **kwargs)
+        else:
+            future = self.pool.submit(copy_context().run, fn, *args, **kwargs)
+
         self._unsettled.add(future)
         future.add_done_callback(self._settle)
         return future
@@ -124,10 +135,15 @@ class WorkerPool(Executor):
         """
         pool = self.pool
         isprocess = isinstance(pool, ProcessPoolExecutor)
-        # `cancel_futures` drops only queued work, so busy processes are stopped below
-        # Python 3.14: `pool.terminate_workers()` replaces the `_processes` walk
+
+        # concurrent.futures.ProcessPoolExecutor.terminate_workers (as of Python 3.14)
+        # stops each worker once and then forgets it. Nothing is left to kill a worker
+        # that outlives the deadline. Replace once it takes a timeout that ends in a
+        # kill.
         processes = pool._processes if isprocess else None
         workers = [] if processes is None else list(processes.values())
+
+        # `cancel_futures` drops only queued work. The loop below stops busy workers.
         pool.shutdown(wait=wait and not isprocess, cancel_futures=True)
 
         for worker in workers:
