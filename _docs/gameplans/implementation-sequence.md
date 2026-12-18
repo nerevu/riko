@@ -2726,10 +2726,9 @@ authority; until then `export` refuses an append `mode` for a whole-document for
 mirroring `FileTarget`'s rule through the shared `FILE_APPEND_FORMATS`
 (`riko/definitions/_targets.py`), and ends an unterminated last line before appending to
 a path through the write session's `ends_with_newline` probe (`riko/io/_sync.py`), which
-this phase folds as well. A `utf-16`/`utf-32` append to a path takes its byte order from
-the file's byte order mark through `resolve_append_encoding` (`riko/io/_sync.py`) before
-anything reads the encoding; when the session gains an encoding, its appends resolve
-through the same probe, so session appends keep a file's byte order too. `export`'s
+this phase folds as well. `export` refuses an append to a non-empty path with `bom` or
+in a byte-order-mark or UTF-16/UTF-32 encoding (`utf-8-sig`, `utf-16-le`) before
+writing; when the session gains an encoding, its appends refuse the same way. `export`'s
 `mode` is an `open()` mode string until then (it refuses one that neither truncates,
 creates, nor appends, such as `r+b`); folding the path gives it the session's
 `WriteMode` vocabulary, and the probe and its `aends_with_newline` twin move with the
@@ -2964,7 +2963,7 @@ lands as sub-slices, each leaving the suite green (user):
 - **C3a, pool hosting** (built 2026-12-04): `async_map_stream`/`async_merge` are async
   context managers (`riko/bado/_concurrent.py`) hosting their workers in the `with`
   scope; flipped both cross-task close rows. The private generator path behind
-  `async_flat_map` stayed for C3b.
+  `async_flat_map` stayed for C3b. (`async_merge` removed 2026-12-15: no caller)
 - **C3b, execution host** (built 2026-12-07): each unordered map started its own root
   task on its first read (`_HostedFlatMap`, `riko/bado/_concurrent.py`), which replaced
   the private generator pool; flipped `[asyncio-unordered]`. C4 stage 1 superseded the
@@ -3036,9 +3035,10 @@ lands as sub-slices, each leaving the suite green (user):
   Known gap: union and async `truncate` read eagerly, so a truncated union drains its
   inputs before closing them and no pipeline test reaches a mid-read close today; the
   fan-in and tee unit tests cover it. The ordered-map tripwire
-  `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` is
-  not C4's: the ordered map still reads its source in the consumer's task, so it moved
-  to R7.ordered-window with the `[map-window]` row (user, 2026-12-08).
+  `TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises` was
+  not C4's: the ordered map still read its source in the consumer's task (user,
+  2026-12-08). It passes since C6 runs the ordered flat map one task per item in a
+  hosted task (user, 2026-12-15).
 - **C5, close ownership:** the execution owns the skipped worker closes, the `AsyncTee`
   source close, and the deferred `Tee` close; the three unbounded shields go and the
   close-and-note sites fold into one sync and one async helper. Close ownership (built
@@ -3104,7 +3104,7 @@ lands as sub-slices, each leaving the suite green (user):
   sibling port and the splitter's own input raise it at their next read; flipped
   `tests/internal/test_plan_runs.py::TestAsyncPlanRun::test_strict_arun_fails_the_sibling_of_a_miscounted_split_branch`.
   The `[merge]` row of
-  `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup` flipped
+  `TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup` flipped
   2026-12-13: a merge worker closes its iterable itself only once it ends, and
   `_host_pool` closes each iterable a stopped or failed worker leaves open (`unclosed`)
   after the pool's task group exits and before the source. The `[map-ordered]` row moved
@@ -3131,22 +3131,26 @@ lands as sub-slices, each leaving the suite green (user):
   one fan-in now count exactly (U + k): a source's first edge costs its demand, and each
   further edge from a thread-holding splitter costs 1, since each branch is read on its
   own thread. Other diamonds still over-count. Budget: `_ThreadBudget.held`
-  (`borrowed_tokens` per borrower since 2026-12-14, with AnyIO `CapacityLimiter` names)
+  (`borrowed_tokens` per borrower 2026-12-14, `reserved_threads` since 2026-12-17)
   counts threads per holder, which is the task that starts an async run or a sync run's
-  execution (user, 2026-12-13). `_Reservation` gains `holder`, `loop_budget`, and
-  `lendable` (a budget of the reservation's own count). The `_enclosing` context
-  variable (`riko/execution/_execution.py`) replaces `_on_node_thread`;
+  execution (user, 2026-12-13). `_Reservation` gained `holder`, `loop_budget`, and
+  `lendable` (a budget of the reservation's own count); since 2026-12-17 it splits into
+  `_TopLevelReservation` (holds its borrower) and `_NestedReservation` (lowers its
+  parent limiter's total while it holds the threads). The `_enclosing` context variable
+  (`riko/execution/_execution.py`) replaces `_on_node_thread`;
   `lending_threads(reservation)` (`_redirecting_closers` until 2026-12-14) sets it
   around a run's build and each `_RunStream` read. A run started inside another run on
-  the same event loop inherits that run's holder and borrows from its whole reservation
-  when its demand fits; it never waits there and keeps its own `CapacityLimiter`. A run
-  on another event loop, such as a sync nested run on its own portal loop, counts only
-  against that loop's budget (user, 2026-12-13: the node-thread budget is per event
-  loop, and borrowing is same-loop only). Two refusals remain: demand over the total,
-  and the holder's holdings plus demand over the total (worded "runs inside another run"
-  when nested). `_BaseExecution._reservations` and the read-from-a-node-thread refusal
-  are gone. Flipped
-  `tests/internal/test_concurrency.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`
+  the same event loop inherits that run's holder and borrows from what its reservation
+  has free (the reserved threads neither its own nodes nor earlier nested runs hold;
+  user, 2026-12-15); it never waits there, never takes threads from the loop's budget,
+  and keeps its own `CapacityLimiter`. A run on another event loop, such as a sync
+  nested run on its own portal loop, counts only against that loop's budget (user,
+  2026-12-13: the node-thread budget is per event loop, and borrowing is same-loop
+  only). Two refusals remain: demand over the total, and the holder's holdings plus
+  demand over the total; a nested run whose demand tops what its parent's reservation
+  has free raises "runs inside another run". `_BaseExecution._reservations` and the
+  read-from-a-node-thread refusal are gone. Flipped
+  `tests/internal/test_thread_budget.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`
   and
   `TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`;
   the old nested short-of-threads test is now the `nested-stored-workflow` row of
@@ -3163,25 +3167,25 @@ lands as sub-slices, each leaving the suite green (user):
   yielded in turn) or `async_flat_map_unordered` (a `HostedStream` whose pool drains
   each item's stream, so results interleave across items). A budget slot is held across
   one pull of one per-item stream, never while a result waits for the consumer, since a
-  lifetime slot deadlocks two chained mapped nodes at limit 1. The adapted-worker branch
-  of `_build_async_item_call` is a per-node `async def` (`call_pulled`) that opens the
-  stream on the worker and reads it through `to_async`, not a partial inside a partial
-  (basedpyright cannot partially apply `run_sync`'s ParamSpec args). Sync: a thread-pool
-  worker runs `start_stream` (`riko/base/_iterutils.py`), which opens the item's stream
-  and reads its first result there, and the consumer pulls the tail inline. Unordered
-  sync output keeps each item's results contiguous, ordered by first result; true sync
-  interleaving is R7.sync-fan-in. The process executor still collects each item's whole
-  output on the worker (`run_pickled_item`, into which the tracked-item runner folded):
-  a documented exception, bounded by one whole item per worker. Deleted:
-  `_build_async_tracked_call`, `arun_tracked_item`, `run_tracked_item`,
+  lifetime slot deadlocks two chained mapped nodes at limit 1. The adapted-worker
+  builder, `_build_pulled_call`, returns a per-node `async def` (`call_pulled`) that
+  opens the stream on the worker and reads it through `to_async`, not a partial inside a
+  partial (basedpyright cannot partially apply `run_sync`'s ParamSpec args). Sync: a
+  thread-pool worker runs `start_stream` (`riko/base/_iterutils.py`), which opens the
+  item's stream and reads its first result there, and the consumer pulls the tail
+  inline. Unordered sync output keeps each item's results contiguous, ordered by first
+  result; true sync interleaving is R7.sync-fan-in. The process executor still collects
+  each item's whole output on the worker (`run_pickled_item`, into which the
+  tracked-item runner folded): a documented exception, bounded by one whole item per
+  worker. Deleted: `_build_async_tracked_call`, `arun_tracked_item`, `run_tracked_item`,
   `build_tracked_call`, and `AsyncTrackedCall`. Flipped
   `TestSyncPolicy::test_sync_mapped_node_output_streams_before_the_item_completes` and
   the three rows of
   `TestAsyncPolicy::test_async_mapped_node_output_streams_before_the_item_completes`,
-  both in `tests/internal/test_concurrency.py`. The ordered flat map's window waits for
-  every first result, so the `[ordered]` row of
+  both in `tests/internal/test_concurrency.py`. The ordered flat map runs one task per
+  item, so a ready item is no longer held back by a sibling: the `[ordered]` row of
   `tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers`
-  is a strict xfail R7.ordered-window owns. Pool reshape (the conversion trigger of
+  is a plain row (user, 2026-12-15). Pool reshape (the conversion trigger of
   2026-11-23): `_PoolLifetime`, `track()`, `_active`/`abandoned`, and the pool opener
   are gone. `SyncExecution._build_pool` builds the run's one `WorkerPool`
   (`riko/execution/_pools.py`) when the run builds its first pooled node, with no lock,
@@ -3227,6 +3231,8 @@ Decided:
 - The root is a native task from `create_task` in `riko/bado/_backend.py`
   (an alias of `asyncio.create_task`); backend neutrality is not a goal
   (user). `trio.lowlevel.spawn_system_task` applies only if trio joins the test matrix.
+  Async executions refuse non-asyncio backends at entry; the deferred Trio seam is
+  [bado-anyio-alignment.md](bado-anyio-alignment.md) § Trio pipelines (deferred).
   A parked thread running `anyio.from_thread.run(host_main, token=token)` was rejected:
   it still makes a native task on asyncio, costs a thread per execution, and can hang
   if the loop dies. Since C4 stage 1 the one root per execution is the driver task,
@@ -3275,9 +3281,10 @@ Decided:
 - Two flat maps, explicit host (user, 2026-12-08, superseding the same day's single
   `async_flat_map(ordered=)` with an ambient host): a required capability is a
   required parameter, and one name serves both orders only when their signatures
-  match, as `async_map_stream(ordered=)` does. `async_flat_map(func, source, *, limit,
-  budget)` keeps source order; `async_flat_map_unordered(func, source, *, start_soon,
-  limit, budget)` yields in completion order and builds a `HostedStream`.
+  match, as `async_map_stream(ordered=)` does.
+  `async_flat_map(func, source, *, start_soon, limit, budget)` keeps source order;
+  `async_flat_map_unordered(func, source, *, start_soon, limit, budget)` yields in
+  completion order and builds a `HostedStream`.
   The precedent is multiprocessing's `Pool.imap`/`imap_unordered` and Rust's
   `buffered`/`buffer_unordered`. `StartSoon` (`riko/bado/_concurrent.py`) matches a
   task group's `start_soon`, so `riko.bado` never imports `riko.execution`. The
@@ -3308,7 +3315,7 @@ Decided:
   it: a pool borrows its source and the task hosting the pool closes it once the
   pool's task group exits (`_start_pool`), and a fan-in branch closes its source after
   its own scope. That flipped `[map-unordered]` and `[pipeline-unordered]`. The
-  tripwire `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`
+  tripwire `TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup`
   was routed to C5 for `[merge]` (each merged iterable was opened and closed inside the
   pool; C5 gave it an owed close the host runs, flipped 2026-12-13) and
   `[map-ordered]` (the window reads inside the pool, so stopping it cancels an
@@ -3354,8 +3361,10 @@ Decided:
   runs whole windows through `_host_pool` with one worker, flipping the `[map]` row
   at `limit=1`. The original `limit=2` shape stays as the strict-xfail row
   `[map-window]` (`raises=TimeoutError`: nothing is yielded until the whole window
-  finishes), owned by R7.ordered-window. `_gen_windows` stays the generator path for
-  an ordered `async_flat_map`, now over a shared `_gen_batches`.
+  finishes), owned by R7.ordered-window. `gen_windows` stays the generator path for
+  an ordered `async_flat_map`, now over a shared `_gen_batches` (until 2026-12-15, when
+  the ordered flat map moved to one task per item; `gen_windows` now serves the direct
+  async pipe call).
 - Hosted `AsyncTee` read (user, 2026-12-08; built in C4 stage 2): stage 2's tee test
   failed every run (a puller cancelled while advancing a tee latched an error on a live
   sibling split branch), so the driver hosts the tee's reads. One hosted task per read:
@@ -3423,12 +3432,12 @@ Decided:
 - Ordered sliding-window map: a hosted ordered pool for the execution only; the windowed
   ordered map keeps its window shape (2026-11-27). The public
   `async_map_stream(ordered=True)` runs its windows through the pool host (C2,
-  2026-12-05); `_gen_windows` remains the generator path for an ordered
-  `async_flat_map`. It is its own slice, R7.ordered-window (`scheduled_after = ["M1"]`,
-  user, 2026-12-08), which owns the `[map-window]` tripwire and the ordered-map
-  cancelled-source tripwire. It also leaves the ordered source one closer; C5 already
-  deleted `CloseOnce` (`riko/bado/_concurrent.py`), so it owes no deletion (user,
-  2026-12-12).
+  2026-12-05); the ordered `async_flat_map` runs one task per item (2026-12-15), and
+  `gen_windows` remains the generator path for a direct async pipe call. It is its own
+  slice, R7.ordered-window (`scheduled_after = ["M1"]`, user, 2026-12-08), which owns
+  the `[map-window]` tripwire (the ordered-map cancelled-source tripwire passes since
+  2026-12-15). It also leaves the ordered source one closer; C5 already deleted
+  `CloseOnce` (`riko/bado/_concurrent.py`), so it owes no deletion (user, 2026-12-12).
 - Closer seam (C5; user, 2026-12-12; built 2026-12-12; closer-keyword ruling below): one
   `ContextVar` per colour, `run_closer` in `riko/base/_iterutils.py` and
   `start_async_closer` in `riko/bado/_aiterutils.py`, which the execution sets in
@@ -3620,7 +3629,7 @@ Deliver:
   holding an open stream of one `Pipeline` run while it opens another run, across
   separate executions, waited forever when the budget was short (2026-12-01 deep audit).
   C6 counts holdings per task, so that run now raises (flipped
-  `tests/internal/test_concurrency.py::TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`).
+  `tests/internal/test_thread_budget.py::TestThreadBudget::test_async_run_beside_own_open_stream_of_another_execution_raises`).
   Two tasks that each hold a stream and open a second run still deadlock at a budget of
   2; fail-fast cannot see that, so this slice owes a cross-task decision (strict xfail
   `TestThreadBudget::test_async_tasks_waiting_on_each_others_threads_raise`, user,
@@ -3815,28 +3824,21 @@ existing close-once helpers. Tripwire:
 
 **R7.ordered-window: A hosted sliding-window ordered map.** An ordered concurrent map
 in the execution keeps source order with a sliding window hosted in a task the map
-owns, instead of fixed windows read in the consumer's task (`_gen_windows` over
-`_gen_batches` behind `async_flat_map`, `riko/bado/_concurrent.py`).
-Reading the source in a task the map owns tells the source's own cancellation from an
-outside `task.cancel()`, so a source that cancels itself raises `CancelledCallError`
-instead of escaping as a bare cancel; the C4 driver did not change that path, since the
-ordered map still reads in the consumer's task (moved here from R7.fan-in, user,
-2026-12-08). The window also yields each result as soon as every earlier one is ready,
+owns, instead of fixed windows (`gen_windows` over `_gen_batches`, `riko/bado/_map.py`,
+behind `async_map_stream`). The window also yields each result as
+soon as every earlier one is ready,
 which flips the `[map-window]` row, and leaves the ordered source one closer. C5
 already deleted `CloseOnce` (user, 2026-12-12), so this slice owes no deletion.
 The window's reader must also leave no source read in flight when the consumer stops,
 since a stop that cancels an async-generator source mid-read ends it before its
 `finally` can finish (moved from R7.fan-in C5, user, 2026-12-13).
-The ordered flat map behind a mapped node (`async_flat_map`) has the same fixed-window
-shape since R7.fan-in C6: it opens a window of per-item streams, reads each first
-result, then yields the window's streams in order, so one item whose first result never
-arrives holds back a sibling that is ready (moved from R7.fan-in C6, user, 2026-12-13).
+This slice covers only `async_map_stream`'s window. The ordered flat map behind a mapped
+node (`async_flat_map`) left it in R7.fan-in C6: it now runs one task per item, hosted
+on the execution's driver, so a ready item is no longer held back by a sibling and a
+source that cancels itself raises `CancelledCallError` (user, 2026-12-15).
 Tripwires (strict xfail):
-`TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises`,
-`TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers`'s
-`[ordered]` row,
 `TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`'s `[map-window]`
-row, and `TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup`'s
+row, and `TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup`'s
 `[map-ordered]` row, all in `tests/internal/test_stream_helpers.py`.
 
 **R7.sync-fan-in: Concurrent fan-in for sync runs.** A sync run pulls a `union` or
@@ -4175,7 +4177,7 @@ R10 therefore owns:
 - a stored workflow's own sync-only nodes enter its parent plan's node-thread demand,
   and its nested run on the same event loop borrows from the parent's reservation
   instead of reserving again (built in R7.fan-in C6, 2026-12-13; flipped
-  `tests/internal/test_concurrency.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`).
+  `tests/internal/test_thread_budget.py::TestThreadBudget::test_nested_stored_workflow_threads_enter_the_parent_demand`).
   A mapped stored workflow costs `nested × limit`, and a `math.inf` item limit with
   nested demand raises `InvalidPipelineError`. The `_on_node_thread` flag and the
   read-from-a-node-thread refusal it drove are gone; the `_enclosing` context variable
@@ -4311,7 +4313,7 @@ The two item calls that are not `RunsItems` records (`prepare_call`'s `_call_pla
 partial in `riko/definitions/_wrapping.py` and the `_gen_item_result` partial in
 `riko/execution/_prepared.py`) still bind `context=`/`**extra` by keyword at
 `riko/execution/_concurrency.py` `build_item_call` and
-`AsyncExecution._build_async_item_call`; giving them the positional `RunsItems.run_item`
+`AsyncExecution._build_native_call`; giving them the positional `RunsItems.run_item`
 shape rides this delivery (triage 2026-11-17).
 
 Audit note (2026-10-31 sibling audit): a sync pipe given async input (an async-only
@@ -4719,9 +4721,9 @@ P9).
 **planning-data.runtime-tomls: Runtime plans.** TOML sources for fanout-topology,
 orchestration, rdp-connect, twisted-protocol-servers, and performance; performance lists
 numbered steps rather than labelled slices. Bado-anyio-alignment migrated ahead of the
-batch (2026-12-09); retarget its `reduce-audit` and `async-memoize` edges from this
-slice to the performance harness repair and rdp-connect's `mezmorize` replacement once
-those slices exist. It adds the edge from
+batch (2026-12-09); retarget its `async-memoize` edge from this slice to rdp-connect's
+`mezmorize` replacement once that slice exists. Its `helper-trim` and `reduce-audit`
+helper substitutions run ahead of this batch (2026-12-16). It adds the edge from
 `microsoft-administration.certificate-lifecycle` to orchestration's scheduling slice.
 Work these plans leave without an owner (performance as a whole, orchestration's run
 manifest) becomes slices under § Slicing and deferral: scheduled behind its blockers, or

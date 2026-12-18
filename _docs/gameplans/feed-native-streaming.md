@@ -62,7 +62,7 @@ seam cleanup at R10.
 | `truncate` | A | async islice-equivalent; lazy, stops upstream early | R5A+ |
 | `union` | A | async chain-equivalent; preserves input provenance | R5A+ |
 | `filter` | A | native `async for` over rule engine | R5A+ |
-| `uniq` | A | `async for` + bounded deque | R5A+ |
+| `uniq` | A | `async for` + bounded ordered-dict window | R5A+ |
 | `tail` | A | `async for` + `deque(maxlen=count)` | R5A+ |
 | `count` | A | incremental accumulator | R5A+ |
 | `sum` | A | incremental accumulator | R5A+ |
@@ -342,7 +342,14 @@ flip when the rewrite closes the inputs it stops reading.
 Earlier notes call it S1.
 
 **bounded-reducers: Bounded tail, count, and sum reducers.** `tail`, `count`, and `sum`
-stay EOF-blocking but hold bounded memory while they read.
+stay EOF-blocking but hold bounded memory while they read. The sync `count` and `sum`
+keyed paths already hold one total per group; their async paths still collect the whole
+input until operators stream natively. Today an async `count`, `sum`, or `uniq` runs its
+sync parser on the event loop after collecting, so a long input blocks other tasks. When
+their async paths land, they read with the `RIKO_YIELD_INTERVAL` pacing clock. That
+makes them its third reader after `_gen_paced` (`riko/bado/_aiterutils.py`) and
+`coop_reduce` (`riko/bado/itertools.py`), so the clock moves into one shared pacer in
+`riko/bado/_backend.py` then (a three-copy helper threshold).
 
 Earlier notes call it S2.
 

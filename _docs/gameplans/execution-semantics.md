@@ -2102,6 +2102,8 @@ subpipe detection treat the adapter as a native embed rather than seeing through
 
 ### Concurrent map and merge streams
 
+`async_merge` removed 2026-12-15: no caller.
+
 **Decided (user, 2026-11-27): `async_map_stream` and `async_merge` become async context
 managers.** Both used to return an async generator over `_pool_stream`, whose worker
 task group was entered in the consumer's task and stayed open across every `yield`, so a

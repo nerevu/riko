@@ -139,21 +139,7 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** <https://github.com/reubano/meza/issues/77>
 
-### 8. `chunk` splits a `str`/`bytes` into lists
-
-- **Defect:** `meza.fntools.chunk` yields lists of characters for a `str` and lists of
-  ints for `bytes`, while a file-like source yields `str`/`bytes` chunks. Fixing it
-  changes meza's return shape for existing callers, so it needs a meza major-version
-  decision.
-- **Workaround:** `_chunk_content` (`riko/io/_async.py`) joins each list back into a
-  `str` or `bytes`.
-- **Check:** `manage upstream` check
-  `chunk_splits_a_str_into_strs`.
-- **Delete on fix:** the join branches in `_chunk_content`.
-- **Upstream branch/PR:** none yet.
-- **Upstream issue:** <https://github.com/reubano/meza/issues/78>
-
-### 9. `write` miscounts the bytes it wrote
+### 8. `write` miscounts the bytes it wrote
 
 - **Defect:** `meza.io.write` adds `chunksize or len(text)` per chunk, so it counts
   characters rather than bytes and a full chunk for a short last one.
@@ -165,25 +151,24 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
   newline it adds before appending.
 - **Upstream branch/PR:** none yet.
 
-### 10. `write` and `records2csv` repeat a byte order mark
+### 9. `write` and `records2csv` repeat a byte order mark
 
 - **Defect:** `meza.io.write` encodes each chunk on its own, so an encoding with a byte
   order mark (`utf-16`, `utf-8-sig`) writes one per chunk. `records2csv(bom=True)` adds
   a mark character even when the encoding writes its own, so the file starts with two.
 - **Workaround:** in a binary `mode`, `_write_destination` (`riko/runtime/_export.py`)
   encodes a path's content once before meza chunks it. A text `mode` passes the text
-  through, so the file handle's own encoder writes one mark (see entry 11 for why bytes
+  through, so the file handle's own encoder writes one mark (see entry 10 for why bytes
   cannot go to a text handle). `export` drops `bom` when the encoding writes its own
   mark.
 - **Checks:** `manage upstream` checks
   `chunked_write_has_one_byte_order_mark` and
   `records2csv_leaves_the_mark_to_an_encoding_that_writes_one`.
-- **Delete on fix:** the binary-mode one-time encoding in `_write_destination` (keep
-  the mark it leaves off an append) and the encoding's `bom` drop in `export` (keep the
-  drop on an append to a non-empty file).
+- **Delete on fix:** the binary-mode one-time encoding in `_write_destination` and the
+  encoding's `bom` drop in `export`.
 - **Upstream branch/PR:** none yet.
 
-### 11. `write` splits a multibyte character written to a text-mode file
+### 10. `write` splits a multibyte character written to a text-mode file
 
 - **Defect:** given bytes content and a text `mode`, `meza.io.write` decodes each chunk
   on its own, so a chunk that ends inside a multibyte character fails, and its error
@@ -193,23 +178,6 @@ Local checkout: `~/Documents/Projects/meza`. Releases go to PyPI; riko's floor i
 - **Check:** `manage upstream` check
   `chunked_bytes_write_to_a_text_file_keeps_multibyte_characters`.
 - **Delete on fix:** nothing; passing text to a text-mode handle stays correct.
-- **Upstream branch/PR:** none yet.
-
-### 12. `detect_encoding` reports no byte order
-
-- **Gap:** `meza.io.detect_encoding` passes chardet's result through, which names a
-  marked file `UTF-16` or `UTF-32` without its byte order, and guesses an unmarked
-  short file (`x\x00\n\x00` reads as `ascii`). Reading needs no more, since those
-  decoders read the mark themselves, but continuing a file needs the order: riko reads
-  the mark itself in `resolve_append_encoding` (`riko/io/_sync.py`). An enhancement
-  would check the first bytes against the `codecs.BOM_*` marks before chardet runs and
-  report the order-explicit codec (`utf-16-be`), and stop reading once a mark settles
-  it. riko could then resolve an append's encoding through meza, and would gain a
-  detector for reads that arrive without an `encoding`; riko calls `detect_encoding`
-  nowhere today, and chardet would become a direct dependency.
-- **Check:** none; this is a feature meza lacks, not a defect.
-- **Delete on fix:** `resolve_append_encoding`'s mark table, once meza reports the
-  order and the `meza>=` floor reaches that release.
 - **Upstream branch/PR:** none yet.
 
 ## mezmorize
@@ -236,6 +204,38 @@ The async backend (`riko.bado`); the version is locked in `uv.lock`.
   `tests/internal/test_stream_helpers.py::TestAsyncMap::test_closing_a_chain_closes_the_iterable_it_is_reading`.
   `async_flatten` (`riko/bado/_aiterutils.py`), which delegates to
   `async_chain.from_iterable`, follows it onto AnyIO's `chain.from_iterable`.
+- **Upstream branch/PR:** none yet.
+- **Upstream issue:** none filed yet.
+
+### 2. `batched` leaves its source open when closed
+
+- **Defect:** `anyio.itertools.batched(iterable, n)`'s `aclose`, an early exit, or a
+  failure leaves its source open until garbage collection. (Its int-only `n` is its
+  contract, like the stdlib's `itertools.batched`, not a defect: `math.inf` lifting a
+  bound is riko's own `Limit` rule.)
+- **Workaround:** riko's own `_gen_batches` (`riko/bado/_map.py`) closes its source on
+  exit; `gen_windows` reads through it. It also takes a `Limit` size.
+- **Check:** `manage upstream` check `batched_aclose_closes_its_source`.
+- **Delete on fix:** `_gen_batches`; `gen_windows` reads `anyio.itertools.batched`
+  re-exported from `riko/bado/_backend.py` for a finite window and reads the whole
+  source as one batch for `math.inf`, keeping its `list` batches or switching
+  `async_map` to accept tuples.
+- **Upstream branch/PR:** none yet.
+- **Upstream issue:** none filed yet.
+
+### 3. `has_pending_cancellation` misses a cancellation asyncio has delivered
+
+- **Defect:** `anyio.TaskInfo.has_pending_cancellation()` returns `False` once asyncio
+  has delivered a `Task.cancel()` to the task, e.g. inside an `except` after
+  `asyncio.timeout` fires or after another task calls `cancel()` on it, although the
+  task is still being cancelled.
+- **Workaround:** riko's `is_cancel_requested` (`riko/bado/_backend.py`) combines the
+  effective deadline with `_is_task_cancelling`, which reads asyncio's
+  `Task.cancelling()` directly.
+- **Check:** `manage upstream` check
+  `has_pending_cancellation_sees_a_delivered_cancel`.
+- **Delete on fix:** `_is_task_cancelling`; `is_cancel_requested` reads
+  `get_current_task().has_pending_cancellation()` instead, keeping its doctest.
 - **Upstream branch/PR:** none yet.
 - **Upstream issue:** none filed yet.
 

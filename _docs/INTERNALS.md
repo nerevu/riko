@@ -546,6 +546,8 @@ sync when source is moved between package groups.
   - `riko.ext.protocols` and `riko.types.DynamicConf`: both first shipped after v0.67.0
     and are superseded within the unreleased rewrite (`DynamicConf` is exported from
     `riko.ext`).
+  - `riko.types.modules.AnyConfRule`: dropped from `__all__` only, so a plain import
+    still works.
   - `riko.bado.itertools.async_map`: an unlisted module with no guarantee per
     `docs/MIGRATION.rst`; the name lives on `riko` and `riko.bado`.
 - **Summary-first bullets.** Bullets that share a shape fold into one leading bullet
@@ -592,7 +594,7 @@ sync when source is moved between package groups.
   "Define once" applies per release section, so each section glosses its own first
   ``PipeDef`` as "pipe definition (``PipeDef``)".
 - **One citation form per name.** A name importable from two places is cited by its
-  stable path (``riko.async_map``, not ``riko.bado._concurrent.async_map``) unless the
+  stable path (``riko.async_map``, not ``riko.bado._map.async_map``) unless the
   change is specific to the other location (a re-export removal). A method carries its
   receiver, spelled by the variable-naming rule (``pipeline.open(items)``,
   ``flow.serialize``, ``resource.strategy``); a classmethod or constructor carries its

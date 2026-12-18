@@ -176,10 +176,8 @@ slices = [
     "tests/internal/test_seed_closes.py::TestSeedClose::test_closing_an_unread_run_closes_its_async_only_seed",
   ] },
   { id = "ordered-window", scheduled_after = ["M1"], flips = [
-    "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_an_ordered_flat_map_source_cancelled_from_within_raises",
     "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream",
-    "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_early_exit_lets_the_source_finish_its_cleanup",
-    "tests/internal/test_stream_helpers.py::TestAsyncFlatMap::test_yields_a_ready_item_while_a_sibling_never_answers",
+    "tests/internal/test_stream_helpers.py::TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup",
   ] },
   { id = "sync-fan-in", scheduled_after = ["M1"] },
 ]
@@ -372,7 +370,12 @@ slices = [
   { id = "microsoft-tomls", scheduled_after = ["R7.definition"], started = 2026-12-01, landed = 2026-12-01 },
   { id = "issue-links", started = 2026-12-02, landed = 2026-12-02 },
   { id = "provider-tomls", scheduled_after = ["R4L.build"], started = 2026-12-04, landed = 2026-12-04 },
-  { id = "runtime-tomls", scheduled_after = ["R7.fan-in", "bug-class-guards.truthiness"] },
+  { id = "runtime-tomls", scheduled_after = [
+    "R7.fan-in",
+    "bug-class-guards.truthiness",
+    "bado-anyio-alignment.helper-trim",
+    "bado-anyio-alignment.reduce-audit",
+  ] },
   { id = "data-tomls", scheduled_after = [
     "R7.pubsub",
     "bug-class-guards.equivalent-spellings",

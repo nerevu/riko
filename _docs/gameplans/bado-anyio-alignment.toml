@@ -4,6 +4,14 @@ area = "execution"
 
 [[slices]]
 id = "helper-trim"
+started = 2026-12-16
+landed = 2026-12-18
+scheduled_after = ["R7.fan-in"]
+
+[[slices]]
+id = "reduce-audit"
+started = 2026-12-16
+landed = 2026-12-18
 scheduled_after = ["R7.fan-in"]
 
 [[slices]]
@@ -14,10 +22,6 @@ flips = [
   "tests/public/test_fetch_modules.py::TestFetchdata::test_declared_encoding_is_honored",
   "tests/public/test_fetch_modules.py::TestFetchdata::test_json_byte_order_mark_beats_a_non_utf8_default",
 ]
-
-[[slices]]
-id = "reduce-audit"
-scheduled_after = ["planning-data.runtime-tomls"]
 
 [[slices]]
 id = "async-memoize"
