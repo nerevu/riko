@@ -184,16 +184,16 @@ async def async_parser(
         >>> from riko import get_path, run
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     url = get_path("quote.json")
-        ...     conf = {"url": url, "currency": "USD", "precision": 6}
-        ...     item = {"content": "GBP"}
-        ...     objconf = Objectify(conf)
-        ...     kwargs = {"stream": item, "assign": "content"}
-        ...     result = await async_parser(item["content"], None, objconf, **kwargs)
-        ...     print(result)
+        >>> url = get_path("quote.json")
+        >>> conf = {"url": url, "currency": "USD", "precision": 6}
+        >>> item = {"content": "GBP"}
+        >>> objconf = Objectify(conf)
+        >>> kwargs = {"stream": item, "assign": "content"}
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(item["content"], None, objconf, **kwargs)
+        >>>
+        >>> print(run(main))
         1.275201
 
     """

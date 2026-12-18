@@ -209,8 +209,8 @@ Here's the ``riko`` vocabulary at a glance:
 +---------------------+---------------------------------------+----------------------------------------------------+
 | ``pipeline``        | a chain of ``nodes``                  | ``Pipeline.from_module(...).count()``              |
 +---------------------+---------------------------------------+----------------------------------------------------+
-| ``seed``            | the data a ``pipeline`` starts from;  | ``pipeline(items)``, ``items | pipeline``          |
-|                     | can be an ``item``, ``stream``, or    | ``pipeline.open(items)``                           |
+| ``seed``            | the data a ``pipeline`` starts from;  | ``pipeline(items)``, ``pipeline.open(items)``      |
+|                     | can be an ``item``, ``stream``, or    |                                                    |
 |                     | ``items``                             |                                                    |
 +---------------------+---------------------------------------+----------------------------------------------------+
 | ``Context``         | input values + resources              | ``Context(inputs=...)``                            |

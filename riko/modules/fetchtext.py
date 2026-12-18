@@ -88,14 +88,14 @@ async def async_parser(
         >>> from riko.base._config import ENCODING
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     url = get_path("lorem.txt")
-        ...     conf = {"url": url, "encoding": ENCODING, "strip_bom": True}
-        ...     objconf = Objectify(conf)
-        ...     result = await async_parser(None, None, objconf, assign="content")
-        ...     print(next(result))
+        >>> url = get_path("lorem.txt")
+        >>> conf = {"url": url, "encoding": ENCODING, "strip_bom": True}
+        >>> objconf = Objectify(conf)
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(None, None, objconf, assign="content")
+        >>>
+        >>> print(next(run(main)))
         What is Lorem Ipsum?
 
     """

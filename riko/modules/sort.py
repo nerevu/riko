@@ -111,15 +111,15 @@ async def async_parser(
         >>> from riko import run
         >>> from meza.fntools import Objectify
         >>>
-        >>> async def main():
-        ...     kwargs = {"field": "content", "dir": "desc"}
-        ...     rule = Objectify(kwargs)
-        ...     stream = ({"content": result} for result in range(5))
-        ...     tuples = zip(stream, repeat(rule))
-        ...     result = await async_parser(stream, [rule], tuples, **kwargs)
-        ...     print(next(result))
+        >>> kwargs = {"field": "content", "dir": "desc"}
+        >>> rule = Objectify(kwargs)
+        >>> stream = ({"content": result} for result in range(5))
+        >>> tuples = zip(stream, repeat(rule))
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(stream, [rule], tuples, **kwargs)
+        >>>
+        >>> print(next(run(main)))
         {'content': 4}
 
     """

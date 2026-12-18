@@ -94,16 +94,16 @@ async def async_parser(
         >>> match = r"(\\w+)\\s(\\w+)"
         >>> replace = "$2wide"
         >>>
-        >>> async def main():
-        ...     rule = {"field": "content", "match": match, "replace": replace}
-        ...     conf = {"rule": rule}
-        ...     objconf = Objectify(conf)
-        ...     rules = [Objectify(rule)]
-        ...     kwargs = {"stream": item, "conf": conf}
-        ...     result = await async_parser(item, rules, objconf, **kwargs)
-        ...     print(result["content"])
+        >>> rule = {"field": "content", "match": match, "replace": replace}
+        >>> conf = {"rule": rule}
+        >>> objconf = Objectify(conf)
+        >>> rules = [Objectify(rule)]
+        >>> kwargs = {"stream": item, "conf": conf}
         >>>
-        >>> run(main)
+        >>> async def main():
+        ...     return await async_parser(item, rules, objconf, **kwargs)
+        >>>
+        >>> print(run(main)["content"])
         worldwide
 
     """
