@@ -15,6 +15,7 @@ Examples:
 
 from __future__ import annotations
 
+from codecs import lookup
 from io import BytesIO, StringIO
 from itertools import chain
 from os import PathLike
@@ -32,13 +33,7 @@ from riko.io._serialization import (
     require_conversion_format,
     serialize_items,
 )
-from riko.io._sync import (
-    build_encoder,
-    ends_with_newline,
-    get_newline,
-    read_csv_header,
-    resolve_append_encoding,
-)
+from riko.io._sync import ends_with_newline, get_newline, read_csv_header
 from riko.types._enums import Formats
 
 if TYPE_CHECKING:
@@ -51,6 +46,7 @@ if TYPE_CHECKING:
 type _Destination = str | TextIO
 
 _COLLECTION_TYPES = frozenset({"list", "tuple"})
+_WIDE_CODECS = ("utf-16", "utf-32")
 _WRITING_MODES = frozenset("wax")
 
 __all__ = ["Formats", "export", "list_formats"]
@@ -100,26 +96,23 @@ def _build_appended_rows(items: Items, path: Path, encoding: str) -> Items:
     return records
 
 
+def _has_byte_order(encoding: str) -> bool:
+    """Whether ``encoding`` writes a byte order mark or is a UTF-16/UTF-32 codec."""
+    return bool("".encode(encoding)) or lookup(encoding).name.startswith(_WIDE_CODECS)
+
+
 def _build_content(
-    items: Items,
-    fmt: Formats,
-    encoding: str,
-    *,
-    is_append: bool = False,
-    **options: object,
+    items: Items, fmt: Formats, encoding: str, **options: object
 ) -> ConversionOutput:
     """
     Builds the serialized content an export writes.
 
-    Drops ``bom`` when the encoding writes its own, or when appending to a non-empty
-    file.
+    Drops ``bom`` when the encoding writes its own.
     """
-    writes_bom = bool(build_encoder(encoding).encode(""))
-
     if fmt in ENCODING_FORMATS:
         options["encoding"] = encoding
 
-    if options.get("bom") and (writes_bom or is_append):
+    if options.get("bom") and "".encode(encoding):
         options["bom"] = False
 
     return serialize_items(items, fmt, **options)
@@ -148,8 +141,7 @@ def _write_destination(
             is_empty = not (text := content.getvalue())
 
             if "b" in mode:
-                encoder = build_encoder(encoding, is_append=bool(size))
-                initial = encoder.encode(text, final=True) if text else b""
+                initial = text.encode(encoding) if text != "" else b""
                 body: ConversionOutput | BytesIO = BytesIO(initial)
 
         if size and not is_empty and not ends_with_newline(path, encoding):
@@ -222,11 +214,24 @@ def export(
     length: Never = ...,
     bar_len: Never = ...,
     **options: Never,
-) -> tuple[Item]: ...
+) -> tuple[Item, ...]: ...
 @overload
 def export(
     items: Items,
-    typ: Literal["csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON],
+    typ: Literal[
+        "csv",
+        "json",
+        "jsonl",
+        "geojson",
+        "ofx",
+        "qif",
+        Formats.CSV,
+        Formats.JSON,
+        Formats.JSONL,
+        Formats.GEOJSON,
+        Formats.OFX,
+        Formats.QIF,
+    ],
     f: _Destination,
     *,
     mode: str = ...,
@@ -239,7 +244,16 @@ def export(
 @overload
 def export(
     items: Items,
-    typ: Literal["csv", "json", "geojson", Formats.CSV, Formats.JSON, Formats.GEOJSON],
+    typ: Literal[
+        "csv",
+        "json",
+        "jsonl",
+        "geojson",
+        Formats.CSV,
+        Formats.JSON,
+        Formats.JSONL,
+        Formats.GEOJSON,
+    ],
     f: None = ...,
     *,
     mode: Never = ...,
@@ -249,19 +263,6 @@ def export(
     bar_len: Never = ...,
     **options: object,
 ) -> StringIO: ...
-@overload
-def export(
-    items: Items,
-    typ: Literal["ofx", "qif", Formats.OFX, Formats.QIF],
-    f: _Destination,
-    *,
-    mode: str = ...,
-    encoding: str = ...,
-    chunksize: int | None = ...,
-    length: int = ...,
-    bar_len: int = ...,
-    **options: object,
-) -> int: ...
 @overload
 def export(
     items: Items,
@@ -356,11 +357,15 @@ def export(
             - Including an added line ending before appending to a path
 
     Raises:
-        ValueError: If ``typ`` is neither ``list``/``tuple`` nor a known format; or
-            a destination path's ``mode`` neither truncates, creates, nor appends
-            (e.g. "r+b"); or it appends a format other than ``csv``/``jsonl``; or it
-            appends a ``csv`` record with a field the file's header lacks; or a later
-            ``csv`` record has a field the first record lacks.
+        ValueError: If
+            - ``typ`` is neither ``list``/``tuple`` nor a known format
+            - a destination path's ``mode`` neither truncates, creates, nor appends
+              (e.g. "r+b")
+            - it appends a format other than ``csv``/``jsonl``
+            - it appends to a non-empty file with ``bom`` or in a byte-order-mark/
+              UTF-16/UTF-32 encoding (e.g., ``utf-8-sig`` or ``utf-16-le``)
+            - it appends a ``csv`` record with a field the file's header lacks
+            - a later ``csv`` record has a field the first record lacks.
 
         TypeError: If a writer option is given without ``f``, or ``f`` (or any writer or
             converter option) is given with ``list``/``tuple``; or a record is not a
@@ -391,14 +396,11 @@ def export(
         fmt = _require_export_format(typ)
         text_encoding = _resolve_option(encoding, ENCODING)
         writer_mode = _resolve_option(mode, "wb+")
-        is_append = False
 
         if isinstance(f, (str, PathLike)):
             path = Path(f)
             append_mode = "a" in writer_mode
-
-            if is_append := append_mode and path.is_file() and path.stat().st_size > 0:
-                text_encoding = resolve_append_encoding(path, text_encoding)
+            is_append = append_mode and path.is_file() and path.stat().st_size > 0
 
             if not _WRITING_MODES.intersection(writer_mode):
                 msg = "Export mode {!r} neither truncates, creates, nor appends"
@@ -406,12 +408,17 @@ def export(
             elif append_mode and fmt not in FILE_APPEND_FORMATS:
                 msg = "The {} format does not support append mode {!r}"
                 raise ValueError(msg.format(fmt, writer_mode))
+            elif is_append and (
+                (bom := options.get("bom")) or _has_byte_order(text_encoding)
+            ):
+                marker = "bom=True" if bom else f"the {text_encoding} encoding"
+                msg = f"Cannot append to a non-empty file with {marker}. Write a new "
+                raise ValueError(msg + "file, or append in an encoding such as utf-8.")
             elif fmt == Formats.CSV and is_append:
                 items = _build_appended_rows(items, path, text_encoding)
                 options["skip_header"] = True
 
-        bargs = (items, fmt, text_encoding)
-        content = _build_content(*bargs, is_append=is_append, **options)
+        content = _build_content(items, fmt, text_encoding, **options)
         wargs = (f, content, writer_mode, text_encoding)
         result = _write_destination(
             *wargs,
