@@ -112,21 +112,25 @@ yields nothing and `next(stream, default)` returns the default. Only iterating a
 stream in the other mode raises `PipelineStateError`. Sync iteration pulls lazily; async
 iteration streams items as they are produced. A mapped node streams each item's output
 in both modes, so a node whose per-item output is unbounded (`forever`) still yields.
-Under a worker pool (sync `with_execution(concurrency=N)` with `N > 1`) or an async
-item limit (an explicit `concurrency`, `1` included, or an explicit `thread`/`inline`
+Under a worker pool (sync `with_execution(concurrency=N)` with `N > 1`) or an async item
+limit (an explicit `concurrency`, `1` included, or an explicit `thread`/`inline`
 executor), one result per in-flight item is read ahead, at most the pool's workers or
-the limit's items. Only the process executor collects each item's whole output on the
-worker before yielding it. Under `ordered=False`, an async run interleaves results
-across items as they arrive, while a sync run keeps each item's output contiguous,
-ordered by each item's first result. A node whose pipe runs in the other mode and
-reads its input on a worker thread holds a node thread from a budget
-(`RIKO_NODE_THREADS`) shared by every run on one event loop. A run counts the threads
-its stored workflows hold up front, and raises `InvalidPipelineError` before reading
-when it needs more than the budget, or more than the caller's own open runs leave free.
-`AsyncStream`s
-behave like ordinary async iterators — riko does not detect or recreate a consumed feed.
-(The one-shot `SyncPipe`/`AsyncPipe` instances this section used to describe were
-deleted at v1-cutover step 4, 2026-10-02.)
+the limit's items. Under a thread pool, a node's later results for an item are read on
+the consumer's thread, so a per-item generator must not depend on which thread reads it
+(thread-locals, clients bound to one thread). An async run likewise calls a sync `.map`
+callable on worker threads unless the executor is `inline`; per-item sync calls in an
+async run share one limiter per event loop (`RIKO_ITEM_THREAD_LIMIT`). Only the process
+executor collects each item's whole output on the worker before yielding it. Under
+`ordered=False`, an async run interleaves results across items as they arrive, while a
+sync run keeps each item's output contiguous, ordered by each item's first result. A
+node whose pipe runs in the other mode and reads its input on a worker thread holds a
+node thread from a budget (`RIKO_NODE_THREADS`) shared by every run on one event loop. A
+run counts the threads its stored workflows hold up front, and raises
+`InvalidPipelineError` before reading when it needs more than the budget, or more than
+the caller's own open runs leave free. `AsyncStream`s behave like ordinary async
+iterators — riko does not detect or recreate a consumed feed. (The one-shot
+`SyncPipe`/`AsyncPipe` instances this section used to describe were deleted at
+v1-cutover step 4, 2026-10-02.)
 
 This describes the shipped API only. A seed may itself be one-shot; riko does not
 recreate it, so a second run takes a fresh seed. A seed closes when the run is done
@@ -212,3 +216,8 @@ is **no Twisted** anywhere and **no `RIKO_ASYNC_BACKEND`** env var. `AsyncIterab
 the pipeline-level abstraction and async iteration is pull-based. Runtime and
 network-protocol support are orthogonal — protocols are source/sink adapters, which is
 roadmap.
+
+Async pipeline runs (async `Pipeline` iteration and `open`, `riko.run`, and async
+executions) require the asyncio backend: on any other AnyIO backend, such as Trio, they
+raise `RuntimeError` at execution entry. The `riko.bado` primitives themselves stay
+backend-agnostic.

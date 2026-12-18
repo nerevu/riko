@@ -14,12 +14,24 @@
 >
 > **Ownership boundary.** [execution-semantics.md](execution-semantics.md) Appendix A
 > owns the *runtime semantics* of the async primitives
-> (`async_map`/`async_map_stream`/`async_merge`/`_start_pool`/`HostedStream` — bounded
+> (`async_map`/`async_map_stream`/`_start_pool`/`HostedStream` — bounded
 > concurrency, ordering, shared budgets, backpressure). [performance.md](performance.md)
 > owns the benchmark harness, the historical regression runner, and the profiler
 > methodology. **This** gameplan owns only the *AnyIO-version alignment audit* (which
 > `bado` helpers to remove/replace/keep) and how a measurement gates a helper
 > replacement (§3, §4). It changes no primitive contract.
+
+## Trio pipelines (deferred)
+
+Asyncio is the supported pipeline backend (user, 2026-12-16); the `riko.bado`
+primitives stay Trio-compatible, and backend-specific code stays in
+`riko/bado/_backend.py`. The seam is `create_task` (an alias of `asyncio.create_task`)
+and `get_task_context` (`asyncio.current_task`), whose Trio forms are
+`trio.lowlevel.spawn_system_task(context=)` and `trio.lowlevel.current_task().context`.
+`require_asyncio`, which async executions call at entry, is the guard to remove once
+Trio is supported. Trio parity must cover cancellation, resource lifetimes, context
+propagation, cross-task close, early termination, and unwind deadlines. No Trio CI and
+no generic task-handle abstraction until Trio pipelines are scheduled; no slice yet.
 
 ## 1. AnyIO 4.14 — what changed the calculus
 
@@ -42,15 +54,15 @@ Split into **remove/replace now**, **reconsider**, **keep**. Locations: `_util.p
 
 | Helper | Where | Recommendation | Priority | Why |
 |---|---|---|---|---|
-| `async_partial` | `_util.py` | **Keep** | — | An alias of `maybe_async.partial`, the deferred-call form of `maybe_async`, with two production callers (2026-11-21: `riko/execution/_prepared.py` ×2). |
-| `gather_results` | `_util.py` | **Replace/delete** | very high | AnyIO 4.14 `TaskHandle` captures results; also has a real bug — `[r for r in results if r is not None]` silently drops a legitimate `None` result ([correctness-audit **R7**](correctness-audit.md#8-open-defect-register--features-branch-audit); the house `MISSING` sentinel is the fix if it survives). No production caller outside a collection test. |
-| `async_json` | `riko/io/_async.py` | **Remove** | very high | `async def async_json(r): return r.json()` decodes synchronously anyway. One caller (`exchangerate.py`) → inline `r.json()`; if payloads ever get large, `await anyio.to_thread.run_sync(r.json)`. |
-| `async_reduce` | `itertools.py` | **Reconsider** | high | AnyIO `functools.reduce` overlaps. Contract diff: Riko accepts `Callable[[T,S], T \| Awaitable[T]]` (sync **or** async reducer); AnyIO expects async. Audit the two callers (`sort`, `regex`) — if neither needs mixed reducers, delegate. |
+| `async_partial` | `_util.py` | **Keep** | — | An alias of `maybe_async.partial`, the deferred-call form of `maybe_async`. Kept 2026-12-16 with no production callers, after the per-item keyword partials in `riko/execution/_prepared.py` became direct `maybe_async` calls; `maybe_async.partial` itself still has callers. |
+| `gather_results` | `_util.py` | **Deleted** (2026-12-16) | — | No production caller; its test callers use AnyIO 4.15's `gather`, which keeps `None` results in place ([correctness-audit **R7**](correctness-audit.md#8-open-defect-register--features-branch-audit)). |
+| `async_json` | `riko/io/_async.py` | **Deleted** (2026-12-16) | — | It decoded synchronously anyway; its one caller (`exchangerate.py`) calls `r.json()`. If payloads ever get large, `await anyio.to_thread.run_sync(r.json)`. |
+| `async_reduce` | `itertools.py` | **Deleted** (2026-12-16) | — | Neither caller needed a reducer that may be sync or async. `regex`'s reducer is async, so it calls `anyio.functools.reduce` (`areduce` in `riko/bado/_backend.py`; 103 against 399 ns per step over 1000 items, 233 against 471 over 3, AnyIO 4.16). `sort`'s reducer is sync, so it calls `coop_reduce`, which adds a checkpoint between sort passes. |
 | `maybe_deferred` | `_util.py` | **Renamed → `maybe_async`** (done 2026-10-10) | medium-high | Semantics are useful (one API over sync+async callbacks; used by module/decorator machinery) but `deferred` is dead Twisted vocabulary (Twisted gone since v0.72). Rename the private primitive; keep behavior. |
 | `async_return` | `_util.py` | **Deprecation candidate** | medium | **In the stable public `__all__`** (`riko/__init__.py`) → SemVer-guaranteed. `async def f(): return value` already does this. Next-major deprecation, not a patch; keep a private `_async_identity` if internally needed. |
-| `coop_reduce` | `itertools.py` | **Keep** | low | Distinct semantics: sync reducer + explicit `await checkpoint()` between iterations. Real consumers (`rename`, `regex`, `refind`, `strfind`, `strreplace`, `strtransform`). AnyIO `reduce` wants an awaitable reducer — not a drop-in. |
+| `coop_reduce` | `itertools.py` | **Keep** | low | Distinct semantics: sync reducer that yields to the event loop once `RIKO_YIELD_INTERVAL` (1 ms) passes without a yield (2026-12-16; it yielded after every step before, about 15 µs per step). Real consumers (`rename`, `regex`, `sort`, `refind`, `strfind`, `strreplace`, `strtransform`). AnyIO `reduce` wants an awaitable reducer — not a drop-in. |
 | `async_iter` | `itertools.py` | **Reduce usage, keep** | low | AnyIO itertools increasingly take sync iterables, cutting adapter need — but Riko's `cooperative=True` (scheduler checkpoints) is a real feature. Shift the model from "convert every sync iterable" to "adapt only when an API needs `AsyncIterable` or cooperative iteration." |
-| `async_map`, `async_map_stream` (ordered or not), `async_merge`, `async_flat_map_unordered`, `_start_pool`, `HostedStream` | `_concurrent.py` | **Keep** | — | Encode Riko's concurrency/ordering/shared-budget/streaming/backpressure semantics on top of AnyIO primitives (`create_memory_object_stream`, `create_task_group`) — the layering AnyIO itself recommends, not a reinvention. |
+| `async_map`, `async_map_stream` (ordered or not), `async_flat_map_unordered`, `_start_pool`, `HostedStream` | `_map.py` (`async_map`), `_concurrent.py` | **Keep** | — | Encode Riko's concurrency/ordering/shared-budget/streaming/backpressure semantics on top of AnyIO primitives (`create_memory_object_stream`, `create_task_group`) — the layering AnyIO itself recommends, not a reinvention. `async_map` runs its calls through AnyIO 4.15's `amap` (2026-12-16); `aislice` slices with `anyio.itertools.islice`; `_gen_batches` stays until `batched` takes `math.inf` and closes its source ([upstream fixes](upstream-fixes.md#anyio), anyio §2). `async_merge` removed 2026-12-15: no caller. |
 | `amap` | `itertools.py` | **Keep** | — | Lazy one-iterable `map` over an async source that closes the source once it is exhausted, closed, or fails. `anyio.itertools` has `starmap` (tuple-splatting) but no plain `map`. Replaced three hand-written per-item loops 1:1 with no added generator layer (A/B bench flat, 2026-11-12). |
 | `async_flatten` | `itertools.py` | **Keep** | — | Flattens a concurrent mapper's batches and closes the mapper with it, by delegating to riko's `async_chain.from_iterable` (`riko/bado/_aiterutils.py`). AnyIO's `chain.from_iterable` accepts a stream of iterables, but leaves the batch it is reading open on an early exit, close, or failure (the defect in [upstream fixes](upstream-fixes.md#anyio), anyio §1). Exported from `riko.bado.itertools`; since R7.fan-in C6 (2026-12-13) no riko helper calls it: the source-order `async_flat_map`, which `AsyncExecution._abuild_envelope_stream` and the async processor wrapper call, yields each item's stream itself (an unordered run's `_abuild_envelope_stream` calls `async_flat_map_unordered` instead, which builds a `HostedStream` whose pool runs in a task its required `start_soon` starts: the execution's driver task). |
 | `AsyncTee` | `riko/bado/_async_tee.py` | **Keep** | — | Shares one async iterator among branches pulled in any order, with a bounded lag buffer. AnyIO 4.16's `anyio.itertools.tee` takes no buffer bound and its branches have no `aclose`. |
@@ -224,19 +236,21 @@ Buffer full + `tasks_waiting_send` high ⇒ consumer-bound; buffer empty +
 
 1. ~~**Delete `async_partial`.**~~ Kept 2026-11-02 as `maybe_async`'s deferred-call form
    (see its table row).
-2. **Delete or rewrite `gather_results`** via AnyIO 4.14 task handles (fixes the
-   `None`-dropping bug regardless).
-3. **Delete `async_json`;** use `response.json()` directly.
-4. **Audit `async_reduce` callers** (`sort`, `regex`); delegate to
-   `anyio.functools.reduce` if the strict async-reducer contract suffices.
+2. ~~**Delete or rewrite `gather_results`**~~ **Deleted 2026-12-16**; tests use
+   AnyIO's `gather`.
+3. ~~**Delete `async_json`**~~ **Deleted 2026-12-16**; `exchangerate` calls
+   `response.json()` directly.
+4. ~~**Audit `async_reduce` callers**~~ **Done 2026-12-16**: `regex` calls
+   `anyio.functools.reduce`, `sort` calls `coop_reduce`, and `async_reduce` is deleted.
 5. ~~Rename `maybe_deferred` → `maybe_await`/`invoke`~~
    **Done 2026-10-10 as `maybe_async`** (after discord.py's `maybe_coroutine`;
    "coroutine" is reserved in riko). No `a` prefix: it has no sync twin. `as_awaitable`
    (the value-taking form) keeps its name.
 6. **Mark `async_return`** a next-major deprecation candidate (stable public API).
-7. **Leave** `coop_reduce`, `async_map*`, `async_merge`, `_start_pool` alone for
-   AnyIO alignment unless profiling shows a real problem. The async-context-manager
-   reshape of `async_map_stream`/`async_merge` is a separate lifetime decision
+7. **Leave** `coop_reduce`, `async_map*`, `_start_pool` alone for AnyIO alignment
+   unless profiling shows a real problem (`async_merge` removed 2026-12-15: no
+   caller). The async-context-manager reshape of `async_map_stream` is a separate
+   lifetime decision
    ([execution-semantics.md Appendix A](execution-semantics.md#concurrent-map-and-merge-streams))
    that rides R7.fan-in.
 8. **Repair the benchmark harness** ([performance.md](performance.md) §2 — the missing
@@ -262,29 +276,30 @@ AnyIO.
 <!-- planning-slices: Generated by `manage codegen --planning`. Do not edit manually. -->
 | Slice | Lands with | Status |
 | --- | --- | --- |
-| [helper-trim · Trim the subsumed helpers](#slices) |  | Planned |
+| [helper-trim · Trim the subsumed helpers](#slices) |  | Complete |
+| [reduce-audit · Audit the async reducers](#slices) |  | Complete |
 | [encoding-parity · One encoding precedence](#slices) |  | Planned |
-| [reduce-audit · Audit the async reducers](#slices) |  | Planned |
 | [async-memoize · Async-aware response cache](#slices) |  | Planned |
 | [async-return-deprecation · Deprecate async_return](#slices) |  | Planned |
 | [throttle · Shared request throttle](#slices) |  | Deferred |
 <!-- /planning-slices -->
 
 **helper-trim: Trim the subsumed helpers.** Steps 2 and 3: delete `gather_results` (no
-production caller) or rewrite it on AnyIO task handles, and inline `async_json` as
-`r.json()` in `exchangerate`. A rewrite also picks a new name, since `gather_results`
-echoes `asyncio.gather` but cancels the rest on the first error and takes one iterable.
-It waits for R7.fan-in, whose close-ownership work reshapes `riko/bado` first.
+production caller), and inline `async_json` as `r.json()` in `exchangerate`. Both done
+2026-12-16. It runs ahead of planning-data.runtime-tomls, beside the other helper
+substitutions (`async_map` on `amap`, `aislice` on `islice`; 2026-12-16).
+
+**reduce-audit: Audit the async reducers.** Step 4: decide whether `sort` and `regex`
+can delegate `async_reduce` to `anyio.functools.reduce`. It runs with helper-trim, ahead
+of planning-data.runtime-tomls, and is measured with an A/B bench like the other helper
+substitutions rather than waiting for the harness repair (step 8). Done 2026-12-16:
+neither needed a reducer that may be sync or async, so `async_reduce` is deleted (its
+table row has the numbers).
 
 **encoding-parity: One encoding precedence.** §2c: the sync and async fetch paths
 resolve a response's encoding by the same precedence, so a feed decodes the same under
-`pipe` and `async_pipe`. It waits for R7.fan-in for the same reason as helper-trim.
-
-**reduce-audit: Audit the async reducers.** Step 4: decide whether `sort` and `regex`
-can delegate `async_reduce` to `anyio.functools.reduce`, measured with the benchmark
-harness once performance.md §2 repairs it (step 8). Performance has no planning TOML
-yet, so this waits on planning-data.runtime-tomls, which gives the harness repair a
-slice to point at.
+`pipe` and `async_pipe`. It waits for R7.fan-in, whose close-ownership work reshapes
+`riko/bado` first.
 
 **async-memoize: Async-aware response cache.** §2b: one cache at the fetch boundary that
 both paths honor, built with whatever replaces `mezmorize` in rdp-connect.md § Milestone

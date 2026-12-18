@@ -176,6 +176,8 @@ pipeline.map(partial(scale, factor=2))
   `flat_map`.
 * `async def fn(item)` has the same shape; iterating with `for` / `async for` picks the
   mode.
+* An async run calls a sync `fn` on a worker thread, like any sync-only module, so it
+  never blocks the event loop; only the `inline` executor calls it on the loop.
 * Exceptions propagate; `None` is a valid result. There is no filtering.
 * No `context=` is passed and there is no per-item execution state.
 
