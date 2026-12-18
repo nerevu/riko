@@ -20,6 +20,7 @@ from operator import attrgetter, itemgetter
 from typing import TYPE_CHECKING, Any, ClassVar, Literal, NamedTuple, Self
 
 from attrs import Factory, define, field
+from more_itertools import partition
 
 from riko.bado._aiterutils import aauto_close, aclose_noting, as_async, maybe_aclosing
 from riko.bado._async_tee import AsyncTee
@@ -42,7 +43,7 @@ from riko.base._config import DEFAULT_OUTPUT
 from riko.base._exceptions import InvalidPipelineError, PipelineError
 from riko.base._funcutils import call_if_distinct, compose, compose_inner
 from riko.base._guards import AsyncClosable, require_mapping
-from riko.base._iterutils import auto_close, partition
+from riko.base._iterutils import auto_close
 from riko.base._require_guards import require_instance, require_non_null
 from riko.coercion._sequences import listize
 from riko.definitions._nodes import CallableNode
@@ -1041,7 +1042,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         strict = self.settings.strict
         pairs = zip(node.output_ports, streams, strict=True)
-        read, unread = partition(compose(parents.__contains__, itemgetter(0)), pairs)
+        unread, read = partition(compose(parents.__contains__, itemgetter(0)), pairs)
 
         def wrap(
             port: Port, stream: AsyncStreamOf[object]

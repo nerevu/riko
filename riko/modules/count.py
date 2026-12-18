@@ -22,6 +22,8 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any
 
+from more_itertools import ilen
+
 from riko.base._logging import get_logger
 
 from ._decorators import operator
@@ -83,7 +85,7 @@ def parser(
         counts = Counter(key for key, _ in gen_keyed(stream, count_key, "count"))
         counted = ({key: count} for key, count in counts.items())
     else:
-        counted = len(list(stream))
+        counted = ilen(stream)
 
     return counted
 

@@ -16,12 +16,14 @@ from itertools import chain, pairwise
 from math import isfinite
 from typing import TYPE_CHECKING
 
+from more_itertools import partition
+
 from riko.base._config import DEFAULT_OUTPUT, INPUT_PORT, OUTPUT_MODULE, OUTPUT_PORT
 from riko.base._dotdict import DotDict
 from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
 from riko.base._guards import is_mapping, require_listlike, require_mapping
-from riko.base._iterutils import gen_non_null, partition, unzip
+from riko.base._iterutils import gen_non_null, unzip
 from riko.base._logging import get_logger
 from riko.base._recordutils import normalize_keys
 from riko.base._require_guards import (
@@ -364,7 +366,7 @@ def parse_pipedef(_pipe_def: PipeDefLike) -> RawWorkflow:
     _modules = require_listlike(pipe_def["modules"], "modules")
     modules = [require_mapping(m, "module") for m in _modules]
 
-    outputs, others = partition(lambda m: m.get("type") == OUTPUT_MODULE, modules)
+    others, outputs = partition(lambda m: m.get("type") == OUTPUT_MODULE, modules)
     output_ids = map(_require_output_id, outputs)
     nodes: list[RawNode] = []
     schemas: list[InputSchemas] = []

@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Self
 
 from attrs import define, evolve, field
+from more_itertools import unique_everseen
 
 from riko.base._canonical import canonical_key
 from riko.base._config import DEFAULT_OUTPUT
@@ -41,7 +42,7 @@ from riko.base._exceptions import InvalidPipelineError
 from riko.base._funcutils import map_values
 from riko.base._graph import descendants
 from riko.base._guards import is_mapping, require_listlike, require_mapping
-from riko.base._iterutils import sort_stably, unique_everseen
+from riko.base._iterutils import sort_stably
 from riko.base._require_guards import (
     normalize_strs,
     require_instances,
