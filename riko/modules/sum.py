@@ -19,6 +19,7 @@ Attributes:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import suppress
 from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING, Any
@@ -27,7 +28,7 @@ from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
 from ._decorators import operator
-from ._sortutils import group_by, keep_keyed
+from ._sortutils import gen_keyed
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
@@ -43,11 +44,14 @@ OPTS: DecorationOptions = DecorationOptions()
 DEFAULTS: Defaults = {"sum_key": "content", "group_key": None}
 
 
-def _tally(items: Iterable[Item], sum_key: str) -> tuple[Decimal, int]:
-    """Gets the ``sum_key`` total and the number of invalid values skipped."""
-    total, skipped = Decimal(0), 0
+def _tally(
+    pairs: Iterable[tuple[str, Item]], sum_key: str
+) -> tuple[dict[str, Decimal], int]:
+    """Gets each group's ``sum_key`` total and the number of invalid values skipped."""
+    totals: defaultdict[str, Decimal] = defaultdict(Decimal)
+    skipped = 0
 
-    for item in items:
+    for key, item in pairs:
         value = item.get(sum_key)
         number = None
 
@@ -57,10 +61,11 @@ def _tally(items: Iterable[Item], sum_key: str) -> tuple[Decimal, int]:
 
         if number is None:
             skipped += 1
-        else:
-            total += number
+            number = Decimal(0)
 
-    return total, skipped
+        totals[key] += number
+
+    return totals, skipped
 
 
 def parser(
@@ -117,17 +122,17 @@ def parser(
     group_key = objconf.group_key
 
     if group_key is None:
-        summed, skipped = _tally(stream, sum_key)
+        totals, skipped = _tally((("", item) for item in stream), sum_key)
+        summed = totals.get("", Decimal(0))
     else:
-        grouped = group_by(keep_keyed(stream, group_key, "sum"), group_key)
-        tallies = [(key, *_tally(group, sum_key)) for key, group in grouped]
-        summed = iter([{key: total} for key, total, _ in tallies])
-        skipped = sum(count for *_, count in tallies)
+        totals, skipped = _tally(gen_keyed(stream, group_key, "sum"), sum_key)
+        summed = ({key: total} for key, total in totals.items())
 
     if skipped:
         noun = "value" if skipped == 1 else "values"
-        msg = f"sum skipped {skipped} missing or non-numeric {sum_key!r} {noun}"
-        logger.warning(msg)
+        logger.warning(
+            f"sum skipped {skipped} missing or non-numeric {sum_key!r} {noun}"
+        )
 
     return summed
 
@@ -137,9 +142,8 @@ def async_pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Dec
     """
     Asynchronously sums fields of the items in a stream.
 
-    Not lazy when ``group_key`` is set: grouping holds every item in memory.
-    Without it the sum streams in constant memory, but still consumes the
-    whole source before returning.
+    Not lazy: collects its whole input in memory before summing, so it cannot be used
+    on an unbounded stream.
 
     Args:
         items (Feed): The input stream.
@@ -185,9 +189,8 @@ def pipe(*args: Any, **kwargs: object) -> Decimal | Iterator[dict[str, Decimal]]
     """
     Sums fields of the items in a stream.
 
-    Not lazy when ``group_key`` is set: grouping holds every item in memory.
-    Without it the sum streams in constant memory, but still consumes the
-    whole source before returning.
+    Not lazy: reads the whole source before yielding, so it cannot be used on an
+    unbounded stream.
 
     Args:
         items (Items): The input stream.

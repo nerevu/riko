@@ -19,12 +19,13 @@ Attributes:
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import TYPE_CHECKING, Any
 
 from riko.base._logging import get_logger
 
 from ._decorators import operator
-from ._sortutils import group_by, keep_keyed
+from ._sortutils import gen_keyed
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -79,8 +80,8 @@ def parser(
 
     """
     if count_key is not None:
-        grouped = group_by(keep_keyed(stream, count_key, "count"), count_key)
-        counted = ({key: len(group)} for key, group in grouped)
+        counts = Counter(key for key, _ in gen_keyed(stream, count_key, "count"))
+        counted = ({key: count} for key, count in counts.items())
     else:
         counted = len(list(stream))
 
@@ -92,7 +93,8 @@ def async_pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     """
     Asynchronously counts items in a stream.
 
-    Not lazy: materializes the source and cannot be used on an unbounded stream.
+    Not lazy: materializes the source and cannot be used on an unbounded stream. A count
+    by ``count_key`` holds the entire input in memory first.
 
     Args:
         items (Feed): The input stream.
@@ -137,7 +139,8 @@ def pipe(*args: Any, **kwargs: object) -> int | Iterator[dict[str, int]]:
     """
     Counts items in a stream.
 
-    Not lazy: materializes the source and cannot be used on an unbounded stream.
+    Not lazy: reads the whole source before yielding, so it cannot be used on an
+    unbounded stream.
 
     Args:
         items (Items): The input stream.

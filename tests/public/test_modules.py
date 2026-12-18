@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+import gc
 import re
+import weakref
 from collections.abc import AsyncIterator, Generator, Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
@@ -911,6 +913,36 @@ class TestSum:
             {"riko pt. 1": Decimal(1)},
             {"riko pt. 2": Decimal(2)},
         ]
+
+
+# Each row: a reducer and a conf grouping by ``x``.
+KEYED_REDUCERS = [
+    pytest.param(count_pipe, {"count_key": "x"}, id="count"),
+    pytest.param(sum_pipe, {"sum_key": "v", "group_key": "x"}, id="sum"),
+]
+
+
+class _Payload:
+    """A field value a weak reference can watch."""
+
+
+class TestKeyedReducers:
+    @pytest.mark.parametrize(("reducer", "conf"), KEYED_REDUCERS)
+    def test_a_keyed_reducer_releases_each_item_while_reading(self, reducer, conf):
+        refs = []
+        released = []
+
+        def gen_items():
+            for x in range(3):
+                payload = _Payload()
+                refs.append(weakref.ref(payload))
+                yield {"x": x % 2, "v": 1, "payload": payload}
+
+            gc.collect()
+            released.append(refs[0]() is None)
+
+        list(reducer(gen_items(), conf=conf))
+        assert released == [True]
 
 
 class _FalsyFunc:
