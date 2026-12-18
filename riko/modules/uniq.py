@@ -25,11 +25,11 @@ Attributes:
 
 from __future__ import annotations
 
-from collections import deque
+from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
 from riko.base._canonical import canonical_key
-from riko.base._config import as_maxsize, require_limit
+from riko.base._config import require_limit
 from riko.base._logging import get_logger
 from riko.types._options import DecorationOptions, Defaults
 
@@ -91,13 +91,21 @@ def parser(
         ['A', 'B', 'C', 'A']
 
     """
-    seen = deque(maxlen=as_maxsize(require_limit(objconf.limit)))
+    limit = require_limit(objconf.limit)
+
+    # deque performs full scans for `in`, and dict rescans the deleted slots on key
+    # eviction. OrderedDict does both in O(1).
+    seen: OrderedDict[bytes | int, None] = OrderedDict()
 
     for item in stream:
         key = canonical_key(item.get(objconf.uniq_key))
 
         if key not in seen:
-            seen.append(key)
+            seen[key] = None
+
+            if len(seen) > limit:
+                seen.popitem(last=False)
+
             yield item
 
 
