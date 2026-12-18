@@ -294,6 +294,8 @@ Fixes
   - ``tokenizer`` skips whitespace-only tokens, e.g., ``"a, ,b"`` yields ``a``, ``b``.
   - ``count`` and ``sum`` warn and skip items without a value for their group field
     instead of grouping them with ``""``.
+  - ``count`` and ``sum`` by a group field hold one total per group instead of every
+    item (async runs still read the whole input first).
   - ``sum`` warns and skips a missing or non-numeric value instead of raising.
   - ``strtransform`` now warns and keeps the value instead of raising when a string
     transform follows ``count`` or ``find``.

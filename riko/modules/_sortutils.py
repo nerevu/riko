@@ -13,7 +13,7 @@ Attributes:
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable, ItemsView, Iterable, Mapping
+from collections.abc import Callable, ItemsView, Iterable, Iterator, Mapping
 from datetime import UTC, date, tzinfo
 from datetime import datetime as dt
 from decimal import Decimal
@@ -22,7 +22,6 @@ from time import struct_time
 from typing import TYPE_CHECKING, Literal, TypeVar
 
 from riko.base._guards import is_mapping
-from riko.base._iterutils import partition
 from riko.base._logging import get_logger
 from riko.coercion._dates import date_to_datetime, resolve_aware_datetime
 from riko.coercion.cast import CAST_SWITCH, cast_value, resolve_cast_type
@@ -249,36 +248,71 @@ def build_sort_key(
     return key
 
 
-def keep_keyed[T: Mapping[str, object]](
-    content: Iterable[T], attr: str, name: str
-) -> list[T]:
+def build_group_key(
+    attr: str, default: PrimitiveValue | None = None, ignore_case: bool = False
+) -> Callable[[Mapping[str, object] | PrimitiveValue], str]:
     """
-    Keeps the items that hold a value for a field and warns once about the rest.
-
-    Keeps a present falsy value, e.g., ``""``. Skips only a missing field or a ``None``
-    value. One warning reports how many items were skipped.
+    Builds the key function ``group_by`` groups items by.
 
     Args:
-        content: The items to filter.
-        attr: The field each item must hold.
-        name: The module the warning names.
+        attr: The field read from each item.
+
+    Keyword Args:
+        default: The value used when an item lacks ``attr``.
+        ignore_case: Whether the key should be case insensitive.
 
     Returns:
-        The items whose ``attr`` is present and not ``None``, in order.
+        A function mapping an item to the stringified value of ``attr``.
 
     Examples:
-        >>> keep_keyed([{"k": ""}, {}, {"k": None}, {"k": 0}], "k", "count")
-        [{'k': ''}, {'k': 0}]
+        >>> build_group_key("k", ignore_case=True)({"k": "A"})
+        'a'
 
     """
-    kept, skipped = partition(lambda item: item.get(attr) is not None, content)
+    keyfunc = def_itemgetter(attr, default)
+
+    def group_key(item: Mapping[str, object] | PrimitiveValue) -> str:
+        key = str(keyfunc(item))
+        return key.casefold() if ignore_case else key
+
+    return group_key
+
+
+def gen_keyed[T: Mapping[str, object]](
+    content: Iterable[T], attr: str, name: str
+) -> Iterator[tuple[str, T]]:
+    """
+    Generates each item that holds a value for a field, paired with its group key.
+
+    Keeps a present falsy value, e.g., ``""``. Skips only a missing field or a ``None``
+    value, and keys items as ``group_by`` does, one item at a time. Warns (once
+    ``content`` runs out) how many items were skipped.
+
+    Args:
+        content: The items to key.
+        attr: The field each item must hold and is grouped by.
+        name: The module the warning names.
+
+    Yields:
+        ``(group key, item)`` pairs.
+
+    Examples:
+        >>> list(gen_keyed([{"k": ""}, {}, {"k": 0}], "k", "count"))
+        [('', {'k': ''}), ('0', {'k': 0})]
+
+    """
+    group_key = build_group_key(attr)
+    skipped = 0
+
+    for item in content:
+        if item.get(attr) is None:
+            skipped += 1
+        else:
+            yield group_key(item), item
 
     if skipped:
-        noun = "item" if len(skipped) == 1 else "items"
-        msg = f"{name} skipped {len(skipped)} {noun} without a value for {attr!r}"
-        logger.warning(msg)
-
-    return kept
+        noun = "item" if skipped == 1 else "items"
+        logger.warning(f"{name} skipped {skipped} {noun} without a value for {attr!r}")
 
 
 def group_by[T: Mapping[str, object] | PrimitiveValue](
@@ -310,11 +344,10 @@ def group_by[T: Mapping[str, object] | PrimitiveValue](
         [('a', 2), ('b', 1)]
 
     """
-    keyfunc = def_itemgetter(attr, default)
+    group_key = build_group_key(attr, default, ignore_case)
     groups = defaultdict(list)
 
     for item in content:
-        key = str(keyfunc(item))
-        groups[key.casefold() if ignore_case else key].append(item)
+        groups[group_key(item)].append(item)
 
     return groups.items()
