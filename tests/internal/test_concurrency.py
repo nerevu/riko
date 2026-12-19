@@ -10,7 +10,7 @@ from contextlib import nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import partial
-from itertools import groupby, repeat
+from itertools import groupby, islice, repeat
 from math import inf
 from os import getpid, kill
 from pathlib import Path
@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, cast
 import pytest
 
 from riko.bado._backend import CancelScope, async_sleep, fail_after, move_on_after
+from riko.bado.itertools import aislice
 from riko.base._config import get_worker_cnt
 from riko.base._config import settings as config
 from riko.base._exceptions import InvalidPipelineError, PipelineStateError
@@ -47,7 +48,7 @@ from riko.types._enums import Executor
 from riko.types._feed import _ItemEnvelope
 from riko.types._frozendict import freeze
 from riko.types._workflow import Endpoint
-from tests import async_test, get_envelope_values
+from tests import async_test, get_envelope_values, skipif_sync
 from tests._execution import (
     ITEMS,
     TWO_ITEMS,
@@ -589,6 +590,36 @@ class TestSyncPolicy:
             result = list(execution.run(plan, seed=TWO_ITEMS))
             assert sorted(item["x"] for item in result) == [0, 0, 1, 1]
 
+    @skipif_sync
+    @pytest.mark.parametrize("stop", [2, 1], ids=["drained", "closed-early"])
+    def test_sync_seed_keeps_one_context_across_an_async_only_node_s_reads(
+        self, stop
+    ) -> None:
+        resets: list[bool] = []
+
+        def seed():
+            token = _CURRENT.set("S")
+
+            try:
+                yield {"x": _CURRENT.get()}
+                yield {"x": _CURRENT.get()}
+            finally:
+                resets.append(_CURRENT.reset(token) is None)
+
+        async def whole(items, **_):
+            async for item in items:
+                yield item
+
+        plan = build_definition_plan(build_async_definition(whole, name="whole"))
+
+        with SyncExecution(settings=TWO_WORKERS) as execution:
+            stream = cast("Generator", execution.run(plan, seed=seed()))
+            result = list(islice(stream, stop))
+            stream.close()
+            assert [item["x"] for item in result] == ["S", "S"][:stop]
+
+        assert resets == [True]
+
     @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
     def test_sync_mapped_node_sees_the_caller_s_context_in_isolation(
         self, ordered
@@ -1114,6 +1145,36 @@ class TestAsyncPolicy:
 
         assert sorted(item["x"] for item in result) == [0, 0, 1, 1]
 
+    @pytest.mark.parametrize("stop", [3, 1], ids=["drained", "closed-early"])
+    @async_test
+    async def test_async_sync_only_stream_node_keeps_one_context_across_its_reads(
+        self, stop
+    ) -> None:
+        resets: list[bool] = []
+
+        def whole(_items=None, **_):
+            token = _CURRENT.set("W")
+
+            try:
+                for _ in range(3):
+                    yield {"x": _CURRENT.get()}
+            finally:
+                resets.append(_CURRENT.reset(token) is None)
+
+        plan = build_definition_plan(
+            build_sync_definition(tag_source(whole), name="whole")
+        )
+
+        with fail_after(2):
+            async with AsyncExecution(settings=TWO_WORKERS) as execution:
+                stream = await execution.arun(plan)
+                result = [item async for item in aislice(stream, stop)]
+                await stream.aclose()  # pyright: ignore[reportAttributeAccessIssue]
+                assert [item["x"] for item in result] == ["W", "W", "W"][:stop]
+
+        assert resets == [True]
+
+    @pytest.mark.parametrize("is_async", [True, False], ids=["async", "sync"])
     @pytest.mark.parametrize("kwargs", PAUSED_CLOSE_LIMITS)
     @async_test
     async def test_async_mapped_node_closes_an_item_in_its_task_after_a_pause(

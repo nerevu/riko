@@ -451,7 +451,10 @@ CLASS_HISTORY = {
             "type/subtype/identity; attributes, not keywords); 6f4187b9 (11-25 native "
             "splitter list branches; branch type, not keywords); 1c341d5a (12-01 async "
             "empty url; a missing guard, no pre-fix line); 5fc2bbed (12-12 sync "
-            "receive duplicate name; a missing guard, not keyword drift)"
+            "receive duplicate name; a missing guard, not keyword drift); <[FIX] Keep "
+            "sync stream context across reads> (12-18 sync stream context across "
+            "reads; a sync stream lost the context an async one keeps, not keyword "
+            "drift)"
         ),
         (
             "run each sync/async twin on the same input, an empty argument, an error "

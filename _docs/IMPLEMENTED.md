@@ -1374,6 +1374,13 @@ boundary: `to_sync(call, stream)` (an async stream re-exposed as a lazy sync ite
 the sync execution's portal drain and the worker-side upstream reader are the same
 function with a different `call`), `to_async(...)` (a sync iterator re-exposed as a lazy
 async stream), and the `adapt_embed`/`async_adapt_embed` sync/async loop-embed wrappers.
+Given a `context`, `to_async` runs every read and a sync close of the stream in that one
+`contextvars.Context` (`InContext` in `riko/base/_iterutils.py`), so a context variable
+a sync stream sets in one read stays set, and can be reset, in the next; an async closer
+still runs on the event loop outside it. Each caller passes a copy of its own context:
+the async execution's per-item sync call (which also opens the stream in it), its
+whole-stream sync node (one copy per output stream, since two threads can't share one
+context), and the sync execution's `_to_async`; an inline sync seed passes none.
 
 - **`SyncExecution`** runs synchronously behind an `ExitStack`; async-only components
   run through a lazily started `BlockingPortal` (memoized via
