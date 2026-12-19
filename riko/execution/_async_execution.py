@@ -359,16 +359,21 @@ class _RunStream[T]:
         Calls ``func``, converts the result to async streams, and adds them to the run.
 
         Runs inside a worker trip. The run closes each stream even when a cancellation
-        discards the trip's result.
+        discards the trip's result. ``func`` runs in a copy of the trip's context
+        variables, and the conversion reads and closes each stream in a copy of its own.
 
         Returns:
             Each stream ``func`` returned, with the async stream that pulls it through
             the run's worker and closes it.
 
         """
-        _streams = func(*args, **kwargs)
-        start_soon = self.start_closer
-        streams = [to_async(self.worker, s, start_soon=start_soon) for s in _streams]
+        variables = copy_context()
+        _streams = variables.run(func, *args, **kwargs)
+        worker, start_soon = self.worker, self.start_closer
+        streams = [
+            to_async(worker, s, context=variables.copy(), start_soon=start_soon)
+            for s in _streams
+        ]
         self.add(*streams)
         return list(map(_Taken, _streams, streams))
 

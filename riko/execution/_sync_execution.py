@@ -12,6 +12,7 @@ import typing
 from collections.abc import AsyncIterable, Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from contextlib import ExitStack, nullcontext
+from contextvars import copy_context
 from functools import partial
 from inspect import isawaitable
 from itertools import islice
@@ -723,10 +724,12 @@ class SyncExecution[T](_BaseExecution[ExitStack[bool]]):
         """
         Builds an async stream that pulls a sync stream on node threads.
 
-        Each pull is one trip to a worker thread capped by the run's limiter. The async
-        stream closes ``stream`` once it is exhausted or closed.
+        Each pull is one trip to a worker thread capped by the run's limiter. Every pull
+        and the close run in a copy of the caller's context variables. The async stream
+        closes ``stream`` once it is exhausted or closed.
         """
-        return to_async(self._worker(limiter=run.limiter), stream)
+        variables = copy_context()
+        return to_async(self._worker(limiter=run.limiter), stream, context=variables)
 
     def _drain_item(
         self,
