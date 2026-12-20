@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import aclosing, suppress
+from contextlib import aclosing, nullcontext, suppress
 from functools import partial
 from inspect import CORO_CLOSED, getcoroutinestate
 from itertools import islice
@@ -27,6 +27,7 @@ from tests._execution import (
     AsyncCloseAsyncIterator,
     ClosingAsyncIterator,
     agen_source,
+    build_async_definition,
     build_doubler_plan,
     build_sync_definition,
     gen_closing_seed,
@@ -56,6 +57,29 @@ async def _agen_closing_seed(closed: list[str]) -> AsyncItemGenerator:
         yield {"x": 2}
     finally:
         closed.append("closed")
+
+
+async def _gen_scoped_seed(closed: list[str]) -> AsyncItemGenerator:
+    try:
+        with CancelScope():
+            for x in range(6):
+                yield {"x": x}
+    finally:
+        closed.append("closed")
+
+
+async def _gen_awaiting_seed(closed: list[str]) -> AsyncItemGenerator:
+    try:
+        for x in range(1, 51):
+            yield {"x": x}
+    finally:
+        await async_sleep(0.01)
+        closed.append("closed")
+
+
+async def _echo(item: Item) -> Item:
+    await async_sleep(0)
+    return item
 
 
 class _CursorHandle:
@@ -447,6 +471,29 @@ class _AwaitingCloseSeed:
         self.log.append("released")
 
 
+# A run closed early whose async seed holds a cancel scope across its reads, with each
+# read in its own cancel scope when ``scoped`` is set.
+_UNHOSTED_SEED = pytest.mark.xfail(
+    strict=True,
+    raises=RuntimeError,
+    reason=(
+        "closing a seed that holds its own cancel scope at a concurrency of 1 is not "
+        "yet implemented"
+    ),
+)
+_SCOPED_SEED_CLOSES = [
+    pytest.param({"concurrency": 1}, False, id="one", marks=_UNHOSTED_SEED),
+    pytest.param({"concurrency": 2}, False, id="two-ordered"),
+    pytest.param({"concurrency": 2, "ordered": False}, False, id="two-unordered"),
+    pytest.param({"concurrency": 1}, True, id="one-scoped-reads", marks=_UNHOSTED_SEED),
+]
+# Runs whose async seed a task of their own reads, and whose seed cleanup awaits.
+_HOSTED_SEED_SETTINGS = [
+    pytest.param(ExecutionSettings(concurrency=2), id="two-ordered"),
+    pytest.param(ExecutionSettings(concurrency=2, ordered=False), id="two-unordered"),
+]
+
+
 class TestAsyncSeedClose:
     @async_test
     async def test_a_cancelled_execution_closes_an_unclosed_run_without_a_failure(
@@ -488,6 +535,53 @@ class TestAsyncSeedClose:
                 await anext(stream)
 
         assert log == ["aclose-start"]
+
+    @pytest.mark.parametrize(("settings", "scoped"), _SCOPED_SEED_CLOSES)
+    @async_test
+    async def test_closing_a_run_early_closes_a_seed_that_holds_a_cancel_scope(
+        self, settings, scoped
+    ) -> None:
+        closed: list[str] = []
+        pipeline = Pipeline().map(_echo).with_execution(**settings)
+        stream = pipeline(_gen_scoped_seed(closed))
+
+        with fail_after(1):
+            for _ in range(2):
+                with CancelScope() if scoped else nullcontext():
+                    await anext(stream)
+
+            await stream.aclose()
+
+        assert closed == _CLOSED
+
+    @async_test
+    async def test_closing_a_run_early_closes_a_scoped_stream_node_before_a_pool(
+        self,
+    ) -> None:
+        closed: list[str] = []
+
+        async def scopedrelay(source, **_) -> AsyncItemGenerator:
+            try:
+                with CancelScope():
+                    async for item in source:
+                        yield item
+            finally:
+                closed.append("closed")
+
+        definition = build_async_definition(scopedrelay, name="scopedrelay")
+        settings = {"concurrency": 2, "ordered": False}
+        seed = [{"x": x} for x in range(6)]
+
+        with registered_modules(definition), fail_after(1):
+            relay = Pipeline().pipe("scopedrelay").map(_echo)
+            stream = relay.with_execution(**settings)(seed)
+
+            for _ in range(2):
+                await anext(stream)
+
+            await stream.aclose()
+
+        assert closed == _CLOSED
 
     @async_test
     async def test_closing_an_unread_run_closes_its_coroutine_seed(self) -> None:
@@ -551,6 +645,26 @@ class TestAsyncSeedClose:
                 assert [item async for item in stream]
 
         assert closed == expected
+
+    @pytest.mark.parametrize("fails", [False, True], ids=["exit", "raise"])
+    @pytest.mark.parametrize("settings", _HOSTED_SEED_SETTINGS)
+    @async_test
+    async def test_arun_finishes_an_awaiting_seed_cleanup_on_exit(
+        self, settings, fails
+    ) -> None:
+        closed: list[str] = []
+        plan = build_doubler_plan("double")
+
+        with suppress(_AbortError):
+            async with AsyncExecution(settings=settings) as execution:
+                run = await execution.arun(plan, seed=_gen_awaiting_seed(closed))
+                stream = cast("AsyncItemGenerator", run)
+                assert await anext(stream) == {"x": 2}
+
+                if fails:
+                    raise _AbortError
+
+        assert closed == _CLOSED
 
     @pytest.mark.parametrize("entry", _RUN_ENTRIES)
     @pytest.mark.parametrize("pulls", _PULLS)

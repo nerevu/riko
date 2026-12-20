@@ -7,6 +7,7 @@ from collections.abc import (
     AsyncIterable,
     AsyncIterator,
     Awaitable,
+    Callable,
     Coroutine,
     Generator,
     Iterable,
@@ -85,6 +86,7 @@ type AsyncItemsOrValues = AsyncIterable[ItemOrValue]
 type AsyncStreamOrValueStream = AsyncStreamOf[ItemOrValue]
 type AsyncItemGenerator = AsyncGenerator[Item, None]
 type CoroutineObj[T] = Coroutine[object, object, T]
+type Leaf = Callable[[], CoroutineObj[object]]
 
 # Both
 type AnyIterable[T] = Iterable[T] | AsyncIterable[T]

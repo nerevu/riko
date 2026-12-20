@@ -312,6 +312,20 @@ Rules of use:
    level-shift marks.
 6. **Compare mode** (§3.6): the interleaved two-ref gate.
 7. **Profiler follow-on** (§4) for one commit/workload, only after 1–3 pass.
+8. **Hosted-read prefetch spike** (user, 2026-12-19): an investigation, not a committed
+   implementation. A hosted tee read costs about 38 µs against a 34 µs bare
+   memory-stream handoff on the development machine (two event-loop turns per item), so
+   concurrency-2 runs pay about 1.26x over unhosted reads, and a million hosted reads
+   about four seconds. Compare prefetch depths 0, 1, 4 and 16, and bounded batch
+   handoffs, across in-memory, I/O-bound and uneven fan-out workloads, with
+   `AsyncTee._serve_reads` as the experiment boundary (no new hosting abstraction).
+   Every variant keeps task ownership, ordering, branch-buffer limits, failure
+   propagation and cancellation guarantees. On-demand reads stay the default; an
+   explicit opt-in policy is considered only if representative workloads show a
+   meaningful gain. Precedent: AnyIO's zero-capacity channels with optional bounded
+   buffers, Reactive Streams' explicit multi-item demand, Project Reactor's bounded
+   prefetch. Bounded backpressure is the invariant; zero speculative reads is an
+   execution policy, not a permanent limit.
 
 Acceptance:
 

@@ -329,6 +329,14 @@ CANCELLED_CALLS = [
     ),
 ]
 
+# A run whose async seed cancels itself, read inline, by its own task, or split.
+SELF_CANCELLED_SEEDS = [
+    pytest.param("one", None, id="one"),
+    pytest.param("thread", None, id="two-ordered"),
+    pytest.param("thread-unordered", None, id="two-unordered"),
+    pytest.param("thread", (_keep, _keep), id="two-split"),
+]
+
 # A run its caller cancels whose resource cleanup or seed close fails.
 CANCELLED_RUNS = [
     pytest.param(execution, build, seed, id=f"{case_id}-{execution}")
@@ -486,6 +494,28 @@ class TestAsyncFailurePropagation:
         with pytest.raises(kind):
             await read(pipeline(_gen_seed()))
 
+    @async_test
+    async def test_an_unordered_run_raises_an_item_error_from_a_scoped_seed(self):
+        async def gen_scoped_seed() -> AsyncIterator[Item]:
+            with CancelScope():
+                for x in range(4):
+                    yield {"x": x}
+
+        async def fail(item: Item) -> Item:
+            await async_sleep(0)
+
+            if item == {"x": 1}:
+                raise KeyError("boom")
+
+            return item
+
+        pipeline = Pipeline().map(fail).with_execution(concurrency=2, ordered=False)
+
+        with pytest.raises(KeyError) as caught:
+            await alist(pipeline(gen_scoped_seed()))
+
+        assert getattr(caught.value, "__notes__", []) == []
+
     @pytest.mark.parametrize(
         ("execution", "build", "seed", "required"), ASYNC_DRAINED_FAILURES
     )
@@ -509,6 +539,25 @@ class TestAsyncFailurePropagation:
 
         with pytest.raises(CancelledCallError) as caught:
             await alist(pipeline(_gen_seed(**seed)))
+
+        _check_raised(caught.value, kinds=(CancelledCallError,))
+
+    @pytest.mark.parametrize(("execution", "branches"), SELF_CANCELLED_SEEDS)
+    @async_test
+    async def test_a_seed_cancelled_from_within_fails_the_run(
+        self, execution, branches
+    ):
+        async def gen_cancelling_seed() -> AsyncIterator[Record]:
+            for item in _SRC:
+                if item["x"] == 1:  # reuse-ok: _cancel_once
+                    raise get_cancelled_exc_class()
+
+                yield item
+
+        pipeline = _build_pipeline(execution, branches=branches)
+
+        with pytest.raises(CancelledCallError) as caught:
+            await alist(pipeline(gen_cancelling_seed()))
 
         _check_raised(caught.value, kinds=(CancelledCallError,))
 

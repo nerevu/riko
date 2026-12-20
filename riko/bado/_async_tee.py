@@ -36,6 +36,7 @@ from ._backend import (
     get_current_task,
     is_cancel_requested,
 )
+from ._map import raising_cancelled_call
 from ._util import HostedTask
 
 if TYPE_CHECKING:
@@ -75,6 +76,11 @@ class AsyncTeeBranch[T]:
     async def aclose(self) -> None:
         """Drops the branch and its buffer (closing again does nothing)."""
         await self._tee._adrop(self._key)  # pyright: ignore[reportPrivateUsage]
+
+    @property
+    def is_hosted(self) -> bool:
+        """Whether the branch's tee reads in its own task (see ``AsyncTee``)."""
+        return self._tee.is_hosted
 
 
 # anyio.itertools.tee (as of AnyIO 4.16) takes no buffer bound. A lagging branch queues
@@ -222,6 +228,15 @@ class AsyncTee[T]:
             self._read_done = None
             read_done.set()
 
+    @property
+    def is_hosted(self) -> bool:
+        """
+        Whether a tee's own task reads and closes the source.
+
+        Any task may then read or close a branch.
+        """
+        return self._start_soon is not None
+
     async def _aclose_source(self, error: BaseException | None = None) -> None:
         """
         Closes the source.
@@ -237,7 +252,7 @@ class AsyncTee[T]:
         except get_cancelled_exc_class():
             raise
         except Exception as failure:
-            if self._start_soon is None:
+            if not self.is_hosted:
                 raise
 
             self._failure = failure
@@ -247,10 +262,14 @@ class AsyncTee[T]:
 
     async def _aread(self, key: int, *, full: bool) -> TeeRead[T]:
         """
-        Reads the next item for branch ``key``, or fails a lagging branch.
+        Reads branch ``key``'s next item, or fails a lagging branch.
 
         With ``start_soon``, it reads the source directly and closes it only when the
         source ends. After any other failure, the reader task closes it.
+
+        Raises:
+            CancelledCallError: if a cancellation occurs that no scope requested.
+
         """
         buffer = self._limits.buffer
 
@@ -258,20 +277,21 @@ class AsyncTee[T]:
             read = TeeRead[T].from_buffer(buffer)
         else:
             try:
-                if self._start_soon is None:
-                    item = await anext(self._source, MISSING)
-                else:
-                    item = await anext(self._source.source, MISSING)
+                if self.is_hosted:
+                    with raising_cancelled_call():
+                        item = await anext(self._source.source, MISSING)
 
                     if isinstance(item, MissingType):
                         await self._source.aclose()
+                else:
+                    item = await anext(self._source, MISSING)
             except Exception as read_error:  # noqa: BLE001 (latched, re-raised)
                 read = TeeRead[T](error=read_error)
             else:
                 if isinstance(item, MissingType):
                     read = TeeRead[T](done=True)
-                # Siblings may have drained while the read awaited.
                 elif full and is_buffered(self._buffers, key, buffer):
+                    # Siblings may have drained while the read awaited.
                     read = TeeRead[T].from_buffer(buffer)
                 else:
                     # Reads keys after the read so branches closed by then get no copy.
@@ -280,10 +300,10 @@ class AsyncTee[T]:
 
         return read
 
-    async def _publish_next(self, key: int, *, full: bool) -> TeeRead[T]:
-        """Reads the next item for branch ``key`` in this task and publishes it."""
-        self._advancer = get_current_task().id
-        read = TeeRead[T]()
+    async def _publish_next(self, key: int, *, full: bool, advancer: int) -> TeeRead[T]:
+        """Reads and publishes branch ``key``'s next item from task ``advancer``."""
+        self._advancer = advancer
+        read: TeeRead[T] = TeeRead()
 
         try:
             read = await self._aread(key, full=full)
@@ -298,7 +318,8 @@ class AsyncTee[T]:
     async def _aadvance(self, key: int, *, full: bool) -> TeeRead[T]:
         """Publishes the next read and closes the source after a failure or close."""
         try:
-            read = await self._publish_next(key, full=full)
+            advancer = get_current_task().id
+            read = await self._publish_next(key, full=full, advancer=advancer)
         except BaseException as error:
             await self._aclose_source(error)
             raise
@@ -324,6 +345,7 @@ class AsyncTee[T]:
         """
         error: BaseException | None = None
         interrupt: BaseException | None = None
+        advancer = get_current_task().id
 
         try:
             with task.scope:
@@ -334,7 +356,7 @@ class AsyncTee[T]:
                             await wake.wait()
                         else:
                             (key, full), self._request = self._request, None
-                            await self._publish_next(key, full=full)
+                            await self._publish_next(key, full=full, advancer=advancer)
 
                     error = self._error
                 except BaseException as caught:  # noqa: BLE001 (re-raised below)
@@ -362,7 +384,7 @@ class AsyncTee[T]:
     async def _apull(self, key: int) -> T:
         # A hosted branch with nothing queued waits for the reader task, which yields,
         # or ends at once.
-        waits = self._start_soon is not None and not self._buffers.get(key)
+        waits = self.is_hosted and not self._buffers.get(key)
         await (checkpoint_if_cancelled() if waits else checkpoint())
 
         while not (queued := self._require_buffer(key)):

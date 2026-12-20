@@ -33,7 +33,6 @@ from riko.bado._util import HostedTask, UnwindScope
 from riko.base._exceptions import PipelineError, PipelineStateError, get_exc_info
 from riko.base._funcutils import resolve_default
 from riko.base._iterutils import log_failures, raise_stored, with_cause
-from riko.types._streams import CoroutineObj
 
 from ._execution import Acquired, Acquisition, FailedAcquisition
 
@@ -47,9 +46,9 @@ if TYPE_CHECKING:
     from anyio.abc import TaskGroup, TaskStatus
 
     from riko.base._exceptions import ExcInfo
+    from riko.types._streams import Leaf
     from riko.types._wrappers import AsyncFunc
 
-type _Leaf = Callable[[], CoroutineObj[object]]
 type _Queued = tuple[Callable[[], Awaitable[None]], Callable[[BaseException], None]]
 
 _CANCELLED_ENTRY_MSG = "entering the resource was cancelled"
@@ -69,13 +68,16 @@ async def _exit_cancelled[T](
     """
     Exits ``cm`` with the error that ends its cancelled entry.
 
-    ``cleanup`` is the scope entered just before ``cm``. ``cm`` exits shielded inside of
-    ``cleanup`` until ``until``.
+    The exit error is usually the cancellation itself. A resource that entered its own
+    shielded scope keeps that cancellation from reaching this code. It exits with a
+    ``PipelineError`` saying its entry was cancelled. Either way, the entry counts as
+    cancelled.
 
-    The exit error is usually the cancellation itself. A resource that entered a
-    shielded scope of its own keeps that cancellation from reaching this code, so it
-    exits with a ``PipelineError`` saying its entry was cancelled. Either way, the entry
-    counts as cancelled.
+    Args:
+        cm: The resource whose entry was cancelled.
+        cleanup: The scope entered just before ``cm``. ``cm`` exits shielded inside it
+            until ``until``.
+        until: The deadline for ``cm``'s exit.
 
     Raises:
         BaseException: The cancellation, unless ``cm``'s exit suppresses it, or whatever
@@ -223,7 +225,7 @@ class _LeafHost:
     cancelled_caught: bool = field(default=False, init=False)
     calls: set[HostedTask] = field(factory=set, init=False)
     _group: TaskGroup | None = field(default=None, init=False)
-    _pending: list[tuple[Context, _Leaf]] = field(factory=list, init=False)
+    _pending: list[tuple[Leaf, Context]] = field(factory=list, init=False)
 
     async def run(self, *, task_status: TaskStatus[None]) -> None:
         """Runs the leaf tasks until the host is stopped or one of them raises."""
@@ -232,7 +234,7 @@ class _LeafHost:
                 async with create_task_group() as group:
                     self._group = group
 
-                    for context, func in self._pending:
+                    for func, context in self._pending:
                         context.run(group.start_soon, func)
 
                     self._pending.clear()
@@ -244,7 +246,7 @@ class _LeafHost:
             self._group = None
             self.task.done.set()
 
-    def start_soon(self, context: Context, func: _Leaf) -> None:
+    def start_soon(self, func: Leaf, context: Context) -> None:
         """
         Starts a leaf task in ``context``, or queues it until the group is up.
 
@@ -261,7 +263,7 @@ class _LeafHost:
         elif self.task.done.is_set():
             raise _build_closing_error(_START_ACTION)
         else:
-            self._pending.append((context, func))
+            self._pending.append((func, context))
 
     async def stop(self, deadline: float = math.inf) -> None:
         """
@@ -344,7 +346,7 @@ class Driver:
     _entries: deque[_Queued] = field(factory=deque, init=False)
     _host: _LeafHost | None = field(default=None, init=False)
     _group: TaskGroup | None = field(default=None, init=False)
-    _pending: list[tuple[Context, _Leaf]] = field(factory=list, init=False)
+    _pending: list[tuple[Leaf, Context]] = field(factory=list, init=False)
     _done: Event | None = field(default=None, init=False)
     _task: Task[None] | None = field(default=None, init=False)
     _wake: Event | None = field(default=None, init=False)
@@ -542,7 +544,7 @@ class Driver:
                 async with create_task_group() as tg:
                     self._group = tg
 
-                    for context, closer in self._pending:
+                    for closer, context in self._pending:
                         context.run(tg.start_soon, closer)
 
                     self._pending.clear()
@@ -631,7 +633,7 @@ class Driver:
 
         return entry.outcome.unwrap()
 
-    def start_soon(self, func: Callable[[], CoroutineObj[object]]) -> None:
+    def start_soon(self, func: Leaf, cancel: bool = True) -> None:
         """
         Starts a leaf task beside the resources and in the caller's current context.
 
@@ -641,13 +643,27 @@ class Driver:
         Args:
             func: Starts the task's coroutine.
 
+        Keyword Args:
+            cancel: Whether the driver cancels the task when it stops. A task it doesn't
+                cancel runs in the driver's own task group and must end once the
+                driver's work closes. E.g., a reader that a closer wakes to close a
+                seed. The unwind deadline still bounds it (default: True).
+
         Raises:
             PipelineStateError: If the driver has begun to stop.
             BaseException: The failure that ended the driver, or a task that raised.
 
         """
         self._require_open(_START_ACTION)
-        self._start().start_soon(copy_context(), func)
+        context = copy_context()
+
+        if cancel:
+            self._start().start_soon(func, context)
+        elif self._group is None:
+            self._start()
+            self._pending.append((func, context))
+        else:
+            context.run(self._group.start_soon, func)
 
     async def _run_closer(self, func: AsyncFunc[object], *args: object) -> None:
         """Runs a closer and wakes the unwind once no closer is running."""
@@ -688,7 +704,7 @@ class Driver:
             raise _build_closing_error(_CLOSER_ACTION)
         else:
             self._start()
-            self._pending.append((context, closer))
+            self._pending.append((closer, context))
 
         self._closers += 1
 

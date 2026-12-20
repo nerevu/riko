@@ -397,6 +397,33 @@ class TestDriver:
         assert driver.cancelled_caught
         assert elapsed < 0.5
 
+    @pytest.mark.parametrize("running", [False, True], ids=["pending", "running"])
+    @async_test
+    async def test_an_uncancelled_leaf_ends_once_the_work_closes(self, running):
+        driver, wake, done, log = _build_driver(), Event(), Event(), []
+
+        async def reader():
+            try:
+                await wake.wait()
+                await async_sleep(0.01)
+                log.append("closed")
+            finally:
+                done.set()
+
+        async def close():
+            wake.set()
+            await done.wait()
+
+        with fail_after(1):
+            async with driver:
+                if running:
+                    await driver.enter_async_context(_Tracked(log, "a"))
+
+                driver.start_soon(reader, cancel=False)
+                driver.push_work_callback(close)
+
+        assert "closed" in log
+
     @async_test
     async def test_the_driver_cancels_an_exit_past_its_timeout(self):
         driver, exits = _build_driver(0.05), []
@@ -996,7 +1023,7 @@ class TestStartCloser:
 
 
 class _Scoped(_Tracked):
-    """Holds a cancel scope of its own, and awaits a cleanup before it exits."""
+    """Holds its own cancel scope, and awaits a cleanup before it exits."""
 
     shield = False
 
@@ -1088,6 +1115,6 @@ class TestLeafHost:
                 await host.stop()
 
         with pytest.raises(PipelineStateError):
-            host.start_soon(copy_context(), leaf)
+            host.start_soon(leaf, copy_context())
 
         assert ran == []

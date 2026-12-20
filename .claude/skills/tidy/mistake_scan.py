@@ -369,7 +369,11 @@ CLASS_HISTORY = {
             "74213548 (12-11 async_chain inner close; a wrapped iterable's own close, "
             "not line-scannable; found by close probe); <[FIX] Clean up a cancelled "
             "async temp folder> (12-16 async temp dir cancel leak; an unshielded "
-            "cleanup await, not line-scannable)"
+            "cleanup await, not line-scannable); <[FIX] Read and close a scoped seed "
+            "in one task> (12-18 scoped seed closed by a task other than its reader; "
+            "not line-scannable); <[FIX] Read and close a scoped seed in one task> "
+            "(12-18 pool source read by its feeder, closed by its host; not "
+            "line-scannable)"
         ),
         (
             "end every value a function opens or receives on each exit path, error "

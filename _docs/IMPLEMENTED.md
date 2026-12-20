@@ -144,7 +144,10 @@ the source uncancelled, and with a read in flight stops the reader and waits for
 close failure in the reader is held and raised once from `aclose` unless a read failed,
 when it is noted on the read error (a cancellation is never that primary); a reader that
 cannot start publishes an empty read and re-raises. The async execution passes its
-driver's `start_soon` only under a concurrency above 1. A started, unclosed sync or
+driver's `start_soon` only under a concurrency above 1. Under it, an async seed is read
+through a one-branch hosted tee, and a worker pool reads its source through one too
+(`_build_reads`, `riko/bado/_concurrent.py`), so a seed that holds a cancel scope
+across a `yield` is read and closed in one task. A started, unclosed sync or
 async tee closes its source when collected and warns `ResourceWarning` only when that
 source holds a resource (see `auto_close` below).
 

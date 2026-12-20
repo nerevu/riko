@@ -18,6 +18,7 @@ import pytest
 
 from riko.bado import as_async, async_chain, run
 from riko.bado._aiterutils import maybe_aclosing
+from riko.bado._async_tee import AsyncTee
 from riko.bado._backend import (
     BrokenResourceError,
     CancelScope,
@@ -33,6 +34,7 @@ from riko.bado._backend import (
 )
 from riko.bado._concurrent import (
     HostedStream,
+    _build_reads,
     async_flat_map,
     async_flat_map_unordered,
     async_map_stream,
@@ -62,7 +64,7 @@ from riko.runtime._pipeline import Pipeline
 from riko.runtime._resolver import dispatcher
 from riko.runtime._run import _PipelineStream
 from riko.types._io import require_closer
-from tests import X_ROWS, async_test, skipif_sync
+from tests import X_ROWS, async_test, skipif_sync, strict_xfail
 from tests._resources import AsyncConnection, Connection
 from tests._streams import (
     AcloseOnlyClosable,
@@ -1512,11 +1514,30 @@ class TestAsyncMapStream:
     @async_test
     async def test_a_worker_failure_raises_its_own_error(self, stream, limit):
         async def fail(item: int) -> int:
-            await lowlevel.checkpoint()
+            await async_sleep(0.01)
             raise ValueError(f"bad item {item}")
 
         with pytest.raises(ValueError, match="bad item 0"), fail_after(1):
             await _collect(stream(fail, range(3), limit=limit))
+
+    @pytest.mark.parametrize("ordered", [True, False], ids=["ordered", "unordered"])
+    @async_test
+    async def test_an_item_error_from_a_scoped_source_raises_alone(self, ordered):
+        async def fail(item: int) -> int:
+            await lowlevel.checkpoint()
+
+            if item == 3:
+                raise KeyError(item)
+
+            return item
+
+        stream = async_map_stream(fail, _gen_scoped(5), ordered=ordered, limit=2)
+
+        with pytest.raises(KeyError) as caught, fail_after(1):
+            async with stream as results:
+                _ = [result async for result in results]
+
+        assert getattr(caught.value, "__notes__", []) == []
 
     @skipif_sync
     @pytest.mark.parametrize("build", [_MAP, _ORDERED], ids=["map", "ordered"])
@@ -1651,6 +1672,18 @@ ENDED_FLAT_MAPS = [
 ]
 FLAT_MAPS = [
     pytest.param(_flat_ordered, id="ordered"),
+    pytest.param(async_flat_map_unordered, id="unordered"),
+]
+FLAT_MAPS_AWAITING_SOURCE = [
+    pytest.param(
+        _flat_ordered,
+        id="ordered",
+        marks=strict_xfail(
+            TimeoutError,
+            "a source-order flat map reads a whole window from its source before it "
+            "starts any item",
+        ),
+    ),
     pytest.param(async_flat_map_unordered, id="unordered"),
 ]
 FLAT_MAP_READS = [0, None, 1, 4]
@@ -1814,6 +1847,15 @@ class TestAsyncFlatMap:
                 assert await anext(stream) == 0
                 await stream.aclose()
 
+    @pytest.mark.parametrize("build", FLAT_MAPS_AWAITING_SOURCE)
+    @async_test
+    async def test_yields_a_ready_item_while_the_next_source_read_waits(self, build):
+        source = async_chain(_gen_held(0), _gen_held(1))
+
+        with fail_after(1):
+            async with _open_flat(build, source, limit=2) as stream:
+                assert await anext(stream) == 0
+
     @async_test
     async def test_unordered_interleaves_endless_item_streams(self):
         count = [0, 0]
@@ -1911,18 +1953,33 @@ class TestAsyncFlatMap:
         assert results == [2]
 
     @async_test
-    async def test_ordered_flat_map_accepts_a_scoped_source_across_windows(self):
+    async def test_unordered_flat_map_reads_a_hosted_branch_as_is(self):
         with fail_after(1):
             async with create_task_group() as tg:
                 start_soon = tg.start_soon
-                stream = async_flat_map(
+                branch = AsyncTee(_gen_scoped(5), start_soon=start_soon).branch()
+                assert _build_reads(branch, start_soon) is branch
+                stream = async_flat_map_unordered(
+                    _gen_doubled, branch, start_soon=start_soon, limit=2
+                )
+                results = [result async for result in stream]
+                assert sorted(results) == [0, 2, 4, 6, 8]
+
+    @pytest.mark.parametrize("build", FLAT_MAPS)
+    @async_test
+    async def test_flat_map_accepts_a_scoped_source(self, build):
+        with fail_after(1):
+            async with create_task_group() as tg:
+                start_soon = tg.start_soon
+                stream = build(
                     _gen_doubled, _gen_scoped(5), start_soon=start_soon, limit=2
                 )
                 results = [result async for result in stream]
-                assert results == [0, 2, 4, 6, 8]
+                assert sorted(results) == [0, 2, 4, 6, 8]
 
+    @pytest.mark.parametrize("build", FLAT_MAPS)
     @async_test
-    async def test_ordered_flat_map_raises_an_item_error_from_a_scoped_source(self):
+    async def test_flat_map_raises_an_item_error_from_a_scoped_source(self, build):
         async def gen_failing(item: int) -> AsyncIterator[int]:
             if item == 3:
                 raise KeyError(item)
@@ -1932,11 +1989,12 @@ class TestAsyncFlatMap:
         with fail_after(1):
             async with create_task_group() as tg:
                 start_soon = tg.start_soon
-                stream = async_flat_map(
+                stream = build(
                     gen_failing, _gen_scoped(5), start_soon=start_soon, limit=2
                 )
 
-                with pytest.raises(KeyError):
+                with pytest.raises(KeyError) as caught:
                     _ = [result async for result in stream]
 
                 await stream.aclose()
+                assert getattr(caught.value, "__notes__", []) == []

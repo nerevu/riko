@@ -1006,6 +1006,54 @@ Each run closes its resources when it is exhausted or closed. Otherwise it issue
 stop early, use the context manager ``with pipeline.open(items) as stream:``
 (``async with`` for async iteration). Leaving the block closes the run.
 
+Closing a run never waits on a read. With ``concurrency`` > 1, an async generator
+``seed`` may be in the middle of a read when the run closes. In that case it cancels the
+read and runs its ``finally`` block while cancelled. It cuts an ``await`` there short.
+
+To let that cleanup finish, shield it with a time limit below the run's
+``shutdown_timeout`` (default 30 seconds):
+
+.. code-block:: python
+
+    >>> import anyio
+    >>> from riko import Pipeline, run
+    >>>
+    >>> class Connection:
+    ...     closed = False
+    ...
+    ...     async def rows(self):
+    ...         yield {'id': 1}
+    ...         await anyio.sleep_forever()
+    ...
+    ...     async def aclose(self):
+    ...         await anyio.sleep(0.01)
+    ...         self.closed = True
+
+    # A seed whose cleanup finishes even when its read is cancelled
+    >>> async def gen_rows(connection):
+    ...     try:
+    ...         async for row in connection.rows():
+    ...             yield row
+    ...     finally:
+    ...         with anyio.move_on_after(5, shield=True):
+    ...             await connection.aclose()
+    >>>
+    >>> async def main(connection):
+    ...     pipeline = Pipeline().map(dict).with_execution(concurrency=2, ordered=False)
+    ...
+    ...     async with pipeline.open(gen_rows(connection)) as stream:
+    ...         print(await anext(stream))
+    ...
+    ...     print(connection.closed)
+    >>>
+    >>> connection = Connection()
+    >>> run(main, connection)
+    {'id': 1}
+    True
+
+An unlimited shield (``anyio.CancelScope(shield=True)``) could keep the run from
+closing on time, so give the shield a time limit.
+
 If a run fails and a cleanup also fails, you still get the run's error. Each cleanup
 failure is logged and added to it as a note (see its ``__notes__``). If the run
 succeeded, a single cleanup failure is raised as is, and several are raised together as

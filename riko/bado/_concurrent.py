@@ -43,9 +43,9 @@ from riko.base._funcutils import call_if_distinct, resolve_default
 from riko.base._iterutils import log_failures, raise_stored, raising_first_failure
 from riko.base._sentinels import MISSING, MissingType
 from riko.base._tee import CLOSE_SOURCE_MSG
-from riko.types._streams import CoroutineObj
 
 from ._aiterutils import aauto_close, aclose_noting, as_async, maybe_aclosing
+from ._async_tee import AsyncTee, AsyncTeeBranch
 from ._backend import (
     BrokenResourceError,
     CancelScope,
@@ -70,12 +70,12 @@ if TYPE_CHECKING:
 
     from anyio.abc import TaskGroup, TaskStatus
 
-    from riko.types._streams import AnyIterable, ClosableAsyncStream
+    from riko.types._streams import AnyIterable, ClosableAsyncStream, CoroutineObj, Leaf
 
     from ._backend import MemoryObjectReceiveStream
 
 type _Drain[T, S] = Callable[[T, MemoryObjectSendStream[S]], Awaitable[None]]
-type StartSoon = Callable[[Callable[[], CoroutineObj[object]]], object]
+type StartSoon = Callable[[Leaf], object]
 
 
 @asynccontextmanager
@@ -145,6 +145,28 @@ async def _start_item_tasks[T, S](
             async for item in as_async(source):
                 tg.start_soon(drain_one, item, sender.clone())
                 await checkpoint()
+
+
+def _build_reads[T](source: AnyIterable[T], start_soon: StartSoon) -> AsyncTeeBranch[T]:
+    """
+    Builds a stream that reads and closes ``source`` in one ``start_soon`` task.
+
+    A generator that holds a cancel scope across a ``yield`` must resume and close in
+    the task that entered that scope. A pool may read ``source`` in one task and close
+    it in another. A branch whose tee already reads in its own task passes through as
+    is.
+
+    Raises:
+        CancelledCallError: On the next read if it receives a cancellation no enclosing
+            scope requested.
+
+    """
+    if isinstance(source, AsyncTeeBranch) and source.is_hosted:
+        reads: AsyncTeeBranch[T] = source
+    else:
+        reads = AsyncTee(as_async(source), start_soon=start_soon).branch()
+
+    return reads
 
 
 def _queue_item_tasks[T, S](
@@ -288,8 +310,8 @@ async def _host_pool[T, S](
     """
     Hosts a worker pool in its own task for the length of an ``async with`` block.
 
-    Once the pool stops, its task closes ``source``. Stopping the workers mid-read never
-    cuts the cleanup short.
+    Reads ``source`` and closes it in its own task, outside the pool, once the pool
+    stops. Stopping the workers mid-read never cuts the cleanup short.
 
     Args:
         drain: sends results per source item. One for a map and many for a merge.
@@ -311,7 +333,7 @@ async def _host_pool[T, S](
     ) -> None:
         try:
             async with (
-                maybe_aclosing(as_async(items)) as stream,
+                maybe_aclosing(_build_reads(items, tg.start_soon)) as stream,
                 open_task_group() as pool,
             ):
                 args = (pool, drain, stream)
@@ -836,16 +858,17 @@ def async_flat_map_unordered[T, S](
     Maps ``func`` over ``source`` concurrently and flattens each item's stream.
 
     Results arrive interleaved across items as they are produced. A worker pool opens
-    the next item's stream as soon as any stream ends. The pool runs in a ``start_soon``
-    task of its own on the first read. Use ``async_flat_map`` to keep ``source`` order
-    instead.
+    the next item's stream as soon as any stream ends. The pool runs in its own
+    ``start_soon`` task on the first read. Use ``async_flat_map`` to keep ``source``
+    order instead.
 
     Args:
         func: A function that returns an async iterable of results for each source item.
         source: Iterable to map over.
 
     Keyword Args:
-        start_soon: Starts the one task that runs the worker pool and closes the source.
+        start_soon: Starts the task that runs the worker pool and the one task that
+            reads and closes the source.
 
         limit: Maximum number of streams read at once (> 0, or ``math.inf``). Default:
             ``DEF_CONCURRENCY_LIMIT`` (16).
@@ -896,4 +919,4 @@ def async_flat_map_unordered[T, S](
         await merge(func(item), sender)
 
     send = partial(_send_pooled, drain, limit)
-    return HostedStream(as_async(source), start_soon, send)
+    return HostedStream(_build_reads(source, start_soon), start_soon, send)

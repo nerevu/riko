@@ -3309,7 +3309,9 @@ Decided:
   from `_concurrency_budget`, since a branch holding a budget slot for its lifetime
   deadlocks nested maps. `concurrency` of `None` or 1 adds no pullers.
 - Read-ahead (stage 2, user, 2026-12-08): one item per branch (an unbuffered
-  memory-object stream, `max_buffer_size=0`), with no setting.
+  memory-object stream, `max_buffer_size=0`), with no setting. This is the default, not
+  a permanent limit (user, 2026-12-19): a bounded-prefetch spike is step 8 of
+  [performance.md](performance.md) §6.
 - Stopping a puller mid-read (stage 2, user, 2026-12-08): closing cancels it at once.
   Since 2026-12-09 (user) the source closes after the stopped scope ends, never inside
   it: a pool borrows its source and the task hosting the pool closes it once the
@@ -3461,13 +3463,18 @@ Decided:
   unhosted at a concurrency of 1, and its late reader raises a close failure from its
   own read instead of handing the closer off: hosting every tee cost about 1.35x on a
   concurrency-1 fan-out (two loop turns per read for the task handoff, against one), and
-  a concurrency-1 run reads from one task, so a host buys nothing there. An async reader
-  always has a live awaiter; a sync reader can be a worker thread whose result was
-  abandoned, which is why the sync tee keeps the hook. Rejected: hosting every execution
-  tee; a reader that reads one item ahead (breaks no-read-ahead); switching to a reader
-  task mid-stream (breaks the source's one task). `_redirecting_closers` became
-  `lending_threads(reservation)`, which only sets `_enclosing`. A hosted read that waits
-  on its reader skips its leading yield (`checkpoint_if_cancelled`).
+  a concurrency-1 run reads from one task, so a host buys nothing there. The async
+  seed's tee follows the same rule (user, 2026-12-19): hosted only above a concurrency
+  of 1, so a seed that holds its own cancel scope and is closed early at a concurrency
+  of 1 still raises the cancel-scope `RuntimeError`, pinned by the strict xfails
+  `test_closing_a_run_early_closes_a_seed_that_holds_a_cancel_scope[asyncio-one]` and
+  `[asyncio-one-scoped-reads]`. An async reader always has a live awaiter; a sync reader
+  can be a worker thread whose result was abandoned, which is why the sync tee keeps the
+  hook. Rejected: hosting every execution tee; a reader that reads one item ahead
+  (breaks no-read-ahead); switching to a reader task mid-stream (breaks the source's one
+  task). `_redirecting_closers` became `lending_threads(reservation)`, which only sets
+  `_enclosing`. A hosted read that waits on its reader skips its leading yield
+  (`checkpoint_if_cancelled`).
 
 Open, for the sub-slice that needs each (planner's recommendation first):
 
@@ -3822,24 +3829,36 @@ the stream starts for that one close, or start the run on the close itself, reus
 existing close-once helpers. Tripwire:
 `TestSeedClose::test_closing_an_unread_run_closes_its_async_only_seed`.
 
-**R7.ordered-window: A hosted sliding-window ordered map.** An ordered concurrent map
-in the execution keeps source order with a sliding window hosted in a task the map
-owns, instead of fixed windows (`gen_windows` over `_gen_batches`, `riko/bado/_map.py`,
-behind `async_map_stream`). The window also yields each result as
-soon as every earlier one is ready,
-which flips the `[map-window]` row, and leaves the ordered source one closer. C5
-already deleted `CloseOnce` (user, 2026-12-12), so this slice owes no deletion.
-The window's reader must also leave no source read in flight when the consumer stops,
-since a stop that cancels an async-generator source mid-read ends it before its
-`finally` can finish (moved from R7.fan-in C5, user, 2026-12-13).
-This slice covers only `async_map_stream`'s window. The ordered flat map behind a mapped
-node (`async_flat_map`) left it in R7.fan-in C6: it now runs one task per item, hosted
-on the execution's driver, so a ready item is no longer held back by a sibling and a
-source that cancels itself raises `CancelledCallError` (user, 2026-12-15).
-Tripwires (strict xfail):
+**R7.ordered-window: One hosted sliding window for both ordered maps.** The two
+source-order concurrent maps, `async_map_stream(ordered=True)` and the ordered
+`async_flat_map` behind a mapped node, keep source order with one shared sliding-window
+scheduler hosted in a task the map owns, instead of fixed windows (`gen_windows` over
+`_gen_batches` in `riko/bado/_map.py` behind `async_map_stream`, and `_send_in_windows`
+in `riko/bado/_concurrent.py` behind `async_flat_map`). A reader task reads the source
+one item at a time and starts each item's task as soon as it has read that item. A
+sender hands on each result once every earlier one is ready, so neither a slow item nor
+a slow source read holds back a ready result (user, 2026-12-19). The window bounds
+outstanding items, read but not yet handed on, not just running tasks, so finished
+results can't pile up behind a slow earlier item. Each map keeps its own interface and
+semantics over the shared scheduler: `async_map_stream`'s `buffer` stays the extra
+outstanding items beyond `limit` (`math.inf` still reads the whole source), and
+`async_flat_map` still streams each item's results as they arrive. Flips the
+`[map-window]` and flat-map `[ordered]` rows, and leaves the ordered source one closer.
+C5 already deleted `CloseOnce` (user, 2026-12-12), so this slice owes no deletion.
+Speculative source prefetch is out of scope; it stays the
+[performance.md](performance.md) §6 step 8 spike.
+Stop semantics (user, 2026-12-19, replacing the 2026-12-13 rule that no source read may
+be in flight at a stop): a source suspended at a `yield` when the consumer stops is
+closed without a cancel, so its cleanup runs uncut; a source read in flight is
+cancelled, so the close stays bounded. A cleanup that awaits after a cancelled read must
+shield itself with a bound (`move_on_after(..., shield=True)`), as AnyIO recommends.
+Tripwires (strict xfail), all in `tests/internal/test_stream_helpers.py`:
 `TestAsyncMapStream::test_aclose_from_another_task_stops_the_stream`'s `[map-window]`
-row, and `TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup`'s
-`[map-ordered]` row, all in `tests/internal/test_stream_helpers.py`.
+row, `TestAsyncMapStream::test_early_exit_does_not_cancel_the_source_cleanup`'s
+`[map-ordered]` row (its source is idle at the stop),
+`TestAsyncMapStream::test_ordered_yields_ready_results_while_a_later_item_runs`, and
+`TestAsyncFlatMap::test_yields_a_ready_item_while_the_next_source_read_waits`'s
+`[ordered]` row.
 
 **R7.sync-fan-in: Concurrent fan-in for sync runs.** A sync run pulls a `union` or
 `join` node's inputs one at a time and keeps each mapped item's output contiguous under

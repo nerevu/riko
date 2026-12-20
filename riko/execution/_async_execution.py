@@ -279,19 +279,19 @@ def _push_async_closer[T](
         callback(runner.partial(closer))
 
 
-async def _close_in_context(
-    context: contextvars.Context, func: AsyncFunc[object]
+async def _run_in_context(
+    func: AsyncFunc[object], context: contextvars.Context
 ) -> None:
     """
-    Closes a seed in the context it was opened and read in.
+    Runs ``func`` in ``context`` and its own task unless this task also runs there.
 
-    A seed that set a context variable there can then reset it. A close from another
-    task runs in a task of its own that shares that context.
+    Reads and closes a seed in the context it was opened in. A seed that set a context
+    variable there can then reset it.
     """
     if get_task_context() is context:
         await func()
     else:
-        await create_task(_close_in_context(context, func), context=context)
+        await create_task(_run_in_context(func, context), context=context)
 
 
 def _gen_from[T](stream: StreamOf[T]) -> StreamOf[T]:
@@ -694,35 +694,58 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         entry = await self._acquire_entry_once(resource)
         return entry.unwrap()
 
-    async def _aopen_seed(
-        self, seed: T | AnyIterable[T] | Awaitable[T | AnyIterable[T]]
-    ) -> AsyncStreamOf[T]:
+    async def _aopen_seed[S](
+        self,
+        seed: T | AnyIterable[T] | Awaitable[T | AnyIterable[T]],
+        wrap: Callable[[AsyncStreamOf[T]], AsyncStreamOf[S]],
+    ) -> AsyncStreamOf[S]:
         """
-        Opens a seed as the async stream this execution reads.
+        Opens a seed (through ``wrap``) as the async stream this execution reads.
 
         Args:
-            seed: Items for the workflow output's open input. An awaitable is resolved
-                when the run starts. A seed that is both sync- and async-iterable is
-                read asynchronously. The seed closes once the run is done reading it or
-                when the execution exits, whichever is first.
+            seed: Items for the workflow output's open input. Resolves an awaitable when
+                the run starts. Asynchronously reads a seed that is both sync- and
+                async-iterable. Closes the seed once either the run is done reading it
+                or the execution exits. Above a concurrency of 1, reads and closes an
+                async seed in its own task and in the caller's context. The execution's
+                exit wakes that task to close the seed rather than cancel it.
+
+            wrap: Builds the stream from the seed's items, e.g., their envelopes. A task
+                that reads an async seed reads it through ``wrap``. A worker pool can
+                read the result without its own task.
 
         """
         async with aclosing_unopened_seed_on_error(seed), self._driver.guard():
             _input = await as_awaitable(seed)
 
+        context = get_task_context()
+
         async with aclosing_unopened_seed_on_error(_input):
             if isinstance(_input, AsyncIterable):
                 iterator = aiter(_input)
-                stream: AsyncStreamOf[T] = aauto_close(iterator)
+                _stream: AsyncStreamOf[T] = aauto_close(iterator)
             else:
                 iterator = iter(typing.cast("Iterable[T]", listize(_input)))  # noqa: TID251
-                stream = to_async(maybe_async, iterator, inline=True)
+                _stream = to_async(maybe_async, iterator, inline=True)
 
-        _push_work = self._push_work_callback
-        push_work = partial(_push_work, _close_in_context, get_task_context())
-        push_closer = partial(_push_async_closer, push_work, inline=True)
-        call_if_distinct(push_closer, _input, iterator)
-        push_closer(stream)
+        def push_work(func: AsyncFunc[object]) -> None:
+            self._push_work_callback(_run_in_context, func, context)
+
+        push_closer = partial(_push_async_closer, push_work)
+        call_if_distinct(push_closer, _input, iterator, inline=True)
+        push_closer(_stream, inline=True)
+
+        if isinstance(_input, AsyncIterable) and self._tee_start_soon is not None:
+            start_reader = self._driver.start_soon
+
+            def start_soon(func: AsyncFunc[object]) -> None:
+                start_reader(partial(_run_in_context, func, context), cancel=False)
+
+            stream = AsyncTee(wrap(_stream), start_soon=start_soon).branch()
+            push_closer(stream, inline=True)
+        else:
+            stream = wrap(_stream)
+
         return stream
 
     async def _run_item_on_thread[R, **P](
@@ -1141,7 +1164,7 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         node_id: NodeId,
         *,
         demand: Counter[PortKey],
-        seed: AsyncStreamOf[object] | None,
+        seed: AsyncEnvelopeStream[object] | None,
     ) -> AsyncOutputPorts[object]:
         """
         Builds a node's output ports, each an async stream, from its input streams.
@@ -1164,15 +1187,14 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
 
         Keyword Args:
             demand: The number of readers per port.
-            seed: The items fed to the node's open input, if any.
+            seed: The item envelopes fed to the node's open input, if any.
 
         Returns:
             The node's lazy async output envelope streams, keyed by output port.
 
         """
         node = plan.nodes[node_id]
-        roots = None if seed is None else agen_result_envelopes(node_id, seed)
-        resolved = self._resolve_node_inputs(steps, node.incoming, roots)
+        resolved = self._resolve_node_inputs(steps, node.incoming, seed)
         inputs = self._register_fan_in(run, node, resolved)
         named, others = inputs.named, inputs.others
 
@@ -1273,11 +1295,12 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             async with aclosing_unopened_seed_on_error(seed):
                 start = resolved.require_seed(seed, output)
 
-            values = await self._aopen_seed(start)
-            envelopes: AsyncEnvelopeStream[T] = amap(_ItemEnvelope, values)
+            wrap = partial(amap, _ItemEnvelope)
+            envelopes: AsyncEnvelopeStream[T] = await self._aopen_seed(start, wrap)
         else:
             async with aclosing_unopened_seed_on_error(seed):
                 endpoint = resolved.require_output(output)
+                target = None if seed is None else resolved.require_seed_target(output)
                 steps: AsyncExecSteps[object] = {}
                 demand = resolved.get_port_demand(output)
                 limit = self.settings.async_policy.limit
@@ -1290,9 +1313,13 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
             rargs = (context, reservation, worker, self._start_closer)
             run: _RunStream[_ItemEnvelope[T]] = _RunStream(*rargs)
             self._push_work_callback(run.aclose)
+            stream = None
 
             try:
-                stream = None if seed is None else await self._aopen_seed(seed)
+                if seed is not None and target is not None:
+                    wrap = partial(agen_result_envelopes, target)
+                    stream = await self._aopen_seed(seed, wrap)
+
                 _bargs = (resolved, steps, run)
                 order = resolved.gen_build_order(output, seed=stream)
 
@@ -1379,7 +1406,6 @@ class AsyncExecution[T](_BaseExecution[AsyncExitStack[bool]]):
         envelopes = await self.abuild_envelope_stream(plan, output, seed=seed)
         values = _GuardedStream(_aunwrap(envelopes), self._driver)
         self._push_work_callback(values.aclose)
-
         return values
 
 
