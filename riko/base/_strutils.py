@@ -139,9 +139,9 @@ def wrap_words(
     """
     Wraps ``text`` into lines of at most ``width`` columns at the spaces between words.
 
-    Hyphens never break a line. By default a word longer than ``width`` keeps a line
-    of its own and drops surrounding whitespace, as prose wraps. A lossless wrap keeps
-    every character instead by breaking an overlong word. In that case, the joined lines
+    Hyphens never break a line. By default a word longer than ``width`` keeps its own
+    line and drops surrounding whitespace, as prose wraps. A lossless wrap keeps every
+    character instead by breaking an overlong word. In that case, the joined lines
     rebuild ``text`` exactly (a string literal split across lines needs).
 
     Args:

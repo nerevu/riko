@@ -531,8 +531,8 @@ class _BaseExecution[S: (ExitStack[bool], AsyncExitStack[bool])]:
 
         Any other run takes threads from the event loop's budget. There it waits while
         other borrowers hold them. Each event loop has its own budget. A synchronous run
-        inside a sync-only module runs on an event loop of its own, so it never borrows
-        from or waits on the enclosing run's threads.
+        inside a sync-only module runs on its own event loop. It never borrows from or
+        waits on the enclosing run's threads.
 
         Args:
             demand: The max number of node threads the run may hold at once.

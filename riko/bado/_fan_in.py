@@ -2,7 +2,7 @@
 """
 Provides a fan-in whose branches read their sources ahead, up to a limit at once.
 
-Each branch reads one source. Once any branch is read, a task of its own reads each
+Each branch reads one source. Once any branch is read, its own task reads each
 open branch's source one item ahead of the consumer, so a slow source does not hold
 up the others. At most ``limit`` branches open ahead of the consumer, in port order.
 
@@ -44,7 +44,7 @@ class _FanIn[T]:
 
 class FanInBranch[T](HostedStream[T, T]):
     """
-    Reads one source of a fan-in, which a task of its own reads one item ahead.
+    Reads one source of a fan-in, which its own task reads one item ahead.
 
     A read failure raises from this branch's next read, never from its close.
 

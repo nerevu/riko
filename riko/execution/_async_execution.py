@@ -360,7 +360,7 @@ class _RunStream[T]:
 
         Runs inside a worker trip. The run closes each stream even when a cancellation
         discards the trip's result. ``func`` runs in a copy of the trip's context
-        variables, and the conversion reads and closes each stream in a copy of its own.
+        variables, and the conversion reads and closes each stream in its own copy.
 
         Returns:
             Each stream ``func`` returned, with the async stream that pulls it through

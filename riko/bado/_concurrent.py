@@ -602,7 +602,7 @@ def async_map_stream[T, S](
     Leaving the block early (e.g., a bare ``break`` or an error) stops them and closes
     the iterator read from ``source``. So does closing the stream from any task. The
     close waits until the calls exit. A ``source`` that is not its own iterator, but has
-    a close of its own, also closes once the block exits.
+    its own close, also closes once the block exits.
 
     Never close it from inside ``func``: it will wait on itself forever.
 

@@ -1,6 +1,6 @@
 # vim: sw=4:ts=4:expandtab
 """
-Runs an async execution's resources and hosted tasks in one task of its own.
+Runs an async execution's resources and hosted tasks in its own task.
 
 A resource that holds a cancel scope or task group must be entered and exited by the
 same task. The driver is that task. It enters each resource for its caller, hosts the

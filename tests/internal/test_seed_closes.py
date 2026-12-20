@@ -83,7 +83,7 @@ async def _echo(item: Item) -> Item:
 
 
 class _CursorHandle:
-    """A sync iterable, without a close of its own, over a fresh closable cursor."""
+    """A sync iterable, without its own close, over a fresh closable cursor."""
 
     def __init__(self, closed: list[str]) -> None:
         self.closed = closed
@@ -100,7 +100,7 @@ class _ClosingCursorHandle(_CursorHandle):
 
 
 class _AsyncCursorHandle:
-    """An async iterable, without a close of its own, over a fresh closable cursor."""
+    """An async iterable, without its own close, over a fresh closable cursor."""
 
     def __init__(self, closed: list[str]) -> None:
         self.closed = closed
