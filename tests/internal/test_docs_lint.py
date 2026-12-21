@@ -24,6 +24,7 @@ from riko.cli._lint_literals import gen_literal_issues
 from riko.cli._lint_rst import (
     _get_doc_anchors,
     gen_plain_block_lines,
+    gen_skipped_example_issues,
     gen_unrendered_literal_lines,
 )
 from riko.cli._lint_terms import BannedTerm, gen_phrase_issues, gen_term_issues
@@ -53,6 +54,11 @@ _RUN_BINDING = (
 )
 
 _RUN_DOC = ">>> from riko import run\n>>> g = list\n>>> x = run(g())"
+_EXTRA_READ = (
+    "reads {} from an import that is skipped without async support (read it inside a "
+    "function or an async example)"
+)
+_FAQ_DOC = ">>> import anyio\n>>> async def g():\n...     await anyio.sleep(0)"
 _BLOCK = ".. code-block:: python\n\n"
 
 EXAMPLE_PROSE = [
@@ -224,6 +230,51 @@ EXAMPLE_RULES = [
         "class AsyncThing:\n" + indent(_function(_RUN_DOC), "    "),
         [],
         id="run-bind-method",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> import anyio\n>>> anyio.sleep"),
+        [_EXTRA_READ.format("anyio")],
+        id="extra-read",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> from anyio import move_on_after\n>>> move_on_after(1)"),
+        [_EXTRA_READ.format("move_on_after")],
+        id="extra-read-from",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> import httpx as h\n>>> h.Client"),
+        [_EXTRA_READ.format("h")],
+        id="extra-read-alias",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> import anyio\n>>> def g(t=anyio.sleep): ..."),
+        [_EXTRA_READ.format("anyio")],
+        id="extra-read-default",
+    ),
+    pytest.param("mod.py", _function(_FAQ_DOC), [], id="extra-read-in-function"),
+    pytest.param(
+        "mod.py",
+        _function(
+            ">>> from riko import run\n>>> import anyio\n>>> run(anyio.sleep, 0)"
+        ),
+        [],
+        id="extra-read-in-run",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> import anyio\n>>> anyio.sleep").replace("f()", "async_f()"),
+        [],
+        id="extra-read-async",
+    ),
+    pytest.param(
+        "mod.py",
+        _function(">>> import anyio_foo\n>>> anyio_foo.x"),
+        [],
+        id="extra-read-other-package",
     ),
     pytest.param(
         "mod.py",
@@ -604,13 +655,30 @@ UNRENDERED_LITERAL_CASES = [
 ]
 
 
+SKIPPED_EXAMPLE_CASES = [
+    pytest.param(
+        f"{_BLOCK}    >>> import anyio\n    >>> anyio.sleep\n",
+        [_EXTRA_READ.format("anyio")],
+        id="extra-read",
+    ),
+    pytest.param(
+        f"{_BLOCK}    >>> from riko import run\n    >>> x = run(list)\n    >>> x\n",
+        [f"{_RUN_BINDING}: >>> x = run(list)"],
+        id="run-bind",
+    ),
+    pytest.param(
+        f"{_BLOCK}{indent(_FAQ_DOC, '    ')}\n", [], id="extra-read-in-function"
+    ),
+]
+
+
 DOC_ANCHOR_CASES = [
     pytest.param("A b\n===\n\nA b\n===\n", {"a-b", "a-b-1"}, id="repeated-title")
 ]
 
 
 class TestRstLint:
-    """The plain Python code-block marker, nested inline literal, and anchor checks."""
+    """The code-block marker, nested literal, skipped example, and anchor checks."""
 
     @pytest.mark.parametrize(("text", "expected"), PLAIN_BLOCK_CASES)
     def test_plain_python_blocks_need_a_marker(
@@ -625,6 +693,12 @@ class TestRstLint:
         core = pytest.importorskip("docutils.core")
         doctree = core.publish_doctree(text, settings_overrides={"report_level": 5})
         assert list(gen_unrendered_literal_lines(doctree)) == expected
+
+    @pytest.mark.parametrize(("text", "expected"), SKIPPED_EXAMPLE_CASES)
+    def test_examples_break_once_async_ones_are_skipped(
+        self, text: str, expected: list[str]
+    ) -> None:
+        assert list(gen_skipped_example_issues(text, "FAQ.rst")) == expected
 
     @pytest.mark.parametrize(("text", "expected"), DOC_ANCHOR_CASES)
     def test_heading_anchors_follow_github(self, text: str, expected: set[str]) -> None:

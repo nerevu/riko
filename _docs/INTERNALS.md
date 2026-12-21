@@ -436,9 +436,14 @@ sync when source is moved between package groups.
 - **Docstring run-binding lint.** `manage lint --docstrings` flags a `>>> NAME = run(`
   line in a doctest whose pytest name (dotted module path plus qualname) contains
   none of `ASYNC_DOCTEST_MARKERS` (`riko/base/_config.py`, `async`/`bado`;
-  `gen_run_bindings`). Without async support conftest
-  skips such a doctest's `run(` examples one at a time, so the bound name would be
-  undefined for the examples after it; only `async`/`bado` doctests are skipped whole.
+  `gen_run_bindings`). In the same doctests it flags a name bound by importing the
+  async extra (`ASYNC_EXTRA`: `anyio`, `asyncer`, `httpx`) and read by a later
+  example outside a function body (`gen_extra_reads`); an example that calls `run(`
+  or imports the extra itself is exempt. Without async support conftest skips such a
+  doctest's `run(` and extra-import examples one at a time, so the bound name would
+  be undefined for the examples after it; only `async`/`bado` doctests are skipped
+  whole. `manage lint --rst` runs the same two checks over each `.rst` doc file, which
+  runs as one doctest named after the file (`gen_skipped_example_issues`).
 - **Docstring example lint.** `manage lint --docstrings` also flags a doctest line
   that ends in `is None` (`gen_null_checks`; the bare call shows a `None` result), a
   doctest that imports a public name through a private `riko` module path, a module

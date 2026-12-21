@@ -9,11 +9,13 @@ from ast import (
     AST,
     AsyncFunctionDef,
     Attribute,
+    Call,
     ClassDef,
     ExceptHandler,
     FunctionDef,
     Import,
     ImportFrom,
+    Load,
     Module,
     Name,
     ParamSpec,
@@ -46,7 +48,7 @@ from riko.base._api_surface import (
     STABLE,
     TYPES,
 )
-from riko.base._config import ASYNC_DOCTEST_MARKERS
+from riko.base._config import ASYNC_DOCTEST_MARKERS, ASYNC_EXTRA
 from riko.base._iterutils import gen_instances, gen_non_null
 from riko.base._paths import ROOT_DIR
 from riko.base._strutils import get_indent
@@ -86,6 +88,14 @@ _PUBLIC_PATHS: tuple[tuple[str, frozenset[str]], ...] = (
 )
 
 BANNED_LEADS: tuple[str, ...] = ("Return", "Yield")
+EXTRA_READ_MESSAGE = (
+    "reads {} from an import that is skipped without async support (read it inside a "
+    "function or an async example)"
+)
+RUN_BINDING_MESSAGE = (
+    "binds a run( result that is skipped without async support "
+    "(move it to an async example)"
+)
 
 COMPOUND_FUNCTIONS: frozenset[tuple[str, str]] = frozenset(
     {
@@ -454,6 +464,96 @@ def gen_run_bindings(doc: str, name: str) -> Iterator[str]:
     yield from (line for line in lines if _RUN_BINDING.match(line))
 
 
+def _get_import_name(node: Import | ImportFrom, name: str, asname: str | None) -> str:
+    """Gets the name an import alias binds."""
+    bound = asname or name
+    return bound.split(".", 1)[0] if isinstance(node, Import) else bound
+
+
+def _gen_example_trees(doc: str) -> Iterator[Module]:
+    """Parses each doctest example in a docstring, skipping unparsable ones."""
+    for example in DocTestParser().get_examples(doc):
+        try:
+            tree = parse(example.source)
+        except SyntaxError:
+            tree = Module(body=[], type_ignores=[])
+
+        yield tree
+
+
+def _gen_extra_imports(tree: Module) -> Iterator[str]:
+    """Lists the names a doctest example binds by importing the async extra."""
+    for node in gen_instances(walk(tree), (Import, ImportFrom)):
+        if isinstance(node, Import):
+            aliases = (a for a in node.names if a.name.split(".")[0] in ASYNC_EXTRA)
+        elif node.level == 0 and (node.module or "").split(".")[0] in ASYNC_EXTRA:
+            aliases = iter(node.names)
+        else:
+            aliases = iter(())
+
+        yield from (_get_import_name(node, a.name, a.asname) for a in aliases)
+
+
+def _has_run_call(tree: Module) -> bool:
+    """Checks whether a doctest example calls a bare ``run``."""
+    calls = gen_instances(walk(tree), Call)
+    return any(isinstance(call.func, Name) and call.func.id == "run" for call in calls)
+
+
+def _gen_eager_reads(node: AST) -> Iterator[str]:
+    """Lists the names a doctest example reads as it runs, skipping function bodies."""
+    if isinstance(node, Name) and isinstance(node.ctx, Load):
+        yield node.id
+
+    if isinstance(node, FUNCTION_NODES):
+        defaults = gen_non_null(node.args.kw_defaults)
+        children = chain(node.decorator_list, node.args.defaults, defaults)
+    else:
+        children = iter_child_nodes(node)
+
+    yield from chain.from_iterable(map(_gen_eager_reads, children))
+
+
+def gen_extra_reads(doc: str, name: str) -> Iterator[str]:
+    """
+    Finds names a doctest imports from the async extra and reads in a later example.
+
+    Without async support each example that imports ``anyio``, ``asyncer``, or
+    ``httpx`` is skipped on its own, so the names it binds are undefined for the
+    examples after it. A function body that reads them is fine, since it only runs
+    from an example that is skipped too. A doctest whose name contains ``async`` or
+    ``bado`` is skipped whole and passes.
+
+    Args:
+        doc: A cleaned docstring.
+        name: The doctest name, a dotted module path plus qualified name.
+
+    Yields:
+        Each name read too early, once per example, in sorted order.
+
+    Examples:
+        >>> doc = ">>> import anyio\\n>>> anyio.sleep"
+        >>> list(gen_extra_reads(doc, "riko.mod.f"))
+        ['anyio']
+        >>> list(gen_extra_reads(doc, "riko.mod.async_f"))
+        []
+        >>> doc = ">>> import anyio\\n>>> async def g():\\n...     await anyio.sleep(0)"
+        >>> list(gen_extra_reads(doc, "riko.mod.f"))
+        []
+
+    """
+    skipped_whole = any(marker in name.lower() for marker in ASYNC_DOCTEST_MARKERS)
+    trees = () if skipped_whole else _gen_example_trees(doc)
+    unbound: set[str] = set()
+
+    for tree in trees:
+        imported = set(_gen_extra_imports(tree))
+        skipped = imported or _has_run_call(tree)
+        reads = set() if skipped else set(_gen_eager_reads(tree))
+        yield from sorted(unbound.intersection(reads))
+        unbound.update(imported)
+
+
 def gen_review_notes(doc: str) -> Iterator[str]:
     """
     Finds review notes left in docstring text.
@@ -503,17 +603,6 @@ def resolve_public_path(name: str) -> str | None:
     return next((path for path, names in _PUBLIC_PATHS if name in names), None)
 
 
-def _gen_example_trees(doc: str) -> Iterator[Module]:
-    """Parses each doctest example in a docstring, skipping unparsable ones."""
-    for example in DocTestParser().get_examples(doc):
-        try:
-            tree = parse(example.source)
-        except SyntaxError:
-            tree = Module(body=[], type_ignores=[])
-
-        yield tree
-
-
 def gen_unsupported_imports(doc: str) -> Iterator[tuple[str, str, str]]:
     """
     Finds doctest imports of public names through paths that don't export them.
@@ -550,12 +639,6 @@ def gen_unsupported_imports(doc: str) -> Iterator[tuple[str, str, str]]:
 
                 if public is not None and module not in paths:
                     yield text, name, public
-
-
-def _get_import_name(node: Import | ImportFrom, name: str, asname: str | None) -> str:
-    """Gets the name an import alias binds."""
-    bound = asname or name
-    return bound.split(".", 1)[0] if isinstance(node, Import) else bound
 
 
 def _gen_bound_names(tree: Module) -> Iterator[str]:
@@ -857,9 +940,11 @@ def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
             doctest_name = qualnames.get(node, f"{module_name}.{name}")
 
             for binding in gen_run_bindings(doc, doctest_name):
-                problem = "binds a run( result that is skipped without async support "
-                problem += "(move it to an async example)"
-                yield DocstringIssue(path, lineno, name, problem, binding)
+                yield DocstringIssue(path, lineno, name, RUN_BINDING_MESSAGE, binding)
+
+            reads = gen_extra_reads(doc, doctest_name)
+            problems = ((EXTRA_READ_MESSAGE.format(read), read) for read in reads)
+            yield from (DocstringIssue(path, lineno, name, *pair) for pair in problems)
 
             for line, imported, public in gen_unsupported_imports(doc):
                 problem = f'imports {imported} outside its public path (use "from '
@@ -888,9 +973,12 @@ def gen_docstring_issues(*roots: Path) -> Iterator[DocstringIssue]:
 __all__ = [
     "BANNED_LEADS",
     "COMPOUND_FUNCTIONS",
+    "EXTRA_READ_MESSAGE",
+    "RUN_BINDING_MESSAGE",
     "DocstringIssue",
     "gen_docstring_issues",
     "gen_example_prose",
+    "gen_extra_reads",
     "gen_malformed_raises",
     "gen_misplaced_params",
     "gen_null_checks",

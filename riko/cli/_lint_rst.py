@@ -16,6 +16,13 @@ from typing import TYPE_CHECKING
 from riko.base._paths import ARCHIVE_DIR, ROOT_DIR
 from riko.base._strutils import get_indent
 
+from ._docstyle import (
+    EXTRA_READ_MESSAGE,
+    RUN_BINDING_MESSAGE,
+    gen_extra_reads,
+    gen_run_bindings,
+)
+
 try:
     from docutils import nodes
     from docutils.core import publish_doctree
@@ -171,6 +178,34 @@ def gen_unrendered_literal_lines(doctree: document) -> Iterator[tuple[int, str]]
                 yield _get_node_line(text), str(text)
 
 
+def gen_skipped_example_issues(text: str, name: str) -> Iterator[str]:
+    """
+    Finds doctest examples that break once those needing async support are skipped.
+
+    An RST file runs as one doctest named after the file, so a ``run(`` result it binds
+    or a name it imports from the async extra is undefined for the examples after it.
+
+    Args:
+        text: The RST source.
+        name: The file name, which decides whether the whole doctest is skipped.
+
+    Yields:
+        One problem message per binding line or name read too early.
+
+    Examples:
+        >>> text = ">>> import anyio\\n>>> anyio.sleep\\n"
+        >>> list(gen_skipped_example_issues(text, "FAQ.rst"))  # doctest: +ELLIPSIS
+        ['reads anyio from an import that is skipped without async support ...']
+        >>> list(gen_skipped_example_issues(text, "ASYNC.rst"))
+        []
+
+    """
+    lines = gen_run_bindings(text, name)
+    reads = gen_extra_reads(text, name)
+    yield from (f"{RUN_BINDING_MESSAGE}: {line}" for line in lines)
+    yield from map(EXTRA_READ_MESSAGE.format, reads)
+
+
 def gen_anchors(*titles: str) -> Iterator[str]:
     """Generates the unique GitHub anchor of each heading, in document order."""
     used: set[str] = set()
@@ -280,7 +315,7 @@ def _get_link_errors(path: str, text: str, cache: dict[str, set[str]]) -> list[s
 
 
 def lint_rst(*where: str) -> int:
-    """Validates RST rendering, links, plain code-block markers, and nested literals."""
+    """Validates RST rendering, links, code blocks, literals, and skipped examples."""
     if publish_doctree is None:
         raise RuntimeError("docutils not found")
 
@@ -291,7 +326,9 @@ def lint_rst(*where: str) -> int:
         text, doctree = _render_rst(path)
         cache[path] = _get_doc_anchors(doctree)
         lines = gen_unrendered_literal_lines(doctree)
+        skipped = gen_skipped_example_issues(text, basename(path))
         problems.extend(_render_errors(path, doctree))
+        problems.extend(f"{path}: {problem}" for problem in skipped)
         problems.extend(_get_link_errors(path, text, cache))
         problems.extend(
             f"{path}:{lineno}: {PLAIN_BLOCK_MESSAGE}"
