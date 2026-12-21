@@ -769,8 +769,9 @@ Use idiomatic Python 3.12+:
 **There is no Twisted anywhere.** The optional async backend is AnyIO. Document
 the async contract, not the machinery. When async support is unavailable,
 `conftest.py` skips Async/Bado doctest items whole and, everywhere else (including
-`.rst` files), skips just the examples that call `run(...)`. So do not add `is_sync`
-fallback branches merely to make an async doctest pass in a sync-only environment.
+`.rst` files), skips just the examples that call `run(...)` or import the async extra
+(`import anyio`). So do not add `is_sync` fallback branches merely to make an async
+doctest pass in a sync-only environment.
 The canonical async doctest form is:
 
 ```python

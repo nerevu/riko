@@ -17,7 +17,7 @@ from weakref import ref
 import pytest
 
 from riko.bado._backend import is_sync
-from riko.base._config import ASYNC_DOCTEST_MARKERS
+from riko.base._config import ASYNC_DOCTEST_MARKERS, ASYNC_EXTRA
 from riko.base._logging import LOGGER_NAME
 from riko.base._paths import PACKAGE_DIR, ROOT_DIR, TESTS_DIR
 from riko.parsing import documents
@@ -42,6 +42,9 @@ _SKIP_LXML = pytest.mark.skip(reason="lxml not installed")
 QUIET_LEAKS = pytest.mark.filterwarnings("ignore::ResourceWarning")
 WORKFLOW_DIR = TESTS_DIR / "workflows"
 RUN_CALL = re.compile(r"(?<!def )(?<![\w.])run\(")
+ASYNC_IMPORT = re.compile(
+    rf"^\s*(?:from|import)\s+(?:{'|'.join(sorted(ASYNC_EXTRA))})\b", re.MULTILINE
+)
 collect_ignore_glob = ["tests/typing/*"]
 
 pytest_plugins = [
@@ -170,10 +173,11 @@ def streamed_json(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _skip_coroutine_runs(item: pytest.DoctestItem) -> None:
-    # Without the async backend `run` is a no-op that prints nothing, so skip just
-    # those examples and keep the rest of the doctest (often a whole .rst file).
+    # Without the async backend `run` is a no-op that prints nothing and the async
+    # extra can't be imported, so skip just the examples that call `run` or import the
+    # extra and keep the rest of the doctest (often a whole .rst file).
     for example in item.dtest.examples:
-        if RUN_CALL.search(example.source):
+        if RUN_CALL.search(example.source) or ASYNC_IMPORT.search(example.source):
             example.options[doctest.SKIP] = True
 
 

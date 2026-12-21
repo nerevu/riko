@@ -57,6 +57,7 @@ from itertools import chain
 from operator import itemgetter
 from typing import TYPE_CHECKING, Final, NamedTuple
 
+from riko.base._config import ASYNC_EXTRA
 from riko.base._iterutils import gen_instances, gen_non_null
 
 from ._gen_tier_index import TIERS, gen_subjects, generate_tier_index
@@ -90,7 +91,6 @@ GLOBAL_BOUNDS: Final = ("timeout", "faulthandler_timeout")
 DOC_SUFFIXES: Final = (".md", ".rst")
 DOC_DIRS: Final[frozenset[str]] = frozenset({"_docs", "docs"})
 DOC_OPENERS: Final[frozenset[str]] = frozenset({"Path", "open"})
-ASYNC_EXTRA: Final[frozenset[str]] = frozenset({"anyio", "asyncer", "httpx"})
 
 REPO_ROOTS: Final[frozenset[str]] = frozenset(
     {"ROOT_DIR", "DOCS_DIR", "PACKAGE_DIR", "TESTS_DIR", "__file__"}

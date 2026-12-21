@@ -35,6 +35,7 @@ RUFF_FORMAT_TIMEOUT = 30
 SINK_NAMES: frozenset[str] = frozenset({OUTPUT_MODULE, "write"})
 PIPE_ID_PREFIXES: tuple[str, ...] = ("pipe_", "pipe:")
 ASYNC_DOCTEST_MARKERS: tuple[str, ...] = ("async", "bado")
+ASYNC_EXTRA: frozenset[str] = frozenset({"anyio", "asyncer", "httpx"})
 
 DUPLICATE_BASENAMES: frozenset[str] = frozenset(
     {"_async.py", "_sync.py", "_logging.py", "modules.py"}

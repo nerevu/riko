@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import RUN_CALL
+from conftest import ASYNC_IMPORT, RUN_CALL
 from riko.cli import _lint
 from riko.cli._gen_tier_index import GENERATED_HEADER, generate_tier_index
 from riko.cli._lint_tests import (
@@ -644,6 +644,17 @@ _RUN_CALLS = [
     pytest.param("arun(plan)\n", False, id="suffix"),
     pytest.param("run_bridged(f.close)\n", False, id="prefix"),
 ]
+_ASYNC_IMPORTS = [
+    pytest.param("import anyio\n", True, id="import"),
+    pytest.param("import anyio.abc\n", True, id="submodule"),
+    pytest.param("from anyio import move_on_after\n", True, id="from"),
+    pytest.param("from httpx import AsyncClient\n", True, id="httpx"),
+    pytest.param("import asyncer\n", True, id="asyncer"),
+    pytest.param("import anyio_foo\n", False, id="longer-name"),
+    pytest.param("# import anyio\n", False, id="comment"),
+    pytest.param("from riko import run\n", False, id="other-package"),
+    pytest.param("x = 'import anyio'\n", False, id="string"),
+]
 
 
 class TestDoctestSkips:
@@ -653,3 +664,10 @@ class TestDoctestSkips:
     ) -> None:
         """Without the async extra, every bare ``run(`` call example is skipped."""
         assert bool(RUN_CALL.search(source)) is skipped
+
+    @pytest.mark.parametrize(("source", "skipped"), _ASYNC_IMPORTS)
+    def test_async_extra_import_is_found_by_its_package_name(
+        self, source: str, skipped: bool
+    ) -> None:
+        """Without the async extra, every example that imports it is skipped."""
+        assert bool(ASYNC_IMPORT.search(source)) is skipped
