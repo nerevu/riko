@@ -86,6 +86,7 @@ _actionlint: str | None = shutil.which("actionlint")
 _deptry: str | None = shutil.which("deptry")
 _shellcheck: str | None = shutil.which("shellcheck")
 _yamlfmt: str | None = shutil.which("yamlfmt")
+_zizmor: str | None = shutil.which("zizmor")
 
 
 def _lint_types(*where: str) -> int:
@@ -406,15 +407,20 @@ def _gen_yaml_files() -> Iterable[str]:
 
 
 def _lint_actions(*where: str) -> int:
-    """Validates GitHub Actions workflows (default: all of them) with actionlint."""
+    """Validates GitHub workflows (default: all of them) with actionlint and zizmor."""
     if not _actionlint:
         raise RuntimeError("actionlint not found")
     elif not _shellcheck:
         raise RuntimeError("shellcheck not found")
+    elif not _zizmor:
+        raise RuntimeError("zizmor not found")
 
     workflows = (glob(str(_WORKFLOW_DIR / f"*.{ext}")) for ext in ("yml", "yaml"))
     paths = where or tuple(chain.from_iterable(workflows))
-    return call([_actionlint, *paths])
+    audit_paths = where or (str(_WORKFLOW_DIR.parent),)
+    linted = call([_actionlint, *paths])
+    audited = call([_zizmor, "--offline", "--persona", "pedantic", *audit_paths])
+    return linted or audited
 
 
 def _lint_yaml(*where: str) -> int:
@@ -494,7 +500,12 @@ def _check_command() -> None:
     is_flag=True,
 )
 @click.option("--docs", help="Validate internal documentation policy", is_flag=True)
-@click.option("-a", "--actions", help="Validate GitHub Actions workflows", is_flag=True)
+@click.option(
+    "-a",
+    "--actions",
+    help="Validate GitHub Actions workflows with actionlint and audit them with zizmor",
+    is_flag=True,
+)
 @click.option("-y", "--yaml", help="Validate YAML files", is_flag=True)
 @click.option(
     "-D", "--docstrings", help="Check docstring summaries and examples", is_flag=True

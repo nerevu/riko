@@ -62,7 +62,7 @@ jobs:
         run: |
           dist="$(ls "$GITHUB_WORKSPACE"/dist/*.whl)"
           unzip -Z1 "$dist"
-          if unzip -Z1 "$dist" | grep -q 'riko/cli/_lint'; then
+          if grep -q 'riko/cli/_lint' <<<"$(unzip -Z1 "$dist")"; then
             echo "the wheel ships dev-only lint tooling (riko/cli/_lint*)"
             exit 1
           fi
@@ -79,7 +79,7 @@ jobs:
       - name: Smoke test (wheel)
         run: |
           tmp="$(mktemp -d)"
-          cp -r tests "$tmp/tests"
+          cp -R tests "$tmp/tests"
           cd "$tmp"
           dist="$(ls "$GITHUB_WORKSPACE"/dist/*.whl)"
           uv run --isolated --no-project \
@@ -91,7 +91,7 @@ jobs:
       - name: Smoke test (source distribution)
         run: |
           tmp="$(mktemp -d)"
-          cp -r tests "$tmp/tests"
+          cp -R tests "$tmp/tests"
           cd "$tmp"
           dist="$(ls "$GITHUB_WORKSPACE"/dist/*.tar.gz)"
           uv run --isolated --no-project \

@@ -67,9 +67,9 @@ locally is sufficient for normal development; run ``tox`` before requesting
 review when a change could be version-specific.
 
 The complete ``manage lint --all`` suite also invokes ``actionlint``,
-``shellcheck``, and ``yamlfmt`` for workflow and YAML checks. CI installs those
-tools automatically; install them locally if you want to run the complete lint
-bundle before pushing.
+``shellcheck``, ``zizmor``, and ``yamlfmt`` for workflow and YAML checks. They
+come with the ``dev`` dependency group, so ``uv sync --group dev`` installs them
+locally just as CI does.
 
 Fork and clone
 ^^^^^^^^^^^^^^
@@ -145,7 +145,9 @@ The common development commands are:
     - Runs Ruff lint, ``ruff format --check``, and ``rumdl check`` by default.
     - Selects standard checks additively:
 
-      - ``--rst``, ``--docs``, ``--actions``, ``--yaml``, and ``--docstrings``.
+      - ``--rst``, ``--docs``, ``--yaml``, and ``--docstrings``.
+      - ``--actions``: ``actionlint`` over the GitHub Actions workflows, then a
+        ``zizmor`` security audit of ``.github``.
       - ``--terms``: phrases the reserved-terms rules replace, internal phase codes,
         and the same phrases in the internal design notes.
       - ``--literals``: single-quoted values, and backticked or unquoted string

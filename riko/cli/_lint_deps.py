@@ -45,7 +45,13 @@ _IMPORT_ERRORS = frozenset(
     {"ImportError", "ModuleNotFoundError", "Exception", "BaseException"}
 )
 
-HOOK_PINNED: tuple[str, ...] = ("ruff", "rumdl")
+HOOK_PINNED: tuple[str, ...] = (
+    "actionlint-py",
+    "ruff",
+    "rumdl",
+    "shellcheck-py",
+    "zizmor",
+)
 
 
 class DependencyIssue(NamedTuple):

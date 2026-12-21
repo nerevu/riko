@@ -80,20 +80,24 @@ test = [
 ]
 
 lint = [
+    "actionlint-py>=1.7.12.25",
     "basedpyright>=1.40.2",
     "deptry>=0.25.1",
     "docutils>=0.21",
     "fake-useragent>=2.2.0",
+    "google-yamlfmt>=0.21.0",
     "import-linter>=2.17",
     "packaging>=26.3",
     "pygments>=2.20.0",
     "pylint>=4.0.5,<5.0.0",
     "ruff>=0.17.6,<0.18.0",
     "rumdl>=0.3.2,<0.4.0",
+    "shellcheck-py>=0.11.0.1",
     "types-lxml>=2026.2.16",
     "types-networkx>=3.4.2",
     "types-python-dateutil>=2.9.0.20261104",
     "wenmode>=0.15.3",
+    "zizmor>=1.33.1",
 ]
 
 dev = [

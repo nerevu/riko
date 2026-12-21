@@ -269,12 +269,14 @@ sync when source is moved between package groups.
 - **`uv`.** Use `uv run --active ...` when the current shell environment should win
   over the default `.venv`.
 - **`uv.lock` is the only tool-version source.** CI installs with `uv sync --locked` and
-  runs ruff and rumdl through `uv run --no-sync`; tox uses the lock runner. The
-  pre-commit ruff and rumdl hooks are `language: python` local hooks pinning
-  `ruff==<locked>` and `rumdl==<locked>` in pre-commit's own environment, so they need
-  neither `uv` on the Git client's `PATH` nor an active venv (`uv run --active` without
-  `VIRTUAL_ENV` silently falls back to a stale `.venv`). Those pins are the only copies
-  of locked versions outside `uv.lock`: `manage upgrade` rewrites them and
+  runs ruff, rumdl, and the workflow linters through `uv run --no-sync`; tox uses the
+  lock runner. The pre-commit ruff, rumdl, actionlint, and zizmor hooks are
+  `language: python` local hooks pinning `ruff==<locked>`, `rumdl==<locked>`,
+  `actionlint-py==<locked>`, `shellcheck-py==<locked>`, and `zizmor==<locked>` in
+  pre-commit's own environment, so they need neither `uv` on the Git client's `PATH`
+  nor an active venv (`uv run --active` without `VIRTUAL_ENV` silently falls back to a
+  stale `.venv`). Those pins are the only copies of locked versions outside `uv.lock`:
+  `manage upgrade` rewrites them and
   `manage lint --deps` fails when one drifts. That lint also requires every `[project]`
   dependency to be imported at run time, except the data-only packages deptry's
   `DEP002` ignore list names (`tzdata`, which `zoneinfo` reads itself). Upgrades happen
@@ -286,7 +288,10 @@ sync when source is moved between package groups.
   for that package (the maintainer's own `csv2ofx`, `meza`, `mezmorize`, and `pygogo`
   are exempt). Runtime dependencies and extras declare floors only, each the lowest
   version the suite passes at on Python 3.12, and upper bounds only for a known
-  incompatibility; dev-group linters keep minor caps. `manage lint --bounds`
+  incompatibility; dev-group linters keep minor caps, except the workflow linters
+  (`actionlint-py`, `shellcheck-py`, `google-yamlfmt`, `zizmor`), which take floors
+  only: nothing lifts a cap but a printed warning, and the lint gate surfaces a release
+  that adds checks. `manage lint --bounds`
   (`riko/cli/_lint_bounds.py`; explicit, never in `--all`, and run after every
   `manage upgrade`) flags a cap that excludes the newest release older than the
   window, a floor the lowest-direct resolution lifts, and a floor riko fails to install

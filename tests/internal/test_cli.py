@@ -258,12 +258,24 @@ LXML = "import lxml\n"
 
 LOCK = """
 [[package]]
+name = "actionlint-py"
+version = "1.7.12.25"
+
+[[package]]
 name = "ruff"
 version = "0.16.10"
 
 [[package]]
 name = "rumdl"
 version = "0.3.2"
+
+[[package]]
+name = "shellcheck-py"
+version = "0.11.0.1"
+
+[[package]]
+name = "zizmor"
+version = "1.33.1"
 """
 
 HOOKS = """
@@ -276,6 +288,10 @@ repos:
         additional_dependencies: [ruff==0.16.9]
       - id: rumdl-check
         additional_dependencies: [rumdl==0.3.2]
+      - id: actionlint
+        additional_dependencies: [actionlint-py==1.7.12.25, shellcheck-py==0.11.0.1]
+      - id: zizmor
+        additional_dependencies: [zizmor==1.33.1]
 """
 
 TC, NOT_TC = "TYPE_CHECKING", "not TYPE_CHECKING"
@@ -1243,8 +1259,11 @@ class TestUpgradeHookPins:
         hooks = "repos: []\n"
         found = [message for _, message in _pin_issues(tmp_path, hooks)]
         assert found == [
+            "no hook pins 'actionlint-py'; pin it as actionlint-py==1.7.12.25",
             "no hook pins 'ruff'; pin it as ruff==0.16.10",
             "no hook pins 'rumdl'; pin it as rumdl==0.3.2",
+            "no hook pins 'shellcheck-py'; pin it as shellcheck-py==0.11.0.1",
+            "no hook pins 'zizmor'; pin it as zizmor==1.33.1",
         ]
 
     def test_upgrade_rewrites_hook_pins_to_the_lock(self, tmp_path: Path) -> None:
