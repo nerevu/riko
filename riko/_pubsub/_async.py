@@ -16,7 +16,7 @@ safe to construct at import time even when the async extra is absent.
 """
 
 import itertools as it
-from collections.abc import AsyncIterator, Iterable
+from collections.abc import AsyncGenerator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -90,7 +90,9 @@ class AsyncPubSubHub:
                 slot.state = SubscriptionState.CLOSED
 
     @asynccontextmanager
-    async def subscribe(self, name: str) -> AsyncIterator[MemoryObjectReceiveStream]:
+    async def subscribe(
+        self, name: str
+    ) -> AsyncGenerator[MemoryObjectReceiveStream, None]:
         slot = self._get_or_create(name)
 
         if slot.state is SubscriptionState.SUBSCRIBED:

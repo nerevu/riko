@@ -43,6 +43,7 @@ dependencies = [
     "python-slugify>=1.2.5",
     "pytz>=2019.3",
     "requests>=2.22.0,<3.0.0",
+    "tzdata>=2024.1",
 ]
 
 [project.optional-dependencies]
