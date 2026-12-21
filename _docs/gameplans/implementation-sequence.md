@@ -4767,9 +4767,9 @@ M5's acceptance names the release-readiness gates, but no slice schedules their 
 work (checked 2026-12-08), so the batch gives release-readiness a TOML whose slices M5
 waits on: actionable optional-dependency messages (§6); the wheel smoke gate's missing
 `twine check` and CLI `--help` steps; the dev-tooling move to `tools/` that retires the
-`manage` entry point; a CI format job that fails on changes instead of applying fixes;
-and the latest-compatible dependency lane (the floors lane already runs) (§7); generated
-API reference documentation, which no plan owns (§8); and examples that teach only
+`manage` entry point; and the latest-compatible dependency lane (the floors lane
+already runs) (§7); generated API reference documentation, which no plan owns (§8);
+and examples that teach only
 supported imports (§8): eight top-level `examples/*.py` and three `pyworkflows` probes
 import conf types from `riko.types.modules`, which the documented typing surface does
 not list, and COOKBOOK and `examples/register_alias.py` import pipes from

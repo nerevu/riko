@@ -255,8 +255,9 @@ Same principle for optional parser/frame/finance/connector dependencies.
   `riko/cli/_lint` member (added 2026-11-21). That check is a canary for the move, not a
   full list of dev-only modules: the wheel ships `_lint*` until the move lands, so it
   blocks every publish until then.
-- **CI enforces formatting** — `ruff check` + `ruff format --check`, not an ephemeral
-  `--fix` pass.
+- **CI enforces formatting** — the CI lint job's `manage lint --all` runs `ruff check`,
+  `ruff format --check`, and `rumdl check`, and fails on any change they would make.
+  There is no separate format job.
 - **Public dependency-graph lane** — add a job that ignores workspace/source overrides
   and tests the dependency graph users actually install, plus min-supported and
   latest-compatible lanes. *Today (2026-10-31):* `publish.yml` resolves the built wheel

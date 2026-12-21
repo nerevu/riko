@@ -6,30 +6,13 @@ on:
   pull_request:
     branches: [main, features]
 permissions:
-  contents: write  # Required to push the fixes back to the repo
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 env:
   PYTHONHASHSEED: "94967295"
 jobs:
-  format:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      - name: Install uv
-        uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
-        with:
-          enable-cache: true
-      - name: Install formatters
-        # The locked ruff and rumdl, so CI never formats with a newer release than local.
-        run: uv sync --locked --only-group lint
-      - name: Sort imports
-        run: uv run --no-sync ruff check --select I --fix
-      - name: Fix style issues
-        run: uv run --no-sync ruff check --fix
-      - name: Format
-        run: uv run --no-sync ruff format
-      - name: Format Markdown
-        run: uv run --no-sync rumdl fmt
   lint:
     name: lint (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
@@ -42,6 +25,8 @@ jobs:
     steps:
       # Lint commands are config-driven, not runner-Python-specific, so run them once.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
@@ -90,6 +75,8 @@ jobs:
         experimental: [false]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
@@ -102,8 +89,10 @@ jobs:
             exit 1
           fi
       - name: Install (optional=${{ matrix.optional }})
+        env:
+          OPTIONAL: ${{ matrix.optional }}
         run: |
-          if [ "${{ matrix.optional }}" = "true" ]; then
+          if [ "$OPTIONAL" = "true" ]; then
             uv sync --locked --group dev --all-extras
           else
             uv sync --locked --group dev
@@ -114,10 +103,13 @@ jobs:
           # so source-only changes (new CLI options) never take effect on CI.
           uv pip install --reinstall --no-deps --editable .
       - name: Test
+        env:
+          OPTIONAL: ${{ matrix.optional }}
+          PYTHON_VERSION: ${{ matrix.python-version }}
         run: |
           # The coverage ceiling is recorded in the full-extras Python 3.12
           # environment, so only that leg enforces it.
-          if [ "${{ matrix.optional }}" = "true" ] && [ "${{ matrix.python-version }}" = "3.12" ]; then
+          if [ "$OPTIONAL" = "true" ] && [ "$PYTHON_VERSION" = "3.12" ]; then
             uv run --no-sync manage test --ratchet
           else
             uv run --no-sync manage test --no-cov
@@ -127,6 +119,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:

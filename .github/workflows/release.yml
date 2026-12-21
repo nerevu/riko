@@ -14,6 +14,11 @@ on:
         required: false
         default: false
         type: boolean
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 jobs:
   release:
     name: Create Release
@@ -31,10 +36,12 @@ jobs:
         with:
           ref: >-
             ${{ github.event_name == 'workflow_dispatch' && github.event.repository.default_branch || github.ref }}
+          persist-credentials: false
       - name: Install uv
         uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d  # v10.0.1
         with:
-          enable-cache: true
+          # no cache in release jobs, so a poisoned cache can't reach a release
+          enable-cache: false
       - name: Install
         run: |
           uv sync --no-dev
