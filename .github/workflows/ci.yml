@@ -39,18 +39,6 @@ jobs:
         run: |
           uv sync --locked --group dev --all-extras
           uv pip install --reinstall --no-deps --editable .
-      - name: Install Go
-        if: matrix.python-version == '3.12'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
-        with:
-          go-version: "1.27"
-          cache: false
-      - name: Install workflow tools
-        if: matrix.python-version == '3.12'
-        run: |
-          go install github.com/google/yamlfmt/cmd/yamlfmt@v0.21.0
-          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Lint
         if: matrix.python-version == '3.12'
         run: uv run --no-sync manage lint --all
