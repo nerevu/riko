@@ -20,11 +20,11 @@ jobs:
         with:
           enable-cache: true
       - name: Sort imports
-        run: uvx --from "ruff~=0.16" ruff check --select I --fix
+        run: uvx --from "ruff>=0.16.5,<0.17.0" ruff check --select I --fix
       - name: Fix style issues
-        run: uvx --from "ruff~=0.16" ruff check --fix
+        run: uvx --from "ruff>=0.16.5,<0.17.0" ruff check --fix
       - name: Format
-        run: uvx --from "ruff~=0.16" ruff format
+        run: uvx --from "ruff>=0.16.5,<0.17.0" ruff format
   lint:
     name: lint (py${{ matrix.python-version }})
     runs-on: ubuntu-latest
