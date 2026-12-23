@@ -40,7 +40,7 @@ One Bash call runs, in order:
 
 ```bash
 python ~/.claude/skills/land/gates.py upgrade
-python .claude/skills/wrapup/repoint_hashes.py
+python ~/.claude/skills/wrapup/scripts/repoint_hashes.py
 python ~/.claude/skills/land/gates.py run prettify
 python ~/.claude/skills/land/gates.py run codegen   # only when codegen applies
 python ~/.claude/skills/land/gates.py check tidy
@@ -79,25 +79,24 @@ uv run --active --no-sync ruff check <files>
 
 ### Tidy and the gate run
 
-Tidy runs `.claude/skills/tidy/SKILL.md` over the change in a fresh `implementer`
-subagent (`model: "sonnet"`), never as an in-loop grep pass. Tidy is the one agent
-on Sonnet: its rules are mechanical, the gates check its edits, and it hands judgment
-calls back instead of deciding them. Prettify runs in the
-setup call before it; lint and both type gates run in the background beside it.
+Tidy runs the shared `/tidy` skill (riko's specifics: `.claude/hints.md` `## tidy`) over
+the change in a fresh `implementer` subagent (`model: "sonnet"`), never as an in-loop
+grep pass. Tidy is the one agent on Sonnet: its rules are mechanical, the gates check
+its edits, and it hands judgment calls back instead of deciding them. Prettify runs in
+the setup call before it; lint and both type gates run in the background beside it.
 
 - When `check tidy` exits 0, skip the agent (tidy already ran on this tree, in any
   session) and run `python $G all [--codegen]` in the foreground.
 - Otherwise, in the next response, launch the agent and, in the same response,
-  `python $G all --read-only` with `run_in_background`. The brief opens "Follow
-  `.claude/skills/tidy/SKILL.md`; `/land` is the caller, so skip its verify and
-  record steps; run `python ~/.claude/skills/land/gates.py scope tidy --leads` as
-  your first call after reading the skill", and the agent reads that file itself as
-  its first action. The leads come from `.claude/skills/tidy/leads.py`. Never `cat`
-  or `Read` the tidy skill in the main loop: at 200k context that costs several
-  times what the agent's own read does, and the measurement tooling attributes the
-  agent run by the `Follow` line, not the pasted body. The brief ends with the
-  mid-run self-check. Afterwards, park a script it wrote in `.claude/skills/drafts/`
-  or move a dropped or folded one to `.claude/skills/disposed/`.
+  `python $G all --read-only` with `run_in_background`. The brief is the shared land
+  skill's (its `## Tidy` section), and the agent reads the tidy skill itself as its
+  first action. Its scope call is `gates.py scope tidy --leads`, whose leads come from
+  `.claude/tidy/leads.py` (riko's own scanners; /tidy chains the shared leads after it).
+  Never `cat` or `Read` the tidy skill in the main loop: at 200k context that costs
+  several times what the agent's own read does, and the measurement tooling attributes
+  the agent run by the `Follow` line, not the pasted body. The brief ends with the
+  mid-run self-check. Afterwards, park a script it wrote in `.claude/skills/drafts/` or
+  move a dropped or folded one to `.claude/skills/disposed/`.
 - Its mechanical fixes join the change while the background gates run, so those
   gates may end `pass (unrecorded)` or rerun after tidy's edits (a changed tree
   invalidates their markers); that is expected, not a failure.

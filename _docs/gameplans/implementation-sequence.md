@@ -1783,7 +1783,7 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
   `tests/internal/test_execution_plan.py`, test
   `test_resolved_module_refuses_mismatched_pollable`;
 - near-duplicates this slice collapses (triaged 2026-11-24 from the
-  `.claude/skills/tidy/reuse_scan.py --all --shapes` scan): the
+  `.claude/tidy/reuse_scan.py --all --shapes` scan): the
   `require_conf_key(objconf, ..., strict=...)` call (18 sites in `riko/modules`), the
   repeated decoration-option dicts (`{"ftype": BasicCastType.TEXT, "field": ...}` ×7,
   the `TEXT` + `listize`/`field`/`extract` form ×5, the `NONE` +
@@ -1817,7 +1817,7 @@ Audit note (2026-11-09 wart audit triage; no tripwires, nothing returns a wrong 
     input becomes the shared frozen `X_ROWS` (`tests/__init__.py`) or a frozen
     constant, and `AB_ROWS` (`tests/public/test_modules.py`) becomes `freeze(...)`.
     Rows that are a fixture iterator's asserted output stay literal. Find the sites
-    with `python .claude/skills/tidy/reuse_scan.py --all --tests --shapes` (the
+    with `python .claude/tidy/reuse_scan.py --all --tests --shapes` (the
     `[{'x': <int>}, ...]` and `[{'content': <str>}, ...]` clusters, the single-row
     `iter([{'x': 1}])`, the `[{'title': ...}]`, `[{'a': ...}]`, `[{'name': ...}]`, and
     `[{'t': ...}]` rows, a wrapper-fed `as_async([...])`, and `session.write({...})`,
@@ -2890,7 +2890,7 @@ lines, a `manage lint --tests` advisory) each lost their largest concept (the su
 rows that share it, not the largest class) to a concept-named file:
 `tests/internal/test_resources.py` (resource acquisition) and
 `tests/internal/test_stream_helpers.py` (mapping, merging, and closing streams), with an
-overlap check (`.claude/skills/tidy/move_tests.py --plan-split`). R7.fan-in adds tests
+overlap check (`.claude/tidy/move_tests.py --plan-split`). R7.fan-in adds tests
 to files already split.
 
 **R7.definition: The small definition-layer PR.** R7.settings' definition-layer half,

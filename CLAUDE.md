@@ -176,7 +176,8 @@ new permanent bullet here.
   aliases, then constants, private (`_NAME`) before public (`NAME`), one-line
   constants on adjacent lines; a helper a constant calls goes just above the first
   constant that needs it. Only test `pytest.param` tables stay above their class.
-  `.claude/skills/tidy/lift_constants.py` applies the order.
+  The shared `/tidy` skill's `lift_constants.py` applies the order (`.claude/hints.md`
+  `## tidy` gives riko's `--generated` options).
 - **Bounds vs counts** — a *bound* caps what may pile up or run at once: typed `Limit`,
   checked with `require_limit`, `math.inf` lifts it (never `0` or `None`), and its
   default is finite. Its name is `limit` (calls or tasks in flight), `buffer` (items
@@ -368,7 +369,7 @@ a `normalize`; substituting a default the caller supplies or chooses
 - **meza resolves from PyPI releases only** (a `meza>=` floor, no git source);
   lower-level conversion ownership remains with meza where the runtime contract says
   so. Workarounds for meza defects are tracked in `_docs/gameplans/upstream-fixes.md`.
-- **Bug-class table** — `python .claude/skills/tidy/mistake_scan.py --classes` ranks the
+- **Bug-class table** — `python .claude/tidy/mistake_scan.py --classes` ranks the
   defect classes past fixes repaired, with each class's scanner rule or audit probe;
   audits rank risk areas from it, fixes record their class in it.
 - **Tunable knobs live in `riko/base/_config.py`** — static project policy plus a

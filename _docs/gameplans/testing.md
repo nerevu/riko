@@ -194,7 +194,7 @@ Enforcement:
   `.basedpyright/baseline.json`. Its size advice names the same-tier file sharing the
   most riko imports that a short file fits beside. Its
   `Bound`/`gen_bounds`, its scope walk (`gen_scopes`), and its literal readers also feed
-  `.claude/skills/tidy/fit_bounds.py`, which reads saved `--durations=0` runs and labels
+  `.claude/tidy/fit_bounds.py`, which reads saved `--durations=0` runs and labels
   each bound LOOSE, TIGHT, or ok against the ladder, so both tools read a marker the
   same way. It scans `tests/_*.py` helpers too, charges a helper-held bound the worst
   time of the tests that call it, and skips a strict xfail whose worst time reaches its
@@ -207,7 +207,7 @@ Enforcement:
   removed, dropped, merged, or superseded records history and is exempt. Its
   `path::Class[::test]`, class-less `path::test`, and `Class::test` citations, and bare
   `test_*` names (a `[param-id]` suffix allowed), must also name a current test class,
-  test, or test-file basename. `.claude/skills/tidy/move_tests.py` repoints these forms
+  test, or test-file basename. `.claude/tidy/move_tests.py` repoints these forms
   when it moves or renames a test (a bare name only when no other test keeps it); an
   in-place class rename (`--rename` with `DEST` the class's own file) also rewrites
   whole-word prose mentions, but only of a class name defined once under `tests/`, and
@@ -226,9 +226,9 @@ Enforcement:
   `manage` tooling is omitted (`[tool.coverage.run] omit`), and the console scripts
   count through their subprocess runs (`patch = ["subprocess"]`); a new `manage` helper
   module joins the omit list.
-- `.claude/skills/tidy/overlap_scan.py` lists (without failing) a doctest call whose
-  every argument and an expected value appear in one `pytest.param` row of a test naming
-  the callee (`doctest-args`, which sees short literals such as `"8"`/`"many"` that
+- `.claude/tidy/overlap_scan.py` lists (without failing) a doctest call whose every
+  argument and an expected value appear in one `pytest.param` row of a test naming the
+  callee (`doctest-args`, which sees short literals such as `"8"`/`"many"` that
   `overlaps` drops), a doctest `Traceback` whose exception and message match a
   `pytest.raises` (`doctest-raises`), and a docstring with six or more examples on a
   function a test table already names (`doctest-balance`). Its module docstring lists
@@ -238,10 +238,10 @@ Enforcement:
   amounts or exist on one side only (`twins`), `while True` helpers (`endless`), `once`
   tests that count nothing (`once`), determinism tests that never leave one process
   (`determinism`), and async tests that close or open a task group with no bound
-  (`drains`).
-  `.claude/skills/tidy/covdiff.py` reads one `--cov-context=test` coverage file and
-  lists the lines the tests to be cut execute that their covering tests never do; an
-  id that matches no recorded test context exits 2.
+  (`drains`). The shared `/audit-tests` skill's `covdiff.py` reads one
+  `--cov-context=test` coverage file and lists the lines the tests to be cut execute
+  that their covering tests never do; an id that matches no recorded test context exits
+  2.
 - `/tidy` § 3.9 asks the judgment questions the lint cannot: right tier and row, and
   whether a doctest or existing test already owns the case.
 
@@ -572,19 +572,19 @@ and clears asyncio debug mode for test runs. The layout slice fixed class order
 (behavior, rejection, tripwire), misfiled classes, async twins and helper placement. It
 moved supported-name tests to the public tier and split `test_resolution.py` out of
 internal `test_modules.py` and `test_workflow_documents.py` out of public
-`test_workflow.py`. It also put module constants at the top of every test file
-(`.claude/skills/tidy/lift_constants.py`). The dedup slice cut duplicate tests and rows
-after a per-test coverage diff, trimmed doctests to basic usage, and folded same-shape
-tests into module-level tables. The speed slice runs the CLI commands in-process
-(`run_command` in `tests/functional/test_script.py`); subprocesses remain only for one
-entry-point row per console script, one outside-checkout row, two `python -m` rows that
-run each command's `__main__` block, and the example scripts that register modules. It
-also cut the `test_demo` matrix to a four-row diagonal, set the benchmark's simulated
-I/O wait from `RIKO_BENCHMARK_DELAY`, and refit loose bounds from measured durations.
-`test_benchmark` also caps the benchmark's worker pools at two through
-`RIKO_BENCHMARK_WORKER_CNT` (uncapped by default, so benchmark numbers stay comparable
-across commits): ten spawned processes each re-importing riko pushed the subprocess past
-its 5 s bound when every tox environment ran in parallel.
+`test_workflow.py`. It also put module constants at the top of every test file (the
+shared `/tidy` skill's `lift_constants.py`). The dedup slice cut duplicate tests and
+rows after a per-test coverage diff, trimmed doctests to basic usage, and folded
+same-shape tests into module-level tables. The speed slice runs the CLI commands
+in-process (`run_command` in `tests/functional/test_script.py`); subprocesses remain
+only for one entry-point row per console script, one outside-checkout row, two
+`python -m` rows that run each command's `__main__` block, and the example scripts that
+register modules. It also cut the `test_demo` matrix to a four-row diagonal, set the
+benchmark's simulated I/O wait from `RIKO_BENCHMARK_DELAY`, and refit loose bounds from
+measured durations. `test_benchmark` also caps the benchmark's worker pools at two
+through `RIKO_BENCHMARK_WORKER_CNT` (uncapped by default, so benchmark numbers stay
+comparable across commits): ten spawned processes each re-importing riko pushed the
+subprocess past its 5 s bound when every tox environment ran in parallel.
 
 **Shipped (whole-suite audit, 2026-11-24).** A second `/audit-tests` pass ran as one
 workflow: per-file-group auditors verified the scanner leads and read only for what no
@@ -795,7 +795,7 @@ sibling fits, it keeps the generic "a neighboring file" text. The over-2000 advi
 to move the largest concept into the tier file that already owns it, or else into a new
 file named for it, and the size rule in `tests/__init__.py` says the same.
 
-In `.claude/skills/tidy/move_tests.py`, `--plan-split FILE` lists up to three same-tier
+In `.claude/tidy/move_tests.py`, `--plan-split FILE` lists up to three same-tier
 destination files per class as `before -> after` sizes, marked `(past 2000)` when over.
 `--plan-concept REGEX FILE` plans a concept split: the tests whose names match, the
 helpers only they use (with line counts), the shared helpers, and the same destination

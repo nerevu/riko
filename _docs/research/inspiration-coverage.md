@@ -274,7 +274,7 @@ reStructuredText) giving the readme's path relative to the snapshot itself, so i
 resolves only on the author's machine; the body after it is the source as copied.
 `manage prettify` formats the snapshots with the rest of the Markdown, so a reformatted
 body is copied back to its source to keep the two identical.
-`python .claude/skills/tidy/inspiration_drift.py` compares every snapshot's body with
+`python .claude/tidy/inspiration_drift.py` compares every snapshot's body with
 its source and lists the ones that differ.
 
 When new material is added to `_docs/research/inspiration/`:
