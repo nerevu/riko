@@ -112,7 +112,7 @@ against its ADD/MIGRATE/DELETE exit (§ 3 closure rule).
 | [R9 · Resumable loops](gameplans/implementation-sequence.md#r9-resumable-loops) | Planned |  | agents, R10 |
 | [R8 · Batch execution](gameplans/implementation-sequence.md#r8-batch-execution) | Planned |  | R10, enrichment-modules |
 | [R10 · Feed-native cleanup and parity proof](gameplans/implementation-sequence.md#r10-feed-native-cleanup-and-parity-proof) | In progress |  | M4 (the frozen parser protocol), M5 (the finished Feed-native migration) |
-| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), M2, before R7, before planning-data |
+| [M1 · v1-parity merge](gameplans/implementation-sequence.md#m1-v1-parity-merge) | In progress |  | before R4E (after the parity merge), M2, before R7, before planning-data, before primitive-libs |
 | [M2 · Announcement release](gameplans/implementation-sequence.md#m2-announcement-release) | In progress |  | M7 (a published release to pin), before R11 (resource seams may land right after M2), announcement-post, M3, M8 (a published release), before R8 (the spike needs only real graphs), before R10 (parity fixes without waiting for the phase), M10 (a published release to pin) |
 | [M7 · HigherGov production release](gameplans/implementation-sequence.md#m7-highergov-production-release) | Planned |  | M9 (HigherGov already runs in production), highergov-feed |
 | [M9 · HigherGov streaming release](gameplans/implementation-sequence.md#m9-highergov-streaming-release) | Planned |  | highergov-feed |

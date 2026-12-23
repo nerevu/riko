@@ -1,0 +1,39 @@
+area = "foundations"
+
+# slices
+
+[[slices]]
+id = "seam"
+scheduled_after = ["M1"]
+
+[[slices]]
+id = "typekit"
+blocked_by = ["primitive-libs.seam"]
+
+[[slices]]
+id = "archlint"
+blocked_by = ["primitive-libs.typekit"]
+
+[[slices]]
+id = "recordkit"
+blocked_by = ["primitive-libs.typekit"]
+
+[[slices]]
+id = "bado"
+blocked_by = ["primitive-libs.typekit"]
+scheduled_after = ["bado-anyio-alignment.async-return-deprecation"]
+
+[[slices]]
+id = "absorb-pygogo"
+scheduled_after = ["M1"]
+
+[[slices]]
+id = "absorb-meza"
+scheduled_after = ["primitive-libs.typekit"]
+
+[[slices]]
+id = "dev-tooling"
+deferred = true
+
+[[slices]]
+id = "unpublish-manage"
