@@ -342,6 +342,7 @@ reportUnknownParameterType = "error"
 reportMissingParameterType = "error"
 exclude = [
     "**/pycache",
+    "_docs/audits",
     "_docs/research/inspiration",
     ".cache",
     ".claude",
