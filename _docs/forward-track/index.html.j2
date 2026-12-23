@@ -1,5 +1,6 @@
 {% set statuses = {'landed': ('done', '✓', 'Landed'), 'complete': ('done', '✓', 'Done'), 'next_up': ('next', '◎', 'Next up'), 'ready': ('next', '◎', 'Ready'), 'in_progress': ('active', '◐', 'In progress'), 'pending': ('open', '○', 'Pending'), 'planned': ('open', '○', 'Planned'), 'waiting': ('open', '○', 'Waiting'), 'deferred': ('deferred', '–', 'Deferred')} %}
 {% set gate_rows_shown = 3 %}
+{% set palette = {} %}{% for m in milestones %}{% set _ = palette.update({m.id: m.id|lower if m.id[0] == 'M' else 'm' ~ ((loop.index - 1) % 9 + 1)}) %}{% endfor %}
 {% set phase = dict(phases|map(attribute='id')|zip(phases)) %}
 {% set gate = dict(milestones|map(attribute='id')|zip(milestones)) %}
 {% set all_work = phases|map(attribute='work')|sum(start=[]) %}
@@ -18,7 +19,7 @@
 {% if items|length < 3 %}{{ items|join(' and ') }}{% else %}{{ items[:-1]|join(', ') }}, and {{ items[-1] }}{% endif %}
 {%- endmacro %}
 {% macro badge(id, extra='') -%}
-<span class="badge {{ id|lower }}{{ extra }}">{{ id }}</span>
+<span class="badge {{ palette.get(id, id|lower) }}{{ extra }}">{{ id }}</span>
 {%- endmacro %}
 {% macro work_row(w, body=false) -%}
 <li class="work {{ state(w.status) }}{% if w.landsWith is defined %} riding{% endif %}"><span class="g" aria-hidden="true">{{ statuses[w.status][1] }}</span><span class="w-title">{% if w.planUrl is defined %}<a href="{{ w.planUrl }}" target="_blank" rel="noopener"{% if w.location is defined %} title="{{ w.location }}"{% endif %}>{{ w.title }}</a>{% else %}{{ w.title }}{% endif %}{% if w.tag is defined %} <span class="tag">{{ w.tag }}</span>{% endif %}</span><span class="w-status">{% if w.landsWith is defined %}Lands with {{ series(w.landsWith) }}{% else %}{{ statuses[w.status][2] }}{% endif %}</span>{% if body %}<p>{{ prose(w.body) }}</p>{% endif %}</li>
@@ -40,6 +41,7 @@
 <main>
 <header class="top"><h1>{{ page.title }}</h1>
 <span class="meta">{{ snapshot.branch }} · {{ snapshot.commit[:9] }} · {{ snapshot.date }} · {{ snapshot.unreleasedVersion }} unreleased</span>
+{% if page.portfolio is defined %}<a class="portfolio" href="{{ page.portfolio.url }}">← {{ page.portfolio.label }}</a>{% endif %}
 <a class="repo" href="{{ snapshot.repository.url }}" target="_blank" rel="noopener">{{ snapshot.repository.label }} ↗</a>
 <p>{{ page.subtitle }}</p></header>
 <nav class="jump" aria-label="Sections"><a href="#next-up">Next up</a><a href="#phases">Phases</a><a href="#history">History</a><a href="#scheduled">Scheduled work</a><a href="#gates">Release gates</a>{% if plans %}<a href="#plans">Plans off-phase</a>{% endif %}{% if lanes %}<a href="#lanes">Lanes</a>{% endif %}</nav>
@@ -74,12 +76,12 @@
 {% set narrow = areas|rejectattr('wide')|list %}{% set stacks = [] %}{% set placed = [] %}
 {%- for column in narrow|map(attribute='column')|unique|sort %}{% set _ = stacks.append(narrow|selectattr('column', 'equalto', column)|sort(attribute='row')|list) %}{% endfor %}
 {%- set depth = stacks|map('length')|max if stacks else 0 %}
-{%- for stack in stacks %}{% set column = loop.index %}{% for a in stack %}{% set _ = placed.append((a, 'grid-column:' ~ column ~ ';grid-row:' ~ loop.index)) %}{% endfor %}{% endfor %}
+{%- for stack in stacks %}{% for a in stack %}{% set _ = placed.append((a, 'grid-column:' ~ (a.span[0] + 1) ~ ' / ' ~ (a.span[1] + 2) ~ ';grid-row:' ~ loop.index)) %}{% endfor %}{% endfor %}
 {%- for a in areas|selectattr('wide')|sort(attribute='row') %}{% set _ = placed.append((a, 'grid-column:1 / -1;grid-row:' ~ (depth + loop.index))) %}{% endfor %}
 <div class="areas" data-edges="{% for e in areaEdges %}area-{{ e.upstream }}>area-{{ e.downstream }}{{ ' ' if not loop.last }}{% endfor %}" style="grid-template-columns:repeat({{ [stacks|length, 1]|max }}, minmax(0, 1fr))">
 {% for a, place in placed %}
-{% set width = a.cards|map(attribute='span')|map('last')|max + 1 %}
-<section class="lane area" id="area-{{ a.id }}" style="{{ place }}"><h3>{{ a.title }}</h3><div class="lgraph" data-edges="{% for e in a.edges %}{{ e.upstream }}>{{ e.downstream }}{{ ' ' if not loop.last }}{% endfor %}" style="grid-template-columns:repeat({{ width }}, minmax(0, 300px))">
+{% set width = [a.span[1] - a.span[0] + 1, a.cards|map(attribute='span')|map('last')|max + 1]|max %}
+<section class="lane area" id="area-{{ a.id }}" style="{{ place }}"><h3>{{ a.title }}</h3><div class="lgraph" data-edges="{% for e in a.edges %}{{ e.upstream }}>{{ e.downstream }}{{ ' ' if not loop.last }}{% endfor %}" style="grid-template-columns:repeat({{ width }}, minmax(0, 1fr))">
 {%- for c in a.cards %}{% set k = c.span[1] - c.span[0] + 1 %}<div class="cell" style="grid-column:{{ c.span[0] + 1 }} / {{ c.span[1] + 2 }};grid-row:{{ c.row + 1 }}{% if c.bent %};margin-top:18px{% endif %}{% if k > 1 %};justify-self:center;width:calc((100% - {{ (k - 1) * 12 }}px) / {{ k }}){% endif %}"><article class="card{% if c.kind == 'plan' %} plan-card{% endif %} {{ state(c.status) }}" id="{{ c.id }}" data-open="detail-{{ c.ref }}" tabindex="0" role="button" aria-haspopup="dialog"><div class="card-top"><h4>{% if c.kind == 'plan' %}<a href="{{ c.planUrl }}" target="_blank" rel="noopener">{{ c.ref }}</a>{% else %}{{ c.ref }}{% endif %}</h4>{% if c.needs %}<span class="needs">Depends on {{ c.needs|join(', ') }}</span>{% endif %}{% if c.milestones %}<span class="badges">{% for m in c.milestones %}{{ badge(m) }}{% endfor %}</span>{% endif %}</div><div>{{ c.title }}</div></article></div>{% endfor %}<svg class="wires" aria-hidden="true"></svg></div></section>
 {% endfor %}
 <svg class="wires" aria-hidden="true"></svg></div>

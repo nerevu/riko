@@ -4860,7 +4860,7 @@ whether every one is complete or every one is blocked. This slice makes the focu
 optional across the generator, `_docs/forward-track.schema.json`, and the template, and
 adds an overview for the completed state. It flips
 `TestBuildForwardTrack::test_track_without_a_ready_main_track_slice_has_no_focus` in
-`tests/internal/test_planning.py`.
+`tests/internal/test_forward_track.py`.
 
 **planning-data.exit-criteria: Exit criteria outside the slices.** An R-phase's ADD,
 MIGRATE, and DELETE exit criteria live only in its last three lead-ins, with no

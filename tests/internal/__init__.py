@@ -32,6 +32,7 @@ Index (file, then the subjects it owns, in file order):
     test_execution_plan.py    ExecutionPlan, ResolvedModule, AdaptEmbed, StreamAdapters,
                               PreparedCall, PreparedNode
     test_fan_in.py            FanIn
+    test_forward_track.py     BuildExport, BuildForwardTrack, BuildForwardTrackPage
     test_io.py                ReplayReader, GetText, LoadRssLinks, ParseRss,
                               AugmentEntries, ResolveDate, Fetch, AsyncUrlOpen,
                               Reencode, ExportConverters, ChunkContent, CapabilityFlags,
@@ -49,8 +50,7 @@ Index (file, then the subjects it owns, in file order):
     test_plan_closes.py       PlanClose
     test_plan_runs.py         PlanRun
     test_planning.py          PlanningData, GenSections, PlanFile,
-                              GeneratePlanningBlocks, BuildExport, BuildForwardTrack,
-                              BuildForwardTrackPage
+                              GeneratePlanningBlocks
     test_resolution.py        WorkflowDecorator, BuildWorkflowPipes, ModuleRegistry,
                               DescribeModule, RegisterModule, TemporaryRegistrations,
                               ResolverDispatcher, RequireInterface, RegistryEntryPoints,

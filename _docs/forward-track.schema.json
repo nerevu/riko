@@ -23,7 +23,7 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "label": {"type": "string", "minLength": 1},
-        "url": {"type": "string", "format": "uri", "pattern": "^https?://"}
+        "url": {"type": "string", "format": "uri", "pattern": "^(https?|file)://"}
       },
       "required": ["label", "url"]
     },
@@ -46,15 +46,21 @@
         "title": {"type": "string", "minLength": 1},
         "subtitle": {"type": "string", "minLength": 1},
         "historyCaption": {"type": "string", "minLength": 1},
-        "outlook": {"type": "string", "minLength": 1}
+        "outlook": {"type": "string", "minLength": 1},
+        "portfolio": {
+          "type": "object", "additionalProperties": false,
+          "description": "Optional link back to a page listing every project, often relative.",
+          "properties": {"label": {"type": "string", "minLength": 1}, "url": {"type": "string", "minLength": 1}},
+          "required": ["label", "url"]
+        }
       },
       "required": ["documentTitle", "title", "subtitle", "historyCaption", "outlook"]
     },
     "focus": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "phase": {"type": "string", "pattern": "^R[0-9]+[A-Z]*$"},
-        "milestone": {"type": "string", "pattern": "^M[0-9]+$"},
+        "phase": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"},
+        "milestone": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"},
         "heading": {"type": "string", "minLength": 1},
         "summary": {"type": "string", "minLength": 1},
         "decision": {
@@ -76,7 +82,7 @@
         "title": {"type": "string", "minLength": 1},
         "status": {"enum": ["planned", "next_up", "in_progress", "complete", "deferred"]},
         "body": {"type": "string", "minLength": 1},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://", "description": "Link to the item's paragraph at the snapshot commit."},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://", "description": "Link to the item's paragraph at the snapshot commit."},
         "location": {"type": "string", "minLength": 1, "description": "Location trail, e.g. implementation-sequence.md › R7 › R7.fan-in."},
         "landsWith": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "description": "On a plan card, the refs a slice that rides planning phases lands with, e.g. R7.fan-in; it shows greyed after the plan's own slices."}
       },
@@ -94,11 +100,11 @@
     "phase": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^R[0-9]+[A-Z]*$"},
+        "id": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"},
         "title": {"type": "string", "minLength": 1},
         "purpose": {"type": "string", "minLength": 1},
         "status": {"enum": ["landed", "in_progress", "next_up", "pending"]},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://"},
         "dependency": {"$ref": "#/$defs/dependency"},
         "work": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "minItems": 0, "description": "Named slices, each followed by the plan slices that land with it; empty while the phase is not sliced."},
         "exits": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "maxItems": 3, "description": "Exit criteria in add, migrate, delete order, met once the phase lands."}
@@ -108,16 +114,16 @@
     "milestone": {
       "type": "object", "additionalProperties": false,
       "properties": {
-        "id": {"type": "string", "pattern": "^M[0-9]+$"},
+        "id": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"},
         "title": {"type": "string", "minLength": 1},
         "summary": {"type": "string", "minLength": 1},
         "status": {"enum": ["landed", "in_progress", "pending"], "description": "The release's own derived progress, not its rows'."},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://"},
         "date": {"type": "string", "format": "date"},
         "prerequisites": {"type": "array", "items": {"$ref": "#/$defs/prerequisite"}},
         "enables": {"type": "array", "items": {"$ref": "#/$defs/prerequisite"}, "description": "Open work that follows this release and no later one; never counted in the gate."},
         "lane": {"type": "integer", "minimum": 0},
-        "after": {"type": "string", "pattern": "^M[0-9]+$"}
+        "after": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"}
       },
       "required": ["id", "title", "summary", "status", "planUrl", "lane"]
     },
@@ -138,7 +144,7 @@
         "when": {"type": "string", "minLength": 1, "description": "Display precision as recorded, including ranges, relative gaps or By 14 Nov."},
         "badge": {"type": "string", "minLength": 1},
         "title": {"type": "string", "minLength": 1},
-        "url": {"type": "string", "format": "uri", "pattern": "^https?://", "description": "Release page, or the release list for the collapsed row."}
+        "url": {"type": "string", "format": "uri", "pattern": "^(https?|file)://", "description": "Release page, or the release list for the collapsed row."}
       },
       "required": ["when", "badge", "title"]
     },
@@ -154,14 +160,14 @@
       "type": "object", "additionalProperties": false,
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
-        "ref": {"type": "string", "pattern": "^(R[0-9]+[A-Z]*|[a-z][a-z0-9-]*)$", "description": "A planning phase id, or a plan id for a plan card."},
+        "ref": {"type": "string", "pattern": "^([A-Z]+[0-9]+[A-Z]*|[a-z][a-z0-9-]*)$", "description": "A planning phase id, or a plan id for a plan card."},
         "kind": {"enum": ["phase", "plan"], "description": "A plan card holds the plan's slices a milestone waits on."},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://", "description": "A plan card's plan document."},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://", "description": "A plan card's plan document."},
         "work": {"type": "array", "items": {"$ref": "#/$defs/workItem"}, "minItems": 1, "description": "Every slice of a plan card's plan, each tagged with the milestone waiting on it, or untagged when none waits: the slices no planning phase carries, then those that ride one, each naming what it lands with."},
         "title": {"type": "string", "minLength": 1},
         "status": {"enum": ["in_progress", "next_up", "pending"]},
-        "milestones": {"type": "array", "items": {"type": "string", "pattern": "^M[0-9]+$"}},
-        "needs": {"type": "array", "items": {"type": "string", "pattern": "^(R[0-9]+[A-Z]*|[a-z][a-z0-9-]*)$"}, "description": "Open cards in other areas this card really depends on."},
+        "milestones": {"type": "array", "items": {"type": "string", "pattern": "^[A-Z]+[0-9]+[A-Z]*$"}},
+        "needs": {"type": "array", "items": {"type": "string", "pattern": "^([A-Z]+[0-9]+[A-Z]*|[a-z][a-z0-9-]*)$"}, "description": "Open cards in other areas this card really depends on."},
         "row": {"type": "integer", "minimum": 0},
         "column": {"type": "integer", "minimum": 0},
         "span": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "First and last column of the card and its descendants."},
@@ -177,10 +183,11 @@
         "row": {"type": "integer", "minimum": 0},
         "column": {"type": "integer", "minimum": 0},
         "wide": {"type": "boolean", "description": "It sits below every area in the other columns, so it takes the full width."},
+        "span": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 2, "maxItems": 2, "description": "Its first and last column of areas, counted from 0; the areas in one row share the row evenly."},
         "cards": {"type": "array", "items": {"$ref": "#/$defs/card"}, "minItems": 1},
         "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}, "description": "Real dependencies between this area's cards."}
       },
-      "required": ["id", "title", "row", "column", "wide", "cards", "edges"]
+      "required": ["id", "title", "row", "column", "wide", "span", "cards", "edges"]
     },
     "shelfSlice": {
       "type": "object", "additionalProperties": false,
@@ -190,7 +197,7 @@
         "title": {"type": "string", "minLength": 1},
         "status": {"enum": ["ready", "waiting", "in_progress", "complete", "deferred"]},
         "needs": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "Open decisions and unfinished work this slice still waits on (a slice of its own plan or lane by label), then each external condition it waits for, as owner/repo#N or owner/repo."},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://"},
         "row": {"type": "integer", "minimum": 0},
         "column": {"type": "integer", "minimum": 0}
       },
@@ -201,7 +208,7 @@
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$"},
         "title": {"type": "string", "minLength": 1},
-        "planUrl": {"type": "string", "format": "uri", "pattern": "^https?://"},
+        "planUrl": {"type": "string", "format": "uri", "pattern": "^(https?|file)://"},
         "slices": {"type": "array", "items": {"$ref": "#/$defs/shelfSlice"}, "minItems": 1},
         "edges": {"type": "array", "items": {"$ref": "#/$defs/edge"}, "description": "Dependencies between this plan's shelf slices."}
       },

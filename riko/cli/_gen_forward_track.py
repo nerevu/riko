@@ -21,10 +21,12 @@ import tomllib
 from argparse import ArgumentParser
 from collections import Counter, deque
 from datetime import date
+from functools import cached_property
 from itertools import chain, count
 from typing import TYPE_CHECKING, Literal, NamedTuple
 
 import networkx as nx
+from attrs import define
 from fastjsonschema import JsonSchemaValueException
 from fastjsonschema import compile as fjs_compile
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
@@ -54,13 +56,9 @@ type _Record = Mapping[str, object]
 type _Entry = tuple[str, str, str, str | None]
 type _Event = tuple[date, str, str, str, str | None]
 
-_PHASE = re.compile(r"R[0-9]+[A-Z]*")
-_MILESTONE = re.compile(r"M[0-9]+")
 _UNSAFE = re.compile(r"[^a-z0-9_-]+")
 _PLAIN_RELEASE = re.compile(r"Version \S+ Release")
 _TAG_FORMAT = "%(refname:short)|%(creatordate:short)|%(contents:subject)"
-_NARROW_COLUMNS = 2
-_WIDE_COLUMNS = 5
 _STATUS_ORDER = ("in_progress", "next_up", "pending", "landed")
 _WORK_ORDER = ("in_progress", "next_up", "planned", "deferred", "complete")
 _SHELF_ORDER = ("in_progress", "ready", "waiting", "deferred", "complete")
@@ -109,6 +107,75 @@ class _Placement(NamedTuple):
 class _Cell(NamedTuple):
     row: int
     column: int
+
+
+@define(frozen=True, slots=True)
+class _AreaLayout:
+    """
+    The page's areas: each one's column stack, row level, width, and span of columns.
+
+    The page stacks each column's areas without gaps, so an area stacked below every
+    area in the other columns takes the full width, since nothing shares its row. The
+    areas in one row share its width evenly, left to right, and the leftmost take any
+    columns left over.
+    """
+
+    boxes: Mapping[str, _Placement]
+
+    @cached_property
+    def stacks(self) -> dict[int, list[str]]:
+        """Each column's areas, top to bottom."""
+        stacks: dict[int, list[str]] = {}
+
+        for key in sorted(self.boxes, key=lambda key: self.boxes[key].row):
+            stacks.setdefault(self.boxes[key].column, []).append(key)
+
+        return stacks
+
+    @cached_property
+    def levels(self) -> dict[str, int]:
+        """Each area's place in its column's stack, counted from 0."""
+        stacks = self.stacks.values()
+        return {key: level for stack in stacks for level, key in enumerate(stack)}
+
+    @cached_property
+    def wide(self) -> frozenset[str]:
+        """The areas stacked below every area in the other columns."""
+        return frozenset(
+            key
+            for key, level in self.levels.items()
+            if all(
+                len(stack) <= level
+                for column, stack in self.stacks.items()
+                if column != self.boxes[key].column
+            )
+        )
+
+    @cached_property
+    def spans(self) -> dict[str, tuple[int, int]]:
+        """Each area's first and last column of areas, counted from 0."""
+        boxes, levels, wide = self.boxes, self.levels, self.wide
+        order = sorted({boxes[key].column for key in levels if key not in wide})
+        position = {column: index for index, column in enumerate(order)}
+        total = len(order) or 1
+        rows: dict[int, list[str]] = {}
+        spans: dict[str, tuple[int, int]] = dict.fromkeys(wide, (0, total - 1))
+
+        for key in levels:
+            if key not in wide:
+                rows.setdefault(levels[key], []).append(key)
+
+        for keys in rows.values():
+            keys.sort(key=lambda key: position[boxes[key].column])
+            base, extra = divmod(total, len(keys))
+            start = 0
+
+            for index, key in enumerate(keys):
+                width = base + (index < extra)
+                spans[key] = (start, start + width - 1)
+                start += width
+
+        return spans
 
 
 def _get_title(data: PlanningData, ref: str) -> str:
@@ -451,10 +518,13 @@ def _build_areas(
     areas does not already imply, and none inside a cycle of areas. The page stacks each
     column's areas without gaps, so an area stacked below every area in the other
     columns takes the full width, since nothing shares its row. An
-    area's cards run next up first, then pending, each in work order. Each connected
+    area's cards run next up first, then pending, each in work order. The areas in one
+    row share its width evenly, so an area spans one or more columns of areas, and
+    every card is as wide as one column. An area one column wide stacks its cards, an
+    upstream card above the cards that depend on it. In a wider area, each connected
     group of cards is placed on its own and the groups are packed left to right into
-    bands, five columns wide in a full-width area and two in any other; a group that
-    would pass that starts a new band below the tallest group of the one before.
+    bands as many columns wide as the area spans; a group that would pass that starts a
+    new band below the tallest group of the one before.
     """
     owners = {n.id: n.id if n.area is None else n.area for n in nodes}
     areas = list(dict.fromkeys(owners.values()))
@@ -487,31 +557,31 @@ def _build_areas(
     drawn.add_edges_from(
         (u, v) for u, v in crossing.edges if reduced.has_edge(members[u], members[v])
     )
-    boxes = _place(drawn, areas)
-    stacks: dict[int, list[str]] = {}
-
-    for key in sorted(boxes, key=lambda key: boxes[key].row):
-        stacks.setdefault(boxes[key].column, []).append(key)
-
-    levels = {
-        key: level for stack in stacks.values() for level, key in enumerate(stack)
-    }
-    wide = {
-        key
-        for key, level in levels.items()
-        if all(
-            len(stack) <= level
-            for column, stack in stacks.items()
-            if column != boxes[key].column
-        )
-    }
+    layout = _AreaLayout(_place(drawn, areas))
     ranked = sorted(owners, key=lambda ref: _STATUS_ORDER.index(statuses[ref]))
     groups = {area: [ref for ref in ranked if owners[ref] == area] for area in areas}
     cells: dict[str, _Placement] = {}
 
     for area, refs in groups.items():
-        columns = _WIDE_COLUMNS if area in wide else _NARROW_COLUMNS
         graph = links.subgraph(refs)
+        columns = layout.spans[area][1] - layout.spans[area][0] + 1
+
+        if columns == 1:
+            condensed = nx.condensation(graph)
+            cycles: dict[int, list[str]] = {}
+
+            for ref in refs:
+                cycles.setdefault(condensed.graph["mapping"][ref], []).append(ref)
+
+            first = {key: refs.index(group[0]) for key, group in cycles.items()}
+            stacked = nx.lexicographical_topological_sort(condensed, first.__getitem__)
+            column = [ref for key in stacked for ref in cycles[key]]
+            cells.update(
+                (ref, _Placement(row, 0, (0, 0), False))
+                for row, ref in enumerate(column)
+            )
+            continue
+
         undirected = graph.to_undirected(as_view=True)
         components = dict.fromkeys(
             frozenset(nx.node_connected_component(undirected, ref)) for ref in refs
@@ -620,9 +690,10 @@ def _build_areas(
             "title": _get_title(data, area),
             "cards": [cards[ref] for ref in refs],
             "edges": _build_edges(links.subgraph(refs).edges),
-            "row": boxes[area].row,
-            "column": boxes[area].column,
-            "wide": area in wide,
+            "row": layout.boxes[area].row,
+            "column": layout.boxes[area].column,
+            "wide": area in layout.wide,
+            "span": list(layout.spans[area]),
         }
         for area, refs in groups.items()
     }
@@ -962,6 +1033,9 @@ def build_forward_track(
     snapshot: Snapshot,
     page: Mapping[str, object],
     history: Sequence[Release],
+    *,
+    track: str = "R",
+    sources: Sequence[str] | None = None,
 ) -> dict[str, object]:
     """
     Builds the forward-track view of the planning data.
@@ -975,6 +1049,11 @@ def build_forward_track(
         snapshot: The commit the links point at, with its unreleased version.
         page: The page copy.
         history: The tagged releases, oldest first.
+
+    Keyword Args:
+        track: The leading letters of the main track's planning phase ids.
+        sources: The repository-relative paths of the Markdown files the footer
+            credits; by default, the phase tracker and the implementation sequence.
 
     Returns:
         The ``snapshot``, ``page``, ``focus``, ``phases``, ``milestones``,
@@ -999,18 +1078,15 @@ def build_forward_track(
 
     """
     nodes = [n for ref in data.order if isinstance(n := data.containers.get(ref), Node)]
-    phases = [n for n in nodes if n.kind == "phase" and _PHASE.fullmatch(n.id)]
-    milestones = [
-        n for n in nodes if n.kind == "milestone" and _MILESTONE.fullmatch(n.id)
-    ]
+    phases = [n for n in nodes if n.kind == "phase" and n.track == track]
+    milestones = [n for n in nodes if n.kind == "milestone"]
     accepted = [n for n in milestones if not n.proposed]
     finals = [n for n in accepted if data.get_gate(n.id) is None]
     shown = {n.id for n in [*phases, *milestones]}
     candidates = (
         ref
         for ref in data.ready_slices
-        if _PHASE.fullmatch(data.slices[ref].container)
-        and data.slices[ref].container in shown
+        if data.slices[ref].container in {n.id for n in phases}
     )
     focus = next(candidates, None)
 
@@ -1086,8 +1162,15 @@ def build_forward_track(
                 "url": snapshot.repository,
             },
             "sources": [
-                _get_link(snapshot, path.name, path.relative_to(ROOT_DIR).as_posix())
-                for path in (TRACKER_PATH, SEQUENCE_PATH)
+                _get_link(snapshot, path.rpartition("/")[2], path)
+                for path in (
+                    (
+                        TRACKER_PATH.relative_to(ROOT_DIR).as_posix(),
+                        SEQUENCE_PATH.relative_to(ROOT_DIR).as_posix(),
+                    )
+                    if sources is None
+                    else sources
+                )
             ],
         },
         "page": dict(page),
