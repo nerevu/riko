@@ -758,6 +758,8 @@ copy).
 | [public-surface-imports · Public tests import only supported names](#slices) |  | Planned |
 | [import-lint-cases · Same-layer import contract cases](#slices) |  | Planned |
 | [lifetime-proofs · Execution lifetime proofs](#slices) |  | Planned |
+| [property-tests · Property-based tests: setup and first targets](#slices) |  | Planned |
+| [property-coverage · Property-based tests: remaining targets](#slices) |  | Planned |
 <!-- /planning-slices -->
 
 **typing: Type-check test split.** Type-only cases live in `tests/typing/valid/`
@@ -819,3 +821,59 @@ import-linter coverage gap lists as not yet covered.
 **lifetime-proofs: Execution lifetime proofs.** The functional external-resource
 lifecycle matrix of § 5b (sync and async resources under sync and async execution)
 and its two internal drift guards.
+
+**property-tests: Property-based tests: setup and first targets.** Hypothesis property
+tests start here, per the shared portfolio convention; riko's scope there is full:
+[hypothesis-convention.md](/Users/reubano/Documents/Projects/portfolio/hypothesis-convention.md).
+Riko's own rules win where the two differ:
+
+- **Setup.** `hypothesis` joins the `test` dependency group in `pyproject.toml`, never
+  a runtime dependency. The convention's `ci` (default) and `dev` settings profiles are
+  registered in the root `conftest.py`, since riko has no `tests/conftest.py`;
+  `HYPOTHESIS_PROFILE` selects one. `.hypothesis/` goes in `.gitignore`.
+- **Placement.** A property is one more test in its subject's `Test<Subject>` class
+  (`TestAsync<Subject>` for the async twin), in the file the tier rule and the tier
+  index pick (`tests/__init__.py`): no `test_properties.py`, no new concept class.
+  Under the overlap rule (§ 1), a property is added only where it asserts what no
+  example test or doctest reaches, or it replaces the example test it generalizes, with
+  that test's input kept as an `@example`. Strategies two files share go in
+  `tests/_strategies.py` (the `tests/_*.py` helper rule), not `tests/strategies.py`.
+- **Regressions.** Every failing input Hypothesis finds is pinned with `@example(...)`
+  and gets the bookkeeping of any regression: a `CLASS_HISTORY` ref, and a changelog
+  line only under the hints' changelog rule (a defect shipped in the last release). A
+  property that fails on unfixed code is proved with `fail_first.py` first; added
+  before its fix, it is a strict xfail with `raises=` and a plain-English reason.
+- **Async.** AnyIO's pytest plugin runs a `@given` coroutine test (it unwraps the
+  Hypothesis inner test), so `async_test` applies to an async property as to any other
+  async test.
+
+First targets:
+
+- **Read-ahead order.** Over any count of items read before a source failure and any
+  buffer or limit, an ordered concurrent map (`imap`, and the async ordered map behind
+  `async_flat_map`) delivers exactly those items in input order and then raises the
+  source failure; an unordered one delivers the same set. What the consumer sees never
+  depends on concurrency, the 12-09 read-ahead ruling. Fails today: phase-23 audit C1;
+  it lands as C1's regression property
+  (`_docs/briefs/riko-phase-23-fix-shapes.md` C1).
+- **Assigned-output shape.** An item's truthiness never changes the output count of an
+  assigning pipe: C2's regression property, which fails today (phase-23 audit C2).
+- **Canonical identity.** `canonical_key` never raises over a strategy of JSON values,
+  scalars, sets, and nested containers; values Python conflates (`1` and `True`)
+  get distinct keys; `canonical_bytes` and `digest` are unchanged by every
+  `ROUND_TRIPS` row (pickle, copy, deepcopy), frozen values included.
+
+**property-coverage: Property-based tests: remaining targets.** The rest of the
+convention's riko targets, on the setup `property-tests` lands:
+
+- **Sync/async equivalence.** An ordered `Pipeline` run over a generated seed yields
+  the same items synchronously and asynchronously, under any `concurrency`.
+- **Order preservation.** An ordered run's output follows input order under any
+  `concurrency` and executor; under `ordered=False`, a sync run keeps each item's
+  output contiguous, ordered by each item's first result (`RUNTIME_CONTRACT.md` § 3).
+- **Run lifecycle.** A `RuleBasedStateMachine` over one `Pipeline`'s runs, with rules
+  that start, step, exhaust, and close a run in either mode. Its invariants are those of
+  `RUNTIME_CONTRACT.md` § 3: a run never restarts; a consumed or closed stream yields
+  nothing and `next(stream, default)` returns the default; only iterating a started
+  stream in the other mode raises `PipelineStateError`; a new run of the same
+  definition, given a fresh seed or self-starting, yields again.

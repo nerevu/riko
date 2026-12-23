@@ -21,3 +21,10 @@ id = "import-lint-cases"
 
 [[slices]]
 id = "lifetime-proofs"
+
+[[slices]]
+id = "property-tests"
+
+[[slices]]
+id = "property-coverage"
+scheduled_after = ["testing.property-tests"]
